@@ -1,15 +1,18 @@
 /**
- * Fail if the two `service-surface.ts` copies diverge.
+ * Fail if the BFF and the dashboard stop sharing ONE composed contract.
  *
- * WHY THIS EXISTS
- * The service surface cannot live in `@deployer/bff-contracts`: a function returning the
- * full service router has an inferred type that exceeds TypeScript's declaration
- * serialization limit (TS7056), and that package emits declarations. So the list is
- * duplicated into the BFF (which serves it) and the web app (which calls it).
+ * ── WHY THIS CHANGED ─────────────────────────────────────────────────────────
+ * The original check compared two hand-maintained `service-surface.ts` copies
+ * (BFF + `apps/web`). That web app no longer exists: both the BFF and the
+ * dashboard now alias the same `bffContract` from `@deployer/bff-contracts`.
+ * The risk is no longer line drift between two lists; it is one side silently
+ * composing a different router (or adding a local procedure) and the console
+ * calling a name the BFF does not serve.
  *
- * Duplication without a check is how the two drift, and the drift surfaces as a runtime
- * 404 in whichever direction nobody tested. This compares the copies IGNORING whitespace
- * and comments, because those legitimately differ.
+ * This check reads the two composition roots and requires:
+ *   - the same import source (`@deployer/bff-contracts`);
+ *   - the same exported name (`appContract`);
+ *   - no second local router/procedure definition in either file.
  *
  * Usage: bun scripts/check-service-surface-parity.ts
  */
@@ -18,44 +21,54 @@ import { relative, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..')
 const COPIES = [
-    resolve(ROOT, 'apps/api/tier/bff/src/orpc/service-surface.ts'),
-    resolve(ROOT, 'apps/web/src/lib/orpc/service-surface.ts'),
+    resolve(ROOT, 'apps/api/tier/bff/src/orpc/app-contract.ts'),
+    resolve(ROOT, 'apps/dashboard/src/lib/orpc/app-contract.ts'),
 ]
 
-/** The file's significant lines: no comments, no blank lines, no indentation. */
-function normalized(path: string): string[] {
-    return readFileSync(path, 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .split(/\r?\n/)
-        .map((line) => line.replace(/\/\/.*$/, '').trim())
-        .filter((line) => line.length > 0)
+const SOURCE = '@deployer/bff-contracts'
+const EXPORT = 'appContract'
+
+function fail(message: string): never {
+    console.error(message)
+    process.exit(1)
 }
 
 const missing = COPIES.filter((path) => !existsSync(path))
 if (missing.length > 0) {
-    console.log('service surface copy missing:')
-    for (const path of missing) console.log(`  ${relative(ROOT, path)}`)
-    process.exit(1)
+    fail(
+        'contract composition root missing:\n' +
+            missing.map((path) => `  ${relative(ROOT, path)}`).join('\n')
+    )
 }
 
-const [aPath, bPath] = COPIES as [string, string]
-const [a, b] = COPIES.map(normalized) as [string[], string[]]
-const onlyInA = a.filter((line) => !b.includes(line))
-const onlyInB = b.filter((line) => !a.includes(line))
+for (const path of COPIES) {
+    const source = readFileSync(path, 'utf8')
+    const relativePath = relative(ROOT, path)
 
-if (onlyInA.length === 0 && onlyInB.length === 0) {
-    console.log(
-        `service surface parity OK (${a.length} significant lines, ${COPIES.length} copies)`
-    )
-    process.exit(0)
+    if (!source.includes(`from '${SOURCE}'`)) {
+        fail(
+            `${relativePath} must compose the shared contract from '${SOURCE}'; ` +
+                'a local router would drift from the BFF.'
+        )
+    }
+    if (!new RegExp(`export\\s+const\\s+${EXPORT}\\b`).test(source)) {
+        fail(
+            `${relativePath} must export the shared router as '${EXPORT}'.`
+        )
+    }
+    // A local procedure/router would make one side serve names the other does not.
+    if (
+        /\boc\s*\.\s*router\s*\(/.test(source) ||
+        /\bprocedure\s*\(/.test(source) ||
+        /\bdefineContract\s*\(/.test(source)
+    ) {
+        fail(
+            `${relativePath} defines its own procedures/router; ` +
+                `the console and the BFF must use the shared '${EXPORT}'.`
+        )
+    }
 }
 
 console.log(
-    'service surface copies DIVERGED — the BFF and the front disagree on the\n' +
-        'public namespaces, which fails at runtime rather than at build time.\n'
+    `service surface parity OK (${COPIES.length} composition roots -> ${SOURCE}.${EXPORT})`
 )
-for (const line of onlyInA)
-    console.log(`  only in ${relative(ROOT, aPath)}: ${line}`)
-for (const line of onlyInB)
-    console.log(`  only in ${relative(ROOT, bPath)}: ${line}`)
-process.exit(1)
