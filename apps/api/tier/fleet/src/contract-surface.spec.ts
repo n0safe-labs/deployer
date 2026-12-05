@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import {
+    cloudContract,
     clusterContract,
     eventSyncContract,
     ingressContract,
@@ -31,6 +32,7 @@ import {
  * composed here and why the gap list shrinks in both directions.
  */
 const contract = oc.router({
+    cloud: cloudContract,
     cluster: clusterContract,
     ingress: ingressContract,
     nodes: nodesContract,

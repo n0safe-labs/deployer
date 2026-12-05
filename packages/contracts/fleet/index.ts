@@ -4,6 +4,7 @@
 // nothing else, so the contract cannot drift from the implementation. The BFF
 // composes this into its public router.
 
+export * from './modules/cloud'
 export * from './modules/cluster'
 export * from './modules/events'
 export * from './modules/ingress'
@@ -18,6 +19,7 @@ export * from './modules/secret'
 
 import { oc } from '@orpc/contract'
 
+import { cloudContract } from './modules/cloud'
 import { clusterContract } from './modules/cluster'
 import { ingressContract } from './modules/ingress'
 import { nodesContract } from './modules/nodes'
@@ -41,6 +43,7 @@ import { secretContract } from './modules/secret'
  * (`fleet.user.findById`) stays valid and matches the HTTP route.
  */
 export const fleetServiceContract = oc.router({
+    cloud: cloudContract,
     cluster: clusterContract,
     ingress: ingressContract,
     nodes: nodesContract,

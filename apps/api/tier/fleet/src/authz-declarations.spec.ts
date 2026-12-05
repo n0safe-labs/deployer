@@ -12,16 +12,18 @@ import {
 } from '@deployer/shared/core/authz/declaration-rules'
 
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
+import { CloudController } from './modules/cloud/controllers/cloud.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
 import { IngressController } from './modules/ingress/controllers/ingress.controller'
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
 import { PlatformController } from './modules/platform/controllers/platform.controller'
 import { ProviderSchemaController } from './modules/provider-schema/controllers/provider-schema.controller'
-import { PreviewController } from './modules/providers/code/github/controllers/preview.controller'
 import { GitHubAppsController } from './modules/providers/code/github/controllers/github-account.controller'
 import { GithubWebhooksController } from './modules/providers/code/github/controllers/github.webhooks.controller'
+import { PreviewController } from './modules/providers/code/github/controllers/preview.controller'
 import { GitlabAppsController } from './modules/providers/code/gitlab/controllers/gitlab-account.controller'
+import { GitlabWebhooksController } from './modules/providers/code/gitlab/controllers/gitlab.webhooks.controller'
 import { CloudflareController } from './modules/providers/dns/cloudflare/controllers/cloudflare.controller'
 import { DnsProvidersController } from './modules/providers/dns/shared/controllers/dns-providers.controller'
 import { RegistriesController } from './modules/providers/registry/controllers/registries.controller'
@@ -53,6 +55,7 @@ function merge(...audits: AccessAudit[]): AccessAudit {
  */
 const converted = new Map<string, AccessAudit>([
     ['cluster', auditController(new ClusterController(), 'cluster')],
+    ['cloud', auditController(new CloudController(), 'cloud')],
     ['nodes', auditController(new FleetController(), 'nodes')],
     ['previews', auditController(new PreviewController(), 'previews')],
     [
@@ -72,6 +75,7 @@ const converted = new Map<string, AccessAudit>([
             auditController(new GitHubAppsController(), 'providers'),
             auditController(new GithubWebhooksController(), 'providers'),
             auditController(new GitlabAppsController(), 'providers'),
+            auditController(new GitlabWebhooksController(), 'providers'),
             auditController(new DnsProvidersController(), 'providers'),
             auditController(new CloudflareController(), 'providers'),
             auditController(new RegistriesController(), 'providers')
@@ -119,6 +123,7 @@ describe('fleet authz declarations', () => {
             'platform:platform.heartbeat',
             'platform:platform.state',
             'providers:providers.receive',
+            'providers:providers.receiveGitlab',
         ])
         // `mesh` is the separate router; every procedure declares, and the invite preview is the only public one.
         expect(mesh.declared).toHaveLength(14)
@@ -132,11 +137,12 @@ describe('fleet authz declarations', () => {
             [...converted].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['cluster', 29],
+            ['cloud', 13],
             ['nodes', 12],
             ['previews', 3],
             ['platform', 10],
             ['providerSchema', 8],
-            ['providers', 42],
+            ['providers', 47],
             ['reachability', 17],
             ['secrets', 4],
             ['ingress', 25],

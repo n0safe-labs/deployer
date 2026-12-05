@@ -30,6 +30,11 @@
             "import": "./dist/esm/global/catalog.mjs",
             "require": "./dist/cjs/global/catalog.js"
         },
+        "./global/fleet/cloud": {
+            "types": "./dist/types/global/fleet/cloud.d.ts",
+            "import": "./dist/esm/global/fleet/cloud.mjs",
+            "require": "./dist/cjs/global/fleet/cloud.js"
+        },
         "./global/fleet/cluster": {
             "types": "./dist/types/global/fleet/cluster.d.ts",
             "import": "./dist/esm/global/fleet/cluster.mjs",

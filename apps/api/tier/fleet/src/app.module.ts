@@ -23,6 +23,7 @@ import {
 } from '@deployer/shared/server'
 
 import { DatabasePortModule } from './core/database/database.module'
+import { CloudModule } from './modules/cloud/cloud.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
 import { EventsModule } from './modules/events/events.module'
@@ -134,6 +135,7 @@ export class FleetServiceModule extends createModuleContext({
         SupervisorsPlatformModule,
 
         ClusterModule,
+        CloudModule,
         FleetModule,
         // The mesh procedures this node serves itself: the ping, its metrics, the event streams and
         // controller's duplicate routes, which are the monolith's leftovers.

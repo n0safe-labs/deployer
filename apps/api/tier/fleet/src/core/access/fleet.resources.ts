@@ -22,3 +22,6 @@ export const Settings = defineResource('settings', { scope: 'platform' })
 
 /** The edge's typed middleware configuration (definitions, scoped values, chains). */
 export const Ingress = defineResource('ingress', { scope: 'platform' })
+
+/** Cloud accounts and the machines they provision: credentials and money. */
+export const Cloud = defineResource('cloud', { scope: 'platform' })

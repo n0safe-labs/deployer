@@ -135,6 +135,23 @@ const builder = createAuthzBuilder()
                 description: 'Add or change a registry and its credentials.',
             },
         }),
+        cloud: actions({
+            read: {
+                risk: 'read',
+                description:
+                    'See cloud accounts, tracked servers and the join path. Never a credential.',
+            },
+            write: {
+                risk: 'write',
+                description:
+                    'Add or change a cloud account and its encrypted API token.',
+            },
+            operate: {
+                risk: 'write',
+                description:
+                    'Create, reconcile and destroy cloud servers. A destroy is confirmed and ownership-checked.',
+            },
+        }),
         ingress: actions({
             read: {
                 risk: 'read',
@@ -347,6 +364,7 @@ const builder = createAuthzBuilder()
             cluster: ['read'],
             node: ['read'],
             registry: ['read'],
+            cloud: ['read'],
             ingress: ['read'],
             edge: ['read'],
             'dns.provider': ['read'],
@@ -376,6 +394,7 @@ const builder = createAuthzBuilder()
             cluster: ['operate'],
             node: ['operate'],
             registry: ['write'],
+            cloud: ['write', 'operate'],
             ingress: ['write'],
             edge: ['manage'],
             mesh: ['operate'],

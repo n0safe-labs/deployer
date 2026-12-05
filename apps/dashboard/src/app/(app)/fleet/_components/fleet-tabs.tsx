@@ -8,6 +8,7 @@ import { SectionTabs } from '@deployer/ui/dashboard'
 
 const ITEMS = [
     { href: '/fleet', label: 'Nodes', exact: true },
+    { href: '/fleet/provision', label: 'Provision' },
     { href: '/fleet/admissions', label: 'Admissions' },
     { href: '/fleet/membership', label: 'Membership' },
     { href: '/fleet/services', label: 'Services' },

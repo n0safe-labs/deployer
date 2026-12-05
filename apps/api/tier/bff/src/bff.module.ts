@@ -44,6 +44,7 @@ import { PlatformMetricsModule } from './modules/platform-metrics/platform-metri
 import { SettingsModule } from './modules/settings/settings.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { UsageModule } from './modules/usage/usage.module'
+import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
 import { ContainersModule } from './modules/containers/containers.module'
 import { ServiceBuildModule } from './modules/service-build/service-build.module'
@@ -184,6 +185,7 @@ export class BffModule extends createModuleContext({
         SettingsModule,
         MeteringModule,
         UsageModule,
+        ProvisioningModule,
         RegistriesModule,
         ContainersModule,
         InboxModule,

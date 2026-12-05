@@ -15,6 +15,7 @@ import { meteringContract } from './modules/metering'
 import { metricsContract } from './modules/platform-metrics'
 import { networkContract } from './modules/network'
 import { platformAuditContract } from './modules/platform-audit'
+import { provisioningContract } from './modules/provisioning'
 import { projectsContract } from './modules/projects'
 import { registriesContract } from './modules/registries'
 import { releasesContract } from './modules/releases'
@@ -64,6 +65,7 @@ type BffContractShape = {
     integrations: typeof integrationsContract
     logDrains: typeof logDrainsContract
     projects: typeof projectsContract
+    provisioning: typeof provisioningContract
     uploads: typeof uploadsContract
     usage: typeof usageContract
     metering: typeof meteringContract
@@ -93,6 +95,7 @@ export const bffContract: BffContractShape = oc.router({
     integrations: integrationsContract,
     logDrains: logDrainsContract,
     projects: projectsContract,
+    provisioning: provisioningContract,
     uploads: uploadsContract,
     usage: usageContract,
     metering: meteringContract,
@@ -126,6 +129,7 @@ export * from './modules/inbox'
 export * from './modules/integrations'
 export * from './modules/log-drains'
 export * from './modules/projects'
+export * from './modules/provisioning'
 export * from './modules/uploads'
 // The BFF owns these outright (no service behind them): the wizard's client surface and the
 // preflight report it renders. They came from the retired v1 package at cutover.

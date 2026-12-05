@@ -7,6 +7,7 @@ import {
 } from '@deployer/nest-effect'
 
 import { ClusterController } from '@/modules/cluster/controllers/cluster.controller'
+import { CloudController } from '@/modules/cloud/controllers/cloud.controller'
 import { EnrollmentController } from '@/modules/enrollment/enrollment.controller'
 import { FleetController } from '@/modules/fleet/controllers/fleet.controller'
 import { MeshViewController } from '@/modules/mesh-view/mesh-view.controller'
@@ -33,6 +34,7 @@ import { SecretInventoryController } from '@/modules/secrets/secret-inventory.co
  */
 const CONTROLLERS: readonly [object, string][] = [
     [new ClusterController(), 'cluster'],
+    [new CloudController(), 'cloud'],
     [new EnrollmentController(), 'enrollment'],
     [new FleetController(), 'fleet'],
     [new MeshViewController(), 'mesh'],
