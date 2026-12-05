@@ -132,7 +132,7 @@ export const meteringQuotaUpdateContract = quotaOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const meteringContract = oc.router({
+export const bffMeteringContract = oc.router({
     get: meteringGetContract,
     quotaUpdate: meteringQuotaUpdateContract,
 })
