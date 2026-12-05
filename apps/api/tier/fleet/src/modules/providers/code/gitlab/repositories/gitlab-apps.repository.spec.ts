@@ -90,6 +90,46 @@ describe('GitlabAppsStore', () => {
         ])
     })
 
+    it('picks the longest active account matching a project URL and returns its token', async () => {
+        const rows = [
+            {
+                id: 'g1',
+                url: 'https://gitlab.example.com',
+                accessToken: 'tok-1',
+            },
+            {
+                id: 'g2',
+                url: 'https://gitlab.example.com/group',
+                accessToken: 'tok-2',
+            },
+            {
+                id: 'g3',
+                url: 'https://other.example.com',
+                accessToken: 'tok-3',
+            },
+        ]
+        expect(
+            await run(
+                GitlabAppsStore.live.findAccountForProjectUrl(
+                    'https://gitlab.example.com/group/app'
+                ),
+                rows
+            )
+        ).toEqual({
+            id: 'g2',
+            url: 'https://gitlab.example.com/group',
+            accessToken: 'tok-2',
+        })
+        expect(
+            await run(
+                GitlabAppsStore.live.findAccountForProjectUrl(
+                    'https://elsewhere.example/app'
+                ),
+                rows
+            )
+        ).toBeNull()
+    })
+
     it('claims a delivery when the insert returned a row, and reports a replay when it did not', async () => {
         const input = {
             appId: 'g1',

@@ -104,6 +104,7 @@ import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook
 import { GitlabAppsController } from './code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './code/gitlab/controllers/gitlab.webhooks.controller'
 import { GitlabAppsStore } from './code/gitlab/repositories/gitlab-apps.repository'
+import { GitlabPreviewReporter } from './code/gitlab/services/gitlab-preview-reporter.service'
 import { GitlabSourceProviderService } from './code/gitlab/services/gitlab-source-provider.service'
 import { GitlabWebhookDispatchService } from './code/gitlab/services/gitlab-webhook-dispatch.service'
 import { CodeProviderRegistryService } from './code/shared/code-provider-registry.service'
@@ -308,6 +309,10 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: GithubPreviewReporter,
                 useClass: GithubPreviewReporter.live,
+            },
+            {
+                provide: GitlabPreviewReporter,
+                useClass: GitlabPreviewReporter.live,
             },
             {
                 provide: DeploymentTriggerGateway,

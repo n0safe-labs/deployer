@@ -26,6 +26,12 @@ import {
     type PreviewProvisioningServiceShape,
 } from '../../github/services/preview-provisioning.service'
 
+import {
+    GitlabPreviewReporter,
+    type GitlabPreviewOutcome,
+    type GitlabPreviewReporterShape,
+} from './gitlab-preview-reporter.service'
+
 /** The actions the preview lifecycle orchestrates. Others are acknowledged without side effects. */
 export type GitlabMrAction = 'open' | 'update' | 'reopen' | 'close' | 'merge'
 
@@ -87,10 +93,22 @@ type GatewayRequirements =
     | DeploymentTriggerGateway
     | RequirementsOfShape<DeploymentTriggerGatewayShape>
 
+/** The reporter's own collaborators (the GitLab account store / fleet database). */
+type ReporterRequirements =
+    | GitlabPreviewReporter
+    | RequirementsOfShape<GitlabPreviewReporterShape>
+
 /** The preview name and URL a merge request resolves to. */
 type PreviewNamingPair = {
     readonly previewName: string
     readonly resolvedUrl: string
+}
+
+/** What the merge request's note / commit status should say about this dispatch. */
+type PreviewFeedback = {
+    readonly outcome: GitlabPreviewOutcome
+    readonly description: string
+    readonly previewUrl?: string | null
 }
 
 /**
@@ -116,6 +134,7 @@ export type GitlabWebhookDispatchServiceShape = {
         | ProvisioningRequirements
         | StoreRequirements
         | GatewayRequirements
+        | ReporterRequirements
     >
 }
 
@@ -172,6 +191,35 @@ export class GitlabWebhookDispatchService extends Context.Service<
             })
         }
 
+        /**
+         * Report the MR outcome without ever failing the dispatch: a GitLab API hiccup is a
+         * warning, not a webhook error. The reporter itself resolves the account/token.
+         */
+        private reportPreview(
+            event: GitlabMergeRequestEvent,
+            feedback: PreviewFeedback
+        ): Effect.Effect<void, never, ReporterRequirements> {
+            return Effect.gen({ self: this }, function* () {
+                const reporter = yield* GitlabPreviewReporter
+                yield* recover(
+                    reporter.report({
+                        projectUrl: event.repositoryUrl,
+                        iid: event.iid,
+                        commitSha: event.commitSha,
+                        outcome: feedback.outcome,
+                        description: feedback.description,
+                        previewUrl: feedback.previewUrl ?? null,
+                    }),
+                    (error) =>
+                        Effect.logWarning(
+                            `GitLab preview report failed for MR !${String(
+                                event.iid
+                            )}: ${describeFailure(error)}`
+                        )
+                )
+            })
+        }
+
         private handleOpenedOrUpdated(
             event: GitlabMergeRequestEvent
         ): Effect.Effect<
@@ -183,6 +231,7 @@ export class GitlabWebhookDispatchService extends Context.Service<
             | RequirementsOf<DomainRoutingShape>
             | ProvisioningRequirements
             | GatewayRequirements
+            | ReporterRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const previewNaming = yield* this.previewNamingFor({
@@ -273,6 +322,10 @@ export class GitlabWebhookDispatchService extends Context.Service<
                         )
                     )
                 if (deployed === null) {
+                    yield* this.reportPreview(event, {
+                        outcome: 'failed',
+                        description: 'Preview deployment could not be started',
+                    })
                     return {
                         action: 'skipped',
                         reason: 'mr_preview_deploy_failed',
@@ -300,6 +353,10 @@ export class GitlabWebhookDispatchService extends Context.Service<
                                 `Refused GitLab preview deployment not released: ${describeFailure(error)}`
                             )
                     )
+                    yield* this.reportPreview(event, {
+                        outcome: 'failed',
+                        description: `Preview queue refused (${queued.reason})`,
+                    })
                     return {
                         action: 'skipped',
                         reason: queued.reason,
@@ -307,6 +364,11 @@ export class GitlabWebhookDispatchService extends Context.Service<
                     } satisfies PreviewDispatchResult
                 }
 
+                yield* this.reportPreview(event, {
+                    outcome: 'success',
+                    description: isCreate ? 'Preview created' : 'Preview updated',
+                    previewUrl: previewNaming.resolvedUrl,
+                })
                 return {
                     action: isCreate ? 'created' : 'updated',
                     reason: isCreate ? 'mr_opened' : 'mr_updated',
@@ -329,6 +391,7 @@ export class GitlabWebhookDispatchService extends Context.Service<
             | ProvisioningRequirements
             | StoreRequirements
             | GatewayRequirements
+            | ReporterRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const trigger = event.action === 'merge' ? 'merge' : 'close'
@@ -394,6 +457,12 @@ export class GitlabWebhookDispatchService extends Context.Service<
                             )
                     )
                 )
+
+                // The note is edited in place; a closed/merged MR needs no new commit status.
+                yield* this.reportPreview(event, {
+                    outcome: 'removed',
+                    description: `Preview removed (${trigger})`,
+                })
 
                 return {
                     action: 'cleaned',

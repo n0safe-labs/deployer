@@ -18,6 +18,13 @@ export type GitlabWebhookAccount = {
     webhookSecret: string
 }
 
+/** The account and decrypted token an API call (commit status, MR note) authenticates with. */
+export type GitlabPreviewAccount = {
+    id: string
+    url: string
+    accessToken: string
+}
+
 /** The last delivery the account received, as the provider screen shows it. */
 export type GitlabLastDelivery = {
     deliveryId: string
@@ -130,6 +137,38 @@ export class GitlabAppsStoreImpl {
                                   },
                               ]
                     )
+                }
+            )
+        })
+    }
+
+    /**
+     * The active account whose configured URL is the longest prefix of a project's web URL.
+     * This is the one lookup that returns the decrypted token: only the preview reporter calls
+     * it, and the token stays in memory for the outbound request.
+     */
+    findAccountForProjectUrl(projectUrl: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<GitlabPreviewAccount | null> => {
+                    const rows = await db
+                        .select({
+                            id: gitlabApps.id,
+                            url: gitlabApps.url,
+                            accessToken: gitlabApps.accessToken,
+                        })
+                        .from(gitlabApps)
+                        .where(eq(gitlabApps.isActive, true))
+                    const matches = rows.filter((row) =>
+                        isUnderAccount(projectUrl, row.url)
+                    )
+                    matches.sort(
+                        (a, b) =>
+                            normalizeUrl(b.url).length -
+                            normalizeUrl(a.url).length
+                    )
+                    return matches[0] ?? null
                 }
             )
         })

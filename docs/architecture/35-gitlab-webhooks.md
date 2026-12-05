@@ -15,6 +15,7 @@
 | Durable delivery ledger                     | `gitlab_webhook_events` (unique `delivery_id`)                        |
 | Push → deployment                           | fleet relays to the runtime; `GitlabPushTriggerSource` applies policy |
 | Merge request preview → deployment/teardown | `gitlab-webhook-dispatch.service.ts` reuses the preview stack         |
+| MR preview feedback (commit status + note)  | `gitlab-preview-reporter.service.ts`                                  |
 | Account secret/status                       | `gitlab_apps.webhook_secret` + `/gitlab/apps` contracts               |
 | UI status                                   | Settings → Integrations → GitLab detail panel                         |
 
@@ -22,7 +23,9 @@
 
 1. Add the GitLab account under **Settings → Integrations → GitLab**:
     - **Address** — the instance root, `https://gitlab.com` or a self-hosted origin.
-    - **Access token** — read access to the projects that will be deployed.
+    - **Access token** — read access to the projects that will be deployed, plus `api` scope
+      to write commit statuses and merge-request notes (without it, feedback is skipped with a
+      logged warning).
     - **Webhook secret** — an arbitrary shared value. It is stored encrypted
       (`gitlab_apps.webhook_secret`) and never returned by the API.
 2. The detail panel shows the **Webhook URL**
@@ -126,6 +129,36 @@ that gate. This is a reported limitation, not a silent fallback.
   for teardown to release; no orphan container was created because admission/deploy ordering
   prevents it.
 
+## Merge-request feedback
+
+`GitlabPreviewReporter` mirrors `GithubPreviewReporter` with gitlab.com's REST API
+(`<account URL>/api/v4`), authenticated by the account's stored token in the `PRIVATE-TOKEN`
+header. The dispatcher calls it after it has an answer, and recovers every failure with a warning:
+GitLab feedback never fails the preview deployment or the webhook acknowledgement.
+
+| Dispatch outcome                        | Commit status on the MR head | MR note                                   |
+| --------------------------------------- | ---------------------------- | ----------------------------------------- |
+| preview created / updated / reopened    | `success`                    | preview URL, commit and result            |
+| deployment could not be started         | `failed`                     | failed result, no URL                     |
+| preview queue refused after admission   | `failed`                     | failed result, no URL                     |
+| close / merge (cleanup applies)         | none                         | the same note edited to “Preview removed” |
+
+- **One note, edited in place.** The note carries the `<!-- deployer-preview -->` marker. The
+  reporter reads the newest 100 notes on the MR and updates the first marked one; otherwise it
+  creates a note. A new comment is never added on every push.
+- **Commit status shape.** `state` is `pending` / `success` / `failed`, `name` is
+  `deployer/preview`, `description` is the one-line result, and `target_url` is the preview URL
+  (an `https://` scheme is added to a scheme-less preview host).
+- **Account and URL.** The active account whose configured URL is the longest prefix of the
+  project's web URL supplies the API base and token. The project path is taken relative to the
+  account root, decoded and then percent-encoded as one API path segment
+  (`group/subgroup/app` → `group%2Fsubgroup%2Fapp`); the iid is encoded too.
+- **Bounds and secrecy.** Every request has a 10-second abort timeout. The token appears only in
+  the `PRIVATE-TOKEN` header; error messages carry the HTTP status, never the token or the
+  response body.
+- **Best effort.** A 401/404/500 or an unreachable instance is logged as a warning on the
+  fleet side (with no token) and the webhook still answers `received: true`.
+
 ## Limitations (reported honestly)
 
 1. **Single-service previews.** GitLab MRs do not use the GitHub preview-RUN plan
@@ -133,35 +166,53 @@ that gate. This is a reported limitation, not a silent fallback.
    GitHub-specific; a GitLab MR deploys the linked service(s) individually at the MR ref. A
    multi-service graph preview is not built for GitLab today.
 2. **No fork previews.** See the fork gate above. There is no project opt-in for GitLab forks.
-3. **No commit status / MR comment reporting.** GitHub has `GithubPreviewReporter`; GitLab does
-   not call the GitLab API to post a commit status or note. The preview URL is in the console and
-   the lifecycle events, not on the MR.
-4. **`github_deployment_rules` are GitHub-only.** GitLab pushes use branch triggers, watch paths
+3. **MR feedback is best effort.** A status/note failure is a fleet warning, never a webhook
+   failure. A token without `api` scope, a self-hosted instance that blocks the API, or a 5xx all
+   leave the preview running and the MR without fresh feedback.
+4. **`success` means the preview was queued, not that it is serving.** The dispatch returns once
+   the deployment is triggered and the preview row is admitted; readiness is tracked in the
+   console and lifecycle events, not by GitLab's status.
+5. **Skipped previews are silent.** Marker/label/draft/fork gates run before dispatch, and a
+   quota refusal returns before a deployment exists, so those outcomes post no status or note.
+   A close/merge whose cleanup policy keeps the preview also leaves the note unchanged.
+6. **One note/status per merge request, even with several linked services.** Every linked service
+   dispatches and reports; the reporter edits the same marked note and posts the same
+   `deployer/preview` status name, so the last service wins. GitHub reports only the first linked
+   service; GitLab does not deduplicate that yet.
+7. **The note lookup reads one page.** The reporter scans the newest 100 notes (`per_page=100`);
+   on an unusually long MR thread an older Deployer note would be missed and a second note
+   created. Normal preview threads are far below that bound.
+8. **`github_deployment_rules` are GitHub-only.** GitLab pushes use branch triggers, watch paths
    and the environment/service toggles; the per-project rule table is not evaluated for GitLab.
-5. **Branch previews from `providerConfig.previewBranches` are GitHub-only.** A GitLab push to a
+9. **Branch previews from `providerConfig.previewBranches` are GitHub-only.** A GitLab push to a
    preview-pattern branch goes through the normal push path (deploy or skip), not branch-preview
    provisioning.
-6. **Older GitLab deliveries without `X-Gitlab-Event-UUID`** are deduplicated by a fingerprint.
-   Two genuinely different deliveries with the same project/branch/commit/action are the same
-   event by definition and collapse; an update that only changes labels may therefore not
-   redeploy the same commit.
-7. **One preview name per merge request iid.** `PreviewNaming` uses `pr-<iid>` for every linked
-   service, so a monorepo with several services linked to one repository maps them to the same
-   preview host. GitHub has the same shape today; per-service naming is a preview-policy change,
-   not a GitLab one.
-8. **GitLab's token is a shared secret, not a body signature.** Anyone who can read the secret can
-   forge a payload; HTTPS and secret rotation are the controls. There is no HMAC binding the body.
+10. **Older GitLab deliveries without `X-Gitlab-Event-UUID`** are deduplicated by a fingerprint.
+    Two genuinely different deliveries with the same project/branch/commit/action are the same
+    event by definition and collapse; an update that only changes labels may therefore not
+    redeploy the same commit.
+11. **One preview name per merge request iid.** `PreviewNaming` uses `pr-<iid>` for every linked
+    service, so a monorepo with several services linked to one repository maps them to the same
+    preview host. GitHub has the same shape today; per-service naming is a preview-policy change,
+    not a GitLab one.
+12. **GitLab's token is a shared secret, not a body signature.** Anyone who can read the secret can
+    forge a payload; HTTPS and secret rotation are the controls. There is no HMAC binding the body.
 
 ## Tests
 
 - `gitlab.webhooks.controller.spec.ts` — token mismatch/missing/fail-closed, push relay, MR
   open/update/reopen/close/merge, fork/draft/label/marker gates, replay, BAD_REQUEST.
 - `gitlab-webhook-dispatch.service.spec.ts` — preview create/update, MR ref, teardown on
-  close/merge, quota refusal, deploy failure, post-deploy admission refusal.
+  close/merge, quota refusal, deploy failure, post-deploy admission refusal, feedback calls and
+  a reporter failure that does not fail the dispatch.
+- `gitlab-preview-reporter.service.spec.ts` — note create/update by marker, project-path/iid
+  encoding, pending/success/failed status payloads, token header, 401/404/500 and timeout
+  propagation without token leakage, close/merge note, no-account skip.
 - `gitlab-webhook-gates.spec.ts` — label/draft/fork/action normalization in isolation.
 - `gitlab-push-trigger.source.spec.ts` (runtime) — tracked branch, watch paths, auto-deploy
   toggle, branch trigger → preview, tag/deleted/unlinked no-ops, commit provenance.
-- `gitlab-apps.repository.spec.ts` — account secret candidates and atomic claim.
+- `gitlab-apps.repository.spec.ts` — account secret candidates, project-URL account match and
+  atomic claim.
 
 ## Related
 
