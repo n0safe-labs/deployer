@@ -1,0 +1,7 @@
+/terraform-provider-deployer
+/terraform-provider-deployer_v*
+/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+.DS_Store
