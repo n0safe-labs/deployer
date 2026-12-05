@@ -33,6 +33,14 @@ standalone but assumes the vocabulary of the previous.
 | 31 | [Declarative configuration](./31-declarative-config.md) | `deployer.yaml`: schema, plan/apply semantics, secret redaction, blocked fields and honest non-goals |
 | 34 | [Platform operational metrics](./34-platform-metrics.md) | The JSON summary, the Prometheus scrape, alert codes and thresholds, auth and what a missing source means |
 | 35 | [GitLab webhooks](./35-gitlab-webhooks.md) | Signed GitLab deliveries, push → deployment, merge-request previews, idempotency, gates, teardown and known gaps |
+| 36 | [Email notifications](./36-notifications-email.md) | SMTP transport, TLS/auth, email recipients, test send and failure behavior |
+| 37 | [Outbound log drains](./37-log-drains.md) | HTTP/Loki/OTLP drains, filters, batching, retries, dead-lettering and security limits |
+| 38 | [Bitbucket Cloud provider](./38-bitbucket-provider.md) | Workspace accounts, signed deliveries, push policy, pull-request previews and clone credentials |
+| 39 | [Gitea provider](./39-gitea-provider.md) | Accounts, repository browsing, signed webhooks, push deploys and PR previews |
+| 40 | [TypeScript SDK](./40-typescript-sdk.md) | Typed contract client, API-key auth, pagination, wait helpers and resumable SSE |
+| 41 | [Metering & quotas](./41-metering-and-quotas.md) | Resource samples, rollups, usage reads and enforceable project quotas |
+| 42 | [Cloud node provisioning](./42-cloud-provisioning.md) | Hetzner/DigitalOcean accounts, cloud-init join, ownership checks and reconcile limits |
+| 43 | [On-call & escalation](./43-on-call-escalation.md) | Schedules, overrides, policy steps, acknowledgement/recovery and bounded history |
 | — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
 | — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
 | — | [Scheduled workloads](./scheduled-workloads.md) | One-shot jobs on a cron/interval clock: image/env resolution, overlap, TTL, the leader-only tick |
