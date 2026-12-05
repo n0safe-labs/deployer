@@ -59,4 +59,8 @@ export class PlatformDbBackupConfig implements PlatformDbBackupConfigShape {
     intervalSeconds(): number {
         return this.env.get('PLATFORM_DB_BACKUP_INTERVAL_SECONDS')
     }
+
+    drillAfterBackup(): boolean {
+        return this.env.get('PLATFORM_DB_BACKUP_DRILL_AFTER') ?? false
+    }
 }

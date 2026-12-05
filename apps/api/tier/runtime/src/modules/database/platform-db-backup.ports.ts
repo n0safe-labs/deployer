@@ -22,6 +22,8 @@ export type PlatformDbBackupConfigShape = {
     readonly retentionKeep: () => number
     /** Scheduled backup cadence in seconds; 0 disables the scheduler. */
     readonly intervalSeconds: () => number
+    /** Drill each scheduled backup into a scratch database after it completes. */
+    readonly drillAfterBackup: () => boolean
 }
 
 export class PlatformDbBackupConfigPort extends Context.Service<

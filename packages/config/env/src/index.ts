@@ -538,6 +538,8 @@ export const apiEnvSchema = zod.object({
         .min(0)
         .max(31_536_000)
         .default(0),
+    /** Drill each scheduled backup into a scratch database after it completes. */
+    PLATFORM_DB_BACKUP_DRILL_AFTER: booleanEnv().optional(),
 
     // ─── Off-host backup destination (S3-compatible) ─────────────────
     // Optional and env-first: no secret is ever stored in the database. When

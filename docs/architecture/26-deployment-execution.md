@@ -1055,7 +1055,10 @@ an interval. A failed tick is logged and the next interval still runs; the
 platform never blocks on a backup. Manual create/list/delete and the optional
 interval are sufficient for now; a cron expression (for example a nightly
 02:00 dump) is the documented follow-up when operators ask for calendar-aligned
-runs rather than a fixed interval.
+runs rather than a fixed interval. With `PLATFORM_DB_BACKUP_DRILL_AFTER=true`,
+each completed scheduled backup is also restored into a generated scratch
+database, sanity-checked and dropped; a failed drill is logged and never
+deletes the backup or touches the live database.
 
 ### Environment
 
@@ -1064,6 +1067,7 @@ runs rather than a fixed interval.
 | `PLATFORM_DB_BACKUP_NETWORK`          | `deployer-platform` | Docker network for the one-shot container                         |
 | `PLATFORM_DB_BACKUP_KEEP`             | `7`                 | Completed backups retained (minimum 1)                            |
 | `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` | `0`                 | Automatic cadence; `0` disables it                                |
+| `PLATFORM_DB_BACKUP_DRILL_AFTER`      | false               | Drill each completed scheduled backup into a scratch database     |
 | `BACKUP_ENCRYPTION_KEY`               | unset               | 32-byte key as 64 hex chars or base64; enables AES-256-GCM        |
 | `BACKUP_ENCRYPTION_KDF_SECRET`        | unset               | Passphrase (≥32 chars) derived with HKDF-SHA256 into the same key |
 | `BACKUP_ENCRYPTION_KEYS`              | unset               | Versioned keyring: `v1:<key>,v2:<key>` (comma or newline separated) |
