@@ -97,7 +97,12 @@ import {
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
+    RuntimeQuotaExceeded,
 } from '../../../core/runtime.errors'
+import {
+    evaluateDeploymentQuota,
+    projectQuotaFromSettings,
+} from '../../metering/quota.policy'
 import { deploymentTimeout } from '../deployment-timeout.error'
 import {
     clampLogText,
@@ -1734,6 +1739,31 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // DEPLOY-060/061: an impossible request is refused here, with the numbers it
         // violated, instead of being clamped (or handed to the engine to fail obscurely).
         const resolvedEffective = resolvedRuntimeConfiguration.effective
+
+        // Metering quota: the explicit project quota is checked before the
+        // resolver's legacy defaults, so the refusal names the operator's
+        // limit rather than a generic constraint. Storage is checked only when
+        // a measurement exists; null is "not measured", never "empty".
+        const quotaPolicy = projectQuotaFromSettings(
+            runtimeConfigurationSeed.projectSettings
+        )
+        const measuredStorageBytes =
+            quotaPolicy.storageBytes !== null &&
+            typeof deploymentRepository.getProjectStorageBytes === 'function'
+                ? await deploymentRepository.getProjectStorageBytes(
+                      runtimeConfigurationSeed.projectId
+                  )
+                : null
+        const quotaViolation = evaluateDeploymentQuota(quotaPolicy, {
+            cpuMillicores: resolvedEffective.resources.cpuMillicores,
+            memoryMb: resolvedEffective.resources.memoryMb,
+            replicas: resolvedEffective.replicas.desired,
+            measuredStorageBytes,
+        })
+        if (quotaViolation !== null) {
+            throw new RuntimeQuotaExceeded(quotaViolation)
+        }
+
         if (!resolvedEffective.constraints.replicasWithinLimits) {
             throw new RuntimeInvalid({
                 reason:

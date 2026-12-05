@@ -177,6 +177,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // Scheduled one-shot workloads of a service: configuration + the run ledger.
     service_schedules: 'runtime',
     service_schedule_runs: 'runtime',
+    // Resource metering: the runtime samples its engine and rolls the samples up.
+    // Read-only projections (the BFF's metering screen) go through runtime's contract.
+    metering_samples: 'runtime',
+    metering_rollups: 'runtime',
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',

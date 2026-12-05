@@ -21,6 +21,7 @@ const TABS = [
     { href: '/settings/alerts', label: 'Alerts' },
     { href: '/settings/status-page', label: 'Status page' },
     { href: '/settings/usage', label: 'Usage' },
+    { href: '/settings/metering', label: 'Metering & quotas' },
 ] as const
 
 /**

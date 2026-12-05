@@ -225,6 +225,11 @@
             "import": "./dist/esm/global/runtime/index.mjs",
             "require": "./dist/cjs/global/runtime/index.js"
         },
+        "./global/runtime/metering": {
+            "types": "./dist/types/global/runtime/metering.d.ts",
+            "import": "./dist/esm/global/runtime/metering.mjs",
+            "require": "./dist/cjs/global/runtime/metering.js"
+        },
         "./global/runtime/log-drain": {
             "types": "./dist/types/global/runtime/log-drain.d.ts",
             "import": "./dist/esm/global/runtime/log-drain.mjs",

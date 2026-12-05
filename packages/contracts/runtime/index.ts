@@ -5,6 +5,7 @@
 // composes this into its public router.
 
 export * from './modules/deployment'
+export * from './modules/metering'
 export * from './modules/log-drains'
 export * from './modules/docker'
 export * from './modules/database'
@@ -24,6 +25,7 @@ import {
 } from './modules/deployment'
 import { dockerContract } from './modules/docker'
 import { logDrainContract } from './modules/log-drains'
+import { meteringContract } from './modules/metering'
 import { observabilityContract } from './modules/observability'
 import { scheduleContract } from './modules/schedule'
 
@@ -44,6 +46,7 @@ import { scheduleContract } from './modules/schedule'
 // inference.
 export const runtimeContract: {
     deployment: typeof deploymentContract
+    metering: typeof meteringContract
     logDrains: typeof logDrainContract
     serviceVolumes: typeof serviceVolumeContract
     backups: typeof platformDbBackupContract
@@ -52,6 +55,7 @@ export const runtimeContract: {
     schedules: typeof scheduleContract
 } = oc.router({
     deployment: deploymentContract,
+    metering: meteringContract,
     logDrains: logDrainContract,
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,

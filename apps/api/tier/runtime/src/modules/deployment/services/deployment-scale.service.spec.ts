@@ -8,6 +8,7 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
+    RuntimeQuotaExceeded,
 } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
@@ -28,6 +29,8 @@ function setup(overrides?: {
     scale?: ReturnType<typeof vi.fn>
     /** Per-environment replica bounds the fake resolver reports. */
     replicas?: { min: number; desired: number; max: number }
+    /** The project settings the quota policy reads. */
+    projectSettings?: Record<string, unknown> | null
 }) {
     const assertServiceWriteAccess = vi.fn(() => Effect.void)
     const repository = {
@@ -39,7 +42,7 @@ function setup(overrides?: {
         getRuntimeConfigurationSeed: vi.fn(() =>
             Promise.resolve({
                 projectId: '22222222-2222-4222-8222-222222222222',
-                projectSettings: null,
+                projectSettings: overrides?.projectSettings ?? null,
                 service: { providerId: 'github' },
             })
         ),
@@ -159,6 +162,27 @@ describe('DeploymentScaleService', () => {
         const { run, scale } = setup({
             latest: { ...latest, environment: 'production' },
             replicas: { min: 1, desired: 1, max: 3 },
+        })
+
+        await run(3)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 3)
+    })
+
+    it('refuses a scale above the project replica quota before touching the engine', async () => {
+        const { run, scale } = setup({
+            projectSettings: { maxReplicasPerService: 2 },
+        })
+
+        await expect(run(3)).rejects.toBeInstanceOf(
+            RuntimeQuotaExceeded
+        )
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('allows a scale at the project replica quota', async () => {
+        const { run, scale } = setup({
+            projectSettings: { maxReplicasPerService: 3 },
         })
 
         await run(3)

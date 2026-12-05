@@ -106,7 +106,7 @@ tab. "Merge" means the screen survives as a tab of another route.
 | `/releases/previews` | preview deployments across projects | M + R | R U | Keep; must read preview-mode store |
 | `/releases/insights` | release statistics | M | R | Keep, labelled |
 | `/access` and tabs (`users`, `roles`, `invitations`, `keys`, `audit`, `review`) | people and grants | R/M | C R U D | Keep |
-| `/settings` and tabs (`account`, `node`, `alerts`, `preferences`, `secrets`, `registries`, `usage`, `integrations/*`) | platform settings | R/M | R U D | Keep |
+| `/settings` and tabs (`account`, `node`, `alerts`, `preferences`, `secrets`, `registries`, `usage`, `metering`, `integrations/*`) | platform settings | R/M | R U D | Keep |
 | `/inbox`, `/inbox/incidents` | notifications | R | R U | Keep |
 
 ### Project

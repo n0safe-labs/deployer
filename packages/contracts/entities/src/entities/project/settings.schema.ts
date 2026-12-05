@@ -139,6 +139,28 @@ export const projectResourceSettingsSchema = z
         defaultMemoryLimit: z.string().min(1),
         defaultStorageLimit: z.string().min(1),
         maxServicesPerProject: z.int().min(1).max(100),
+        /**
+         * Hard per-service caps. `defaultCpuLimit`/`defaultMemoryLimit` are the
+         * fallback a new service inherits; these are the ceiling a service may
+         * never exceed, even when it sets its own limits. Null means "no extra
+         * quota"; the legacy defaults remain the ceiling in that case.
+         */
+        maxCpuLimit: z.string().min(1).nullable().optional(),
+        maxMemoryLimit: z.string().min(1).nullable().optional(),
+        /** The most replicas one service may ask for, across every environment. */
+        maxReplicasPerService: z.int().min(1).max(100).nullable().optional(),
+        /**
+         * Total measured storage a project may hold, in bytes. This is a real
+         * quota: the deploy path measures labelled volumes and refuses when the
+         * project is already over it. Null/absent means "not enforced"; it is
+         * never read as zero.
+         */
+        maxStorageBytes: z
+            .number()
+            .int()
+            .nonnegative()
+            .nullable()
+            .optional(),
     })
     .strict()
 

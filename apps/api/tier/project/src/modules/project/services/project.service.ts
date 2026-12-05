@@ -1688,6 +1688,10 @@ export class ProjectServiceImpl {
                 defaultMemoryLimit: s.defaultMemoryLimit ?? '512MB',
                 defaultStorageLimit: s.defaultStorageLimit ?? '10GB',
                 maxServicesPerProject: s.maxServicesPerProject ?? 20,
+                maxCpuLimit: s.maxCpuLimit ?? null,
+                maxMemoryLimit: s.maxMemoryLimit ?? null,
+                maxReplicasPerService: s.maxReplicasPerService ?? null,
+                maxStorageBytes: s.maxStorageBytes ?? null,
             }
         })
     }
@@ -1702,6 +1706,10 @@ export class ProjectServiceImpl {
                 | 'defaultMemoryLimit'
                 | 'defaultStorageLimit'
                 | 'maxServicesPerProject'
+                | 'maxCpuLimit'
+                | 'maxMemoryLimit'
+                | 'maxReplicasPerService'
+                | 'maxStorageBytes'
             >
         >
     ) {
@@ -1723,6 +1731,10 @@ export class ProjectServiceImpl {
                 defaultMemoryLimit: s.defaultMemoryLimit ?? '512MB',
                 defaultStorageLimit: s.defaultStorageLimit ?? '10GB',
                 maxServicesPerProject: s.maxServicesPerProject ?? 20,
+                maxCpuLimit: s.maxCpuLimit ?? null,
+                maxMemoryLimit: s.maxMemoryLimit ?? null,
+                maxReplicasPerService: s.maxReplicasPerService ?? null,
+                maxStorageBytes: s.maxStorageBytes ?? null,
             }
         })
     }

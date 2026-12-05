@@ -8,6 +8,7 @@ import {
     eq,
     gt,
     inArray,
+    isNotNull,
     isNull,
     lt,
     lte,
@@ -55,6 +56,7 @@ import {
     deploymentRollbacks,
     deploymentStreams,
 } from '@deployer/nest-schema/global/runtime/deployment'
+import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type {
@@ -2811,5 +2813,42 @@ export class DeploymentRepository {
             .limit(1)
 
         return row ? toStreamDto(row) : null
+    }
+
+    /**
+     * The project's measured storage: the latest rollup bucket per
+     * service/environment, summed. `null` when no bucket measured a storage
+     * value — a missing source must not be read as zero by a quota.
+     */
+    async getProjectStorageBytes(projectId: string): Promise<number | null> {
+        // The LATEST measured value per service/environment, not a lifetime
+        // maximum: storage shrinks when volumes are removed. Rows are ordered
+        // newest first, so the first row for a key wins.
+        const rows = await this.databaseService.db
+            .select({
+                serviceId: meteringRollups.serviceId,
+                environment: meteringRollups.environment,
+                bytes: meteringRollups.storageBytesMax,
+            })
+            .from(meteringRollups)
+            .where(
+                and(
+                    eq(meteringRollups.projectId, projectId),
+                    isNotNull(meteringRollups.storageBytesMax)
+                )
+            )
+            .orderBy(
+                asc(meteringRollups.serviceId),
+                asc(meteringRollups.environment),
+                desc(meteringRollups.bucketStart)
+            )
+        const latest = new Map<string, number>()
+        for (const row of rows) {
+            if (typeof row.bytes !== 'number') continue
+            const key = `${row.serviceId}|${row.environment}`
+            if (!latest.has(key)) latest.set(key, row.bytes)
+        }
+        if (latest.size === 0) return null
+        return [...latest.values()].reduce((sum, value) => sum + value, 0)
     }
 }

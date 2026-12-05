@@ -8,6 +8,8 @@ import {
     databaseContract,
     deploymentContract,
     deploymentPeerContract,
+    logDrainContract,
+    meteringContract,
     platformDbBackupContract,
     previewGatewayStateContract,
     previewGatewayWakeContract,
@@ -31,6 +33,8 @@ import {
  */
 const contract = oc.router({
     deployment: deploymentContract,
+    metering: meteringContract,
+    logDrains: logDrainContract,
     docker: dockerContract,
     database: databaseContract,
     observability: observabilityContract,

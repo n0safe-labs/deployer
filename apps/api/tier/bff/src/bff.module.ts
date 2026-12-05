@@ -42,6 +42,7 @@ import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/
 import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
 import { PlatformMetricsModule } from './modules/platform-metrics/platform-metrics.module'
 import { SettingsModule } from './modules/settings/settings.module'
+import { MeteringModule } from './modules/metering/metering.module'
 import { UsageModule } from './modules/usage/usage.module'
 import { RegistriesModule } from './modules/registries/registries.module'
 import { ContainersModule } from './modules/containers/containers.module'
@@ -181,6 +182,7 @@ export class BffModule extends createModuleContext({
         PlatformAuditModule,
         PlatformMetricsModule,
         SettingsModule,
+        MeteringModule,
         UsageModule,
         RegistriesModule,
         ContainersModule,

@@ -8,6 +8,7 @@ import {
     Database,
     FileClock,
     FolderTree,
+    Gauge,
     Globe,
     HardDrive,
     KeyRound,
@@ -425,6 +426,13 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         label: 'Usage and billing',
         icon: FileClock,
         keywords: ['cost', 'spend', 'limits'],
+    },
+    {
+        group: 'Settings',
+        href: '/settings/metering',
+        label: 'Metering and quotas',
+        icon: Gauge,
+        keywords: ['cpu', 'memory', 'egress', 'storage', 'quota', 'limits'],
     },
 ]
 

@@ -11,6 +11,7 @@ import { inboxContract } from './modules/inbox'
 import { ingressContract } from './modules/ingress'
 import { integrationsContract } from './modules/integrations'
 import { logDrainsContract } from './modules/log-drains'
+import { meteringContract } from './modules/metering'
 import { metricsContract } from './modules/platform-metrics'
 import { networkContract } from './modules/network'
 import { platformAuditContract } from './modules/platform-audit'
@@ -65,6 +66,7 @@ type BffContractShape = {
     projects: typeof projectsContract
     uploads: typeof uploadsContract
     usage: typeof usageContract
+    metering: typeof meteringContract
     registries: typeof registriesContract
     containers: typeof containersContract
     serviceBuild: typeof serviceBuildContract
@@ -93,6 +95,7 @@ export const bffContract: BffContractShape = oc.router({
     projects: projectsContract,
     uploads: uploadsContract,
     usage: usageContract,
+    metering: meteringContract,
     registries: registriesContract,
     containers: containersContract,
     serviceBuild: serviceBuildContract,
@@ -129,6 +132,7 @@ export * from './modules/uploads'
 export * from './modules/setup'
 export * from './modules/template'
 export * from './modules/usage'
+export * from './modules/metering'
 export * from './modules/containers'
 export * from './modules/registries'
 export * from './modules/service-build'

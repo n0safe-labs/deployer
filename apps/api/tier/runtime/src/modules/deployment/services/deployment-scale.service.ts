@@ -18,7 +18,12 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
+    RuntimeQuotaExceeded,
 } from '../../../core/runtime.errors'
+import {
+    evaluateReplicaQuota,
+    projectQuotaFromSettings,
+} from '../../metering/quota.policy'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import { DeploymentService } from './deployment.service'
@@ -107,28 +112,40 @@ export class DeploymentScaleService extends Context.Service<
                 const environment = requestedEnvironmentSchema.safeParse(
                     latest.environment
                 ).data
-                if (environment) {
-                    const seed = yield* attempt(() =>
-                        repository.getRuntimeConfigurationSeed(input.serviceId)
+                const seed = yield* attempt(() =>
+                    repository.getRuntimeConfigurationSeed(input.serviceId)
+                )
+
+                // The project quota applies to every scale, whether or not the
+                // deployment row names an environment. It runs first so the
+                // refusal names the operator's cap, not the environment range.
+                if (seed) {
+                    const quota = evaluateReplicaQuota(
+                        projectQuotaFromSettings(seed.projectSettings),
+                        input.replicas
                     )
-                    if (seed) {
-                        const accessor =
-                            yield* RuntimeConfigurationAccessorService
-                        const configuration =
-                            yield* accessor.resolveForDeployment({
-                                serviceId: input.serviceId,
-                                projectId: seed.projectId,
-                                environment,
-                                sourceType: 'custom',
-                                projectSettings: seed.projectSettings,
-                                serviceRecord: seed.service,
-                            })
-                        const { min, max } = configuration.effective.replicas
-                        if (input.replicas < min || input.replicas > max) {
-                            return yield* new RuntimeInvalid({
-                                reason: `Replica count ${String(input.replicas)} is outside the allowed range ${String(min)}–${String(max)} for environment '${environment}'`,
-                            })
-                        }
+                    if (quota !== null) {
+                        return yield* new RuntimeQuotaExceeded(quota)
+                    }
+                }
+
+                if (environment && seed) {
+                    const accessor =
+                        yield* RuntimeConfigurationAccessorService
+                    const configuration =
+                        yield* accessor.resolveForDeployment({
+                            serviceId: input.serviceId,
+                            projectId: seed.projectId,
+                            environment,
+                            sourceType: 'custom',
+                            projectSettings: seed.projectSettings,
+                            serviceRecord: seed.service,
+                        })
+                    const { min, max } = configuration.effective.replicas
+                    if (input.replicas < min || input.replicas > max) {
+                        return yield* new RuntimeInvalid({
+                            reason: `Replica count ${String(input.replicas)} is outside the allowed range ${String(min)}–${String(max)} for environment '${environment}'`,
+                        })
                     }
                 }
 

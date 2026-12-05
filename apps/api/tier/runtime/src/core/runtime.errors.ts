@@ -24,6 +24,34 @@ export class RuntimeInvalid extends domainError(
     }
 }
 
+/** Which project quota a request would exceed. */
+export type RuntimeQuotaResource =
+    | 'cpu'
+    | 'memory'
+    | 'replicas'
+    | 'services'
+    | 'storage'
+
+/**
+ * A request exceeds a project/service quota. Separate from `RuntimeInvalid` so a
+ * client can tell "this value is malformed" (fix the request) from "this value is
+ * over the operator's limit" (delete something or ask an admin to raise it). The
+ * numbers travel with the refusal; `reason` is the sentence the screen shows.
+ */
+export class RuntimeQuotaExceeded extends domainError(
+    'RuntimeQuotaExceeded',
+    'conflict'
+)<{
+    readonly resource: RuntimeQuotaResource
+    readonly requested: number
+    readonly limit: number
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 /** The request collides with existing state. `reason` is a sentence written for the client. */
 export class RuntimeConflict extends domainError(
     'RuntimeConflict',
