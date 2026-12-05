@@ -1,9 +1,15 @@
-# Bitbucket Cloud provider — wiring steps
+# Bitbucket Cloud provider — wiring status
 
-The provider is implemented in new files. The Gitea provider owns the shared
-registration files in this change set, so these edits were **not** applied. Once
-both providers are in, make the changes below. Each snippet is additive and
-independent of Gitea.
+**Backend wiring is complete** (commits `0ead493a4` and `09a005496`): raw-body
+signature capture, fleet/runtime registries, contracts, builder/request
+resolution, configuration vocabulary, triggers, migrations and the seven BFF
+account/browse handlers are applied and tested.
+
+**Remaining:** the dashboard account card/form and source-picker
+workspace/repository/branch/tag wiring. The dashboard source-editor and
+integrations pages are active user WIP and were deliberately not edited.
+
+The steps below are kept as the implementation reference.
 
 ## 1. Keep the raw body for `X-Hub-Signature`
 
