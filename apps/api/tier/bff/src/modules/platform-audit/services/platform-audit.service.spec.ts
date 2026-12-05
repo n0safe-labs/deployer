@@ -109,6 +109,58 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
         })
     }
 
+    exportRows(input: {
+        query: Omit<PlatformAuditListQuery, 'beforeId' | 'limit'>
+        limit: number
+    }): ReturnType<PlatformAuditRepositoryShape['exportRows']> {
+        return Effect.sync(() => {
+            const text = input.query.text?.toLowerCase() ?? ''
+            const matching = this.rows
+                .filter(
+                    (row) =>
+                        input.query.action === undefined ||
+                        input.query.action === '' ||
+                        row.action === input.query.action
+                )
+                .filter(
+                    (row) =>
+                        input.query.actorUserId === undefined ||
+                        input.query.actorUserId === '' ||
+                        row.actorUserId === input.query.actorUserId
+                )
+                .filter(
+                    (row) =>
+                        input.query.resourceType === undefined ||
+                        input.query.resourceType === '' ||
+                        row.resourceType === input.query.resourceType
+                )
+                .filter(
+                    (row) =>
+                        input.query.projectId === undefined ||
+                        input.query.projectId === '' ||
+                        row.projectId === input.query.projectId
+                )
+                .filter(
+                    (row) =>
+                        input.query.serviceId === undefined ||
+                        input.query.serviceId === '' ||
+                        row.serviceId === input.query.serviceId
+                )
+                .filter(
+                    (row) =>
+                        text === '' ||
+                        `${row.action} ${row.actorLabel} ${row.summary} ${row.resourceId ?? ''}`
+                            .toLowerCase()
+                            .includes(text)
+                )
+                .sort((a, b) => a.id - b.id)
+            return {
+                rows: matching.slice(0, input.limit),
+                truncated: matching.length > input.limit,
+            }
+        })
+    }
+
     window(input: {
         fromId?: number
         toId?: number
@@ -377,5 +429,120 @@ describe('the platform audit listing', () => {
         expect(second.items.map((row) => row.id)).toEqual([1])
         expect(second.hasMore).toBe(false)
         expect(second.nextCursor).toBeNull()
+    })
+})
+
+describe('the platform audit export', () => {
+    it('renders NDJSON oldest-first with a chain manifest and the applied filters', async () => {
+        const { service, provide } = harness()
+        await provide(
+            service.append(
+                event({
+                    summary: 'Created a service',
+                    occurredAt: new Date('2026-12-03T10:00:00.000Z'),
+                })
+            )
+        )
+        await provide(
+            service.append(
+                event({
+                    action: 'service.update',
+                    summary: 'Changed a service',
+                    occurredAt: new Date('2026-12-03T10:01:00.000Z'),
+                })
+            )
+        )
+        await provide(
+            service.append(
+                event({
+                    action: 'deploy.trigger',
+                    resourceType: 'deployment',
+                    resourceId: 'rel-1',
+                    serviceId: 'svc-1',
+                    summary: 'Triggered a release',
+                    occurredAt: new Date('2026-12-03T10:02:00.000Z'),
+                })
+            )
+        )
+
+        const exported = await provide(
+            service.export({
+                format: 'ndjson',
+                action: 'service.update',
+                limit: 100,
+            })
+        )
+
+        expect(exported.filename).toMatch(
+            /^platform-audit-.*\.ndjson$/
+        )
+        expect(exported.mediaType).toBe(
+            'application/x-ndjson; charset=utf-8'
+        )
+        const lines = exported.text.trim().split('\n')
+        expect(lines).toHaveLength(1)
+        expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
+            id: 2,
+            action: 'service.update',
+            summary: 'Changed a service',
+        })
+        expect(exported.manifest).toMatchObject({
+            format: 'ndjson',
+            count: 1,
+            truncated: false,
+            filters: { action: 'service.update' },
+            first: { id: 2 },
+            last: { id: 2 },
+        })
+        expect(exported.manifest.first?.hash).toHaveLength(64)
+        expect(exported.manifest.last?.hash).toBe(
+            exported.manifest.first?.hash
+        )
+    })
+
+    it('escapes CSV cells, keeps the header and reports truncation', async () => {
+        const { service, provide } = harness()
+        await provide(
+            service.append(
+                event({
+                    summary: 'Broke "quoted", comma\nand newline',
+                })
+            )
+        )
+        await provide(
+            service.append(event({ action: 'service.update' }))
+        )
+
+        const exported = await provide(
+            service.export({ format: 'csv', limit: 1 })
+        )
+
+        expect(exported.filename).toMatch(/^platform-audit-.*\.csv$/)
+        expect(exported.mediaType).toBe('text/csv; charset=utf-8')
+        expect(exported.text.split('\r\n')[0]).toContain('hash')
+        expect(exported.text).toContain(
+            '"Broke ""quoted"", comma\nand newline"'
+        )
+        expect(exported.manifest).toMatchObject({
+            format: 'csv',
+            count: 1,
+            truncated: true,
+            first: { id: 1 },
+            last: { id: 1 },
+        })
+    })
+
+    it('returns an empty file with a null first/last when nothing matches', async () => {
+        const { service, provide } = harness()
+        const exported = await provide(
+            service.export({ format: 'ndjson', action: 'missing', limit: 10 })
+        )
+        expect(exported.text).toBe('\n')
+        expect(exported.manifest).toMatchObject({
+            count: 0,
+            truncated: false,
+            first: null,
+            last: null,
+        })
     })
 })

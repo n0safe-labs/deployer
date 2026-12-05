@@ -4,7 +4,10 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@/core/modules/auth/orpc/middlewares'
 
 import { PlatformAudit } from '../platform-audit.access'
 import { PlatformAuditService } from '../services/platform-audit.service'
@@ -40,6 +43,18 @@ export class PlatformAuditController {
             .effect(function* ({ input }) {
                 const audit = yield* PlatformAuditService
                 return yield* audit.verify(input.query)
+            })
+    }
+
+    @Implement(contract.export)
+    export() {
+        return procedure(contract.export)
+            .use(requireAuth())
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .use(accessRequired(PlatformAudit.can('read')))
+            .effect(function* ({ input }) {
+                const audit = yield* PlatformAuditService
+                return yield* audit.export(input)
             })
     }
 }

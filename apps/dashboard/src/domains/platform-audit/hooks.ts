@@ -9,6 +9,7 @@ import {
 import { orpc, orpcClient } from '@/lib/orpc'
 
 import type {
+    PlatformAuditExportQuery,
     PlatformAuditListQuery,
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
@@ -94,5 +95,12 @@ export function useVerifyPlatformAudit() {
     return useMutation({
         mutationFn: (query: PlatformAuditVerifyQuery) =>
             orpcClient.audit.verify({ query }),
+    })
+}
+
+export function useExportPlatformAudit() {
+    return useMutation({
+        mutationFn: (query: PlatformAuditExportQuery) =>
+            orpcClient.audit.export(query),
     })
 }

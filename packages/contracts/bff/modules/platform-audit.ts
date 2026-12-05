@@ -156,9 +156,78 @@ export const platformAuditVerifyContract = verifyOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Export ─────────────────────────────────────────────────────────────────
+
+export const platformAuditExportFormatSchema = z.enum(['ndjson', 'csv'])
+export type PlatformAuditExportFormat = z.output<
+    typeof platformAuditExportFormatSchema
+>
+
+/**
+ * The export filters are the list filters minus the page cursor. `limit` is the hard cap the
+ * screen may request; the server also enforces its own maximum.
+ */
+export const platformAuditExportQuerySchema = platformAuditListQuerySchema
+    .omit({ beforeId: true, limit: true })
+    .extend({
+        format: platformAuditExportFormatSchema.default('ndjson'),
+        limit: z.coerce.number().int().min(1).max(10_000).default(10_000),
+    })
+export type PlatformAuditExportQuery = z.output<
+    typeof platformAuditExportQuerySchema
+>
+
+export const platformAuditExportManifestSchema = z.object({
+    format: platformAuditExportFormatSchema,
+    generatedAt: z.iso.datetime(),
+    /** The filters the export actually applied, with blanks omitted. */
+    filters: platformAuditExportQuerySchema.omit({
+        format: true,
+        limit: true,
+    }),
+    count: z.number().int().nonnegative(),
+    /** True when the cap stopped the walk; the file is not the whole window. */
+    truncated: z.boolean(),
+    first: z
+        .object({ id: z.number().int().positive(), hash: z.string() })
+        .nullable(),
+    last: z
+        .object({ id: z.number().int().positive(), hash: z.string() })
+        .nullable(),
+})
+export type PlatformAuditExportManifest = z.output<
+    typeof platformAuditExportManifestSchema
+>
+
+export const platformAuditExportSchema = z.object({
+    filename: z.string(),
+    mediaType: z.string(),
+    text: z.string(),
+    manifest: platformAuditExportManifestSchema,
+})
+export type PlatformAuditExport = z.output<typeof platformAuditExportSchema>
+
+const exportOps = standard.zod(platformAuditExportSchema, 'platformAuditExport')
+
+/**
+ * Export the filtered chain window.
+ *
+ * The response carries the chain fields so an offline verifier can re-walk it. The manifest says
+ * what was selected, how many rows were written and whether the cap truncated the window; it is
+ * part of the file, not a replacement for it.
+ */
+export const platformAuditExportContract = exportOps
+    .create()
+    .path('/audit/export')
+    .input((b) => b.body(platformAuditExportQuerySchema))
+    .output(platformAuditExportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const platformAuditContract = oc.router({
     list: platformAuditListContract,
     verify: platformAuditVerifyContract,
+    export: platformAuditExportContract,
 })
 
 export type PlatformAuditContract = typeof platformAuditContract

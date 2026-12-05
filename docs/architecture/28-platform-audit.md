@@ -69,8 +69,28 @@ recorded.
 page is `/audit` (rail item "Audit"); it lists with keyset pagination, opens a detail sheet with the
 safe metadata and hashes, and has a "Verify chain" action.
 
+## Export
+
+`audit.export` is a platform-admin action (`superAdmin`/`admin`) over the same filters as the list.
+It renders the oldest-first window as **NDJSON** or **CSV** and returns the file with a manifest:
+
+- `format`, `generatedAt`;
+- the filters actually applied (blank filters omitted);
+- `count`, `truncated`;
+- the first and last `{ id, hash }` in the file.
+
+The row shape is the list's safe event shape, including `prevHash` and `hash`, so an offline
+verifier can re-walk the exported window. CSV uses RFC 4180 quoting (a comma, quote or newline in a
+summary is quoted, embedded quotes are doubled) and starts with a header row. NDJSON writes one
+event per line. The endpoint caps the export at 10,000 rows; `truncated: true` says the file is not
+the whole filtered window. The console's "Export NDJSON" button uses the filters currently in the
+URL and downloads the file; no export mutates the log.
+
 ## Known gaps
 
+- Retention/pruning with checkpoints is **not implemented yet**. The log currently grows without a
+  deletion policy; any future prune must write a durable checkpoint before removing rows and teach
+  `audit.verify` to start from that checkpoints' hash, or verification will report a false gap.
 - A failed environment-variable change or release trigger is not audited: those paths are owned by
   their controller's success path, and the central interceptor skips them entirely.
 - Service create gets its id and service id from the response, but its project id is not available

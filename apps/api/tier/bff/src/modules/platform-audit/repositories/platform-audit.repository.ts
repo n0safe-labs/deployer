@@ -31,6 +31,18 @@ type WindowResult = {
     readonly predecessorHash: string | null
 }
 
+type ExportInput = {
+    readonly query: Omit<PlatformAuditListQuery, 'beforeId' | 'limit'>
+    readonly limit: number
+}
+
+type ExportResult = {
+    /** Oldest first, so the file can be read as a history. */
+    readonly rows: readonly PlatformAuditRow[]
+    /** True when the cap stopped the walk. */
+    readonly truncated: boolean
+}
+
 export type PlatformAuditRepositoryShape = {
     /**
      * Append exactly one row, serialized against every other append.
@@ -53,6 +65,11 @@ export type PlatformAuditRepositoryShape = {
     readonly window: (
         input: WindowInput
     ) => Effect.Effect<WindowResult, unknown, DatabasePort>
+
+    /** The oldest rows matching the filters, capped and flagged when the cap stops the walk. */
+    readonly exportRows: (
+        input: ExportInput
+    ) => Effect.Effect<ExportResult, unknown, DatabasePort>
 }
 
 /** Postgres `hashtext` gives the advisory lock a stable int key without a magic number in code. */
@@ -203,6 +220,29 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                 return {
                     rows,
                     predecessorHash: predecessor[0]?.hash ?? null,
+                }
+            })
+        })
+    }
+
+    exportRows(
+        input: ExportInput
+    ): ReturnType<PlatformAuditRepositoryShape['exportRows']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async () => {
+                const rows = await database.db
+                    .select()
+                    .from(platformAuditEvents)
+                    .where(listWhere({ ...input.query, limit: input.limit }))
+                    .orderBy(asc(platformAuditEvents.id))
+                    .limit(input.limit + 1)
+                return {
+                    rows:
+                        rows.length > input.limit
+                            ? rows.slice(0, input.limit)
+                            : rows,
+                    truncated: rows.length > input.limit,
                 }
             })
         })

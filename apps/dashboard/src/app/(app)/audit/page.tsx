@@ -1,9 +1,11 @@
 'use client'
 
-import { ShieldCheck } from 'lucide-react'
+import { Download, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import {
+    auditListQuery,
+    useExportPlatformAudit,
     usePlatformAudit,
     useVerifyPlatformAudit,
 } from '@/domains/platform-audit/hooks'
@@ -77,7 +79,39 @@ export default function PlatformAuditPage() {
         text: state.q,
     })
     const verify = useVerifyPlatformAudit()
+    const exportAudit = useExportPlatformAudit()
     const [open, setOpen] = useState<PlatformAuditEvent | null>(null)
+
+    const downloadExport = () => {
+        exportAudit.mutate(
+            {
+                ...auditListQuery({
+                    from: state.from,
+                    to: state.to,
+                    actor: state.actor,
+                    action: state.action,
+                    resourceType: state.resource,
+                    projectId: state.project,
+                    serviceId: state.service,
+                    text: state.q,
+                }),
+                format: 'ndjson',
+                limit: 10_000,
+            },
+            {
+                onSuccess: (file) => {
+                    const url = URL.createObjectURL(
+                        new Blob([file.text], { type: file.mediaType })
+                    )
+                    const link = document.createElement('a')
+                    link.href = url
+                    link.download = file.filename
+                    link.click()
+                    URL.revokeObjectURL(url)
+                },
+            }
+        )
+    }
 
     const rows = useMemo(
         () => query.data?.pages.flatMap((page) => page.items) ?? [],
@@ -100,16 +134,26 @@ export default function PlatformAuditPage() {
                 title="Audit"
                 description="Every privileged change the platform made, in order, with a hash chain that makes an altered row visible."
                 actions={
-                    <Button
-                        variant="secondary"
-                        loading={verify.isPending}
-                        onClick={() => {
-                            verify.mutate({ limit: 5000 })
-                        }}
-                    >
-                        <ShieldCheck aria-hidden />
-                        Verify chain
-                    </Button>
+                    <>
+                        <Button
+                            variant="secondary"
+                            loading={exportAudit.isPending}
+                            onClick={downloadExport}
+                        >
+                            <Download aria-hidden />
+                            Export NDJSON
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            loading={verify.isPending}
+                            onClick={() => {
+                                verify.mutate({ limit: 5000 })
+                            }}
+                        >
+                            <ShieldCheck aria-hidden />
+                            Verify chain
+                        </Button>
+                    </>
                 }
             />
 
@@ -152,6 +196,13 @@ export default function PlatformAuditPage() {
                 <InlineAlert tone="danger" title="Could not verify the chain">
                     {verify.error instanceof Error
                         ? verify.error.message
+                        : 'The API did not answer.'}
+                </InlineAlert>
+            ) : null}
+            {exportAudit.error ? (
+                <InlineAlert tone="danger" title="Could not export the log">
+                    {exportAudit.error instanceof Error
+                        ? exportAudit.error.message
                         : 'The API did not answer.'}
                 </InlineAlert>
             ) : null}

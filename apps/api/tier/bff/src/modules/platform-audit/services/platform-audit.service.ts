@@ -2,6 +2,8 @@ import { Context, Effect } from 'effect'
 
 import type {
     PlatformAuditEvent,
+    PlatformAuditExport,
+    PlatformAuditExportQuery,
     PlatformAuditListQuery,
     PlatformAuditPage,
     PlatformAuditVerification,
@@ -72,6 +74,75 @@ export type PlatformAuditServiceShape = {
         unknown,
         PlatformAuditRepository | DatabasePort
     >
+
+    /** Render a bounded, filtered window as NDJSON or CSV with a chain manifest. */
+    readonly export: (
+        query: PlatformAuditExportQuery
+    ) => Effect.Effect<
+        PlatformAuditExport,
+        unknown,
+        PlatformAuditRepository | DatabasePort
+    >
+}
+
+/** The server-side cap; the contract cannot ask for more. */
+export const PLATFORM_AUDIT_EXPORT_MAX = 10_000
+
+const CSV_COLUMNS = [
+    'id',
+    'occurredAt',
+    'actorUserId',
+    'actorLabel',
+    'action',
+    'resourceType',
+    'resourceId',
+    'projectId',
+    'serviceId',
+    'summary',
+    'metadata',
+    'ip',
+    'userAgent',
+    'prevHash',
+    'hash',
+] as const
+
+/** RFC 4180: quote when needed, double embedded quotes, keep newlines inside the cell. */
+function csvCell(value: unknown): string {
+    if (value === null || value === undefined) return ''
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+}
+
+function renderCsv(events: readonly PlatformAuditEvent[]): string {
+    const lines = [CSV_COLUMNS.join(',')]
+    for (const event of events) {
+        lines.push(
+            [
+                event.id,
+                event.occurredAt,
+                event.actorUserId,
+                event.actorLabel,
+                event.action,
+                event.resourceType,
+                event.resourceId,
+                event.projectId,
+                event.serviceId,
+                event.summary,
+                event.metadata,
+                event.ip,
+                event.userAgent,
+                event.prevHash,
+                event.hash,
+            ]
+                .map(csvCell)
+                .join(',')
+        )
+    }
+    return `${lines.join('\r\n')}\r\n`
+}
+
+function renderNdjson(events: readonly PlatformAuditEvent[]): string {
+    return events.map((event) => JSON.stringify(event)).join('\n') + '\n'
 }
 
 const iso = (value: Date | string): string =>
@@ -198,6 +269,56 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 limit: query.limit,
             })
             return verifyPlatformAuditChain(window.rows, window.predecessorHash)
+        })
+    }
+
+    export(
+        query: PlatformAuditExportQuery
+    ): ReturnType<PlatformAuditServiceShape['export']> {
+        return Effect.gen(function* () {
+            const repository = yield* PlatformAuditRepository
+            const { format, limit: requestedLimit, ...filters } = query
+            const limit = Math.min(requestedLimit, PLATFORM_AUDIT_EXPORT_MAX)
+            const result = yield* repository.exportRows({
+                query: filters,
+                limit,
+            })
+            const events = result.rows.map(toEvent)
+            const generatedAt = new Date().toISOString()
+            const stamp = generatedAt.replaceAll(':', '-').replaceAll('.', '-')
+            const filename = `platform-audit-${stamp}.${format}`
+            return {
+                filename,
+                mediaType:
+                    format === 'csv'
+                        ? 'text/csv; charset=utf-8'
+                        : 'application/x-ndjson; charset=utf-8',
+                text:
+                    format === 'csv'
+                        ? renderCsv(events)
+                        : renderNdjson(events),
+                manifest: {
+                    format,
+                    generatedAt,
+                    filters,
+                    count: events.length,
+                    truncated: result.truncated,
+                    first:
+                        events.length === 0
+                            ? null
+                            : {
+                                  id: events[0]?.id ?? 0,
+                                  hash: events[0]?.hash ?? '',
+                              },
+                    last:
+                        events.length === 0
+                            ? null
+                            : {
+                                  id: events[events.length - 1]?.id ?? 0,
+                                  hash: events[events.length - 1]?.hash ?? '',
+                              },
+                },
+            }
         })
     }
 }
