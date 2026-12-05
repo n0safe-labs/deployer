@@ -1,0 +1,410 @@
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { Context, Effect } from 'effect'
+
+import {
+    bitbucketApps,
+    bitbucketWebhookEvents,
+} from '@deployer/nest-schema/global/fleet/bitbucket-provider'
+import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
+import { services } from '@deployer/nest-schema/global/project/deployment'
+import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+
+import { FleetDb } from '@/core/database/fleet-db'
+
+/** A configured account whose secret can sign a Bitbucket webhook delivery. */
+export type BitbucketWebhookAccount = {
+    id: string
+    workspace: string
+    webhookSecret: string
+}
+
+/** The last delivery the account received, as the provider screen shows it. */
+export type BitbucketLastDelivery = {
+    deliveryId: string
+    event: string
+    receivedAt: Date
+}
+
+type BitbucketAppInsert = typeof bitbucketApps.$inferInsert
+
+/** Workspace slugs are case-insensitive; trailing slashes never make a different workspace. */
+export function normalizeBitbucketWorkspace(workspace: string): string {
+    return workspace.trim().toLowerCase().replace(/^@/, '').replace(/\/+$/, '')
+}
+
+/**
+ * The account host a repository belongs to: every Bitbucket Cloud repository
+ * lives under `https://bitbucket.org/<workspace>/...`.
+ */
+export function bitbucketAccountUrl(workspace: string): string {
+    return `https://bitbucket.org/${normalizeBitbucketWorkspace(workspace)}`
+}
+
+/** True when `repositoryUrl` is a repository below the account's workspace. */
+export function isUnderBitbucketWorkspace(
+    repositoryUrl: string,
+    workspace: string
+): boolean {
+    const normalized = repositoryUrl.trim().toLowerCase()
+    const account = bitbucketAccountUrl(workspace)
+    return normalized === account || normalized.startsWith(`${account}/`)
+}
+
+/**
+ * The single data-access layer for Bitbucket Cloud accounts. Drizzle only: no
+ * constructor DI, every method yields `FleetDb` when it runs.
+ */
+export class BitbucketAppsStoreImpl {
+    /** List all accounts, oldest first. The secret itself never leaves the store. */
+    list() {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) =>
+                db
+                    .select({
+                        id: bitbucketApps.id,
+                        name: bitbucketApps.name,
+                        workspace: bitbucketApps.workspace,
+                        username: bitbucketApps.username,
+                        authType: bitbucketApps.authType,
+                        isActive: bitbucketApps.isActive,
+                        // A SQL expression, not the decrypted secret: the list only needs to say
+                        // whether a webhook secret exists.
+                        webhookConfigured: sql<boolean>`${bitbucketApps.webhookSecret} is not null`,
+                        createdAt: bitbucketApps.createdAt,
+                        updatedAt: bitbucketApps.updatedAt,
+                    })
+                    .from(bitbucketApps)
+                    .orderBy(bitbucketApps.createdAt)
+            )
+        })
+    }
+
+    /** Look up an account by name, to refuse a duplicate. */
+    findByName(name: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const rows = await db
+                    .select({ id: bitbucketApps.id })
+                    .from(bitbucketApps)
+                    .where(eq(bitbucketApps.name, name))
+                    .limit(1)
+                return rows[0] ?? null
+            })
+        })
+    }
+
+    /** Look up an account by workspace, so one workspace has one credential. */
+    findByWorkspace(workspace: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const rows = await db
+                    .select({
+                        id: bitbucketApps.id,
+                        workspace: bitbucketApps.workspace,
+                    })
+                    .from(bitbucketApps)
+                    .where(
+                        eq(
+                            bitbucketApps.workspace,
+                            normalizeBitbucketWorkspace(workspace)
+                        )
+                    )
+                    .limit(1)
+                return rows[0] ?? null
+            })
+        })
+    }
+
+    /** The full account row, including the token/secret, for an authenticated update or a browse call. */
+    findById(id: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select()
+                    .from(bitbucketApps)
+                    .where(eq(bitbucketApps.id, id))
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    /** The first active account, for a browse call that does not name one. */
+    findFirstActive() {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select()
+                    .from(bitbucketApps)
+                    .where(eq(bitbucketApps.isActive, true))
+                    .orderBy(bitbucketApps.createdAt)
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    /**
+     * Every active account that has a webhook secret, the candidates a delivery
+     * can be verified against. The workspace is what narrows the candidates to
+     * the repository the payload names.
+     */
+    findActiveWebhookAccounts() {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<BitbucketWebhookAccount[]> => {
+                    const rows = await db
+                        .select({
+                            id: bitbucketApps.id,
+                            workspace: bitbucketApps.workspace,
+                            webhookSecret: bitbucketApps.webhookSecret,
+                        })
+                        .from(bitbucketApps)
+                        .where(
+                            and(
+                                eq(bitbucketApps.isActive, true),
+                                isNotNull(bitbucketApps.webhookSecret)
+                            )
+                        )
+                    return rows.flatMap((row) =>
+                        row.webhookSecret === null ||
+                        row.webhookSecret === '' ||
+                        row.workspace.trim() === ''
+                            ? []
+                            : [
+                                  {
+                                      id: row.id,
+                                      workspace: normalizeBitbucketWorkspace(
+                                          row.workspace
+                                      ),
+                                      webhookSecret: row.webhookSecret,
+                                  },
+                              ]
+                    )
+                }
+            )
+        })
+    }
+
+    /** Create an account row. */
+    create(input: {
+        name: string
+        workspace: string
+        username?: string | null
+        authType?: string
+        accessToken: string
+        webhookSecret?: string
+        isActive?: boolean
+    }) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .insert(bitbucketApps)
+                    .values({
+                        name: input.name,
+                        workspace: normalizeBitbucketWorkspace(input.workspace),
+                        username: input.username ?? null,
+                        authType: input.authType ?? 'app_password',
+                        accessToken: input.accessToken,
+                        webhookSecret: input.webhookSecret ?? null,
+                        isActive: input.isActive ?? true,
+                    })
+                    .returning()
+                return row ?? null
+            })
+        })
+    }
+
+    /** Update an account. `webhookSecret: null` clears it (webhooks then fail closed). */
+    updateById(id: string, values: Partial<BitbucketAppInsert>) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .update(bitbucketApps)
+                    .set({ ...values, updatedAt: new Date() })
+                    .where(eq(bitbucketApps.id, id))
+                    .returning()
+                return row ?? null
+            })
+        })
+    }
+
+    /** Delete an account row by id. Returns the removed id or null. */
+    deleteById(id: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const removed = await db
+                    .delete(bitbucketApps)
+                    .where(eq(bitbucketApps.id, id))
+                    .returning({ id: bitbucketApps.id })
+                return removed[0] ?? null
+            })
+        })
+    }
+
+    // ─── Webhook runtime ────────────────────────────────────────────────────
+
+    /**
+     * Find every platform service mapped to a repository source URL — the
+     * webhook-to-service bridge. Matches `providerConfig.sourceUrl` normalized
+     * (trimmed, lowercased, trailing slashes stripped), the same rule the GitHub
+     * and GitLab stores use. A repository can be linked to several services (a
+     * monorepo), so every match is returned.
+     */
+    findServicesBySourceUrl(sourceUrl: string, projectId?: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const normalized = sourceUrl
+                    .trim()
+                    .toLowerCase()
+                    .replace(/\/+$/, '')
+                const rows = projectId
+                    ? await db
+                          .select()
+                          .from(services)
+                          .where(eq(services.projectId, projectId))
+                    : await db.select().from(services)
+                return rows.filter((row) => {
+                    const source = (
+                        row.providerConfig as { sourceUrl?: string } | null
+                    )?.sourceUrl
+                    return (
+                        source !== undefined &&
+                        typeof source === 'string' &&
+                        source.trim().toLowerCase().replace(/\/+$/, '') ===
+                            normalized
+                    )
+                })
+            })
+        })
+    }
+
+    /**
+     * Atomically claim a Bitbucket delivery. The unique index on `delivery_id`
+     * makes the first INSERT the claim; a retry conflicts (ON CONFLICT DO
+     * NOTHING) and answers false. Survives process restarts, exactly like the
+     * GitHub and GitLab ledgers.
+     */
+    claimWebhookDelivery(input: {
+        appId: string | null
+        event: string
+        deliveryId: string
+        payload: unknown
+    }) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db): Promise<boolean> => {
+                const [row] = await db
+                    .insert(bitbucketWebhookEvents)
+                    .values({
+                        bitbucketAppId: input.appId,
+                        event: input.event,
+                        deliveryId: input.deliveryId,
+                        payload: input.payload,
+                        processed: false,
+                    })
+                    .onConflictDoNothing({
+                        target: bitbucketWebhookEvents.deliveryId,
+                    })
+                    .returning({ id: bitbucketWebhookEvents.id })
+                return row !== undefined
+            })
+        })
+    }
+
+    /** The newest delivery recorded for an account, for the provider screen's status line. */
+    findLastDelivery(appId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select({
+                        deliveryId: bitbucketWebhookEvents.deliveryId,
+                        event: bitbucketWebhookEvents.event,
+                        receivedAt: bitbucketWebhookEvents.createdAt,
+                    })
+                    .from(bitbucketWebhookEvents)
+                    .where(eq(bitbucketWebhookEvents.bitbucketAppId, appId))
+                    .orderBy(desc(bitbucketWebhookEvents.createdAt))
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    /**
+     * The newest active preview across the Bitbucket services that clone from
+     * this workspace. A service is linked by `providerConfig.sourceUrl`; the
+     * account is the workspace prefix. Null when no linked service has one.
+     */
+    findLastPreviewUrl(workspace: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const rows = await db
+                    .select({
+                        id: services.id,
+                        providerId: services.providerId,
+                        providerConfig: services.providerConfig,
+                    })
+                    .from(services)
+                const serviceIds = rows
+                    .filter((row) => {
+                        if (row.providerId !== 'bitbucket') return false
+                        const source = (
+                            row.providerConfig as { sourceUrl?: unknown } | null
+                        )?.sourceUrl
+                        return (
+                            typeof source === 'string' &&
+                            source.trim() !== '' &&
+                            isUnderBitbucketWorkspace(source, workspace)
+                        )
+                    })
+                    .map((row) => row.id)
+                if (serviceIds.length === 0) return null
+
+                const [preview] = await db
+                    .select({ fullDomain: previewEnvironments.fullDomain })
+                    .from(previewEnvironments)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, previewEnvironments.deploymentId)
+                    )
+                    .where(
+                        and(
+                            eq(previewEnvironments.isActive, true),
+                            inArray(deployments.serviceId, serviceIds)
+                        )
+                    )
+                    .orderBy(desc(previewEnvironments.createdAt))
+                    .limit(1)
+                if (!preview) return null
+                return /^https?:\/\//.test(preview.fullDomain)
+                    ? preview.fullDomain
+                    : `https://${preview.fullDomain}`
+            })
+        })
+    }
+}
+
+/** The store's public surface is exactly the implementation's methods. */
+export type BitbucketAppsStoreShape = BitbucketAppsStoreImpl
+
+/** Effect key = NestJS token. */
+export class BitbucketAppsStore extends Context.Service<
+    BitbucketAppsStore,
+    BitbucketAppsStoreShape
+>()('fleet/BitbucketAppsStore') {
+    /** Resolves the requirements the methods name when a call runs. */
+    static readonly live: BitbucketAppsStoreShape = new BitbucketAppsStoreImpl()
+}
