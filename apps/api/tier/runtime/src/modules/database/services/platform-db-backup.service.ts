@@ -10,10 +10,15 @@ import {
     type DockerEngineShape,
 } from '@deployer/docker'
 import {
+    backupRemoteCopyPresent,
+    countBackupCopies,
     notConfiguredRemote,
+    type BackupCopyCounts,
+    type BackupCopySource,
     type BackupDestinationStatus,
     type BackupDrillResult,
     type BackupEncryptionStatus,
+    type BackupRemoteState,
 } from '@deployer/runtime-contracts'
 
 import {
@@ -21,7 +26,11 @@ import {
     platformDbBackupListPrefix,
     safeBackupRemoteError,
 } from '../../../core/backup/backup-destination.rules'
-import { BackupDestination } from '../../../core/backup/backup-destination.service'
+import {
+    BackupDestination,
+    type BackupDestinationKind,
+    type BackupDestinationShape,
+} from '../../../core/backup/backup-destination.service'
 import { sha256HexOf } from '../../../core/backup/backup-encryption.rules'
 import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
 import {
@@ -80,6 +89,10 @@ export type PlatformDbBackupListResult = {
     readonly retentionKeep: number
     /** The off-host destination's configured/healthy state; never contains a secret. */
     readonly destination: BackupDestinationStatus
+    /** The optional replica's independent configured/healthy state. */
+    readonly secondaryDestination: BackupDestinationStatus
+    /** Local-only, primary-only, secondary-only and dual-copy counts. */
+    readonly copyCounts: BackupCopyCounts
     /** Whether NEW archives are encrypted; existing rows carry their own state. */
     readonly encryption: BackupEncryptionStatus
 }
@@ -91,6 +104,8 @@ export type PlatformDbBackupDownloadResult = {
     /** Base64-encoded custom-format dump, bounded by the runtime. */
     readonly content: string
     readonly sizeBytes: number
+    /** Where the bytes were read from: local volume, primary or secondary S3. */
+    readonly source: BackupCopySource
 }
 
 export type PlatformDbBackupRestoreInput = PlatformDbBackupAccess & {
@@ -103,6 +118,8 @@ export type PlatformDbBackupRestoreResult = {
     readonly backupId: string
     readonly database: string
     readonly restoredAt: string
+    /** Where the archive was read from (local, primary or secondary S3). */
+    readonly source: BackupCopySource
     readonly message: string
 }
 
@@ -251,6 +268,7 @@ export class PlatformDbBackupService extends Context.Service<
                 const destination = yield* BackupDestination
                 const encryption = yield* BackupEncryption
                 const destinationStatus = yield* destination.status()
+                const secondaryStatus = yield* destination.secondaryStatus()
                 const encryptionStatus = yield* encryption.status()
 
                 // A read must not create the platform volume. No volume means
@@ -264,22 +282,39 @@ export class PlatformDbBackupService extends Context.Service<
                         )
                     )
                 const local = exists ? yield* this.listLocalBackups(docker) : []
-                const remote = yield* this.listRemoteBackups(destinationStatus)
+                const primaryRemote = yield* this.listRemoteBackups(
+                    destinationStatus,
+                    'primary'
+                )
+                const secondaryRemote = yield* this.listRemoteBackups(
+                    secondaryStatus,
+                    'secondary'
+                )
                 const byId = new Map<string, PlatformDbBackupMetadata>()
-                for (const backup of remote) byId.set(backup.id, backup)
-                // A local sidecar is the authority for an id that exists in
-                // both places: it carries the latest local status and remote
-                // state. Remote rows only fill ids the local volume lost.
+                // Least authoritative first: secondary, then primary, then the
+                // local sidecar. A local sidecar is the authority for an id
+                // that exists in more than one place.
+                for (const backup of secondaryRemote)
+                    byId.set(backup.id, backup)
+                for (const backup of primaryRemote) byId.set(backup.id, backup)
                 for (const backup of local) byId.set(backup.id, backup)
 
+                const backups = [...byId.values()].sort(
+                    (left, right) =>
+                        Date.parse(right.createdAt) - Date.parse(left.createdAt)
+                )
+
                 return {
-                    backups: [...byId.values()].sort(
-                        (left, right) =>
-                            Date.parse(right.createdAt) -
-                            Date.parse(left.createdAt)
-                    ),
+                    backups,
                     retentionKeep: config.retentionKeep(),
                     destination: destinationStatus,
+                    secondaryDestination: secondaryStatus,
+                    copyCounts: countBackupCopies(backups, {
+                        primary: new Set(primaryRemote.map((row) => row.id)),
+                        secondary: new Set(
+                            secondaryRemote.map((row) => row.id)
+                        ),
+                    }),
                     encryption: encryptionStatus,
                 }
             })
@@ -336,13 +371,15 @@ export class PlatformDbBackupService extends Context.Service<
                 }
 
                 let ciphertext: Buffer | null
+                let source: BackupCopySource = 'local'
                 const sizeBytes = yield* this.statArchive(
                     docker,
                     input.backupId
                 )
                 if (sizeBytes === null) {
-                    // The local archive is gone; the off-host copy is the only
-                    // remaining source. Never invent an archive if S3 has none.
+                    // The local archive is gone; the off-host copies are the
+                    // only remaining sources. Prefer the primary, then the
+                    // optional secondary; both are checksum-verified.
                     const remote = yield* this.fetchRemoteArchive(metadata)
                     if (remote === null) {
                         return yield* new RuntimeNotFound({
@@ -357,6 +394,7 @@ export class PlatformDbBackupService extends Context.Service<
                         })
                     }
                     ciphertext = Buffer.from(remote.content, 'base64')
+                    source = remote.source
                 } else {
                     if (sizeBytes > MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES) {
                         return yield* new RuntimeInvalid({
@@ -413,6 +451,7 @@ export class PlatformDbBackupService extends Context.Service<
                     contentType: 'application/octet-stream' as const,
                     content: Buffer.from(plaintext).toString('base64'),
                     sizeBytes: plaintext.byteLength,
+                    source,
                 }
             })
         }
@@ -449,6 +488,7 @@ export class PlatformDbBackupService extends Context.Service<
                     })
                 }
 
+                let source: BackupCopySource = 'local'
                 let sizeBytes = yield* this.statArchive(docker, input.backupId)
                 if (sizeBytes === null) {
                     // Restoring a remote-only backup: fetch it, prove its
@@ -465,6 +505,7 @@ export class PlatformDbBackupService extends Context.Service<
                             reason: `The archive for platform database backup '${input.backupId}' is missing locally and at the destination`,
                         })
                     }
+                    source = remote.source
                     const materialised = yield* this.writeArchiveToVolume(
                         docker,
                         {
@@ -605,6 +646,7 @@ export class PlatformDbBackupService extends Context.Service<
                         backupId: input.backupId,
                         database: metadata.database,
                         restoredAt: new Date().toISOString(),
+                        source,
                         message: `Restored platform database backup '${input.backupId}' into database '${metadata.database}'. The platform database was overwritten; restart services that report a broken connection.`,
                     }
                 }).pipe(
@@ -876,32 +918,53 @@ export class PlatformDbBackupService extends Context.Service<
                         reason: `Platform database backup '${input.backupId}' is ${metadata.status}; there is no archive to copy`,
                     })
                 }
-                const status = yield* destination.status()
-                if (status.misconfigured) {
+                const primary = yield* destination.status()
+                const secondary = yield* destination.secondaryStatus()
+                const configuredKinds = [
+                    ...(primary.configured ? (['primary'] as const) : []),
+                    ...(secondary.configured ? (['secondary'] as const) : []),
+                ]
+                if (configuredKinds.length === 0) {
+                    const reasons = [
+                        primary.misconfigured ? primary.reason : null,
+                        secondary.misconfigured ? secondary.reason : null,
+                    ].filter((reason): reason is string => reason !== null)
                     return yield* new RuntimeInvalid({
                         reason:
-                            status.reason ??
-                            'The backup destination is misconfigured',
-                    })
-                }
-                if (!status.configured) {
-                    return yield* new RuntimeInvalid({
-                        reason: 'The S3-compatible backup destination is not configured',
+                            reasons.length > 0
+                                ? reasons.join('; ')
+                                : 'The S3-compatible backup destination is not configured',
                     })
                 }
 
+                // Fill only the missing copy when a replica is part of the
+                // configuration. With an empty secondary, keep the original
+                // primary-only copy path exactly as it was.
+                const legacyPrimaryOnly =
+                    !secondary.configured && !secondary.misconfigured
                 const backup = yield* this.publishToDestination(
                     docker,
-                    metadata
+                    metadata,
+                    !legacyPrimaryOnly
                 )
+                if (legacyPrimaryOnly) {
+                    return {
+                        backup,
+                        message:
+                            backup.remote.status === 'ok'
+                                ? `Copied platform database backup '${input.backupId}' to ${backup.remote.destination ?? 'the destination'}`
+                                : backup.remote.status === 'unverified'
+                                  ? `Uploaded platform database backup '${input.backupId}', but it could not be verified: ${backup.remote.error ?? 'the destination did not confirm the checksum'}`
+                                  : `The copy of platform database backup '${input.backupId}' failed: ${backup.remote.error ?? 'unknown destination error'}`,
+                    }
+                }
                 return {
                     backup,
-                    message:
-                        backup.remote.status === 'ok'
-                            ? `Copied platform database backup '${input.backupId}' to ${backup.remote.destination ?? 'the destination'}`
-                            : backup.remote.status === 'unverified'
-                              ? `Uploaded platform database backup '${input.backupId}', but it could not be verified: ${backup.remote.error ?? 'the destination did not confirm the checksum'}`
-                              : `The copy of platform database backup '${input.backupId}' failed: ${backup.remote.error ?? 'unknown destination error'}`,
+                    message: destinationCopyMessage(
+                        'platform database backup',
+                        input.backupId,
+                        backup
+                    ),
                 }
             })
         }
@@ -1084,7 +1147,9 @@ export class PlatformDbBackupService extends Context.Service<
                         lastDrill: null,
                         drills: [],
                         source: 'local',
+                        sourceDestination: null,
                         remote: notConfiguredRemote(),
+                        secondary: notConfiguredRemote(),
                     }
                     const sidecar = yield* this.runOneShot(
                         docker,
@@ -1205,15 +1270,39 @@ export class PlatformDbBackupService extends Context.Service<
                 const local = yield* this.readLocalMetadata(docker, backupId)
                 if (local !== null) return local
                 const destination = yield* BackupDestination
-                const status = yield* destination.status()
-                if (!status.configured) return null
+                const primary = yield* destination.status()
+                if (primary.configured) {
+                    const remote = yield* this.readRemoteMetadata(
+                        backupId,
+                        'primary'
+                    )
+                    if (remote !== null) return remote
+                }
+                const secondary = yield* destination.secondaryStatus()
+                if (secondary.configured) {
+                    return yield* this.readRemoteMetadata(backupId, 'secondary')
+                }
+                return null
+            })
+        }
+
+        private readRemoteMetadata(
+            backupId: string,
+            kind: BackupDestinationKind
+        ): Effect.Effect<
+            PlatformDbBackupMetadata | null,
+            unknown,
+            BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const destination = yield* BackupDestination
                 const keys = platformDbBackupObjectKeys(backupId)
                 const object = yield* destination
-                    .download(keys.metadataKey)
+                    .download(keys.metadataKey, kind)
                     .pipe(
                         Effect.catch((cause) =>
                             Effect.logWarning(
-                                `The remote sidecar for platform database backup '${backupId}' could not be read: ${safeBackupRemoteError(cause)}`
+                                `The ${kind} sidecar for platform database backup '${backupId}' could not be read: ${safeBackupRemoteError(cause)}`
                             ).pipe(Effect.as(null))
                         )
                     )
@@ -1222,7 +1311,9 @@ export class PlatformDbBackupService extends Context.Service<
                     new TextDecoder().decode(object),
                     'remote'
                 )
-                return parsed !== null && parsed.id === backupId ? parsed : null
+                return parsed !== null && parsed.id === backupId
+                    ? { ...parsed, sourceDestination: kind }
+                    : null
             })
         }
 
@@ -1244,12 +1335,13 @@ export class PlatformDbBackupService extends Context.Service<
         }
 
         /**
-         * Remote-only rows come from sidecars under the platform-db prefix. A
-         * list failure is logged and yields no extra rows: it never fabricates
+         * Remote-only rows come from sidecars under the platform-db prefix.
+         * A list failure is logged and yields no extra rows: it never fabricates
          * a backup and never fails the local list.
          */
         private listRemoteBackups(
-            status: BackupDestinationStatus
+            status: BackupDestinationStatus,
+            kind: BackupDestinationKind
         ): Effect.Effect<
             PlatformDbBackupMetadata[],
             unknown,
@@ -1259,11 +1351,11 @@ export class PlatformDbBackupService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const destination = yield* BackupDestination
                 const objects = yield* destination
-                    .list(platformDbBackupListPrefix())
+                    .list(platformDbBackupListPrefix(), kind)
                     .pipe(
                         Effect.catch((cause) =>
                             Effect.logWarning(
-                                `The off-host backup list could not be read: ${safeBackupRemoteError(cause)}`
+                                `The ${kind} off-host backup list could not be read: ${safeBackupRemoteError(cause)}`
                             ).pipe(Effect.as([]))
                         )
                     )
@@ -1271,7 +1363,7 @@ export class PlatformDbBackupService extends Context.Service<
                 for (const object of objects) {
                     if (!object.key.endsWith('.json')) continue
                     const sidecar = yield* destination
-                        .download(object.key)
+                        .download(object.key, kind)
                         .pipe(Effect.catch(() => Effect.succeed(null)))
                     if (sidecar === null) continue
                     const metadata = parsePlatformDbBackupMetadata(
@@ -1285,25 +1377,34 @@ export class PlatformDbBackupService extends Context.Service<
                     // list it only when the archive is actually present.
                     const archive = yield* destination
                         .head(
-                            platformDbBackupObjectKeys(metadata.id).archiveKey
+                            platformDbBackupObjectKeys(metadata.id).archiveKey,
+                            kind
                         )
                         .pipe(Effect.catch(() => Effect.succeed(null)))
                     if (archive === null) continue
-                    backups.push(metadata)
+                    backups.push({
+                        ...metadata,
+                        sourceDestination: kind,
+                    })
                 }
                 return backups
             })
         }
 
         /**
-         * Upload the archive and its sidecar, then report what the destination
-         * confirmed. Any failure is a `failed` remote state on a still-successful
-         * local backup; a destination that cannot prove the checksum is
-         * `unverified`, never `ok`.
+         * Upload the archive and its sidecar to the primary and the optional
+         * secondary independently. Any failure is a `failed` copy state on a
+         * still-successful local backup; a destination that cannot prove the
+         * checksum is `unverified`, never `ok`. One destination failing never
+         * deletes the local archive or rolls back the other copy.
+         *
+         * `onlyMissing` is the copy action: it uploads only a destination whose
+         * copy is absent/failed and leaves an already-present copy untouched.
          */
         private publishToDestination(
             docker: DockerEngineShape,
-            metadata: PlatformDbBackupMetadata
+            metadata: PlatformDbBackupMetadata,
+            onlyMissing = false
         ): Effect.Effect<
             PlatformDbBackupMetadata,
             unknown,
@@ -1311,136 +1412,220 @@ export class PlatformDbBackupService extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const destination = yield* BackupDestination
-                const status = yield* destination.status()
-                if (status.misconfigured) {
-                    return yield* this.recordRemoteFailure(
-                        docker,
-                        metadata,
-                        status.reason ??
-                            'The backup destination is misconfigured'
-                    )
-                }
-                if (!status.configured) {
-                    // No S3 configuration: the sidecar already says so.
-                    return metadata
+                const plans: readonly {
+                    readonly kind: BackupDestinationKind
+                    readonly status: BackupDestinationStatus
+                }[] = [
+                    {
+                        kind: 'primary',
+                        status: yield* destination.status(),
+                    },
+                    {
+                        kind: 'secondary',
+                        status: yield* destination.secondaryStatus(),
+                    },
+                ]
+
+                let updated = metadata
+                for (const plan of plans) {
+                    if (
+                        plan.status.misconfigured &&
+                        !(
+                            onlyMissing &&
+                            backupRemoteCopyPresent(
+                                copyStateOf(updated, plan.kind)
+                            )
+                        )
+                    ) {
+                        updated = withCopyState(
+                            updated,
+                            plan.kind,
+                            failedRemoteState(
+                                plan.status.reason ??
+                                    `The ${plan.kind} backup destination is misconfigured`
+                            )
+                        )
+                    }
                 }
 
-                const attempt = Effect.gen({ self: this }, function* () {
-                    const downloaded = yield* this.runOneShot(
-                        docker,
-                        buildPlatformDbDownloadContainer(metadata.id)
-                    )
-                    if (downloaded.exitCode !== 0) {
-                        return yield* new RuntimeConflict({
-                            reason: `The local archive could not be read for upload: ${tail(downloaded.output)}`,
-                        })
+                const targets = plans.filter(
+                    (plan) =>
+                        plan.status.configured &&
+                        !(
+                            onlyMissing &&
+                            backupRemoteCopyPresent(
+                                copyStateOf(updated, plan.kind)
+                            )
+                        )
+                )
+                if (targets.length === 0) {
+                    if (updated !== metadata) {
+                        yield* this.writeMetadata(docker, updated)
                     }
-                    const body = Buffer.from(
-                        downloaded.output.replace(/\s+/g, ''),
-                        'base64'
-                    )
-                    if (body.byteLength === 0) {
-                        return yield* new RuntimeConflict({
-                            reason: 'The local archive produced no upload body',
-                        })
+                    return updated
+                }
+
+                const read = yield* this.readLocalArchiveForUpload(
+                    docker,
+                    metadata
+                ).pipe(Effect.result)
+                if (Result.isFailure(read)) {
+                    const reason = safeRemoteReasonOf(read.failure)
+                    for (const target of targets) {
+                        updated = withCopyState(
+                            updated,
+                            target.kind,
+                            failedRemoteState(reason)
+                        )
                     }
-                    const actualSha = yield* Effect.tryPromise({
-                        try: () => sha256Hex(body),
-                        catch: (cause) =>
-                            new RuntimeConflict({
-                                reason: `The local archive could not be checksummed for upload: ${safeBackupRemoteError(cause)}`,
-                            }),
-                    })
+                    yield* this.writeMetadata(docker, updated)
+                    return updated
+                }
+                const { body, sha256 } = read.success
+                updated = { ...updated, sha256 }
+
+                for (const target of targets) {
+                    const outcome = yield* destination
+                        .upload(
+                            {
+                                key: platformDbBackupObjectKeys(metadata.id)
+                                    .archiveKey,
+                                body,
+                                sha256,
+                                contentType: 'application/octet-stream',
+                                metadata: {
+                                    'backup-id': metadata.id,
+                                    'backup-kind': 'platform-db',
+                                },
+                            },
+                            target.kind
+                        )
+                        .pipe(Effect.result)
+                    updated = withCopyState(
+                        updated,
+                        target.kind,
+                        Result.isSuccess(outcome)
+                            ? {
+                                  status: outcome.success.verification.status,
+                                  destination: outcome.success.destination,
+                                  objectKey: outcome.success.objectKey,
+                                  uploadedAt: outcome.success.uploadedAt,
+                                  sizeBytes: outcome.success.sizeBytes,
+                                  etag: outcome.success.etag,
+                                  error: outcome.success.verification.reason,
+                              }
+                            : failedRemoteState(
+                                  safeRemoteReasonOf(outcome.failure)
+                              )
+                    )
+                }
+
+                // The sidecar is what makes a remote copy discoverable after
+                // the local volume is lost. Upload it to each destination that
+                // accepted the archive; a sidecar failure marks that copy
+                // failed without touching the other copy or the local file.
+                for (const target of targets) {
                     if (
-                        metadata.sha256 !== null &&
-                        metadata.sha256 !== actualSha
+                        !backupRemoteCopyPresent(
+                            copyStateOf(updated, target.kind)
+                        )
                     ) {
-                        return yield* new RuntimeConflict({
-                            reason: 'The local archive does not match the SHA-256 recorded in its sidecar; refusing to upload a corrupt archive',
-                        })
+                        continue
                     }
-                    const keys = platformDbBackupObjectKeys(metadata.id)
-                    const upload = yield* destination.upload({
-                        key: keys.archiveKey,
-                        body,
-                        sha256: actualSha,
-                        contentType: 'application/octet-stream',
-                        metadata: {
-                            'backup-id': metadata.id,
-                            'backup-kind': 'platform-db',
-                        },
-                    })
-                    const remote = {
-                        status: upload.verification.status,
-                        destination: upload.destination,
-                        objectKey: upload.objectKey,
-                        uploadedAt: upload.uploadedAt,
-                        sizeBytes: upload.sizeBytes,
-                        etag: upload.etag,
-                        error: upload.verification.reason,
-                    } as const
-                    const updated: PlatformDbBackupMetadata = {
-                        ...metadata,
-                        sha256: actualSha,
-                        remote,
+                    const sidecar = yield* this.uploadRemoteSidecar(
+                        destination,
+                        updated,
+                        target.kind
+                    ).pipe(Effect.result)
+                    if (Result.isFailure(sidecar)) {
+                        updated = withCopyState(
+                            updated,
+                            target.kind,
+                            failedRemoteState(
+                                safeRemoteReasonOf(sidecar.failure)
+                            )
+                        )
                     }
-                    const sidecar = new TextEncoder().encode(
-                        JSON.stringify(updated)
-                    )
-                    const sidecarSha = yield* Effect.tryPromise({
-                        try: () => sha256Hex(sidecar),
-                        catch: (cause) =>
-                            new RuntimeConflict({
-                                reason: `The backup sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
-                            }),
+                }
+
+                yield* this.writeMetadata(docker, updated)
+                return updated
+            })
+        }
+
+        private readLocalArchiveForUpload(
+            docker: DockerEngineShape,
+            metadata: PlatformDbBackupMetadata
+        ): Effect.Effect<
+            { readonly body: Buffer; readonly sha256: string },
+            unknown
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const downloaded = yield* this.runOneShot(
+                    docker,
+                    buildPlatformDbDownloadContainer(metadata.id)
+                )
+                if (downloaded.exitCode !== 0) {
+                    return yield* new RuntimeConflict({
+                        reason: `The local archive could not be read for upload: ${tail(downloaded.output)}`,
                     })
-                    yield* destination.upload({
-                        key: keys.metadataKey,
+                }
+                const body = Buffer.from(
+                    downloaded.output.replace(/\s+/g, ''),
+                    'base64'
+                )
+                if (body.byteLength === 0) {
+                    return yield* new RuntimeConflict({
+                        reason: 'The local archive produced no upload body',
+                    })
+                }
+                const sha256 = yield* Effect.tryPromise({
+                    try: () => sha256Hex(body),
+                    catch: (cause) =>
+                        new RuntimeConflict({
+                            reason: `The local archive could not be checksummed for upload: ${safeBackupRemoteError(cause)}`,
+                        }),
+                })
+                if (metadata.sha256 !== null && metadata.sha256 !== sha256) {
+                    return yield* new RuntimeConflict({
+                        reason: 'The local archive does not match the SHA-256 recorded in its sidecar; refusing to upload a corrupt archive',
+                    })
+                }
+                return { body, sha256 }
+            })
+        }
+
+        private uploadRemoteSidecar(
+            destination: BackupDestinationShape,
+            metadata: PlatformDbBackupMetadata,
+            kind: BackupDestinationKind
+        ): Effect.Effect<void, unknown, BackupDestination> {
+            return Effect.gen({ self: this }, function* () {
+                const sidecar = new TextEncoder().encode(
+                    JSON.stringify(metadata)
+                )
+                const sha256 = yield* Effect.tryPromise({
+                    try: () => sha256Hex(sidecar),
+                    catch: (cause) =>
+                        new RuntimeConflict({
+                            reason: `The backup sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                        }),
+                })
+                yield* destination.upload(
+                    {
+                        key: platformDbBackupObjectKeys(metadata.id)
+                            .metadataKey,
                         body: sidecar,
-                        sha256: sidecarSha,
+                        sha256,
                         contentType: 'application/json',
                         metadata: {
                             'backup-id': metadata.id,
                             'backup-kind': 'platform-db',
                         },
-                    })
-                    yield* this.writeMetadata(docker, updated)
-                    return updated
-                })
-
-                return yield* attempt.pipe(
-                    Effect.catch((cause) =>
-                        this.recordRemoteFailure(
-                            docker,
-                            metadata,
-                            safeBackupRemoteError(cause)
-                        )
-                    )
+                    },
+                    kind
                 )
             })
-        }
-
-        private recordRemoteFailure(
-            docker: DockerEngineShape,
-            metadata: PlatformDbBackupMetadata,
-            reason: string
-        ): Effect.Effect<PlatformDbBackupMetadata, unknown, DockerEngine> {
-            const failed: PlatformDbBackupMetadata = {
-                ...metadata,
-                source: 'local',
-                remote: {
-                    status: 'failed',
-                    destination: null,
-                    objectKey: null,
-                    uploadedAt: null,
-                    sizeBytes: null,
-                    etag: null,
-                    error: reason,
-                },
-            }
-            return this.writeMetadata(docker, failed).pipe(
-                Effect.map(() => failed)
-            )
         }
 
         private writeMetadata(
@@ -1466,57 +1651,91 @@ export class PlatformDbBackupService extends Context.Service<
         }
 
         /**
-         * Fetch and verify a remote archive as base64. The checksum is the
-         * recorded one; a mismatch is a refusal, never a "probably fine".
+         * Fetch and verify a remote archive as base64. Copies are tried in the
+         * documented order — local caller first, then primary, then secondary.
+         * The checksum is the recorded one; a mismatch is a refusal, never a
+         * "probably fine". A corrupt primary is skipped only when the other
+         * destination has a verified copy.
          */
         private fetchRemoteArchive(
             metadata: PlatformDbBackupMetadata
         ): Effect.Effect<
-            { readonly content: string; readonly sizeBytes: number } | null,
+            {
+                readonly content: string
+                readonly sizeBytes: number
+                readonly source: 'primary' | 'secondary'
+            } | null,
             unknown,
             BackupDestination
         > {
             return Effect.gen({ self: this }, function* () {
                 const destination = yield* BackupDestination
-                const status = yield* destination.status()
-                if (!status.configured) return null
-                const keys = platformDbBackupObjectKeys(metadata.id)
-                const head = yield* destination
-                    .head(keys.archiveKey)
-                    .pipe(
-                        Effect.catch((cause) =>
-                            Effect.logWarning(
-                                `The remote archive for platform database backup '${metadata.id}' could not be inspected: ${safeBackupRemoteError(cause)}`
-                            ).pipe(Effect.as(null))
-                        )
+                const primary = yield* destination.status()
+                const secondary = yield* destination.secondaryStatus()
+                const kinds: BackupDestinationKind[] = []
+                if (primary.configured) kinds.push('primary')
+                if (secondary.configured) kinds.push('secondary')
+                if (kinds.length === 0) return null
+
+                const failures: string[] = []
+                for (const kind of kinds) {
+                    const attempt = yield* this.fetchRemoteArchiveFrom(
+                        metadata,
+                        kind
+                    ).pipe(Effect.result)
+                    if (Result.isSuccess(attempt)) {
+                        if (attempt.success !== null) return attempt.success
+                        continue
+                    }
+                    failures.push(
+                        `${kind}: ${safeRemoteReasonOf(attempt.failure)}`
                     )
+                }
+                if (failures.length > 0) {
+                    return yield* new RuntimeConflict({
+                        reason: `The archive for platform database backup '${metadata.id}' could not be read from any configured destination (${failures.join('; ')})`,
+                    })
+                }
+                return null
+            })
+        }
+
+        private fetchRemoteArchiveFrom(
+            metadata: PlatformDbBackupMetadata,
+            kind: BackupDestinationKind
+        ): Effect.Effect<
+            {
+                readonly content: string
+                readonly sizeBytes: number
+                readonly source: 'primary' | 'secondary'
+            } | null,
+            unknown,
+            BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const destination = yield* BackupDestination
+                const keys = platformDbBackupObjectKeys(metadata.id)
+                const head = yield* destination.head(keys.archiveKey, kind)
                 if (head === null) return null
                 if (
                     head.sizeBytes !== null &&
                     head.sizeBytes > MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES
                 ) {
                     return yield* new RuntimeInvalid({
-                        reason: `The remote archive for platform database backup '${metadata.id}' is ${String(head.sizeBytes)} bytes; it exceeds the ${String(MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES)}-byte transfer limit`,
+                        reason: `The ${kind} remote archive for platform database backup '${metadata.id}' is ${String(head.sizeBytes)} bytes; it exceeds the ${String(MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES)}-byte transfer limit`,
                     })
                 }
-                const object = yield* destination
-                    .download(keys.archiveKey)
-                    .pipe(
-                        Effect.catch((cause) =>
-                            Effect.fail(
-                                new RuntimeConflict({
-                                    reason: `The remote archive for platform database backup '${metadata.id}' could not be downloaded: ${safeBackupRemoteError(cause)}`,
-                                })
-                            )
-                        )
-                    )
+                const object = yield* destination.download(
+                    keys.archiveKey,
+                    kind
+                )
                 if (object === null) return null
                 if (
                     head.sizeBytes !== null &&
                     head.sizeBytes !== object.byteLength
                 ) {
                     return yield* new RuntimeConflict({
-                        reason: `The remote archive for platform database backup '${metadata.id}' is ${String(object.byteLength)} bytes but HEAD reported ${String(head.sizeBytes)}`,
+                        reason: `The ${kind} remote archive for platform database backup '${metadata.id}' is ${String(object.byteLength)} bytes but HEAD reported ${String(head.sizeBytes)}`,
                     })
                 }
                 if (metadata.sha256 !== null) {
@@ -1524,18 +1743,19 @@ export class PlatformDbBackupService extends Context.Service<
                         try: () => sha256Hex(object),
                         catch: (cause) =>
                             new RuntimeConflict({
-                                reason: `The remote archive could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                                reason: `The ${kind} remote archive could not be checksummed: ${safeBackupRemoteError(cause)}`,
                             }),
                     })
                     if (actual !== metadata.sha256) {
                         return yield* new RuntimeConflict({
-                            reason: `The remote archive for platform database backup '${metadata.id}' does not match its recorded SHA-256; refusing to use a corrupt archive`,
+                            reason: `The ${kind} remote archive for platform database backup '${metadata.id}' does not match its recorded SHA-256; refusing to use a corrupt archive`,
                         })
                     }
                 }
                 return {
                     content: Buffer.from(object).toString('base64'),
                     sizeBytes: object.byteLength,
+                    source: kind,
                 }
             })
         }
@@ -1545,11 +1765,20 @@ export class PlatformDbBackupService extends Context.Service<
         ): Effect.Effect<void, unknown, BackupDestination> {
             return Effect.gen({ self: this }, function* () {
                 const destination = yield* BackupDestination
-                const status = yield* destination.status()
-                if (!status.configured) return
+                const primary = yield* destination.status()
+                const secondary = yield* destination.secondaryStatus()
                 const keys = platformDbBackupObjectKeys(backupId)
-                yield* destination.delete(keys.archiveKey).pipe(Effect.ignore)
-                yield* destination.delete(keys.metadataKey).pipe(Effect.ignore)
+                for (const kind of [
+                    ...(primary.configured ? (['primary'] as const) : []),
+                    ...(secondary.configured ? (['secondary'] as const) : []),
+                ]) {
+                    yield* destination
+                        .delete(keys.archiveKey, kind)
+                        .pipe(Effect.ignore)
+                    yield* destination
+                        .delete(keys.metadataKey, kind)
+                        .pipe(Effect.ignore)
+                }
             })
         }
 
@@ -1566,7 +1795,29 @@ export class PlatformDbBackupService extends Context.Service<
                 const backups = parsePlatformDbBackupMetadataLines(
                     listed.output
                 )
-                const doomed = planPlatformDbBackupRetention(backups, keep)
+                // Retention safety: an id whose local archive is already gone
+                // and whose remote copy still exists is the operator's ONLY
+                // copy; automatic pruning must not remove it. An explicit
+                // delete still does.
+                const localArchiveIds = new Set<string>()
+                for (const backup of backups) {
+                    if (backup.status !== 'completed') continue
+                    const sizeBytes = yield* this.statArchive(docker, backup.id)
+                    if (sizeBytes !== null) localArchiveIds.add(backup.id)
+                }
+                const remoteCopyIds = new Set(
+                    backups
+                        .filter(
+                            (backup) =>
+                                backupRemoteCopyPresent(backup.remote) ||
+                                backupRemoteCopyPresent(backup.secondary)
+                        )
+                        .map((backup) => backup.id)
+                )
+                const doomed = planPlatformDbBackupRetention(backups, keep, {
+                    localArchiveIds,
+                    remoteCopyIds,
+                })
                 for (const id of doomed) {
                     yield* this.runOneShot(
                         docker,
@@ -1582,7 +1833,10 @@ export class PlatformDbBackupService extends Context.Service<
                         )
                     )
                 }
-                yield* this.pruneRemoteOnly(keep).pipe(
+                yield* this.pruneRemoteOnly(
+                    keep,
+                    new Set(backups.map((backup) => backup.id))
+                ).pipe(
                     Effect.catch((cause) =>
                         Effect.logWarning(
                             `Remote platform database backup retention failed: ${safeBackupRemoteError(cause)}`
@@ -1599,31 +1853,46 @@ export class PlatformDbBackupService extends Context.Service<
         }
 
         /**
-         * Retention for copies whose local sidecar is gone. It keeps the newest
-         * `keep` completed remote backups and never deletes the newest one.
+         * Retention for copies whose local sidecar is gone. With only the
+         * primary configured this keeps the existing behaviour. Once a
+         * secondary (or a partial secondary) exists, remote-only rows are left
+         * alone: the remote copy is the only remaining copy, and automatic
+         * retention must not turn a lost local volume into a lost backup.
          */
         private pruneRemoteOnly(
-            keep: number
+            keep: number,
+            localSidecarIds: ReadonlySet<string>
         ): Effect.Effect<void, unknown, BackupDestination> {
             return Effect.gen({ self: this }, function* () {
                 const destination = yield* BackupDestination
                 const status = yield* destination.status()
+                const secondary = yield* destination.secondaryStatus()
                 if (!status.configured) return
+                if (secondary.configured || secondary.misconfigured) return
                 const objects = yield* destination.list(
-                    platformDbBackupListPrefix()
+                    platformDbBackupListPrefix(),
+                    'primary'
                 )
                 const remote: PlatformDbBackupMetadata[] = []
                 for (const object of objects) {
                     if (!object.key.endsWith('.json')) continue
                     const sidecar = yield* destination
-                        .download(object.key)
+                        .download(object.key, 'primary')
                         .pipe(Effect.catch(() => Effect.succeed(null)))
                     if (sidecar === null) continue
                     const metadata = parsePlatformDbBackupMetadata(
                         new TextDecoder().decode(sidecar),
                         'remote'
                     )
-                    if (metadata !== null) remote.push(metadata)
+                    // A local sidecar is the authority for its id; the local
+                    // retention pass above decides that id's fate. Only truly
+                    // remote-only rows are pruned here.
+                    if (
+                        metadata !== null &&
+                        !localSidecarIds.has(metadata.id)
+                    ) {
+                        remote.push(metadata)
+                    }
                 }
                 const doomed = planPlatformDbBackupRetention(remote, keep)
                 for (const id of doomed) {
@@ -1698,37 +1967,26 @@ export class PlatformDbBackupService extends Context.Service<
                 }
 
                 const destination = yield* BackupDestination
-                const status = yield* destination.status()
-                if (
-                    status.configured &&
-                    metadata.remote.status !== 'not-configured'
-                ) {
-                    yield* Effect.gen({ self: this }, function* () {
-                        const sidecar = new TextEncoder().encode(
-                            JSON.stringify(updated)
-                        )
-                        const sha = yield* Effect.tryPromise({
-                            try: () => sha256Hex(sidecar),
-                            catch: (cause) =>
-                                new RuntimeConflict({
-                                    reason: `The drill sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
-                                }),
-                        })
-                        yield* destination.upload({
-                            key: platformDbBackupObjectKeys(metadata.id)
-                                .metadataKey,
-                            body: sidecar,
-                            sha256: sha,
-                            contentType: 'application/json',
-                            metadata: {
-                                'backup-id': metadata.id,
-                                'backup-kind': 'platform-db',
-                            },
-                        })
-                    }).pipe(
+                const primary = yield* destination.status()
+                const secondary = yield* destination.secondaryStatus()
+                for (const plan of [
+                    { kind: 'primary' as const, status: primary },
+                    { kind: 'secondary' as const, status: secondary },
+                ]) {
+                    if (!plan.status.configured) continue
+                    const copy = copyStateOf(metadata, plan.kind)
+                    const present =
+                        backupRemoteCopyPresent(copy) ||
+                        metadata.sourceDestination === plan.kind
+                    if (!present) continue
+                    yield* this.uploadRemoteSidecar(
+                        destination,
+                        updated,
+                        plan.kind
+                    ).pipe(
                         Effect.catch((cause) =>
                             Effect.logWarning(
-                                `The remote drill history for platform database backup '${metadata.id}' could not be written: ${safeBackupRemoteError(cause)}`
+                                `The ${plan.kind} drill history for platform database backup '${metadata.id}' could not be written: ${safeBackupRemoteError(cause)}`
                             )
                         )
                     )
@@ -1849,7 +2107,9 @@ export class PlatformDbBackupService extends Context.Service<
                 lastDrill: null,
                 drills: [],
                 source: 'local',
+                sourceDestination: null,
                 remote: notConfiguredRemote(),
+                secondary: notConfiguredRemote(),
             }
             return this.runOneShot(
                 docker,
@@ -1915,6 +2175,55 @@ function reasonOf(cause: unknown): string {
         return (cause as { reason: string }).reason
     }
     return cause instanceof Error ? cause.message : String(cause)
+}
+
+function safeRemoteReasonOf(cause: unknown): string {
+    return safeBackupRemoteError(reasonOf(cause))
+}
+
+function copyStateOf(
+    metadata: PlatformDbBackupMetadata,
+    kind: BackupDestinationKind
+): BackupRemoteState {
+    return kind === 'primary' ? metadata.remote : metadata.secondary
+}
+
+function withCopyState(
+    metadata: PlatformDbBackupMetadata,
+    kind: BackupDestinationKind,
+    state: BackupRemoteState
+): PlatformDbBackupMetadata {
+    return kind === 'primary'
+        ? { ...metadata, remote: state }
+        : { ...metadata, secondary: state }
+}
+
+function failedRemoteState(reason: string): BackupRemoteState {
+    return {
+        status: 'failed',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: reason,
+    }
+}
+
+/** A sentence that names each destination's final copy state, failures included. */
+function destinationCopyMessage(
+    what: string,
+    id: string,
+    metadata: PlatformDbBackupMetadata
+): string {
+    const describe = (label: string, state: BackupRemoteState): string => {
+        if (state.status === 'not-configured') return `${label} not configured`
+        if (state.status === 'ok') return `${label} verified`
+        if (state.status === 'unverified')
+            return `${label} uploaded but unverified${state.error === null ? '' : `: ${state.error}`}`
+        return `${label} failed${state.error === null ? '' : `: ${state.error}`}`
+    }
+    return `Copied ${what} '${id}': ${describe('primary', metadata.remote)}; ${describe('secondary', metadata.secondary)}.`
 }
 
 /** A drill failure is already a safe sentence; keep it bounded. */

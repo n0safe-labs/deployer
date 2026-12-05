@@ -4,6 +4,7 @@ import {
     platformDbBackupObjectKeys,
     resolveBackupDestination,
     resolveBackupS3Prefix,
+    resolveSecondaryBackupDestination,
     safeBackupRemoteError,
     verifyRemoteUpload,
     volumeBackupObjectKeys,
@@ -101,6 +102,93 @@ describe('backup destination configuration', () => {
         expect(resolveBackupS3Prefix('/team/backups/')).toBe('team/backups')
         expect(() => resolveBackupS3Prefix('a/../b')).toThrow()
         expect(() => resolveBackupS3Prefix('a\\b')).toThrow()
+    })
+})
+
+describe('secondary backup destination configuration', () => {
+    const SECONDARY = {
+        BACKUP_S3_SECONDARY_ENDPOINT: 'https://replica.example.com',
+        BACKUP_S3_SECONDARY_REGION: 'eu-central-1',
+        BACKUP_S3_SECONDARY_BUCKET: 'deployer-replica',
+        BACKUP_S3_SECONDARY_ACCESS_KEY_ID: 'ReplicaKey',
+        BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY: 'replica-secret',
+    } as const
+
+    it('is disabled when no secondary variable is set, independently of the primary', () => {
+        const resolved = resolveSecondaryBackupDestination(COMPLETE)
+        expect(resolved.kind).toBe('disabled')
+        expect(resolved.status).toMatchObject({
+            configured: false,
+            misconfigured: false,
+        })
+        // The primary still resolves from the same source.
+        expect(resolveBackupDestination(COMPLETE).kind).toBe('configured')
+    })
+
+    it('resolves a complete secondary block with its own prefix and credentials', () => {
+        const resolved = resolveSecondaryBackupDestination({
+            ...COMPLETE,
+            ...SECONDARY,
+            BACKUP_S3_SECONDARY_PREFIX: '/replica/',
+            BACKUP_S3_SECONDARY_FORCE_PATH_STYLE: 'true',
+        })
+        expect(resolved.kind).toBe('configured')
+        if (resolved.kind !== 'configured') return
+        expect(resolved.config).toMatchObject({
+            endpoint: SECONDARY.BACKUP_S3_SECONDARY_ENDPOINT,
+            region: SECONDARY.BACKUP_S3_SECONDARY_REGION,
+            bucket: SECONDARY.BACKUP_S3_SECONDARY_BUCKET,
+            prefix: 'replica',
+            forcePathStyle: true,
+            credentials: {
+                accessKeyId: SECONDARY.BACKUP_S3_SECONDARY_ACCESS_KEY_ID,
+                secretAccessKey:
+                    SECONDARY.BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY,
+            },
+        })
+    })
+
+    it('names the secondary variables in a partial configuration without disabling the primary', () => {
+        const resolved = resolveSecondaryBackupDestination({
+            ...COMPLETE,
+            BACKUP_S3_SECONDARY_ENDPOINT:
+                SECONDARY.BACKUP_S3_SECONDARY_ENDPOINT,
+            BACKUP_S3_SECONDARY_BUCKET: SECONDARY.BACKUP_S3_SECONDARY_BUCKET,
+        })
+        expect(resolved.kind).toBe('misconfigured')
+        expect(resolved.status.reason).toContain('BACKUP_S3_SECONDARY_REGION')
+        expect(resolved.status.reason).toContain(
+            'BACKUP_S3_SECONDARY_ACCESS_KEY_ID'
+        )
+        expect(resolved.status.reason).toContain(
+            'BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY'
+        )
+        expect(resolved.status.reason).not.toContain(
+            SECONDARY.BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY
+        )
+        expect(resolveBackupDestination(COMPLETE).kind).toBe('configured')
+    })
+
+    it('refuses an invalid secondary endpoint, bucket or prefix', () => {
+        for (const override of [
+            { BACKUP_S3_SECONDARY_ENDPOINT: 'ftp://replica.example.com' },
+            {
+                BACKUP_S3_SECONDARY_ENDPOINT:
+                    'https://user:secret@replica.example.com',
+            },
+            { BACKUP_S3_SECONDARY_BUCKET: 'UPPER' },
+            { BACKUP_S3_SECONDARY_PREFIX: '../escape' },
+        ]) {
+            const resolved = resolveSecondaryBackupDestination({
+                ...COMPLETE,
+                ...SECONDARY,
+                ...override,
+            })
+            expect(resolved.kind).toBe('misconfigured')
+            expect(resolved.status.reason).not.toContain(
+                SECONDARY.BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY
+            )
+        }
     })
 })
 

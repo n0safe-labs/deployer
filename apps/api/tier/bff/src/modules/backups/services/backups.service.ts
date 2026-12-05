@@ -33,7 +33,9 @@ function toItem(backup: PlatformDbBackup): BackupsItem {
         },
         lastDrill: backup.lastDrill,
         source: backup.source,
+        sourceDestination: backup.sourceDestination,
         remote: backup.remote,
+        secondary: backup.secondary,
     }
 }
 
@@ -72,6 +74,8 @@ class BackupsServiceImpl {
                 ),
                 retentionKeep: result.retentionKeep,
                 destination: result.destination,
+                secondaryDestination: result.secondaryDestination,
+                copyCounts: result.copyCounts,
                 encryption: result.encryption,
             } satisfies BackupsList
         })

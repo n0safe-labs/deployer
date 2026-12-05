@@ -5,6 +5,8 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
+    backupCopyCountsSchema,
+    backupCopySourceSchema,
     backupDestinationStatusSchema,
     backupDrillResultSchema,
     backupEncryptionStateSchema,
@@ -69,8 +71,15 @@ export const serviceVolumeBackupSchema = z.object({
     lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` rows were discovered in the off-host destination. */
     source: z.enum(['local', 'remote']).default('local'),
+    /** Which destination a remote-only row came from; null for local rows. */
+    sourceDestination: z
+        .enum(['primary', 'secondary'])
+        .nullable()
+        .default(null),
     /** The off-host copy; `not-configured` is a valid local-only state. */
     remote: backupRemoteStateSchema,
+    /** The replica copy; `not-configured` is a valid single-destination state. */
+    secondary: backupRemoteStateSchema,
 })
 export type ServiceVolumeBackup = z.output<typeof serviceVolumeBackupSchema>
 
@@ -79,6 +88,10 @@ export const serviceVolumeBackupsOutputSchema = z.object({
     backups: z.array(serviceVolumeBackupSchema),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Configured/healthy state of the optional replica destination. */
+    secondaryDestination: backupDestinationStatusSchema,
+    /** Counts of local-only, primary-only, secondary-only and dual copies. */
+    copyCounts: backupCopyCountsSchema,
     /** Whether NEW archives are encrypted; existing rows keep their own state. */
     encryption: backupEncryptionStatusSchema,
 })
@@ -101,6 +114,8 @@ export const serviceVolumeBackupDownloadSchema = z.object({
     /** Base64-encoded gzip archive. The procedure refuses files over 64 MiB. */
     content: z.string(),
     sizeBytes: z.number().int().nonnegative(),
+    /** Where the bytes were read from: local volume, primary or secondary S3. */
+    source: backupCopySourceSchema,
 })
 export type ServiceVolumeBackupDownload = z.output<
     typeof serviceVolumeBackupDownloadSchema
@@ -122,6 +137,8 @@ export const serviceVolumeRestoreResultSchema = z.object({
     volumeName: z.string(),
     environment: z.string().nullable(),
     restoredAt: z.string(),
+    /** Where the archive was read from (local, primary or secondary S3). */
+    source: backupCopySourceSchema,
     message: z.string(),
 })
 export type ServiceVolumeRestoreResult = z.output<

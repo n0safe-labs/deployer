@@ -9,16 +9,16 @@ node**. It does not need an image registry.
 
 `scripts/backup.sh` writes `backups/<UTC timestamp>[-label]/`:
 
-| Artifact | Source | Why |
-| --- | --- | --- |
-| `postgres-<db>.dump` | `pg_dump -Fc` inside `deployer-postgres` | Global DB: users, environments, projects, sealed secrets. A logical dump is the only consistent copy of a live cluster. |
-| `<project>_api_local_db_data_prod.tgz` | node volume | `node_config` (swarm decision, database URL, platform secret) and the node SQLite state. |
-| `<project>_api_uploads_prod.tgz` | node volume | User uploads. |
-| `<project>-redis-data.tgz` | node volume | Redis AOF/snapshot, best-effort while Redis runs. |
-| `deployer-traefik-config.tgz` | node volume | Generated routes and `acme.json` (certificates). |
-| `deployer-node-agent-data.tgz` | node volume | Mesh identity and roster. |
-| `manifest.env` | generated | Database name/user/image/volume, the volume list, and the `SECRETS_VOLUME`/`MESH_ROSTER_VOLUME` names, read by the restore. No secret value is written here. |
-| `SHA256SUMS` | generated | Integrity; the backup verifies it before reporting success, and the restore refuses a mismatch. |
+| Artifact                               | Source                                   | Why                                                                                                                                                          |
+| -------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `postgres-<db>.dump`                   | `pg_dump -Fc` inside `deployer-postgres` | Global DB: users, environments, projects, sealed secrets. A logical dump is the only consistent copy of a live cluster.                                      |
+| `<project>_api_local_db_data_prod.tgz` | node volume                              | `node_config` (swarm decision, database URL, platform secret) and the node SQLite state.                                                                     |
+| `<project>_api_uploads_prod.tgz`       | node volume                              | User uploads.                                                                                                                                                |
+| `<project>-redis-data.tgz`             | node volume                              | Redis AOF/snapshot, best-effort while Redis runs.                                                                                                            |
+| `deployer-traefik-config.tgz`          | node volume                              | Generated routes and `acme.json` (certificates).                                                                                                             |
+| `deployer-node-agent-data.tgz`         | node volume                              | Mesh identity and roster.                                                                                                                                    |
+| `manifest.env`                         | generated                                | Database name/user/image/volume, the volume list, and the `SECRETS_VOLUME`/`MESH_ROSTER_VOLUME` names, read by the restore. No secret value is written here. |
+| `SHA256SUMS`                           | generated                                | Integrity; the backup verifies it before reporting success, and the restore refuses a mismatch.                                                              |
 
 The snapshot is written with `umask 077` and directory mode `700`: it contains
 the platform secret and every sealed value, so it is owner-only by construction.
@@ -84,13 +84,13 @@ receives a finished, checksum-verified snapshot directory and returns success
 only after the bytes are durable elsewhere. That keeps encryption, retention
 and the S3/SFTP client out of `backup.sh` and out of the scheduler:
 
-| Piece | Today | OPS-015 |
-| --- | --- | --- |
-| Local snapshot | `backup.sh` | unchanged |
-| Destination | mounted filesystem via `--out` | pluggable `local`/`S3`/`SFTP`, upload after checksums |
-| Encryption | filesystem/NFS ACLs | age/OpenPGP encryption before upload |
-| Retention | `--keep N` local dirs | count/days/size per destination, recorded executions |
-| Verification | `restore.sh --verify-only` manually | scheduled drill + attestation (OPS-016) |
+| Piece          | Today                               | OPS-015                                               |
+| -------------- | ----------------------------------- | ----------------------------------------------------- |
+| Local snapshot | `backup.sh`                         | unchanged                                             |
+| Destination    | mounted filesystem via `--out`      | pluggable `local`/`S3`/`SFTP`, upload after checksums |
+| Encryption     | filesystem/NFS ACLs                 | age/OpenPGP encryption before upload                  |
+| Retention      | `--keep N` local dirs               | count/days/size per destination, recorded executions  |
+| Verification   | `restore.sh --verify-only` manually | scheduled drill + attestation (OPS-016)               |
 
 Until then, the honest statement is: the snapshot is only as safe as the
 filesystem `--out` points at, and RPO is the timer interval.
@@ -118,26 +118,26 @@ refuses while `deployer-postgres`, `setup-prod` or `svc-bff` is running.
 
 1. Stop the platform on the target node (a fresh node has nothing running):
 
-   ```bash
-   docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all down
-   ```
+    ```bash
+    docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all down
+    ```
 
 2. Restore the snapshot. This **replaces** volumes and the database, so it
    requires `--yes`:
 
-   ```bash
-   scripts/restore.sh /path/to/snapshot --yes
-   ```
+    ```bash
+    scripts/restore.sh /path/to/snapshot --yes
+    ```
 
-   The script refuses if `deployer-postgres`, `setup-prod` or `svc-bff` is
-   still running, or if `deployer_postgres_data` already holds a cluster — a
-   restore target must be empty.
+    The script refuses if `deployer-postgres`, `setup-prod` or `svc-bff` is
+    still running, or if `deployer_postgres_data` already holds a cluster — a
+    restore target must be empty.
 
 3. Converge the stack:
 
-   ```bash
-   scripts/install.sh
-   ```
+    ```bash
+    scripts/install.sh
+    ```
 
 4. Sign in with the accounts from the snapshot. If the restore is a drill,
    take a fresh snapshot and delete the drill host.
@@ -162,19 +162,19 @@ the node-state volume too.
 
 ## RPO / RTO
 
-| Metric | Phase 1 |
-| --- | --- |
-| RPO | The timer interval (default: daily at 03:30). Without the timer, time since the last manual snapshot |
-| RTO | Target ≤ 30 minutes on a fresh node with the images cache warm; not yet measured end-to-end (OPS-041 owns the automated drill) |
+| Metric | Phase 1                                                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| RPO    | The timer interval (default: daily at 03:30). Without the timer, time since the last manual snapshot                           |
+| RTO    | Target ≤ 30 minutes on a fresh node with the images cache warm; not yet measured end-to-end (OPS-041 owns the automated drill) |
 
 ## Known failure modes
 
-| Symptom | Cause / action |
-| --- | --- |
-| `no running Postgres container` | The platform is stopped or the database task is failed; start it, then snapshot. |
-| `checksum mismatch` | The archive was truncated in transit; copy it again. Do not restore it. |
-| `volume … already holds a database` | You are restoring onto a used node. Use a fresh node, or remove the volume deliberately after confirming it is expendable. |
-| `pg_restore failed` | The dump is intact (checksums passed); read the SQL error. A dump from a newer server major cannot be loaded by an older image — the manifest records the image. |
+| Symptom                             | Cause / action                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no running Postgres container`     | The platform is stopped or the database task is failed; start it, then snapshot.                                                                                 |
+| `checksum mismatch`                 | The archive was truncated in transit; copy it again. Do not restore it.                                                                                          |
+| `volume … already holds a database` | You are restoring onto a used node. Use a fresh node, or remove the volume deliberately after confirming it is expendable.                                       |
+| `pg_restore failed`                 | The dump is intact (checksums passed); read the SQL error. A dump from a newer server major cannot be loaded by an older image — the manifest records the image. |
 
 ## Managed database backups (FEAT-012)
 
@@ -211,60 +211,95 @@ Postgres only; for the other engines the artifact is a `mysqldump`/`mariadb-dump
 1. **Stop the database** so the data volume is free (`stop-first` means no second
    task can start on it):
 
-   ```bash
-   curl -X POST "$API/databases/$DATABASE_ID/stop" -H "authorization: Bearer $TOKEN"
-   ```
+    ```bash
+    curl -X POST "$API/databases/$DATABASE_ID/stop" -H "authorization: Bearer $TOKEN"
+    ```
 
 2. **Decrypt** the artifact on the node that holds the platform secret (run from the
    repository; this reuses the exact code that wrote it):
 
-   ```bash
-   cd apps/api/tier/runtime
-   PLATFORM_SECRET='<node_config.platform_secret>' \
-     bun --bun -e '
-       import { readFileSync } from "node:fs"
-       import { openBackup } from "./src/modules/database/backup.rules"
-       process.stdout.write(openBackup(readFileSync(process.argv[1]), process.env.PLATFORM_SECRET))
-     ' "$DATABASE_BACKUP_DIR/<databaseId>/<executionId>.dbk" > /tmp/restore.dump
-   ```
+    ```bash
+    cd apps/api/tier/runtime
+    PLATFORM_SECRET='<node_config.platform_secret>' \
+      bun --bun -e '
+        import { readFileSync } from "node:fs"
+        import { openBackup } from "./src/modules/database/backup.rules"
+        process.stdout.write(openBackup(readFileSync(process.argv[1]), process.env.PLATFORM_SECRET))
+      ' "$DATABASE_BACKUP_DIR/<databaseId>/<executionId>.dbk" > /tmp/restore.dump
+    ```
 
-   A checksum mismatch or a wrong secret fails here (GCM authenticates); do not
-   restore an artifact that does not open.
+    A checksum mismatch or a wrong secret fails here (GCM authenticates); do not
+    restore an artifact that does not open.
 
 3. **Restore with the database stopped** — a temporary server on the same volume,
    same image and credentials as the managed service:
 
-   ```bash
-   docker run --rm -d --name deployer-restore \
-     --user postgres \
-     -e POSTGRES_DB="$DATABASE_NAME" -e POSTGRES_USER="$DATABASE_USER" \
-     -e POSTGRES_PASSWORD="$DATABASE_PASSWORD" \
-     -v "$DATABASE_VOLUME:/var/lib/postgresql/data" \
-     "$DATABASE_IMAGE" sleep infinity
+    ```bash
+    docker run --rm -d --name deployer-restore \
+      --user postgres \
+      -e POSTGRES_DB="$DATABASE_NAME" -e POSTGRES_USER="$DATABASE_USER" \
+      -e POSTGRES_PASSWORD="$DATABASE_PASSWORD" \
+      -v "$DATABASE_VOLUME:/var/lib/postgresql/data" \
+      "$DATABASE_IMAGE" sleep infinity
 
-   docker exec -i deployer-restore sh -c '
-     set -e
-     postgres -k /tmp -h 127.0.0.1 &
-     pid=$!
-     until pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done
-     PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner
-     kill "$pid"
-   ' < /tmp/restore.dump
+    docker exec -i deployer-restore sh -c '
+      set -e
+      postgres -k /tmp -h 127.0.0.1 &
+      pid=$!
+      until pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done
+      PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner
+      kill "$pid"
+    ' < /tmp/restore.dump
 
-   docker rm -f deployer-restore
-   rm -f /tmp/restore.dump
-   ```
+    docker rm -f deployer-restore
+    rm -f /tmp/restore.dump
+    ```
 
-   The dump is a single-database `pg_dump -Fc` without `-C`, so `pg_restore -d`
-   targets the existing database and `--clean` replaces its objects.
+    The dump is a single-database `pg_dump -Fc` without `-C`, so `pg_restore -d`
+    targets the existing database and `--clean` replaces its objects.
 
 4. **Start the database** and sign in to the application that uses it:
 
-   ```bash
-   curl -X POST "$API/databases/$DATABASE_ID/start" -H "authorization: Bearer $TOKEN"
-   ```
+    ```bash
+    curl -X POST "$API/databases/$DATABASE_ID/start" -H "authorization: Bearer $TOKEN"
+    ```
 
 An automated restore-into-scratch drill is FEAT-013, not this procedure. The
 preview database strategy `restore-latest-backup` already restores a recorded
 artifact into a NEW database through the same decrypt path, so it is the
 low-risk drill to exercise first.
+
+## API-managed backups and the optional secondary destination
+
+The platform database backups (`/backups`) and the service-volume backups in the
+dashboard use the runtime's own `BACKUP_S3_*` destination, not the host snapshot
+scripts above. Set the primary block to copy completed archives off-node and the
+independent `BACKUP_S3_SECONDARY_*` block to keep a replica:
+
+```bash
+BACKUP_S3_ENDPOINT=https://s3.example.com
+BACKUP_S3_REGION=eu-west-1
+BACKUP_S3_BUCKET=deployer-backups
+BACKUP_S3_ACCESS_KEY_ID=…
+BACKUP_S3_SECRET_ACCESS_KEY=…
+
+BACKUP_S3_SECONDARY_ENDPOINT=https://replica.example.com
+BACKUP_S3_SECONDARY_REGION=eu-central-1
+BACKUP_S3_SECONDARY_BUCKET=deployer-replica
+BACKUP_S3_SECONDARY_ACCESS_KEY_ID=…
+BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY=…
+```
+
+Each completed archive is uploaded to both configured destinations. The sidecar
+records a separate copy state (verified, unverified, failed, not configured) for
+each, and a replica failure is reported without removing the local archive or
+the primary copy. Listing merges remote-only rows from both, labelled with their
+source. Download/restore prefer the local archive, then the primary, then the
+secondary, and refuse a corrupt/unverifiable archive. Retention does not prune a
+local archive whose only remaining copy is remote; the API reports local-only,
+primary-only, secondary-only and dual-copy counts. See
+`docs/architecture/26-deployment-execution.md` for the full semantics.
+
+An empty secondary block is valid and leaves primary-only behaviour unchanged.
+A partial or invalid secondary block is named in the destination status and
+never disables the primary.

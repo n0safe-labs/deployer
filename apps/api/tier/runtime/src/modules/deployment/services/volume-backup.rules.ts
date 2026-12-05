@@ -131,8 +131,15 @@ export const volumeBackupMetadataSchema = z.object({
     drills: z.array(backupDrillResultSchema).default([]),
     /** Where the returned row was read from; remote rows are discovered in S3. */
     source: z.enum(['local', 'remote']).default('local'),
+    /** Which destination a remote-only row came from; null for local rows. */
+    sourceDestination: z
+        .enum(['primary', 'secondary'])
+        .nullable()
+        .default(null),
     /** The off-host copy; `not-configured` is a valid local-only state. */
     remote: backupRemoteStateSchema.default(notConfiguredRemote()),
+    /** The replica copy; `not-configured` is a valid single-destination state. */
+    secondary: backupRemoteStateSchema.default(notConfiguredRemote()),
 })
 export type VolumeBackupMetadata = z.output<typeof volumeBackupMetadataSchema>
 export type VolumeBackupRemoteState = BackupRemoteState

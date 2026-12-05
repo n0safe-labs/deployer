@@ -310,8 +310,15 @@ export const platformDbBackupMetadataSchema = z.object({
     drills: z.array(backupDrillResultSchema).default([]),
     /** Where the returned row was read from; remote rows are discovered in S3. */
     source: z.enum(['local', 'remote']).default('local'),
+    /** Which destination a remote-only row came from; null for local rows. */
+    sourceDestination: z
+        .enum(['primary', 'secondary'])
+        .nullable()
+        .default(null),
     /** The off-host copy; `not-configured` is a valid local-only state. */
     remote: backupRemoteStateSchema.default(notConfiguredRemote()),
+    /** The replica copy; `not-configured` is a valid single-destination state. */
+    secondary: backupRemoteStateSchema.default(notConfiguredRemote()),
 })
 export type PlatformDbBackupMetadata = z.output<
     typeof platformDbBackupMetadataSchema
@@ -396,10 +403,19 @@ export function parsePlatformDbDrillTableCount(output: string): number | null {
  * Retention: keep the newest `keep` completed backups; never delete the newest
  * completed one, and never touch an in-flight `creating` sidecar. Failed
  * sidecars are removed because they have no usable archive.
+ *
+ * When `safety` is supplied, an id whose local archive is already gone but
+ * whose remote copy still exists is REMOVED from the plan: the remote copy is
+ * the only remaining copy, and automatic retention must not prune it. An
+ * explicit delete still works.
  */
 export function planPlatformDbBackupRetention(
     backups: readonly PlatformDbBackupMetadata[],
-    keep: number
+    keep: number,
+    safety?: {
+        readonly localArchiveIds: ReadonlySet<string>
+        readonly remoteCopyIds: ReadonlySet<string>
+    }
 ): string[] {
     const limit = Math.max(1, Math.floor(keep))
     const newestFirst = [...backups].sort(
@@ -418,6 +434,17 @@ export function planPlatformDbBackupRetention(
     }
     for (const backup of newestFirst) {
         if (backup.status === 'failed') doomed.add(backup.id)
+    }
+    if (safety !== undefined) {
+        for (const backup of completed) {
+            if (
+                doomed.has(backup.id) &&
+                !safety.localArchiveIds.has(backup.id) &&
+                safety.remoteCopyIds.has(backup.id)
+            ) {
+                doomed.delete(backup.id)
+            }
+        }
     }
     return [...doomed]
 }

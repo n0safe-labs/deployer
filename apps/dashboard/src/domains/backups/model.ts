@@ -1,4 +1,6 @@
 import type {
+    BackupCopyCounts,
+    BackupCopySource,
     BackupDrillResult,
     BackupEncryptionState,
     BackupEncryptionStatus,
@@ -37,6 +39,26 @@ export function destinationLabel(
     destination: BackupsItem['remote']['destination'] | null
 ): string {
     return destination ?? 'Not configured'
+}
+
+/** Which copy a download/restore read from. */
+export function copySourceLabel(
+    source: BackupCopySource | null | undefined
+): string {
+    if (source === 'primary') return 'Primary destination'
+    if (source === 'secondary') return 'Secondary destination'
+    return 'Local archive'
+}
+
+/** A one-line summary of the copy spread for the list panel. */
+export function copyCountsSummary(counts: BackupCopyCounts): string {
+    const parts = [
+        `${String(counts.localOnly)} local only`,
+        `${String(counts.primaryOnly)} primary only`,
+        `${String(counts.secondaryOnly)} secondary only`,
+        `${String(counts.bothRemote)} on both destinations`,
+    ]
+    return parts.join(' · ')
 }
 
 /** Newest first, without mutating the API's array. */

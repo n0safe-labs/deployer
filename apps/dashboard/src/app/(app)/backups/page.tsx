@@ -23,6 +23,7 @@ import {
     backupEncryptionStatus,
     backupRemoteStatus,
     backupStatus,
+    copyCountsSummary,
     destinationLabel,
     drillDetail,
     drillStatus,
@@ -82,13 +83,30 @@ const columns: DataTableColumn<BackupsItem>[] = [
         id: 'remote',
         header: 'Destination',
         cell: (backup) => {
-            const mark = backupRemoteStatus(backup.remote.status)
+            const primary = backupRemoteStatus(backup.remote.status)
+            const secondary = backupRemoteStatus(backup.secondary.status)
             return (
-                <span className="flex flex-wrap items-center gap-2">
-                    <StatusMark tone={mark.tone} word={mark.word} />
+                <span className="flex flex-col gap-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-muted-foreground text-xs">
+                            Primary
+                        </span>
+                        <StatusMark tone={primary.tone} word={primary.word} />
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-muted-foreground text-xs">
+                            Secondary
+                        </span>
+                        <StatusMark
+                            tone={secondary.tone}
+                            word={secondary.word}
+                        />
+                    </span>
                     {backup.source === 'remote' ? (
                         <span className="text-muted-foreground text-xs">
-                            remote only
+                            {backup.sourceDestination === 'secondary'
+                                ? 'secondary only'
+                                : 'primary only'}
                         </span>
                     ) : null}
                 </span>
@@ -175,12 +193,13 @@ export default function BackupsPage() {
     const last = query.data?.lastBackup ?? null
     const total = query.data?.totalSizeBytes ?? totalBackupBytes(rows)
     const destination = query.data?.destination ?? null
+    const secondaryDestination = query.data?.secondaryDestination ?? null
 
     return (
         <PageFrame>
             <PageHeader
                 title="Backups"
-                description="Full dumps of this platform's global Postgres database, kept in a dedicated Docker volume and optionally copied to an S3-compatible destination."
+                description="Full dumps of this platform's global Postgres database, kept in a dedicated Docker volume and optionally copied to a primary and a secondary S3-compatible destination."
                 actions={
                     <>
                         <Button
@@ -315,6 +334,45 @@ export default function BackupsPage() {
                                                   : 'Not checked yet'
                                             : (destination?.reason ?? null),
                                 },
+                                {
+                                    label: 'Secondary destination',
+                                    value:
+                                        query.data === undefined
+                                            ? null
+                                            : query.data.secondaryDestination
+                                                    .configured
+                                              ? destinationLabel(
+                                                    `s3://${query.data.secondaryDestination.bucket ?? ''}/${query.data.secondaryDestination.prefix ?? ''}`
+                                                )
+                                              : query.data.secondaryDestination
+                                                      .misconfigured
+                                                ? `Misconfigured: ${query.data.secondaryDestination.reason ?? 'check the BACKUP_S3_SECONDARY_* variables'}`
+                                                : 'Not configured',
+                                },
+                                {
+                                    label: 'Secondary health',
+                                    value:
+                                        query.data?.secondaryDestination
+                                            .configured === true
+                                            ? query.data.secondaryDestination
+                                                  .healthy === true
+                                                ? 'Healthy'
+                                                : query.data
+                                                        .secondaryDestination
+                                                        .healthy === false
+                                                  ? `Unreachable: ${query.data.secondaryDestination.reason ?? 'the health check failed'}`
+                                                  : 'Not checked yet'
+                                            : null,
+                                },
+                                {
+                                    label: 'Copy spread',
+                                    value:
+                                        query.data === undefined
+                                            ? null
+                                            : copyCountsSummary(
+                                                  query.data.copyCounts
+                                              ),
+                                },
                             ]}
                         />
                     </Panel>
@@ -350,15 +408,20 @@ export default function BackupsPage() {
                                             download.pending,
                                     },
                                     ...(backup.source === 'local' &&
-                                    backup.remote.status !== 'ok' &&
-                                    destination?.configured === true
+                                    ((destination?.configured === true &&
+                                        backup.remote.status !== 'ok') ||
+                                        (secondaryDestination?.configured ===
+                                            true &&
+                                            backup.secondary.status !== 'ok'))
                                         ? [
                                               {
                                                   label:
                                                       backup.remote.status ===
-                                                      'failed'
+                                                          'failed' ||
+                                                      backup.secondary
+                                                          .status === 'failed'
                                                           ? 'Retry copy…'
-                                                          : 'Copy to destination',
+                                                          : 'Copy missing copy',
                                                   icon: <Copy aria-hidden />,
                                                   onSelect: () => {
                                                       copy.mutate(backup.id)

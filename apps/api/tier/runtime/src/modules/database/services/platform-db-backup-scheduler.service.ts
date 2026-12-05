@@ -57,7 +57,7 @@ export class PlatformDbBackupScheduler extends Context.Service<
             | BackupDestination
             | BackupEncryption
         > {
-            const self = this
+            const runOnce = () => this.runOnce()
             return Effect.gen(function* () {
                 const config = yield* PlatformDbBackupConfigPort
                 const interval = config.intervalSeconds()
@@ -71,7 +71,7 @@ export class PlatformDbBackupScheduler extends Context.Service<
                 yield* Effect.forever(
                     Effect.gen(function* () {
                         yield* Effect.sleep(Duration.seconds(interval))
-                        yield* self.runOnce().pipe(
+                        yield* runOnce().pipe(
                             Effect.catchCause((cause) =>
                                 Effect.logWarning(
                                     `Scheduled platform database backup failed: ${String(cause)}`

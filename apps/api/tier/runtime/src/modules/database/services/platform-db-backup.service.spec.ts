@@ -95,6 +95,14 @@ const CREATE_OUTPUTS = [
     '',
 ] as const
 
+/** Create + publish: the publish download must return the written archive bytes. */
+const CONFIGURED_OUTPUTS = [
+    ...CREATE_OUTPUTS.slice(0, 7),
+    '@written-archive',
+    '',
+] as const
+const CONFIGURED_EXIT_CODES = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
+
 const CONNECTION: PlatformDbConnection = {
     host: 'global-db',
     port: 5432,
@@ -197,7 +205,17 @@ const metadata = (
     lastDrill: null,
     drills: [],
     source: 'local',
+    sourceDestination: null,
     remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
+    secondary: {
         status: 'not-configured',
         destination: null,
         objectKey: null,
@@ -222,6 +240,7 @@ export const DISABLED_DESTINATION = {
 export function fakeDestination() {
     return {
         status: vi.fn(() => Effect.succeed(DISABLED_DESTINATION)),
+        secondaryStatus: vi.fn(() => Effect.succeed(DISABLED_DESTINATION)),
         upload: vi.fn(() =>
             Effect.fail(new BackupDestinationError('not configured'))
         ),
@@ -1107,10 +1126,12 @@ describe('off-host destination', () => {
         )
 
         expect(destination.delete).toHaveBeenCalledWith(
-            `platform-db/${BACKUP_ID}.dump`
+            `platform-db/${BACKUP_ID}.dump`,
+            'primary'
         )
         expect(destination.delete).toHaveBeenCalledWith(
-            `platform-db/${BACKUP_ID}.json`
+            `platform-db/${BACKUP_ID}.json`,
+            'primary'
         )
     })
 
@@ -1154,6 +1175,430 @@ describe('off-host destination', () => {
 
         expect(result.backup.remote.status).toBe('ok')
         expect(result.message).toContain('Copied')
+    })
+
+    const SECONDARY_CONFIGURED = {
+        configured: true,
+        misconfigured: false,
+        healthy: true,
+        endpoint: 'https://replica.example.com',
+        bucket: 'replica',
+        prefix: 'deployer-backups',
+        reason: null,
+    }
+
+    function dualDestination(
+        overrides: {
+            readonly uploadKind?: (kind: 'primary' | 'secondary') => boolean
+        } = {}
+    ) {
+        const uploadKind = overrides.uploadKind ?? (() => true)
+        return {
+            ...fakeDestination(),
+            status: vi.fn(() => Effect.succeed(CONFIGURED)),
+            secondaryStatus: vi.fn(() => Effect.succeed(SECONDARY_CONFIGURED)),
+            upload: vi.fn(
+                (
+                    input: {
+                        readonly key: string
+                        readonly body: Uint8Array
+                        readonly sha256: string
+                    },
+                    kind: 'primary' | 'secondary' = 'primary'
+                ) =>
+                    uploadKind(kind)
+                        ? Effect.succeed({
+                              destination: `s3://${kind}/deployer-backups`,
+                              objectKey: `deployer-backups/${input.key}`,
+                              sizeBytes: input.body.byteLength,
+                              etag: `${kind}-etag`,
+                              uploadedAt: '2026-01-01T00:00:00.000Z',
+                              verification: {
+                                  status: 'ok' as const,
+                                  reason: null,
+                              },
+                          })
+                        : Effect.fail(
+                              new BackupDestinationError(
+                                  `${kind} destination denied the upload`
+                              )
+                          )
+            ),
+        }
+    }
+
+    it('uploads a completed archive to both destinations and records per-copy state', async () => {
+        const destination = dualDestination()
+        const { service, created } = makeService(
+            {
+                exitCodes: [...CONFIGURED_EXIT_CODES],
+                outputs: [...CONFIGURED_OUTPUTS],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.status).toBe('completed')
+        expect(result.remote).toMatchObject({
+            status: 'ok',
+            destination: 's3://primary/deployer-backups',
+            etag: 'primary-etag',
+        })
+        expect(result.secondary).toMatchObject({
+            status: 'ok',
+            destination: 's3://secondary/deployer-backups',
+            etag: 'secondary-etag',
+        })
+        expect(destination.upload.mock.calls.map((call) => call[1])).toEqual([
+            'primary',
+            'secondary',
+            'primary',
+            'secondary',
+        ])
+
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars).toHaveLength(2)
+        expect(sidecars[1]).toContain('"secondary":{"status":"ok"')
+        expect(sidecars[1]).toContain('"remote":{"status":"ok"')
+    })
+
+    it('keeps the primary copy when only the secondary upload fails', async () => {
+        const destination = dualDestination({
+            uploadKind: (kind) => kind === 'primary',
+        })
+        const { service, created } = makeService(
+            {
+                exitCodes: [...CONFIGURED_EXIT_CODES],
+                outputs: [...CONFIGURED_OUTPUTS],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.status).toBe('completed')
+        expect(result.remote.status).toBe('ok')
+        expect(result.secondary.status).toBe('failed')
+        expect(result.secondary.error).toContain('secondary destination denied')
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars.at(-1)).toContain('"secondary":{"status":"failed"')
+    })
+
+    it('keeps the secondary copy when the primary upload fails', async () => {
+        const destination = dualDestination({
+            uploadKind: (kind) => kind === 'secondary',
+        })
+        const { service } = makeService(
+            {
+                exitCodes: [...CONFIGURED_EXIT_CODES],
+                outputs: [...CONFIGURED_OUTPUTS],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.status).toBe('completed')
+        expect(result.remote.status).toBe('failed')
+        expect(result.remote.error).toContain('primary destination denied')
+        expect(result.secondary.status).toBe('ok')
+    })
+
+    it('lists a secondary-only archive and labels its source destination', async () => {
+        const remote = metadata({
+            source: 'remote',
+            sourceDestination: 'secondary',
+            remote: {
+                status: 'ok',
+                destination: 's3://backups/deployer-backups',
+                objectKey: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                uploadedAt: '2026-01-01T00:00:00.000Z',
+                sizeBytes: 2048,
+                etag: 'etag',
+                error: null,
+            },
+        })
+        const destination = {
+            ...fakeDestination(),
+            status: vi.fn(() =>
+                Effect.succeed({
+                    ...CONFIGURED,
+                    configured: false,
+                    healthy: null,
+                })
+            ),
+            secondaryStatus: vi.fn(() => Effect.succeed(SECONDARY_CONFIGURED)),
+            list: vi.fn((_prefix: string, kind = 'primary') =>
+                Effect.succeed(
+                    kind === 'secondary'
+                        ? [
+                              {
+                                  key: `deployer-backups/platform-db/${BACKUP_ID}.json`,
+                                  sizeBytes: 10,
+                                  etag: null,
+                              },
+                          ]
+                        : []
+                )
+            ),
+            download: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'secondary'
+                    ? Effect.succeed(
+                          new TextEncoder().encode(JSON.stringify(remote))
+                      )
+                    : Effect.succeed(null)
+            ),
+            head: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'secondary'
+                    ? Effect.succeed({
+                          key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                          sizeBytes: 2048,
+                          etag: 'etag',
+                          sha256: SHA,
+                          contentType: 'application/octet-stream',
+                      })
+                    : Effect.succeed(null)
+            ),
+        }
+        const { service } = makeService(
+            { exitCodes: [0], outputs: [''] },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.listBackups(access))
+
+        expect(result.backups).toHaveLength(1)
+        expect(result.backups[0]).toMatchObject({
+            id: BACKUP_ID,
+            source: 'remote',
+            sourceDestination: 'secondary',
+        })
+        expect(result.secondaryDestination.configured).toBe(true)
+        expect(result.copyCounts.secondaryOnly).toBe(1)
+    })
+
+    it('falls back from a down primary to the secondary on download', async () => {
+        const destination = {
+            ...dualDestination(),
+            head: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'primary'
+                    ? Effect.fail(new BackupDestinationError('primary is down'))
+                    : Effect.succeed({
+                          key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                          sizeBytes: ARCHIVE.byteLength,
+                          etag: 'secondary-etag',
+                          sha256: ARCHIVE_SHA,
+                          contentType: 'application/octet-stream',
+                      })
+            ),
+            download: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'secondary'
+                    ? Effect.succeed(new Uint8Array(ARCHIVE))
+                    : Effect.fail(new BackupDestinationError('primary is down'))
+            ),
+        }
+        const { service } = makeService(
+            {
+                exitCodes: [0, 1],
+                outputs: [
+                    JSON.stringify(metadata({ sha256: ARCHIVE_SHA })),
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.downloadBackup({ ...access, backupId: BACKUP_ID })
+        )
+
+        expect(result.source).toBe('secondary')
+        expect(Buffer.from(result.content, 'base64').equals(ARCHIVE)).toBe(true)
+        expect(destination.head).toHaveBeenCalledWith(
+            `platform-db/${BACKUP_ID}.dump`,
+            'secondary'
+        )
+    })
+
+    it('restores from the secondary when the primary is down', async () => {
+        const destination = {
+            ...dualDestination(),
+            head: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'primary'
+                    ? Effect.fail(new BackupDestinationError('primary is down'))
+                    : Effect.succeed({
+                          key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                          sizeBytes: ARCHIVE.byteLength,
+                          etag: 'secondary-etag',
+                          sha256: ARCHIVE_SHA,
+                          contentType: 'application/octet-stream',
+                      })
+            ),
+            download: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'secondary'
+                    ? Effect.succeed(new Uint8Array(ARCHIVE))
+                    : Effect.fail(new BackupDestinationError('primary is down'))
+            ),
+        }
+        const { service } = makeService(
+            {
+                exitCodes: [0, 1, 0, 0, 0, 0],
+                outputs: [
+                    JSON.stringify(metadata({ sha256: ARCHIVE_SHA })),
+                    '',
+                    String(ARCHIVE.byteLength),
+                    ARCHIVE_SHA,
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.restoreBackup({
+                ...access,
+                backupId: BACKUP_ID,
+                confirm: true,
+            })
+        )
+
+        expect(result.database).toBe('deployer')
+        expect(result.source).toBe('secondary')
+        expect(destination.download).toHaveBeenCalledWith(
+            `platform-db/${BACKUP_ID}.dump`,
+            'secondary'
+        )
+    })
+
+    it('refuses a corrupt secondary copy when no verified copy exists', async () => {
+        const destination = {
+            ...dualDestination(),
+            head: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'primary'
+                    ? Effect.succeed(null)
+                    : Effect.succeed({
+                          key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                          sizeBytes: Buffer.byteLength('tampered'),
+                          etag: 'secondary-etag',
+                          sha256: SHA,
+                          contentType: 'application/octet-stream',
+                      })
+            ),
+            download: vi.fn((_key: string, kind = 'primary') =>
+                kind === 'primary'
+                    ? Effect.succeed(null)
+                    : Effect.succeed(new Uint8Array(Buffer.from('tampered')))
+            ),
+        }
+        const { service } = makeService(
+            {
+                exitCodes: [0, 1],
+                outputs: [
+                    JSON.stringify(metadata({ sha256: ARCHIVE_SHA })),
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.downloadBackup({ ...access, backupId: BACKUP_ID })
+            )
+        )
+
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect((error as RuntimeConflict).reason).toContain(
+            'does not match its recorded SHA-256'
+        )
+    })
+
+    it('copies only the missing secondary copy when the primary is already verified', async () => {
+        const destination = dualDestination()
+        const local = metadata({
+            sha256: ARCHIVE_SHA,
+            remote: {
+                status: 'ok',
+                destination: 's3://primary/deployer-backups',
+                objectKey: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                uploadedAt: '2026-01-01T00:00:00.000Z',
+                sizeBytes: ARCHIVE.byteLength,
+                etag: 'primary-etag',
+                error: null,
+            },
+            secondary: {
+                status: 'failed',
+                destination: null,
+                objectKey: null,
+                uploadedAt: null,
+                sizeBytes: null,
+                etag: null,
+                error: 'replica was unreachable',
+            },
+        })
+        const { service } = makeService(
+            {
+                exitCodes: [0, 0, 0],
+                outputs: [
+                    JSON.stringify(local),
+                    ARCHIVE.toString('base64'),
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.copyToDestination({ ...access, backupId: BACKUP_ID })
+        )
+
+        expect(result.backup.remote.status).toBe('ok')
+        expect(result.backup.secondary.status).toBe('ok')
+        expect(destination.upload.mock.calls.map((call) => call[1])).toEqual([
+            'secondary',
+            'secondary',
+        ])
+        expect(result.message).toContain('primary verified')
+        expect(result.message).toContain('secondary verified')
+    })
+
+    it('keeps primary-only output unchanged when the secondary is not configured', async () => {
+        const destination = configuredDestination({
+            upload: vi.fn(() =>
+                Effect.succeed({
+                    destination: 's3://backups/deployer-backups',
+                    objectKey: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                    sizeBytes: PLAINTEXT.byteLength,
+                    etag: 'etag',
+                    uploadedAt: '2026-01-01T00:00:00.000Z',
+                    verification: { status: 'ok' as const, reason: null },
+                })
+            ),
+        })
+        const { service, created } = makeService(
+            {
+                exitCodes: [...CONFIGURED_EXIT_CODES],
+                outputs: [...CONFIGURED_OUTPUTS],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.remote.status).toBe('ok')
+        expect(result.secondary.status).toBe('not-configured')
+        expect(destination.secondaryStatus).toHaveBeenCalled()
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars.at(-1)).toContain(
+            '"secondary":{"status":"not-configured"'
+        )
     })
 })
 

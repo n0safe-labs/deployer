@@ -5,6 +5,8 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
+    backupCopyCountsSchema,
+    backupCopySourceSchema,
     backupDestinationStatusSchema,
     backupDrillResultSchema,
     backupEncryptionStateSchema,
@@ -49,8 +51,15 @@ export const platformDbBackupSchema = z.object({
     lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` rows were discovered in the off-host destination; local sidecars win. */
     source: z.enum(['local', 'remote']).default('local'),
+    /** Which destination a remote-only row came from; null for local rows. */
+    sourceDestination: z
+        .enum(['primary', 'secondary'])
+        .nullable()
+        .default(null),
     /** The off-host copy; `not-configured` is a valid local-only state. */
     remote: backupRemoteStateSchema,
+    /** The replica copy; `not-configured` is a valid single-destination state. */
+    secondary: backupRemoteStateSchema,
 })
 export type PlatformDbBackup = z.output<typeof platformDbBackupSchema>
 
@@ -60,6 +69,10 @@ export const platformDbBackupsSchema = z.object({
     retentionKeep: z.number().int().positive(),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Configured/healthy state of the optional replica destination. */
+    secondaryDestination: backupDestinationStatusSchema,
+    /** Counts of local-only, primary-only, secondary-only and dual copies. */
+    copyCounts: backupCopyCountsSchema,
     /** Whether NEW archives are encrypted; existing rows keep their own state. */
     encryption: backupEncryptionStatusSchema,
 })
@@ -72,6 +85,8 @@ export const platformDbBackupDownloadSchema = z.object({
     /** Base64-encoded `pg_dump --format=custom` archive, bounded by the runtime. */
     content: z.string(),
     sizeBytes: z.number().int().nonnegative(),
+    /** Where the bytes were read from: local volume, primary or secondary S3. */
+    source: backupCopySourceSchema,
 })
 export type PlatformDbBackupDownload = z.output<
     typeof platformDbBackupDownloadSchema
@@ -92,6 +107,8 @@ export const platformDbBackupRestoreResultSchema = z.object({
     backupId: z.uuid(),
     database: z.string(),
     restoredAt: z.string(),
+    /** Where the archive was read from (local, primary or secondary S3). */
+    source: backupCopySourceSchema,
     message: z.string(),
 })
 export type PlatformDbBackupRestoreResult = z.output<

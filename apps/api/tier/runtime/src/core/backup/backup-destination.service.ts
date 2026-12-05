@@ -16,9 +16,12 @@ import {
     safeBackupRemoteError,
     verifyRemoteUpload,
     withBackupDestinationHealth,
+    type BackupDestinationKind,
     type BackupS3Config,
     type RemoteVerification,
 } from './backup-destination.rules'
+
+export { type BackupDestinationKind } from './backup-destination.rules'
 
 export class BackupDestinationError extends Error {
     constructor(readonly reason: string) {
@@ -37,26 +40,40 @@ export type BackupUploadResult = {
 }
 
 export type BackupDestinationShape = {
-    /** Never fails: a missing/misconfigured/unreachable destination is data. */
-    readonly status: () => Effect.Effect<BackupDestinationStatus>
-    readonly upload: (input: {
-        readonly key: string
-        readonly body: Uint8Array
-        readonly sha256: string
-        readonly contentType: string
-        readonly metadata?: Readonly<Record<string, string>>
-    }) => Effect.Effect<BackupUploadResult, BackupDestinationError>
+    /**
+     * Never fails: a missing/misconfigured/unreachable destination is data.
+     * `kind` selects the independent primary or secondary configuration.
+     */
+    readonly status: (
+        kind?: BackupDestinationKind
+    ) => Effect.Effect<BackupDestinationStatus>
+    /** The optional replica's own configured/healthy state. */
+    readonly secondaryStatus: () => Effect.Effect<BackupDestinationStatus>
+    readonly upload: (
+        input: {
+            readonly key: string
+            readonly body: Uint8Array
+            readonly sha256: string
+            readonly contentType: string
+            readonly metadata?: Readonly<Record<string, string>>
+        },
+        kind?: BackupDestinationKind
+    ) => Effect.Effect<BackupUploadResult, BackupDestinationError>
     readonly download: (
-        key: string
+        key: string,
+        kind?: BackupDestinationKind
     ) => Effect.Effect<Uint8Array | null, BackupDestinationError>
     readonly head: (
-        key: string
+        key: string,
+        kind?: BackupDestinationKind
     ) => Effect.Effect<S3ObjectMetadata | null, BackupDestinationError>
     readonly delete: (
-        key: string
+        key: string,
+        kind?: BackupDestinationKind
     ) => Effect.Effect<boolean, BackupDestinationError>
     readonly list: (
-        prefix: string
+        prefix: string,
+        kind?: BackupDestinationKind
     ) => Effect.Effect<S3ListedObject[], BackupDestinationError>
 }
 
@@ -66,21 +83,26 @@ const HEALTH_TTL_MS = 15_000
  * The S3-compatible half of both backup services.
  *
  * The config is resolved from the environment on every call (it is constant at
- * boot, and a test can swap the source). Health is cached briefly so a list
- * refresh does not issue a HEAD bucket per row. No method logs or returns the
- * access key, the secret key or the session token.
+ * boot, and a test can swap the source). Health is cached briefly per
+ * destination so a list refresh does not issue a HEAD bucket per row. The
+ * secondary is independent: a missing or invalid secondary never disables the
+ * primary, and each has its own client and health cache. No method logs or
+ * returns the access key, the secret key or the session token.
  */
 export class BackupDestination extends Context.Service<
     BackupDestination,
     BackupDestinationShape
 >()('runtime/BackupDestination') {
     static readonly live = class BackupDestinationImpl implements BackupDestinationShape {
-        private client: S3Client | null = null
-        private clientKey: string | null = null
-        private health: {
-            readonly checkedAt: number
-            readonly status: BackupDestinationStatus
-        } | null = null
+        private readonly clients = new Map<string, S3Client>()
+        private readonly health = new Map<
+            BackupDestinationKind,
+            {
+                readonly configKey: string
+                readonly checkedAt: number
+                readonly status: BackupDestinationStatus
+            }
+        >()
 
         constructor(
             private readonly env: EnvService,
@@ -88,17 +110,21 @@ export class BackupDestination extends Context.Service<
             private readonly now: () => number = () => Date.now()
         ) {}
 
-        status(): ReturnType<BackupDestinationShape['status']> {
+        status(
+            kind: BackupDestinationKind = 'primary'
+        ): ReturnType<BackupDestinationShape['status']> {
             return Effect.gen({ self: this }, function* () {
-                const resolved = resolveBackupDestination(this.env)
+                const resolved = resolveBackupDestination(this.env, kind)
                 if (resolved.kind !== 'configured') {
                     return resolved.status
                 }
+                const configKey = this.configKey(resolved.config)
+                const cached = this.health.get(kind)
                 if (
-                    this.health !== null &&
-                    this.now() - this.health.checkedAt < HEALTH_TTL_MS
+                    cached?.configKey === configKey &&
+                    this.now() - cached.checkedAt < HEALTH_TTL_MS
                 ) {
-                    return this.health.status
+                    return cached.status
                 }
                 const client = this.s3For(resolved.config)
                 const health = yield* Effect.tryPromise({
@@ -119,16 +145,27 @@ export class BackupDestination extends Context.Service<
                     resolved.status,
                     health
                 )
-                this.health = { checkedAt: this.now(), status }
+                this.health.set(kind, {
+                    configKey,
+                    checkedAt: this.now(),
+                    status,
+                })
                 return status
             })
         }
 
+        secondaryStatus(): ReturnType<
+            BackupDestinationShape['secondaryStatus']
+        > {
+            return this.status('secondary')
+        }
+
         upload(
-            input: Parameters<BackupDestinationShape['upload']>[0]
+            input: Parameters<BackupDestinationShape['upload']>[0],
+            kind: BackupDestinationKind = 'primary'
         ): ReturnType<BackupDestinationShape['upload']> {
             return Effect.gen({ self: this }, function* () {
-                const { config, client } = yield* this.requireClient()
+                const { config, client } = yield* this.requireClient(kind)
                 const object = yield* Effect.tryPromise({
                     try: () =>
                         client.putObject(input.key, input.body, {
@@ -167,9 +204,12 @@ export class BackupDestination extends Context.Service<
             })
         }
 
-        download(key: string): ReturnType<BackupDestinationShape['download']> {
+        download(
+            key: string,
+            kind: BackupDestinationKind = 'primary'
+        ): ReturnType<BackupDestinationShape['download']> {
             return Effect.gen({ self: this }, function* () {
-                const { client } = yield* this.requireClient()
+                const { client } = yield* this.requireClient(kind)
                 return yield* Effect.tryPromise({
                     try: () => client.getObject(key),
                     catch: (cause) =>
@@ -180,9 +220,12 @@ export class BackupDestination extends Context.Service<
             })
         }
 
-        head(key: string): ReturnType<BackupDestinationShape['head']> {
+        head(
+            key: string,
+            kind: BackupDestinationKind = 'primary'
+        ): ReturnType<BackupDestinationShape['head']> {
             return Effect.gen({ self: this }, function* () {
-                const { client } = yield* this.requireClient()
+                const { client } = yield* this.requireClient(kind)
                 return yield* Effect.tryPromise({
                     try: () => client.headObject(key),
                     catch: (cause) =>
@@ -193,9 +236,12 @@ export class BackupDestination extends Context.Service<
             })
         }
 
-        delete(key: string): ReturnType<BackupDestinationShape['delete']> {
+        delete(
+            key: string,
+            kind: BackupDestinationKind = 'primary'
+        ): ReturnType<BackupDestinationShape['delete']> {
             return Effect.gen({ self: this }, function* () {
-                const { client } = yield* this.requireClient()
+                const { client } = yield* this.requireClient(kind)
                 return yield* Effect.tryPromise({
                     try: () => client.deleteObject(key),
                     catch: (cause) =>
@@ -206,9 +252,12 @@ export class BackupDestination extends Context.Service<
             })
         }
 
-        list(prefix: string): ReturnType<BackupDestinationShape['list']> {
+        list(
+            prefix: string,
+            kind: BackupDestinationKind = 'primary'
+        ): ReturnType<BackupDestinationShape['list']> {
             return Effect.gen({ self: this }, function* () {
-                const { client } = yield* this.requireClient()
+                const { client } = yield* this.requireClient(kind)
                 return yield* Effect.tryPromise({
                     try: () => client.listObjects(prefix),
                     catch: (cause) =>
@@ -219,19 +268,19 @@ export class BackupDestination extends Context.Service<
             })
         }
 
-        private requireClient(): Effect.Effect<
+        private requireClient(kind: BackupDestinationKind): Effect.Effect<
             {
                 readonly config: BackupS3Config
                 readonly client: S3Client
             },
             BackupDestinationError
         > {
-            const resolved = resolveBackupDestination(this.env)
+            const resolved = resolveBackupDestination(this.env, kind)
             if (resolved.kind !== 'configured') {
                 return Effect.fail(
                     new BackupDestinationError(
                         resolved.kind === 'disabled'
-                            ? 'The S3-compatible backup destination is not configured'
+                            ? `The ${kind} S3-compatible backup destination is not configured`
                             : resolved.reason
                     )
                 )
@@ -242,8 +291,8 @@ export class BackupDestination extends Context.Service<
             })
         }
 
-        private s3For(config: BackupS3Config): S3Client {
-            const key = [
+        private configKey(config: BackupS3Config): string {
+            return [
                 config.endpoint,
                 config.region,
                 config.bucket,
@@ -253,10 +302,13 @@ export class BackupDestination extends Context.Service<
                 config.credentials.secretAccessKey,
                 config.credentials.sessionToken ?? '',
             ].join('\u0000')
-            if (this.client !== null && this.clientKey === key) {
-                return this.client
-            }
-            this.client = createS3Client({
+        }
+
+        private s3For(config: BackupS3Config): S3Client {
+            const key = this.configKey(config)
+            const existing = this.clients.get(key)
+            if (existing !== undefined) return existing
+            const client = createS3Client({
                 endpoint: config.endpoint,
                 region: config.region,
                 bucket: config.bucket,
@@ -265,8 +317,8 @@ export class BackupDestination extends Context.Service<
                 credentials: config.credentials,
                 ...(this.http === undefined ? {} : { fetch: this.http }),
             })
-            this.clientKey = key
-            return this.client
+            this.clients.set(key, client)
+            return client
         }
     }
 }

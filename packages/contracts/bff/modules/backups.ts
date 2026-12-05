@@ -5,6 +5,8 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
+    backupCopyCountsSchema,
+    backupCopySourceSchema,
     backupDestinationStatusSchema,
     backupDrillResultSchema,
     backupEncryptionStateSchema,
@@ -13,6 +15,8 @@ import {
 } from '@deployer/runtime-contracts'
 
 export {
+    backupCopyCountsSchema,
+    backupCopySourceSchema,
     backupDestinationStatusSchema,
     backupDrillResultSchema,
     backupEncryptionStateSchema,
@@ -21,6 +25,8 @@ export {
     backupRemoteStatusSchema,
 } from '@deployer/runtime-contracts'
 export type {
+    BackupCopyCounts,
+    BackupCopySource,
     BackupDestinationStatus,
     BackupDrillResult,
     BackupEncryptionState,
@@ -56,8 +62,15 @@ export const backupsItemSchema = z.object({
     lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` means the local archive is gone and the row came from S3. */
     source: z.enum(['local', 'remote']).default('local'),
+    /** Which destination a remote-only row came from; null for local rows. */
+    sourceDestination: z
+        .enum(['primary', 'secondary'])
+        .nullable()
+        .default(null),
     /** The off-host copy; `not-configured` is a valid local-only state. */
     remote: backupRemoteStateSchema,
+    /** The replica copy; `not-configured` is a valid single-destination state. */
+    secondary: backupRemoteStateSchema,
 })
 export type BackupsItem = z.output<typeof backupsItemSchema>
 
@@ -71,6 +84,10 @@ export const backupsListSchema = z.object({
     retentionKeep: z.number().int().positive(),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Configured/healthy state of the optional replica destination. */
+    secondaryDestination: backupDestinationStatusSchema,
+    /** Counts of local-only, primary-only, secondary-only and dual copies. */
+    copyCounts: backupCopyCountsSchema,
     /** Whether NEW archives are encrypted; existing rows keep their own state. */
     encryption: backupEncryptionStatusSchema,
 })
@@ -82,6 +99,8 @@ export const backupsDownloadSchema = z.object({
     contentType: z.literal('application/octet-stream'),
     content: z.string(),
     sizeBytes: z.number().int().nonnegative(),
+    /** Where the bytes were read from (local, primary or secondary S3). */
+    source: backupCopySourceSchema,
 })
 export type BackupsDownload = z.output<typeof backupsDownloadSchema>
 
@@ -95,6 +114,8 @@ export const backupsRestoreResultSchema = z.object({
     backupId: z.uuid(),
     database: z.string(),
     restoredAt: z.string(),
+    /** Where the archive was read from (local, primary or secondary S3). */
+    source: backupCopySourceSchema,
     message: z.string(),
 })
 export type BackupsRestoreResult = z.output<typeof backupsRestoreResultSchema>

@@ -561,6 +561,21 @@ export const apiEnvSchema = zod.object({
     /** Virtual-host addressing is the default; path-style is required by MinIO et al. */
     BACKUP_S3_FORCE_PATH_STYLE: booleanEnv().optional(),
 
+    // ─── Secondary backup destination (independent replica) ─────────
+    // Optional. Every variable is independent of the primary block: an empty
+    // secondary means "not configured" and leaves primary-only behaviour
+    // unchanged. A partial/invalid secondary is reported as a named
+    // misconfiguration and never disables the primary.
+    BACKUP_S3_SECONDARY_ENDPOINT: emptyableString().optional(),
+    BACKUP_S3_SECONDARY_REGION: emptyableString().optional(),
+    BACKUP_S3_SECONDARY_BUCKET: emptyableString().optional(),
+    BACKUP_S3_SECONDARY_ACCESS_KEY_ID: emptyableString().optional(),
+    BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY: emptyableString().optional(),
+    BACKUP_S3_SECONDARY_SESSION_TOKEN: emptyableString().optional(),
+    /** Defaults to `deployer-backups`; use a distinct prefix in a shared bucket. */
+    BACKUP_S3_SECONDARY_PREFIX: emptyableString().optional(),
+    BACKUP_S3_SECONDARY_FORCE_PATH_STYLE: booleanEnv().optional(),
+
     // ─── Backup encryption at rest ───────────────────────────────────
     // Explicit AES-256-GCM for every archive before it is written to the local
     // backup volume or uploaded. Two mutually exclusive ways to supply the key:

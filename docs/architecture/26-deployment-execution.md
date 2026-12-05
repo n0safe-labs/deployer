@@ -917,10 +917,10 @@ an interval scheduler is the documented follow-up, not part of this change.
 Retention is manual: a backup stays in `deployer-volume-backups` until the
 operator deletes it through the Runtime tab (or the `deleteBackup` procedure).
 There is no scheduled pruning or count/age policy. Deleting a backup removes
-the local archive and sidecar AND the destination's archive and sidecar when
-the destination is configured; the delete succeeds locally even if the remote
-delete fails, and the failure is logged. A restore-from-S3 materialises the
-verified archive in the local backup volume first.
+the local archive and sidecar AND the archive and sidecar at each configured
+destination; the delete succeeds locally even if a remote delete fails, and the
+failure is logged. A restore from a destination materialises the verified
+archive in the local backup volume first.
 
 ### API surface
 
@@ -1044,11 +1044,14 @@ After every successful dump the runtime keeps the newest
 `PLATFORM_DB_BACKUP_KEEP` completed backups (default 7, minimum 1). The newest
 completed backup is never pruned, even if the configured count is lower. Failed
 sidecars are removed by retention; an in-flight `creating` sidecar is left
-alone. When a destination is configured, retention also lists the remote
-sidecars (including copies whose local sidecar is gone), deletes the archive
-and sidecar of every pruned id, and applies the same newest-successful
-protection on the remote set. A retention failure is logged and never turns a
-successful backup into a failure.
+alone. When a destination is configured, retention also deletes the archive and
+sidecar of every pruned id from each configured destination. A local archive is
+never pruned while its remote copy is the only remaining copy: such a row and
+its remote copy are kept for an explicit operator decision. A primary-only
+install keeps the original remote-only retention pass; with a secondary (or a
+partial secondary) present, remote-only rows are left alone rather than pruned.
+A retention failure is logged and never turns a successful backup into a
+failure.
 
 `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` (default 0, disabled) runs the same dump on
 an interval. A failed tick is logged and the next interval still runs; the
@@ -1062,16 +1065,16 @@ deletes the backup or touches the live database.
 
 ### Environment
 
-| Variable                              | Default             | Purpose                                                           |
-| ------------------------------------- | ------------------- | ----------------------------------------------------------------- |
-| `PLATFORM_DB_BACKUP_NETWORK`          | `deployer-platform` | Docker network for the one-shot container                         |
-| `PLATFORM_DB_BACKUP_KEEP`             | `7`                 | Completed backups retained (minimum 1)                            |
-| `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` | `0`                 | Automatic cadence; `0` disables it                                |
-| `PLATFORM_DB_BACKUP_DRILL_AFTER`      | false               | Drill each completed scheduled backup into a scratch database     |
-| `BACKUP_ENCRYPTION_KEY`               | unset               | 32-byte key as 64 hex chars or base64; enables AES-256-GCM        |
-| `BACKUP_ENCRYPTION_KDF_SECRET`        | unset               | Passphrase (≥32 chars) derived with HKDF-SHA256 into the same key |
-| `BACKUP_ENCRYPTION_KEYS`              | unset               | Versioned keyring: `v1:<key>,v2:<key>` (comma or newline separated) |
-| `BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION`| highest in the ring | Version new archives use; must exist in `BACKUP_ENCRYPTION_KEYS`  |
+| Variable                               | Default             | Purpose                                                             |
+| -------------------------------------- | ------------------- | ------------------------------------------------------------------- |
+| `PLATFORM_DB_BACKUP_NETWORK`           | `deployer-platform` | Docker network for the one-shot container                           |
+| `PLATFORM_DB_BACKUP_KEEP`              | `7`                 | Completed backups retained (minimum 1)                              |
+| `PLATFORM_DB_BACKUP_INTERVAL_SECONDS`  | `0`                 | Automatic cadence; `0` disables it                                  |
+| `PLATFORM_DB_BACKUP_DRILL_AFTER`       | false               | Drill each completed scheduled backup into a scratch database       |
+| `BACKUP_ENCRYPTION_KEY`                | unset               | 32-byte key as 64 hex chars or base64; enables AES-256-GCM          |
+| `BACKUP_ENCRYPTION_KDF_SECRET`         | unset               | Passphrase (≥32 chars) derived with HKDF-SHA256 into the same key   |
+| `BACKUP_ENCRYPTION_KEYS`               | unset               | Versioned keyring: `v1:<key>,v2:<key>` (comma or newline separated) |
+| `BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION` | highest in the ring | Version new archives use; must exist in `BACKUP_ENCRYPTION_KEYS`    |
 
 Use **either** the single-key form (`BACKUP_ENCRYPTION_KEY` or
 `BACKUP_ENCRYPTION_KDF_SECRET`) **or** the keyring (`BACKUP_ENCRYPTION_KEYS`,
@@ -1119,9 +1122,10 @@ path without a caller role.
 
 The archive volumes live on the node that holds the platform database / service
 volumes, so they are not off-host by themselves. Both backup families can copy
-completed archives to ONE S3-compatible destination. The destination is
-configured from the environment only; no credential is stored in the database,
-a sidecar or an API response.
+completed archives to a **primary** S3-compatible destination and, optionally, an
+independent **secondary** replica. Each destination is configured entirely from
+the environment; no credential is stored in the database, a sidecar or an API
+response.
 
 ### Configuration
 
@@ -1136,10 +1140,29 @@ a sidecar or an API response.
 | `BACKUP_S3_PREFIX`            | no       | Key prefix (default `deployer-backups`); no leading slash      |
 | `BACKUP_S3_FORCE_PATH_STYLE`  | no       | `true` for MinIO and most non-AWS stores; default virtual-host |
 
-None of the `BACKUP_S3_*` variables set means "local only". If SOME are set but a
-required one is missing or invalid, the API reports an explicit
-misconfiguration naming the missing variable(s), and local backups continue to
-work. The runtime never half-uploads and never logs a credential.
+The secondary block is the same shape with a `SECONDARY` infix:
+
+| Variable                                | Required | Purpose                                     |
+| --------------------------------------- | -------- | ------------------------------------------- |
+| `BACKUP_S3_SECONDARY_ENDPOINT`          | yes*     | Replica endpoint                            |
+| `BACKUP_S3_SECONDARY_REGION`            | yes*     | Replica SigV4 region                        |
+| `BACKUP_S3_SECONDARY_BUCKET`            | yes*     | Replica bucket                              |
+| `BACKUP_S3_SECONDARY_ACCESS_KEY_ID`     | yes*     | Replica access key                          |
+| `BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY` | yes*     | Replica secret key                          |
+| `BACKUP_S3_SECONDARY_SESSION_TOKEN`     | no       | Replica temporary credential token          |
+| `BACKUP_S3_SECONDARY_PREFIX`            | no       | Replica prefix (default `deployer-backups`) |
+| `BACKUP_S3_SECONDARY_FORCE_PATH_STYLE`  | no       | Replica path-style addressing               |
+
+\* Required once any secondary variable is set.
+
+None of the `BACKUP_S3_*` variables set means "local only". If SOME primary
+variables are set but a required one is missing or invalid, the API reports an
+explicit primary misconfiguration naming the missing variable(s), and local
+backups continue. The secondary is resolved independently: **empty secondary is
+not configured**, and a partial/invalid secondary is a named misconfiguration
+that never disables the primary. The runtime never half-uploads and never logs a
+credential. If a secondary points at the same bucket as the primary, give the
+two blocks distinct prefixes.
 
 ### Object layout and verification
 
@@ -1150,31 +1173,54 @@ work. The runtime never half-uploads and never logs a credential.
 <prefix>/volumes/<serviceId>/<backupId>.json
 ```
 
-The client implements PUT/GET/HEAD/DELETE and ListObjectsV2 with SigV4
-(`@deployer/capabilities`); it does not use an AWS SDK. The archive is uploaded
-with an `x-amz-meta-sha256` value. After the PUT the runtime performs a HEAD and
-compares the byte count AND the checksum:
+The same relative object layout is written under each configured destination's
+own prefix. The client implements PUT/GET/HEAD/DELETE and ListObjectsV2 with
+SigV4 (`@deployer/capabilities`); it does not use an AWS SDK. Every archive is
+uploaded with an `x-amz-meta-sha256` value. After each PUT the runtime performs a
+HEAD against that destination and compares the byte count AND the checksum:
 
-- both match → `remote.status: "ok"` (verified);
+- both match → that copy's status is `ok` (verified);
 - the destination accepted the object but cannot prove either value →
-  `remote.status: "unverified"`;
-- the request failed → `remote.status: "failed"` with a bounded, safe reason.
+  `unverified`;
+- the request failed → `failed` with a bounded, safe reason.
 
-`unverified` is deliberately not `ok`. Uploads are best effort: a failed upload
-never fails the local backup, which remains usable and gets a sidecar recording
-the failure. The dashboard's "Copy to destination" action re-runs the upload for
-a local archive created before the destination was configured.
+`unverified` is deliberately not `ok`. Uploads are best-effort and the two
+destinations are independent: a completed archive is uploaded to each configured
+destination, and a failure of either copy never deletes the local archive, never
+rolls back the other copy, and never fails the backup. The sidecar records both
+copy states (`remote` for the primary, `secondary` for the replica) with the
+object key, ETag, size, upload time and a safe error. A destination copy is
+considered present when its state is `ok` or `unverified`.
+
+The dashboard's "Copy missing copy" action fills only the absent/failed copy; an
+archive already present at a destination is not uploaded again. With no secondary
+configured this is the original primary-only copy action.
 
 ### Restore from the destination
 
 When the local sidecar exists but the archive is gone, download and restore use
-the remote object. A restore verifies the object's size and SHA-256 first (and
-requires a checksum; an unverifiable object is refused), writes the ciphertext
-into the local backup volume through a one-shot container, decrypts it when the
-sidecar says `encrypted`, then performs the normal local checksum check before
-`pg_restore`/`tar xzf`. Listing merges remote sidecars for ids the local volume
-lost and marks those rows `source: "remote"`; it never shows a remote row
-without a sidecar.
+the remote object. The fallback order is **local, then primary, then secondary**.
+Every remote object is verified (size and recorded SHA-256) before it is used; a
+corrupt copy is skipped only when another copy verifies, and a restore with no
+verified copy is refused. A verified secondary archive is materialised into the
+local backup volume through a one-shot container, decrypted when the sidecar says
+`encrypted`, then goes through the normal local checksum check before
+`pg_restore`/`tar xzf`. Listing keeps local sidecars authoritative and merges
+remote-only sidecars from both destinations, labelling the source
+(`sourceDestination: primary|secondary`). Download/restore results report which
+copy supplied the bytes (`source: local|primary|secondary`).
+
+### Retention and copy safety
+
+Retention keeps the newest `keep` completed local backups as before, and with a
+secondary configured it reports cross-copy counts (local-only, primary-only,
+secondary-only, both destinations) in the list payload. Automatic retention
+never prunes an id whose local archive is already gone while a remote copy is the
+only remaining copy: that remote copy is preserved and can still be restored or
+explicitly deleted. Remote-only pruning continues to work unchanged for a
+primary-only install; once a secondary (or a partial secondary) exists,
+remote-only rows are left for explicit operator action rather than being pruned
+by the local retention pass.
 
 ### Encryption at rest
 

@@ -55,7 +55,17 @@ const metadata = (
     lastDrill: null,
     drills: [],
     source: 'local',
+    sourceDestination: null,
     remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
+    secondary: {
         status: 'not-configured',
         destination: null,
         objectKey: null,
@@ -333,6 +343,40 @@ describe('retention', () => {
                 '40000000-0000-4000-8000-000000000000',
             ].sort()
         )
+    })
+
+    it('keeps an id whose local archive is gone and whose remote copy is the only copy', () => {
+        const backups = Array.from({ length: 9 }, (_, index) =>
+            backup(
+                `0000000${String(index)}-0000-4000-8000-000000000000`,
+                index,
+                'completed'
+            )
+        )
+        const remoteCopyId = backups[8]?.id ?? ''
+        const doomed = planPlatformDbBackupRetention(backups, 7, {
+            localArchiveIds: new Set(
+                backups.slice(0, 8).map((entry) => entry.id)
+            ),
+            remoteCopyIds: new Set([remoteCopyId]),
+        })
+        expect(doomed).toEqual([backups[7]?.id])
+        expect(doomed).not.toContain(remoteCopyId)
+    })
+
+    it('still prunes an old local archive when its local copy exists', () => {
+        const backups = Array.from({ length: 9 }, (_, index) =>
+            backup(
+                `0000000${String(index)}-0000-4000-8000-000000000000`,
+                index,
+                'completed'
+            )
+        )
+        const doomed = planPlatformDbBackupRetention(backups, 7, {
+            localArchiveIds: new Set(backups.map((entry) => entry.id)),
+            remoteCopyIds: new Set([backups[8]?.id ?? '']),
+        })
+        expect(doomed.sort()).toEqual([backups[7]?.id, backups[8]?.id].sort())
     })
 })
 

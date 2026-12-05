@@ -30,6 +30,25 @@ export const BACKUP_S3_ENV = {
     forcePathStyle: 'BACKUP_S3_FORCE_PATH_STYLE',
 } as const
 
+/** The independent replica. Every variable is optional; empty means "not configured". */
+export const BACKUP_S3_SECONDARY_ENV = {
+    endpoint: 'BACKUP_S3_SECONDARY_ENDPOINT',
+    region: 'BACKUP_S3_SECONDARY_REGION',
+    bucket: 'BACKUP_S3_SECONDARY_BUCKET',
+    accessKeyId: 'BACKUP_S3_SECONDARY_ACCESS_KEY_ID',
+    secretAccessKey: 'BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY',
+    sessionToken: 'BACKUP_S3_SECONDARY_SESSION_TOKEN',
+    prefix: 'BACKUP_S3_SECONDARY_PREFIX',
+    forcePathStyle: 'BACKUP_S3_SECONDARY_FORCE_PATH_STYLE',
+} as const
+
+export type BackupDestinationKind = 'primary' | 'secondary'
+
+const ENV_BY_KIND = {
+    primary: BACKUP_S3_ENV,
+    secondary: BACKUP_S3_SECONDARY_ENV,
+} as const
+
 export const DEFAULT_BACKUP_S3_PREFIX = 'deployer-backups'
 
 export type BackupS3Config = {
@@ -66,12 +85,21 @@ function readEnv(source: BackupEnvSource, key: string): string | null {
             ? (source as { get(key: string): unknown }).get(key)
             : (source as Readonly<Record<string, unknown>>)[key]
     if (raw === undefined || raw === null) return null
-    const text = String(raw).trim()
+    const text = (
+        typeof raw === 'string'
+            ? raw
+            : typeof raw === 'number' || typeof raw === 'boolean'
+              ? String(raw)
+              : JSON.stringify(raw)
+    ).trim()
     return text === '' ? null : text
 }
 
 /** The prefix the S3 client uses for every object. Empty input falls back. */
-export function resolveBackupS3Prefix(value: string | null): string {
+export function resolveBackupS3Prefix(
+    value: string | null,
+    variable: string = BACKUP_S3_ENV.prefix
+): string {
     const raw = (value ?? DEFAULT_BACKUP_S3_PREFIX).trim()
     const trimmed = raw.replace(/^\/+/, '').replace(/\/+$/, '')
     if (
@@ -85,7 +113,7 @@ export function resolveBackupS3Prefix(value: string | null): string {
             )
     ) {
         throw new TypeError(
-            'BACKUP_S3_PREFIX must be a relative key prefix without empty, dot, dot-dot or backslash segments'
+            `${variable} must be a relative key prefix without empty, dot, dot-dot or backslash segments`
         )
     }
     return normalizePrefix(trimmed)
@@ -109,16 +137,18 @@ function disabledStatus(): BackupDestinationStatus {
 }
 
 export function resolveBackupDestination(
-    source: BackupEnvSource
+    source: BackupEnvSource,
+    kind: BackupDestinationKind = 'primary'
 ): BackupDestinationResolution {
-    const endpoint = readEnv(source, BACKUP_S3_ENV.endpoint)
-    const region = readEnv(source, BACKUP_S3_ENV.region)
-    const bucket = readEnv(source, BACKUP_S3_ENV.bucket)
-    const accessKeyId = readEnv(source, BACKUP_S3_ENV.accessKeyId)
-    const secretAccessKey = readEnv(source, BACKUP_S3_ENV.secretAccessKey)
-    const sessionToken = readEnv(source, BACKUP_S3_ENV.sessionToken)
-    const prefixRaw = readEnv(source, BACKUP_S3_ENV.prefix)
-    const forcePathStyleRaw = readEnv(source, BACKUP_S3_ENV.forcePathStyle)
+    const env = ENV_BY_KIND[kind]
+    const endpoint = readEnv(source, env.endpoint)
+    const region = readEnv(source, env.region)
+    const bucket = readEnv(source, env.bucket)
+    const accessKeyId = readEnv(source, env.accessKeyId)
+    const secretAccessKey = readEnv(source, env.secretAccessKey)
+    const sessionToken = readEnv(source, env.sessionToken)
+    const prefixRaw = readEnv(source, env.prefix)
+    const forcePathStyleRaw = readEnv(source, env.forcePathStyle)
 
     const anySet = [
         endpoint,
@@ -136,11 +166,11 @@ export function resolveBackupDestination(
     }
 
     const missing: string[] = []
-    if (endpoint === null) missing.push(BACKUP_S3_ENV.endpoint)
-    if (region === null) missing.push(BACKUP_S3_ENV.region)
-    if (bucket === null) missing.push(BACKUP_S3_ENV.bucket)
-    if (accessKeyId === null) missing.push(BACKUP_S3_ENV.accessKeyId)
-    if (secretAccessKey === null) missing.push(BACKUP_S3_ENV.secretAccessKey)
+    if (endpoint === null) missing.push(env.endpoint)
+    if (region === null) missing.push(env.region)
+    if (bucket === null) missing.push(env.bucket)
+    if (accessKeyId === null) missing.push(env.accessKeyId)
+    if (secretAccessKey === null) missing.push(env.secretAccessKey)
 
     const statusFor = (
         reason: string,
@@ -161,7 +191,7 @@ export function resolveBackupDestination(
 
     if (missing.length > 0) {
         return statusFor(
-            `The backup destination is partially configured: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing. Local backups continue.`,
+            `The ${kind} backup destination is partially configured: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing. Local backups continue.`,
             { endpoint, bucket }
         )
     }
@@ -169,36 +199,36 @@ export function resolveBackupDestination(
     // Every required value exists; validate without ever echoing a secret.
     if (endpoint === null || !isHttpUrl(endpoint)) {
         return statusFor(
-            'BACKUP_S3_ENDPOINT must be an http(s) URL. Local backups continue.',
+            `${env.endpoint} must be an http(s) URL. Local backups continue.`,
             { endpoint: null, bucket }
         )
     }
     if (region === null || !/^[a-z0-9-]+$/.test(region)) {
         return statusFor(
-            'BACKUP_S3_REGION must contain only lowercase letters, digits and dashes. Local backups continue.',
+            `${env.region} must contain only lowercase letters, digits and dashes. Local backups continue.`,
             { endpoint, bucket }
         )
     }
     if (bucket === null || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
         return statusFor(
-            'BACKUP_S3_BUCKET must be 3-63 lowercase letters, digits, dots or dashes. Local backups continue.',
+            `${env.bucket} must be 3-63 lowercase letters, digits, dots or dashes. Local backups continue.`,
             { endpoint, bucket }
         )
     }
     if (accessKeyId === null || secretAccessKey === null) {
         // Unreachable after the missing check, kept for the narrowing.
         return statusFor(
-            'The backup destination credentials are incomplete. Local backups continue.',
+            `The ${kind} backup destination credentials are incomplete. Local backups continue.`,
             { endpoint, bucket }
         )
     }
 
     let prefix: string
     try {
-        prefix = resolveBackupS3Prefix(prefixRaw)
+        prefix = resolveBackupS3Prefix(prefixRaw, env.prefix)
     } catch (cause) {
         return statusFor(
-            `${cause instanceof Error ? cause.message : 'BACKUP_S3_PREFIX is invalid'}. Local backups continue.`,
+            `${cause instanceof Error ? cause.message : `${env.prefix} is invalid`}. Local backups continue.`,
             { endpoint, bucket }
         )
     }
@@ -228,6 +258,13 @@ export function resolveBackupDestination(
             reason: null,
         },
     }
+}
+
+/** Resolve the optional replica independently of the primary. */
+export function resolveSecondaryBackupDestination(
+    source: BackupEnvSource
+): BackupDestinationResolution {
+    return resolveBackupDestination(source, 'secondary')
 }
 
 function isHttpUrl(value: string): boolean {

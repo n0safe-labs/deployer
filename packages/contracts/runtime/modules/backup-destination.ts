@@ -45,6 +45,97 @@ export function notConfiguredRemote(): BackupRemoteState {
     }
 }
 
+/** A copy counts as present when the destination accepted it (verified or not). */
+export function backupRemoteCopyPresent(state: BackupRemoteState): boolean {
+    return state.status === 'ok' || state.status === 'unverified'
+}
+
+/** Which copy a row was read from or restored from. */
+export const backupCopySourceSchema = z.enum(['local', 'primary', 'secondary'])
+export type BackupCopySource = z.output<typeof backupCopySourceSchema>
+
+/**
+ * Cross-copy counts for a list response. They tell the operator how many
+ * archives exist only on the node, only at a destination, or in both places;
+ * a retention decision that would delete the last copy is refused, so these
+ * numbers are the audit trail for that safety rule.
+ */
+export const backupCopyCountsSchema = z.object({
+    total: z.number().int().nonnegative(),
+    /** Rows whose local sidecar is authoritative. */
+    local: z.number().int().nonnegative(),
+    /** Archives whose primary copy is present (verified or unverified). */
+    primary: z.number().int().nonnegative(),
+    /** Archives whose secondary copy is present (verified or unverified). */
+    secondary: z.number().int().nonnegative(),
+    /** Local rows with neither destination copy. */
+    localOnly: z.number().int().nonnegative(),
+    /** Rows with only the primary destination copy and no local copy. */
+    primaryOnly: z.number().int().nonnegative(),
+    /** Rows with only the secondary destination copy and no local copy. */
+    secondaryOnly: z.number().int().nonnegative(),
+    /** Rows with both destination copies and no local copy. */
+    bothRemote: z.number().int().nonnegative(),
+    /** Rows whose local archive/sidecar is gone (any destination copy). */
+    remoteOnly: z.number().int().nonnegative(),
+})
+export type BackupCopyCounts = z.output<typeof backupCopyCountsSchema>
+
+/** Pure projection used by both backup families' list responses. */
+export function countBackupCopies(
+    backups: readonly {
+        readonly id?: string
+        readonly source: 'local' | 'remote'
+        readonly sourceDestination?: 'primary' | 'secondary' | null
+        readonly remote: BackupRemoteState
+        readonly secondary: BackupRemoteState
+    }[],
+    observed?: {
+        readonly primary: ReadonlySet<string>
+        readonly secondary: ReadonlySet<string>
+    }
+): BackupCopyCounts {
+    const counts: BackupCopyCounts = {
+        total: backups.length,
+        local: 0,
+        primary: 0,
+        secondary: 0,
+        localOnly: 0,
+        primaryOnly: 0,
+        secondaryOnly: 0,
+        bothRemote: 0,
+        remoteOnly: 0,
+    }
+    for (const backup of backups) {
+        const local = backup.source === 'local'
+        const id = backup.id
+        // A local sidecar states which copies exist. A remote-only row is
+        // counted from where it was actually observed, not from the stale
+        // copy fields in the sidecar it was uploaded with.
+        const primary = local
+            ? backupRemoteCopyPresent(backup.remote)
+            : observed !== undefined && id !== undefined
+              ? observed.primary.has(id)
+              : backupRemoteCopyPresent(backup.remote) ||
+                backup.sourceDestination === 'primary'
+        const secondary = local
+            ? backupRemoteCopyPresent(backup.secondary)
+            : observed !== undefined && id !== undefined
+              ? observed.secondary.has(id)
+              : backupRemoteCopyPresent(backup.secondary) ||
+                backup.sourceDestination === 'secondary'
+        if (local) counts.local += 1
+        else counts.remoteOnly += 1
+        if (primary) counts.primary += 1
+        if (secondary) counts.secondary += 1
+        if (local && !primary && !secondary) counts.localOnly += 1
+        if (!local && primary && !secondary) counts.primaryOnly += 1
+        if (!local && !primary && secondary) counts.secondaryOnly += 1
+        if (!local && primary && secondary) counts.bothRemote += 1
+    }
+    return counts
+}
+
 /**
  * The destination's screen state. `configured` is false for both `disabled` and
  * `misconfigured`; `misconfigured` names the gap so the operator can fix it

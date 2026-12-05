@@ -162,6 +162,7 @@ const DISABLED_DESTINATION = {
 function fakeDestination() {
     return {
         status: vi.fn(() => Effect.succeed(DISABLED_DESTINATION)),
+        secondaryStatus: vi.fn(() => Effect.succeed(DISABLED_DESTINATION)),
         upload: vi.fn(() =>
             Effect.fail(new BackupDestinationError('not configured'))
         ),
@@ -246,7 +247,17 @@ const metadataOf = (
     lastDrill: null,
     drills: [],
     source: 'local',
+    sourceDestination: null,
     remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
+    secondary: {
         status: 'not-configured',
         destination: null,
         objectKey: null,
@@ -353,6 +364,77 @@ describe('volume backup encryption and drills', () => {
         expect(archived.sha256).toBe(
             createHash('sha256').update(stored).digest('hex')
         )
+    })
+
+    it('uploads to the primary and the secondary and records both copy states', async () => {
+        const SECONDARY = {
+            configured: true,
+            misconfigured: false,
+            healthy: true,
+            endpoint: 'https://replica.example.com',
+            bucket: 'replica',
+            prefix: 'deployer-backups',
+            reason: null,
+        }
+        const upload = vi.fn(
+            (
+                input: { readonly body: Uint8Array; readonly key: string },
+                kind: 'primary' | 'secondary' = 'primary'
+            ) =>
+                Effect.succeed({
+                    destination: `s3://${kind}/deployer-backups`,
+                    objectKey: `deployer-backups/${input.key}`,
+                    sizeBytes: input.body.byteLength,
+                    etag: `${kind}-etag`,
+                    uploadedAt: '2026-01-01T00:00:00.000Z',
+                    verification: { status: 'ok' as const, reason: null },
+                })
+        )
+        const destination = {
+            ...fakeDestination(),
+            status: vi.fn(() => Effect.succeed(CONFIGURED_DESTINATION)),
+            secondaryStatus: vi.fn(() => Effect.succeed(SECONDARY)),
+            upload,
+        }
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0],
+                outputs: [
+                    '',
+                    ARCHIVE_SIZE,
+                    ARCHIVE_B64,
+                    '@written-size',
+                    '',
+                    '@written-archive',
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.remote).toMatchObject({
+            status: 'ok',
+            destination: 's3://primary/deployer-backups',
+        })
+        expect(result.secondary).toMatchObject({
+            status: 'ok',
+            destination: 's3://secondary/deployer-backups',
+        })
+        expect(upload.mock.calls.map((call) => call[1])).toEqual([
+            'primary',
+            'secondary',
+            'primary',
+            'secondary',
+        ])
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars.at(-1)).toContain('"secondary":{"status":"ok"')
     })
 
     it('extracts into scratch volumes and removes them after a passed drill', async () => {

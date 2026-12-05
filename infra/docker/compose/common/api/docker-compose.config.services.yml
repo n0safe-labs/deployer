@@ -202,6 +202,16 @@ x-api-service-common: &api-service-common
     BACKUP_S3_SESSION_TOKEN: ${BACKUP_S3_SESSION_TOKEN:-}
     BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
     BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-}
+    # Optional independent replica. Empty = not configured; a partial secondary
+    # is reported and never disables the primary.
+    BACKUP_S3_SECONDARY_ENDPOINT: ${BACKUP_S3_SECONDARY_ENDPOINT:-}
+    BACKUP_S3_SECONDARY_REGION: ${BACKUP_S3_SECONDARY_REGION:-}
+    BACKUP_S3_SECONDARY_BUCKET: ${BACKUP_S3_SECONDARY_BUCKET:-}
+    BACKUP_S3_SECONDARY_ACCESS_KEY_ID: ${BACKUP_S3_SECONDARY_ACCESS_KEY_ID:-}
+    BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY: ${BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY:-}
+    BACKUP_S3_SECONDARY_SESSION_TOKEN: ${BACKUP_S3_SECONDARY_SESSION_TOKEN:-}
+    BACKUP_S3_SECONDARY_PREFIX: ${BACKUP_S3_SECONDARY_PREFIX:-}
+    BACKUP_S3_SECONDARY_FORCE_PATH_STYLE: ${BACKUP_S3_SECONDARY_FORCE_PATH_STYLE:-}
     # ── BACKUP ENCRYPTION AT REST ─────────────────────────────────────────
     # Set exactly one: a raw 32-byte key or a >=32-char KDF passphrase. Neither
     # means "local backups, unencrypted"; a partial/invalid set refuses backups

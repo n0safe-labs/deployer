@@ -32,7 +32,17 @@ const backup = (
     },
     lastDrill: null,
     source: 'local',
+    sourceDestination: null,
     remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
+    secondary: {
         status: 'not-configured',
         destination: null,
         objectKey: null,
@@ -79,6 +89,26 @@ describe('the backups screen mapping', () => {
                         prefix: null,
                         reason: null,
                     },
+                    secondaryDestination: {
+                        configured: false,
+                        misconfigured: false,
+                        healthy: null,
+                        endpoint: null,
+                        bucket: null,
+                        prefix: null,
+                        reason: null,
+                    },
+                    copyCounts: {
+                        total: 2,
+                        local: 2,
+                        primary: 0,
+                        secondary: 0,
+                        localOnly: 2,
+                        primaryOnly: 0,
+                        secondaryOnly: 0,
+                        bothRemote: 0,
+                        remoteOnly: 0,
+                    },
                     encryption: {
                         configured: false,
                         misconfigured: false,
@@ -96,6 +126,8 @@ describe('the backups screen mapping', () => {
         expect(result.backups).toHaveLength(2)
         expect(result.lastBackup?.id).toBe(BACKUP_ID)
         expect(result.totalSizeBytes).toBe(4096)
+        expect(result.secondaryDestination.configured).toBe(false)
+        expect(result.copyCounts).toMatchObject({ total: 2, local: 2 })
     })
 
     it('maps the create result to the screen item', async () => {
@@ -109,6 +141,8 @@ describe('the backups screen mapping', () => {
             format: 'custom',
             sha256: SHA,
         })
+        expect(result.secondary.status).toBe('not-configured')
+        expect(result.sourceDestination).toBeNull()
     })
 
     it('forwards a download and a restore confirmation unchanged', async () => {

@@ -4,6 +4,8 @@ import {
     backupEncryptionStatus,
     backupRemoteStatus,
     backupStatus,
+    copyCountsSummary,
+    copySourceLabel,
     drillDetail,
     drillStatus,
     encryptionKeyStatus,
@@ -40,7 +42,17 @@ const backup = (
     },
     lastDrill: null,
     source: 'local',
+    sourceDestination: null,
     remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
+    secondary: {
         status: 'not-configured',
         destination: null,
         objectKey: null,
@@ -131,8 +143,27 @@ describe('the backups screen model', () => {
                 activeKeyVersion: 2,
                 keyVersions: [1, 2],
             })
+        ).toBe('Enabled (aes-256-gcm, key v2; 2 versions available)')
+    })
+
+    it('labels the copy source and the cross-copy spread', () => {
+        expect(copySourceLabel('local')).toBe('Local archive')
+        expect(copySourceLabel('primary')).toBe('Primary destination')
+        expect(copySourceLabel('secondary')).toBe('Secondary destination')
+        expect(
+            copyCountsSummary({
+                total: 4,
+                local: 2,
+                primary: 3,
+                secondary: 2,
+                localOnly: 1,
+                primaryOnly: 1,
+                secondaryOnly: 0,
+                bothRemote: 1,
+                remoteOnly: 2,
+            })
         ).toBe(
-            'Enabled (aes-256-gcm, key v2; 2 versions available)'
+            '1 local only · 1 primary only · 0 secondary only · 1 on both destinations'
         )
     })
 
