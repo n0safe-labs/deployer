@@ -84,6 +84,8 @@ function makeService() {
     const dispatcher: NotificationDispatcherShape = {
         handle: () => Effect.void,
         testChannel: () => Effect.succeed({ delivered: true, statusCode: 200 }),
+        deliverToChannel: () =>
+            Effect.succeed({ delivered: true, statusCode: 200 }),
     }
     return {
         service: new NotificationChannelsService.live(repository, dispatcher),

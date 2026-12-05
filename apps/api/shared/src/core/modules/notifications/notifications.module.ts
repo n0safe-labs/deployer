@@ -1,8 +1,7 @@
 import { Effect } from 'effect'
 
-import { createGlobalModule } from '@deployer/nest-effect'
-
 import type { ApiEnv } from '@deployer/env'
+import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { DatabaseModule } from '../database/database.module'
@@ -15,6 +14,11 @@ import { createEmailChannelAdapter } from './channels/email-adapter'
 import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationChannelsService } from './channels-service'
 import { NotificationDispatcher } from './dispatcher'
+import {
+    NotificationEscalation,
+    notificationEscalationLifecycle,
+} from './on-call/escalation.service'
+import { OnCallRepository } from './on-call/on-call.repository'
 import { NotificationRepository } from './repository'
 
 import type { NotificationRepositoryShape } from './repository'
@@ -86,6 +90,39 @@ export const NotificationsModule = createGlobalModule({
             inject: [NotificationRepository, NotificationDispatcher],
         },
         {
+            provide: OnCallRepository,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => new OnCallRepository.live(database),
+            inject: [DatabasePort],
+        },
+        {
+            // The escalation worker pages through the same dispatcher and adapters as
+            // regular notifications. It lives beside the consumer so a deployment has
+            // exactly one place that can page people.
+            provide: NotificationEscalation,
+            useFactory: (
+                repository: Context.Service.Shape<typeof OnCallRepository>,
+                dispatcher: Context.Service.Shape<
+                    typeof NotificationDispatcher
+                >,
+                adapters: Context.Service.Shape<
+                    typeof ChannelAdapterRegistry
+                >
+            ) =>
+                new NotificationEscalation.live(
+                    repository,
+                    dispatcher,
+                    adapters
+                ),
+            inject: [
+                OnCallRepository,
+                NotificationDispatcher,
+                ChannelAdapterRegistry,
+            ],
+        },
+        notificationEscalationLifecycle(),
+        {
             // Binds the dispatcher to the outbox: every dispatched envelope reaches it. A
             // delivery failure rethrows, so the outbox row retries with its own backoff.
             provide: notifyingConsumer,
@@ -111,5 +148,7 @@ export const NotificationsModule = createGlobalModule({
         ChannelAdapterRegistry,
         NotificationDispatcher,
         NotificationChannelsService,
+        OnCallRepository,
+        NotificationEscalation,
     ],
 })

@@ -5,6 +5,7 @@ import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
 import {
     notificationChannels,
     notificationDeliveries,
+    notificationIncidentEscalations,
     notificationIncidents,
 } from '@deployer/nest-schema/global/platform/notifications'
 import {
@@ -120,6 +121,20 @@ export type IncidentRepositoryShape = {
     readonly resolveRows: (
         incidentRowIds: readonly string[]
     ) => Effect.Effect<void, unknown, DatabasePort>
+    /**
+     * Stop escalation for a resource. The escalation worker reads this state on its
+     * next pass; the BFF is the authority for an operator's acknowledgement.
+     */
+    readonly acknowledgeEscalations: (
+        resourceKey: string,
+        userId: string,
+        at: Date
+    ) => Effect.Effect<number, unknown, DatabasePort>
+    /** Recovery/close: no later escalation step may fire. */
+    readonly resolveEscalations: (
+        resourceKey: string,
+        at: Date
+    ) => Effect.Effect<number, unknown, DatabasePort>
 }
 
 export class IncidentRepository extends Context.Service<
@@ -280,6 +295,78 @@ export class IncidentRepository extends Context.Service<
                                 eq(notificationIncidents.state, 'open')
                             )
                         )
+                })
+            })
+        }
+
+        acknowledgeEscalations(
+            resourceKey: string,
+            userId: string,
+            at: Date
+        ): ReturnType<IncidentRepositoryShape['acknowledgeEscalations']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    const rows = await database.db
+                        .update(notificationIncidentEscalations)
+                        .set({
+                            status: 'acknowledged',
+                            acknowledgedAt: at,
+                            acknowledgedBy: userId,
+                            nextDueAt: null,
+                            updatedAt: at,
+                        })
+                        .where(
+                            and(
+                                eq(
+                                    notificationIncidentEscalations.resourceKey,
+                                    resourceKey
+                                ),
+                                eq(
+                                    notificationIncidentEscalations.status,
+                                    'active'
+                                )
+                            )
+                        )
+                        .returning({
+                            id: notificationIncidentEscalations.id,
+                        })
+                    return rows.length
+                })
+            })
+        }
+
+        resolveEscalations(
+            resourceKey: string,
+            at: Date
+        ): ReturnType<IncidentRepositoryShape['resolveEscalations']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    const rows = await database.db
+                        .update(notificationIncidentEscalations)
+                        .set({
+                            status: 'resolved',
+                            resolvedAt: at,
+                            nextDueAt: null,
+                            updatedAt: at,
+                        })
+                        .where(
+                            and(
+                                eq(
+                                    notificationIncidentEscalations.resourceKey,
+                                    resourceKey
+                                ),
+                                inArray(
+                                    notificationIncidentEscalations.status,
+                                    ['active', 'acknowledged']
+                                )
+                            )
+                        )
+                        .returning({
+                            id: notificationIncidentEscalations.id,
+                        })
+                    return rows.length
                 })
             })
         }

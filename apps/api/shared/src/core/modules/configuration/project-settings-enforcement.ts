@@ -217,6 +217,28 @@ export const PROJECT_SETTING_ENFORCEMENT = {
         visibleInUi: false,
     },
 
+    // ── Runtime quotas ─────────────────────────────────────────────────────
+    maxCpuLimit: {
+        enforced: true,
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        visibleInUi: true,
+    },
+    maxMemoryLimit: {
+        enforced: true,
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        visibleInUi: true,
+    },
+    maxReplicasPerService: {
+        enforced: true,
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        visibleInUi: true,
+    },
+    maxStorageBytes: {
+        enforced: true,
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        visibleInUi: true,
+    },
+
     // ── Contract registry ──────────────────────────────────────────────────
     contracts: {
         enforced: false,

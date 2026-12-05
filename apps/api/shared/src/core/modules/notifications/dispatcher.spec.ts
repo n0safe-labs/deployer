@@ -332,6 +332,64 @@ describe('NotificationDispatcher', () => {
         expect(outcome.delivered).toBe(false)
     })
 
+    it('delivers one escalation message outside the incident cooldown', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        const outcome = await Effect.runPromise(
+            dispatcher.deliverToChannel({
+                channelId: 'channel-1',
+                eventId: '66666666-6666-4666-8666-666666666666',
+                incidentId: null,
+                message: {
+                    eventId: 'ignored-by-the-delivery',
+                    eventType: 'service.down',
+                    severity: 'critical',
+                    title: 'Escalation',
+                    body: 'No acknowledgement',
+                    resourceKey: 'service:api',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(outcome.delivered).toBe(true)
+        expect(send).toHaveBeenCalledTimes(1)
+        expect([...deliveries.values()][0]?.status).toBe('delivered')
+    })
+
+    it('records a disabled channel as a failed escalation attempt', async () => {
+        const { repository, deliveries } = makeRepository([
+            channel({ enabled: false }),
+        ])
+        const { dispatcher, send } = makeDispatcher(repository)
+
+        const outcome = await Effect.runPromise(
+            dispatcher.deliverToChannel({
+                channelId: 'channel-1',
+                eventId: '77777777-7777-4777-8777-777777777777',
+                incidentId: null,
+                message: {
+                    eventId: 'ignored-by-the-delivery',
+                    eventType: 'service.down',
+                    severity: 'critical',
+                    title: 'Escalation',
+                    body: 'No acknowledgement',
+                    resourceKey: 'service:api',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(outcome.delivered).toBe(false)
+        expect(send).not.toHaveBeenCalled()
+        expect([...deliveries.values()][0]?.status).toBe('failed')
+    })
+
     it('fires a mesh link alert once and resolves it when the link returns', async () => {
         const { repository, incidents, deliveries } = makeRepository([
             channel(),

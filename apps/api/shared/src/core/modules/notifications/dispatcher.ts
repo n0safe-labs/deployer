@@ -58,6 +58,22 @@ export type NotificationDispatcherShape = {
         DeliveryOutcome,
         StorageFailure | NotificationChannelNotFound
     >
+    /**
+     * One delivery to one channel, outside the cooldown/incident rules.
+     *
+     * The escalation worker uses this: its own history row is the dedupe, and an
+     * escalation must fire even while the incident's notification cooldown is
+     * active. The delivery ledger still records the attempt under `eventId`.
+     */
+    readonly deliverToChannel: (input: {
+        readonly channelId: string
+        readonly eventId: string
+        readonly incidentId: string | null
+        readonly message: NotificationMessage
+    }) => Effect.Effect<
+        DeliveryOutcome,
+        StorageFailure | NotificationChannelNotFound | NotificationDispatchFailed
+    >
 }
 
 const targetOf = (channel: NotificationChannelRow): ChannelTarget => ({
@@ -269,6 +285,45 @@ export class NotificationDispatcher extends Context.Service<
                 // One failed channel is enough to keep the outbox row for a retry; the
                 // channels that succeeded are skipped by the delivery memo.
                 if (first !== undefined) return yield* Effect.fail(first)
+            })
+        }
+
+        deliverToChannel(
+            input: Parameters<
+                NotificationDispatcherShape['deliverToChannel']
+            >[0]
+        ): ReturnType<NotificationDispatcherShape['deliverToChannel']> {
+            const { repository } = this
+            return Effect.gen({ self: this }, function* () {
+                const channel = yield* repository.findChannel(
+                    input.channelId
+                )
+                if (channel === null)
+                    return yield* new NotificationChannelNotFound({
+                        channelId: input.channelId,
+                    })
+                const message: NotificationMessage = {
+                    ...input.message,
+                    eventId: input.eventId,
+                }
+                if (!channel.enabled) {
+                    yield* repository.recordDelivery({
+                        eventId: input.eventId,
+                        channelId: channel.id,
+                        incidentId: input.incidentId,
+                        status: 'failed',
+                        error: 'channel is disabled',
+                    })
+                    return {
+                        delivered: false,
+                        error: 'channel is disabled',
+                    }
+                }
+                return yield* this.send(
+                    channel,
+                    message,
+                    input.incidentId
+                )
             })
         }
 

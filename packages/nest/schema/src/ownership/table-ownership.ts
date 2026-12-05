@@ -118,6 +118,16 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     notification_channels: 'identity',
     notification_incidents: 'identity',
     notification_deliveries: 'identity',
+    // On-call schedules and escalation policies are part of the notification
+    // domain: identity hosts the worker and the push adapter, and the BFF writes
+    // only the acknowledgement/recovery stop state.
+    on_call_schedules: 'identity',
+    on_call_schedule_members: 'identity',
+    on_call_overrides: 'identity',
+    notification_escalation_policies: 'identity',
+    notification_escalation_steps: 'identity',
+    notification_incident_escalations: 'identity',
+    notification_escalation_events: 'identity',
 
     // ── project: the aggregate an operator creates first ─────────────────────
     projects: 'project',
@@ -210,6 +220,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     gitea_apps: 'fleet',
     gitea_webhook_events: 'fleet',
     bitbucket_apps: 'fleet',
+    cloud_accounts: 'fleet',
+    cloud_servers: 'fleet',
     bitbucket_webhook_events: 'fleet',
     // ── health: probes and their history ────────────────────────────────────
     health_checks: 'health',

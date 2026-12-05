@@ -570,6 +570,13 @@ class IncidentServiceImpl implements IncidentServiceShape {
                 targetId: incidentId,
                 detail: { resourceKey: generation.resourceKey },
             })
+            // The acknowledgement is the escalation stop signal. It is a second
+            // write, not an inferred read: the worker may be in another process.
+            yield* repository.acknowledgeEscalations(
+                generation.resourceKey,
+                userId,
+                new Date(acknowledgedAt)
+            )
             return { acknowledgedAt, acknowledgedBy: userId }
         })
     }
@@ -613,6 +620,11 @@ class IncidentServiceImpl implements IncidentServiceShape {
 
             yield* repository.resolveRows(generation.rows.map((row) => row.id))
             const closedAt = new Date().toISOString()
+            // Closing is recovery: no escalation step may fire after this.
+            yield* repository.resolveEscalations(
+                generation.resourceKey,
+                new Date(closedAt)
+            )
             yield* repository.recordAuditEntry({
                 action: INCIDENT_CLOSE_ACTION,
                 actorId: userId,

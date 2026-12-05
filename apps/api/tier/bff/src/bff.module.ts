@@ -51,6 +51,7 @@ import { ServiceBuildModule } from './modules/service-build/service-build.module
 import { ServiceRuntimeModule } from './modules/service-runtime/service-runtime.module'
 import { ServiceObservabilityModule } from './modules/service-observability/service-observability.module'
 import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
+import { OnCallModule } from './modules/on-call/on-call.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
 import { LogDrainsModule } from './modules/log-drains/log-drains.module'
@@ -188,6 +189,7 @@ export class BffModule extends createModuleContext({
         ProvisioningModule,
         RegistriesModule,
         ContainersModule,
+        OnCallModule,
         InboxModule,
         IntegrationsModule,
         LogDrainsModule,
