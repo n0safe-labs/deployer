@@ -65,6 +65,7 @@ const targetOf = (channel: NotificationChannelRow): ChannelTarget => ({
     url: channel.target,
     signingSecret: channel.signingSecret,
     userIds: channel.config.userIds ?? [],
+    recipients: channel.config.recipients ?? [],
 })
 
 /**
@@ -95,7 +96,7 @@ export class NotificationDispatcher extends Context.Service<
             private readonly now: () => number = () => Date.now()
         ) {}
 
-        /** Once per project per process: the settings promise email, no adapter can send it (`OBS-016`). */
+        /** Once per project per process: settings name email recipients but no channel row carries them (`OBS-016`). */
         private readonly warnedEmailProjects = new Set<string>()
 
         private warnEmailUnavailable(
@@ -106,7 +107,7 @@ export class NotificationDispatcher extends Context.Service<
             this.warnedEmailProjects.add(projectId)
             return Effect.logWarning(
                 `notification settings for project ${projectId} name email recipients, ` +
-                    'but no email channel adapter is configured (OBS-016): the email delivery is NOT happening'
+                    'but they are not materialized into an email channel (OBS-016): create an email channel to deliver them'
             )
         }
 

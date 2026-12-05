@@ -10,6 +10,7 @@ export const notificationChannelKindSchema = z.enum([
     'discord',
     'webhook',
     'push',
+    'email',
 ])
 
 export const notificationChannelScopeSchema = z.enum(['platform', 'project'])
@@ -49,6 +50,8 @@ const channelBodySchema = z.object({
     signingSecret: z.string().min(16).max(256).optional(),
     /** `push` kind: the accounts whose devices receive the notification. */
     userIds: z.array(z.string().min(1)).max(500).optional(),
+    /** `email` kind: the non-secret addresses that receive the notification. */
+    recipients: z.array(z.string().min(1)).max(500).optional(),
     eventTypes: z.array(z.string().min(1)).max(20).optional(),
     enabled: z.boolean().optional(),
 })

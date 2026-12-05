@@ -35,7 +35,12 @@ export const RECOVERY_EVENT_TYPES: readonly string[] = [
     'certificate.renewed',
 ]
 
-export type ChannelKind = 'slack' | 'discord' | 'webhook' | 'push'
+export type ChannelKind =
+    | 'slack'
+    | 'discord'
+    | 'webhook'
+    | 'push'
+    | 'email'
 
 /** Platform channels see every project; project channels only their own. */
 export type ChannelScope = 'platform' | 'project'
@@ -64,6 +69,8 @@ export type ChannelTarget = {
     readonly signingSecret: string | null
     /** `push` kind only: the accounts to deliver to. */
     readonly userIds: readonly string[]
+    /** `email` kind only: the addresses to deliver to (non-secret). */
+    readonly recipients: readonly string[]
 }
 
 /** The outcome of ONE delivery attempt. A non-2xx answer is an outcome, not a defect. */

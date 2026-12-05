@@ -2,12 +2,16 @@ import { Effect } from 'effect'
 
 import { createGlobalModule } from '@deployer/nest-effect'
 
+import type { ApiEnv } from '@deployer/env'
+
+import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 import { EventConsumerRegistry } from '../events/consumers/event-consumer-registry'
 import { EventsModule } from '../events/events.module'
 
 import { builtInChannelAdapters } from './channels/adapters'
+import { createEmailChannelAdapter } from './channels/email-adapter'
 import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationChannelsService } from './channels-service'
 import { NotificationDispatcher } from './dispatcher'
@@ -36,7 +40,7 @@ const notifyingConsumer = Symbol('shared/NotificationsConsumer')
  * kind, and a push channel is recorded as an honest delivery failure.
  */
 export const NotificationsModule = createGlobalModule({
-    imports: [DatabaseModule, EventsModule],
+    imports: [DatabaseModule, EventsModule, EnvModule],
     providers: [
         {
             provide: NotificationRepository,
@@ -47,12 +51,23 @@ export const NotificationsModule = createGlobalModule({
         },
         {
             provide: ChannelAdapterRegistry,
-            useFactory: () => {
+            useFactory: (env: EnvService) => {
                 const registry = new ChannelAdapterRegistry.live()
                 for (const adapter of builtInChannelAdapters)
                     Effect.runSync(registry.register(adapter))
+                // SMTP is optional: the adapter is always registered so an `email`
+                // channel reports a named not-configured result instead of a
+                // missing-adapter failure.
+                Effect.runSync(
+                    registry.register(
+                        createEmailChannelAdapter({
+                            get: (key) => env.get(key as keyof ApiEnv),
+                        })
+                    )
+                )
                 return registry
             },
+            inject: [EnvService],
         },
         {
             provide: NotificationDispatcher,

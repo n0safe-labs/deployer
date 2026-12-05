@@ -34,6 +34,7 @@ const target = (overrides: Partial<ChannelTarget> = {}): ChannelTarget => ({
     url: 'https://hooks.slack.com/services/T/B/SECRET',
     signingSecret: null,
     userIds: [],
+    recipients: [],
     ...overrides,
 })
 

@@ -39,7 +39,7 @@ export const notificationChannels = pgTable(
             onDelete: 'cascade',
         }),
         kind: text('kind', {
-            enum: ['slack', 'discord', 'webhook', 'push'],
+            enum: ['slack', 'discord', 'webhook', 'push', 'email'],
         }).notNull(),
         /** A label the operator picks, safe to show in a list. */
         name: text('name').notNull(),
@@ -47,9 +47,9 @@ export const notificationChannels = pgTable(
         target: encryptedText('target'),
         /** HMAC secret for the `webhook` kind's `X-Deployer-Signature`. */
         signingSecret: encryptedText('signing_secret'),
-        /** Non-secret adapter configuration (user ids for `push`). */
+        /** Non-secret adapter configuration (`userIds` for push, `recipients` for email). */
         config: jsonb('config')
-            .$type<{ userIds?: string[] }>()
+            .$type<{ userIds?: string[]; recipients?: string[] }>()
             .notNull()
             .default({}),
         /** Empty means every notifiable event type (`notificationEventTypes`). */

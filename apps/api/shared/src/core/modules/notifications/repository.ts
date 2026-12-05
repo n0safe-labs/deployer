@@ -28,14 +28,32 @@ type DatabaseShape = Context.Service.Shape<typeof DatabasePort>
 export type NotificationChannelRow = typeof notificationChannels.$inferSelect
 export type NotificationIncidentRow = typeof notificationIncidents.$inferSelect
 
+export type ChannelConfig = {
+    readonly userIds?: readonly string[]
+    readonly recipients?: readonly string[]
+}
+
+/** The row shape is mutable JSON; the input is readonly. */
+const storedConfig = (config: ChannelConfig): {
+    userIds?: string[]
+    recipients?: string[]
+} => ({
+    ...(config.userIds === undefined
+        ? {}
+        : { userIds: [...config.userIds] }),
+    ...(config.recipients === undefined
+        ? {}
+        : { recipients: [...config.recipients] }),
+})
+
 export type NewChannelInput = {
     readonly scope: 'platform' | 'project'
     readonly projectId: string | null
-    readonly kind: 'slack' | 'discord' | 'webhook' | 'push'
+    readonly kind: 'slack' | 'discord' | 'webhook' | 'push' | 'email'
     readonly name: string
     readonly target: string | null
     readonly signingSecret: string | null
-    readonly config: { readonly userIds?: readonly string[] }
+    readonly config: ChannelConfig
     readonly eventTypes: readonly string[]
     readonly enabled: boolean
 }
@@ -45,7 +63,7 @@ export type ChannelPatch = {
     name?: string
     target?: string | null
     signingSecret?: string | null
-    config?: { readonly userIds?: readonly string[] }
+    config?: ChannelConfig
     eventTypes?: readonly string[]
     enabled?: boolean
 }
@@ -198,10 +216,7 @@ export class NotificationRepository extends Context.Service<
                         name: input.name,
                         target: input.target,
                         signingSecret: input.signingSecret,
-                        config:
-                            input.config.userIds === undefined
-                                ? {}
-                                : { userIds: [...input.config.userIds] },
+                        config: storedConfig(input.config),
                         eventTypes: [...input.eventTypes],
                         enabled: input.enabled,
                     })
@@ -228,10 +243,7 @@ export class NotificationRepository extends Context.Service<
                 if (patch.signingSecret !== undefined)
                     values.signingSecret = patch.signingSecret
                 if (patch.config !== undefined)
-                    values.config =
-                        patch.config.userIds === undefined
-                            ? {}
-                            : { userIds: [...patch.config.userIds] }
+                    values.config = storedConfig(patch.config)
                 if (patch.eventTypes !== undefined)
                     values.eventTypes = [...patch.eventTypes]
                 if (patch.enabled !== undefined) values.enabled = patch.enabled

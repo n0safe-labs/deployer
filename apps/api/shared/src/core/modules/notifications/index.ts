@@ -41,6 +41,22 @@ export {
     webhookAdapter,
     signWebhookPayload,
 } from './channels/adapters'
+export { createEmailChannelAdapter } from './channels/email-adapter'
+export {
+    buildMimeMessage,
+    isValidEmailAddress,
+    normalizeRecipients,
+    parseSmtpMailbox,
+    renderNotificationEmail,
+    resolveSmtpConfig,
+    sendSmtpMail,
+    type SmtpConfig,
+    type SmtpConfigResult,
+    type SmtpEnvSource,
+    type SmtpMailbox,
+    type SmtpMessage,
+    type SmtpSendResult,
+} from './channels/smtp'
 export {
     assertSafeNotificationUrl,
     UnsafeNotificationTarget,

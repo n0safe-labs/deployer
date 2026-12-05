@@ -1,5 +1,6 @@
 import { Context, Effect } from 'effect'
 
+import { isValidEmailAddress, normalizeRecipients } from './channels/smtp'
 import {
     NotificationChannelInvalid,
     NotificationChannelNotFound,
@@ -8,6 +9,7 @@ import { NOTIFIABLE_EVENT_TYPES, type ChannelKind } from './types'
 
 import type { NotificationDispatcherShape } from './dispatcher'
 import type {
+    ChannelConfig,
     ChannelPatch,
     DeliveryAttemptRow,
     NotificationChannelRow,
@@ -37,6 +39,8 @@ export type CreateChannelInput = {
     readonly url?: string | undefined
     readonly signingSecret?: string | undefined
     readonly userIds?: readonly string[] | undefined
+    /** `email` kind: non-secret addresses that receive the notification. */
+    readonly recipients?: readonly string[] | undefined
     readonly eventTypes?: readonly string[] | undefined
     readonly enabled?: boolean | undefined
 }
@@ -47,6 +51,7 @@ export type UpdateChannelInput = {
     readonly url?: string | undefined
     readonly signingSecret?: string | undefined
     readonly userIds?: readonly string[] | undefined
+    readonly recipients?: readonly string[] | undefined
     readonly eventTypes?: readonly string[] | undefined
     readonly enabled?: boolean | undefined
 }
@@ -182,6 +187,16 @@ const assertEventTypes = (
         : Effect.fail(invalid(`unknown event type(s): ${unknown.join(', ')}`))
 }
 
+/** Email addresses are non-secret, but still validated before a row can store them. */
+const assertRecipients = (
+    recipients: readonly string[]
+): Effect.Effect<readonly string[], NotificationChannelInvalid> => {
+    const normalized = normalizeRecipients(recipients)
+    return normalized.some((recipient) => !isValidEmailAddress(recipient))
+        ? Effect.fail(invalid('email recipients must be valid addresses'))
+        : Effect.succeed(normalized)
+}
+
 export type NotificationChannelsServiceShape = {
     readonly list: (
         projectId: string | null
@@ -279,6 +294,21 @@ export class NotificationChannelsService extends Context.Service<
                         return yield* fail('push channels do not take a URL')
                 }
 
+                const recipients =
+                    input.recipients === undefined
+                        ? []
+                        : yield* assertRecipients(input.recipients)
+                if (input.kind === 'email') {
+                    if (recipients.length === 0)
+                        return yield* fail(
+                            'email channels need at least one recipient'
+                        )
+                    if (url !== null)
+                        return yield* fail(
+                            'email channels do not take a URL'
+                        )
+                }
+
                 const row = yield* repository.createChannel({
                     scope: input.scope,
                     projectId: input.projectId ?? null,
@@ -286,7 +316,14 @@ export class NotificationChannelsService extends Context.Service<
                     name: input.name,
                     target: url,
                     signingSecret: input.signingSecret ?? null,
-                    config: { userIds: input.userIds ?? [] },
+                    config: {
+                        ...(input.userIds === undefined
+                            ? {}
+                            : { userIds: input.userIds }),
+                        ...(input.recipients === undefined
+                            ? {}
+                            : { recipients }),
+                    },
                     eventTypes,
                     enabled: input.enabled ?? true,
                 })
@@ -321,8 +358,33 @@ export class NotificationChannelsService extends Context.Service<
                     patch.target = yield* assertUsableUrl(input.url)
                 if (input.signingSecret !== undefined)
                     patch.signingSecret = input.signingSecret
-                if (input.userIds !== undefined)
-                    patch.config = { userIds: input.userIds }
+
+                const recipients =
+                    input.recipients === undefined
+                        ? null
+                        : yield* assertRecipients(input.recipients)
+                const nextKind = input.kind ?? existing.kind
+                const nextRecipients =
+                    recipients ?? existing.config.recipients ?? []
+                if (nextKind === 'email' && nextRecipients.length === 0)
+                    return yield* fail(
+                        'email channels need at least one recipient'
+                    )
+                if (input.userIds !== undefined || recipients !== null) {
+                    const config: ChannelConfig = {
+                        ...(existing.config.userIds === undefined
+                            ? {}
+                            : { userIds: existing.config.userIds }),
+                        ...(existing.config.recipients === undefined
+                            ? {}
+                            : { recipients: existing.config.recipients }),
+                        ...(input.userIds === undefined
+                            ? {}
+                            : { userIds: input.userIds }),
+                        ...(recipients === null ? {} : { recipients }),
+                    }
+                    patch.config = config
+                }
 
                 const row = yield* repository.updateChannel(channelId, patch)
                 if (row === null)

@@ -222,6 +222,15 @@ x-api-service-common: &api-service-common
     MANAGED_REDIS_PORT: "6379"
     MANAGED_LOCAL_DB_ENABLED: "true"
     MANAGED_LOCAL_DB_PATH: /app/data/local.db
+    # Outbound SMTP for the notification `email` channel. Empty = not configured.
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-}
+    SMTP_SECURE: ${SMTP_SECURE:-}
+    SMTP_STARTTLS: ${SMTP_STARTTLS:-}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASS: ${SMTP_PASS:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+    SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
     # ── THE SESSION SIGNING SECRET — EVERY APP THAT VALIDATES A COOKIE ─────
     # The `svc-*` never received these, and the consequence was a 500 on every
     # authenticated call through the BFF:

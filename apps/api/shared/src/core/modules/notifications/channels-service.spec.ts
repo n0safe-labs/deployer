@@ -46,10 +46,16 @@ function makeService() {
                     ...input,
                     projectId: input.projectId,
                     target: input.target,
-                    config:
-                        input.config.userIds === undefined
+                    config: {
+                        ...(input.config.userIds === undefined
                             ? {}
-                            : { userIds: [...input.config.userIds] },
+                            : { userIds: [...input.config.userIds] }),
+                        ...(input.config.recipients === undefined
+                            ? {}
+                            : {
+                                  recipients: [...input.config.recipients],
+                              }),
+                    },
                     eventTypes: [...input.eventTypes],
                 })
                 rows.push(created)
@@ -138,6 +144,44 @@ describe('NotificationChannelsService', () => {
         const result = await Effect.runPromise(
             service
                 .create({ scope: 'platform', kind: 'push', name: 'devices' })
+                .pipe(Effect.exit)
+        )
+
+        expect(result._tag).toBe('Failure')
+    })
+
+    it('stores email recipients in non-secret config and rejects invalid ones', async () => {
+        const { service, rows } = makeService()
+        const created = await Effect.runPromise(
+            service.create({
+                scope: 'platform',
+                kind: 'email',
+                name: 'on-call',
+                recipients: ['ops@example.com', ' OPS@example.com '],
+            })
+        )
+
+        expect(created.kind).toBe('email')
+        expect(rows[0]?.config.recipients).toEqual(['ops@example.com'])
+
+        const invalid = await Effect.runPromise(
+            service
+                .create({
+                    scope: 'platform',
+                    kind: 'email',
+                    name: 'broken',
+                    recipients: ['not-an-address'],
+                })
+                .pipe(Effect.exit)
+        )
+        expect(invalid._tag).toBe('Failure')
+    })
+
+    it('requires at least one recipient for an email channel', async () => {
+        const { service } = makeService()
+        const result = await Effect.runPromise(
+            service
+                .create({ scope: 'platform', kind: 'email', name: 'empty' })
                 .pipe(Effect.exit)
         )
 

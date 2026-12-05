@@ -7,7 +7,10 @@ import type {
     IntegrationPush,
     IntegrationPushTest,
 } from '@deployer/bff-contracts'
-import { pushContract } from '@deployer/identity-contracts'
+import {
+    pushContract,
+    type NotificationChannel,
+} from '@deployer/identity-contracts'
 
 import {
     optional,
@@ -33,6 +36,26 @@ const ATTEMPT_WINDOW = 100
 
 /** One page of the delivery log. */
 const LOG_PAGE = 50
+
+/**
+ * The integrations screen does not know the `email` kind yet (its editor is a
+ * follow-up), so an email channel is omitted rather than mislabelled.
+ */
+const isVisibleChannel = (
+    channel: NotificationChannel
+): channel is NotificationChannel & { kind: IntegrationChannelKind } =>
+    channel.kind !== 'email'
+
+/** A create/update through THIS contract can only carry a visible kind. */
+function savedKind(
+    kind: NotificationChannel['kind']
+): IntegrationChannelKind {
+    if (kind === 'email')
+        throw new Error(
+            'email channels are not exposed by the integrations screen yet'
+        )
+    return kind
+}
 
 /**
  * The filter to store for a chosen set of events, or a refusal.
@@ -82,8 +105,12 @@ class NotificationsServiceImpl {
             )
 
             const latest = latestAttempts(ledger?.deliveries ?? [])
+            // Email channels are delivered by the API but have no editor on the
+            // notifications screen yet (follow-up); keep them out of the existing
+            // screen contract instead of widening it without a control.
+            const listed = (list?.channels ?? []).filter(isVisibleChannel)
             const view: IntegrationChannels = {
-                channels: (list?.channels ?? []).map((channel) =>
+                channels: listed.map((channel) =>
                     toChannel(channel, latest.get(channel.id) ?? null)
                 ),
                 events: [...EVENT_CATALOG],
@@ -139,7 +166,7 @@ class NotificationsServiceImpl {
             return {
                 id: created.id,
                 name: created.name,
-                kind: created.kind,
+                kind: savedKind(created.kind),
                 enabled: created.enabled,
             }
         })
@@ -185,7 +212,7 @@ class NotificationsServiceImpl {
             return {
                 id: updated.id,
                 name: updated.name,
-                kind: updated.kind,
+                kind: savedKind(updated.kind),
                 enabled: updated.enabled,
             }
         })
@@ -230,7 +257,10 @@ class NotificationsServiceImpl {
         })
     }
 
-    deliveries(input: { channelId?: string | undefined; cursor?: string | undefined }) {
+    deliveries(input: {
+        channelId?: string | undefined
+        cursor?: string | undefined
+    }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
             const push = clients.effectFor('identity', pushContract)
@@ -272,7 +302,10 @@ class NotificationsServiceImpl {
                 publicKey,
                 configured: key === null ? null : publicKey !== null,
                 devices: (subscriptions?.subscriptions ?? []).map(toPushDevice),
-                notChecked: failedSources(sections, ['key', 'devices'] as const),
+                notChecked: failedSources(sections, [
+                    'key',
+                    'devices',
+                ] as const),
                 generatedAt: new Date().toISOString(),
             }
             return view

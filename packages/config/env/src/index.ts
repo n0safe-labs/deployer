@@ -246,6 +246,20 @@ export const apiEnvSchema = zod.object({
     // the API answers on `api.<domain>`); pin both when the public hostnames do not follow AUTH_BASE_DOMAIN.
     // HTTP relay for outbound mail (`AUTH-015`). Absent means no transport: production sends nothing.
     MAIL_WEBHOOK_URL: zod.string().url().optional(),
+    // ─── Outbound SMTP for the `email` notification channel ──────────────
+    // All optional: an install without mail is a named `not_configured`
+    // delivery result, not a boot failure. The transport validates the
+    // combination (STARTTLS vs implicit TLS, user+pass together, from address)
+    // at send time and reports `misconfigured` without echoing a secret.
+    SMTP_HOST: emptyableString().optional(),
+    SMTP_PORT: emptyableString().optional(),
+    SMTP_SECURE: emptyableString().optional(),
+    SMTP_STARTTLS: emptyableString().optional(),
+    SMTP_USER: emptyableString().optional(),
+    // NOT trimmed: leading/trailing spaces can be part of a password.
+    SMTP_PASS: zod.string().optional(),
+    SMTP_FROM: emptyableString().optional(),
+    SMTP_REPLY_TO: emptyableString().optional(),
     // Platform-wide operator chat relay: deployment success/failure and schedule
     // failures. Absent (or empty) means disabled; it is not a project channel.
     // Set `DEPLOYER_NOTIFY_WEBHOOK_SECRET` to sign the body (HMAC-SHA256).
