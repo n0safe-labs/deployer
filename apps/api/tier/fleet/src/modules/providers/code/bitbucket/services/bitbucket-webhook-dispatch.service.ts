@@ -26,6 +26,12 @@ import {
     type PreviewProvisioningServiceShape,
 } from '../../github/services/preview-provisioning.service'
 
+import {
+    BitbucketPreviewReporter,
+    type BitbucketPreviewOutcome,
+    type BitbucketPreviewReporterShape,
+} from './bitbucket-preview-reporter.service'
+
 /** The actions the preview lifecycle orchestrates. Others are acknowledged without side effects. */
 export type BitbucketPrAction = 'open' | 'update' | 'close' | 'merge'
 
@@ -87,10 +93,22 @@ type GatewayRequirements =
     | DeploymentTriggerGateway
     | RequirementsOfShape<DeploymentTriggerGatewayShape>
 
+/** The reporter's own collaborators (the Bitbucket account store / fleet database). */
+type ReporterRequirements =
+    | BitbucketPreviewReporter
+    | RequirementsOfShape<BitbucketPreviewReporterShape>
+
 /** The preview name and URL a pull request resolves to. */
 type PreviewNamingPair = {
     readonly previewName: string
     readonly resolvedUrl: string
+}
+
+/** What the pull request's comment / commit status should say about this dispatch. */
+type PreviewFeedback = {
+    readonly outcome: BitbucketPreviewOutcome
+    readonly description: string
+    readonly previewUrl?: string | null
 }
 
 /**
@@ -138,6 +156,7 @@ export type BitbucketWebhookDispatchServiceShape = {
         | ProvisioningRequirements
         | StoreRequirements
         | GatewayRequirements
+        | ReporterRequirements
     >
 }
 
@@ -194,6 +213,36 @@ export class BitbucketWebhookDispatchService extends Context.Service<
             })
         }
 
+        /**
+         * Report the PR outcome without ever failing the dispatch: a Bitbucket API hiccup is a
+         * warning, not a webhook error. The reporter itself resolves the account/credential.
+         */
+        private reportPreview(
+            event: BitbucketPullRequestEvent,
+            feedback: PreviewFeedback
+        ): Effect.Effect<void, never, ReporterRequirements> {
+            return Effect.gen({ self: this }, function* () {
+                const reporter = yield* BitbucketPreviewReporter
+                yield* recover(
+                    reporter.report({
+                        repositoryUrl: event.repositoryUrl,
+                        pullRequestId: event.pullRequestId,
+                        commitSha: event.commitSha,
+                        outcome: feedback.outcome,
+                        sourceBranch: event.sourceBranch,
+                        description: feedback.description,
+                        previewUrl: feedback.previewUrl ?? null,
+                    }),
+                    (error) =>
+                        Effect.logWarning(
+                            `Bitbucket preview report failed for PR #${String(
+                                event.pullRequestId
+                            )}: ${describeFailure(error)}`
+                        )
+                )
+            })
+        }
+
         private handleOpenedOrUpdated(
             event: BitbucketPullRequestEvent
         ): Effect.Effect<
@@ -205,6 +254,7 @@ export class BitbucketWebhookDispatchService extends Context.Service<
             | RequirementsOf<DomainRoutingShape>
             | ProvisioningRequirements
             | GatewayRequirements
+            | ReporterRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const previewNaming = yield* this.previewNamingFor({
@@ -296,6 +346,10 @@ export class BitbucketWebhookDispatchService extends Context.Service<
                         )
                     )
                 if (deployed === null) {
+                    yield* this.reportPreview(event, {
+                        outcome: 'failed',
+                        description: 'Preview deployment could not be started',
+                    })
                     return {
                         action: 'skipped',
                         reason: 'pr_preview_deploy_failed',
@@ -323,6 +377,10 @@ export class BitbucketWebhookDispatchService extends Context.Service<
                                 `Refused Bitbucket preview deployment not released: ${describeFailure(error)}`
                             )
                     )
+                    yield* this.reportPreview(event, {
+                        outcome: 'failed',
+                        description: `Preview queue refused (${queued.reason})`,
+                    })
                     return {
                         action: 'skipped',
                         reason: queued.reason,
@@ -330,6 +388,13 @@ export class BitbucketWebhookDispatchService extends Context.Service<
                     } satisfies PreviewDispatchResult
                 }
 
+                yield* this.reportPreview(event, {
+                    outcome: 'success',
+                    description: isCreate
+                        ? 'Preview created'
+                        : 'Preview updated',
+                    previewUrl: previewNaming.resolvedUrl,
+                })
                 return {
                     action: isCreate ? 'created' : 'updated',
                     reason: isCreate ? 'pr_opened' : 'pr_updated',
@@ -352,6 +417,7 @@ export class BitbucketWebhookDispatchService extends Context.Service<
             | ProvisioningRequirements
             | StoreRequirements
             | GatewayRequirements
+            | ReporterRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const trigger = event.action === 'merge' ? 'merge' : 'close'
@@ -417,6 +483,12 @@ export class BitbucketWebhookDispatchService extends Context.Service<
                             )
                     )
                 )
+
+                // The note is edited in place; a closed/merged PR needs no new commit status.
+                yield* this.reportPreview(event, {
+                    outcome: 'removed',
+                    description: `Preview removed (${trigger})`,
+                })
 
                 return {
                     action: 'cleaned',

@@ -141,6 +141,46 @@ The preview is a single-service deployment of
 admission happens before a deployment or DNS record exists. Close/merge uses
 the existing preview cleanup policy, route, DNS and runtime teardown.
 
+## Preview feedback (build status + PR comment)
+
+Every preview outcome is reported back to the pull request by
+`bitbucket/services/bitbucket-preview-reporter.service.ts`:
+
+| Outcome | Build status (`key`/`name` = `deployer/preview`) | PR comment |
+| --- | --- | --- |
+| create/update queued | `SUCCESSFUL`, `url` = preview URL | one comment, edited in place |
+| deployment could not start, or the queue refused it | `FAILED`, `url` = the pull request page | same comment, edited to the failure |
+| closed or merged | none — the preview is gone | edited to `Preview removed (close)` / `(merge)` |
+
+- The reporter resolves the account from the repository's web URL (longest workspace prefix) and
+  reads the decrypted credential from `bitbucket_apps`. App-password rows use HTTP Basic; access
+  token rows use `Bearer`.
+- Statuses post to
+  `/2.0/repositories/{workspace}/{repo}/commit/{sha}/statuses/build` with
+  `pending → INPROGRESS`, `success → SUCCESSFUL`, `failed → FAILED`. Bitbucket requires `url`;
+  the preview URL is used when one exists, otherwise the pull request page. The PR source branch
+  is sent as `refname`, which is what associates the status with the pull request.
+- One comment per pull request, marked `<!-- deployer-preview -->`, posted as
+  `content.raw` through `/2.0/repositories/{workspace}/{repo}/pullrequests/{id}/comments`. A
+  bounded scan (three pages of 100) finds the marker and edits that comment
+  (`PUT .../comments/{id}`); otherwise it creates one. Close/merge never posts a new status.
+- Reporting is **best effort**. The dispatcher recovers the reporter's failure and logs a warning,
+  so a Bitbucket API error never changes the webhook acknowledgement or undoes the preview. Every
+  request has a 10 s abort timeout. The credential travels only in the `Authorization` header —
+  never in a URL, body, error message or log line.
+- A repository outside every active account gets no feedback: the report is skipped and the
+  dispatch still succeeds.
+
+### Required account permissions
+
+| Account shape | Permissions / scopes |
+| --- | --- |
+| App password (Basic) | Repositories **Read** (`repository`) for build statuses; Pull requests **Write** (`pullrequest:write`) for comments; Webhooks **Read/Write** (`webhook`) to receive deliveries. |
+| Access token (Bearer) | `read:repository:bitbucket` (or `repository`) for build statuses; `write:pullrequest:bitbucket` (or `pullrequest:write`) for comments; `read:webhook:bitbucket` for deliveries. |
+
+A read-only credential can still clone and receive webhooks, but its status/comment writes are
+rejected; the failure is logged as a warning and the webhook remains acknowledged.
+
 ## API client
 
 `bitbucket-api.client.ts` is a pure client over `https://api.bitbucket.org/2.0`:
@@ -173,6 +213,24 @@ The SQL migration is
 It is intentionally separate from the GitHub/GitLab ledgers: idempotency
 namespaces must not be mixed across providers.
 
+## Limitations
+
+1. **Preview feedback is best effort.** A status or comment failure is logged as a warning and is
+   not retried; there is no outbox. The preview itself is unaffected and the PR may be missing the
+   latest note until the next delivery or a manual retry.
+2. **Feedback needs a write-capable credential.** Build statuses need the repository scope and PR
+   comments need pull-request write; a clone-only app password or token gets 401/403 on both. The
+   failures are logged, not surfaced as a webhook error.
+3. **No build status on teardown.** Closing or merging edits the note only; a deleted preview has
+   no URL to attach, and the head commit is no longer the deployable state.
+4. **Only the first three comment pages are scanned.** A pull request with more than 300 comments
+   before the bot's marker can get a second marker comment; the later event still edits the first
+   marker it finds.
+5. **Bitbucket Cloud only.** The reporter's account model and API base are `bitbucket.org` /
+   `api.bitbucket.org`; Bitbucket Server/Data Center repositories are not claimed by this provider.
+6. **Fork previews remain unsupported.** The feedback path follows the same PR gate: no fork
+   preview is built, so there is nothing to report.
+
 ## Tests
 
 The provider specs cover the requested acceptance surface:
@@ -184,8 +242,11 @@ The provider specs cover the requested acceptance surface:
   draft/fork/label/marker gates, durable replay (same derived id even when
   `X-Request-UUID` changes);
 - `bitbucket-webhook-dispatch.service.spec.ts` — PR create/update, quota refusal,
-  deploy failure, post-deploy quota refusal teardown, close/merge cleanup and
-  the keep-on-close policy;
+  deploy failure, post-deploy quota refusal teardown, close/merge cleanup, the
+  keep-on-close policy, feedback calls and reporter-failure isolation;
+- `bitbucket-preview-reporter.service.spec.ts` — comment create/update, build-status
+  payloads (including `refname`/URL fallback), path/sha encoding, Basic vs Bearer auth,
+  401/404/500, timeout, `removed` and no-account behaviour;
 - `bitbucket-webhook-gates.spec.ts` — label/draft/fork/repository gates;
 - `bitbucket-apps.repository.spec.ts` and
   `bitbucket-account.controller.spec.ts` — account model, status mapping,

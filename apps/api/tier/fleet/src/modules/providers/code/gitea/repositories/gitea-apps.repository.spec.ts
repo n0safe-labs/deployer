@@ -44,6 +44,37 @@ describe('GiteaAppsStore', () => {
         expect(await run(GiteaAppsStore.live.findByName('main'), [])).toBeNull()
     })
 
+    it('finds the active account with the longest matching URL and its token', async () => {
+        const rows = [
+            {
+                id: 'g1',
+                url: 'https://gitea.example.com',
+                accessToken: 'tok-root',
+            },
+            {
+                id: 'g2',
+                url: 'https://gitea.example.com/team',
+                accessToken: 'tok-team',
+            },
+        ]
+        expect(
+            await run(
+                GiteaAppsStore.live.findAccountForRepositoryUrl(
+                    'https://gitea.example.com/team/app'
+                ),
+                rows
+            )
+        ).toEqual(rows[1])
+        expect(
+            await run(
+                GiteaAppsStore.live.findAccountForRepositoryUrl(
+                    'https://other.example.com/team/app'
+                ),
+                rows
+            )
+        ).toBeNull()
+    })
+
     it('answers the created row with the validated login, or null when the insert returned none', async () => {
         const input = {
             name: 'main',

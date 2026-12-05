@@ -32,6 +32,10 @@ import {
 } from '../../github/services/preview-provisioning.service'
 
 import {
+    GiteaPreviewReporter,
+    type GiteaPreviewReporterShape,
+} from './gitea-preview-reporter.service'
+import {
     GiteaWebhookDispatchService,
     type GiteaPullRequestEvent,
 } from './gitea-webhook-dispatch.service'
@@ -103,6 +107,11 @@ function setup() {
             })
         ),
     }
+    const reporter = {
+        report: vi.fn((): Effect.Effect<{ reported: boolean }, unknown> =>
+            Effect.succeed({ reported: true })
+        ),
+    }
     const service = provideTo(
         new GiteaWebhookDispatchService.live(),
         (effect) =>
@@ -134,6 +143,10 @@ function setup() {
                 Effect.provideService(
                     DeploymentTriggerGateway,
                     gateway as unknown as DeploymentTriggerGatewayShape
+                ),
+                Effect.provideService(
+                    GiteaPreviewReporter,
+                    reporter as unknown as GiteaPreviewReporterShape
                 )
             ) as Effect.Effect<unknown>
     )
@@ -146,6 +159,7 @@ function setup() {
         routing,
         store,
         gateway,
+        reporter,
     }
 }
 
@@ -197,6 +211,14 @@ describe('GiteaWebhookDispatchService', () => {
                 commitSha: event.commitSha,
             })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith({
+            repositoryUrl: 'https://gitea.example.com/acme/app',
+            prNumber: 7,
+            commitSha: event.commitSha,
+            outcome: 'success',
+            description: 'Preview created',
+            previewUrl: 'preview-pr-7.example.com',
+        })
     })
 
     it('updates the preview on an update and emits previewUpdated', async () => {
@@ -218,6 +240,12 @@ describe('GiteaWebhookDispatchService', () => {
                 pullRequestNumber: 7,
             })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'success',
+                description: 'Preview updated',
+            })
+        )
     })
 
     it('does not deploy when the project preview quota refuses the PR', async () => {
@@ -236,6 +264,7 @@ describe('GiteaWebhookDispatchService', () => {
         })
         expect(t.gateway.triggerDeployment).not.toHaveBeenCalled()
         expect(t.provisioning.enqueuePreview).not.toHaveBeenCalled()
+        expect(t.reporter.report).not.toHaveBeenCalled()
     })
 
     it('does not queue a preview when the deployment could not be started', async () => {
@@ -250,6 +279,13 @@ describe('GiteaWebhookDispatchService', () => {
         expect(result.action).toBe('skipped')
         expect(result.reason).toBe('pr_preview_deploy_failed')
         expect(t.provisioning.enqueuePreview).not.toHaveBeenCalled()
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'failed',
+                description: 'Preview deployment could not be started',
+                previewUrl: null,
+            })
+        )
     })
 
     it('tears the deployment down when provisioning refuses it after the deploy', async () => {
@@ -263,6 +299,12 @@ describe('GiteaWebhookDispatchService', () => {
 
         expect(result.action).toBe('skipped')
         expect(t.gateway.teardownPreview).toHaveBeenCalledWith('dep-1')
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'failed',
+                description: 'Preview queue refused (preview_cap_reached)',
+            })
+        )
     })
 
     it('cleans the preview on close with the close trigger', async () => {
@@ -298,6 +340,13 @@ describe('GiteaWebhookDispatchService', () => {
                 trigger: 'close',
             })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'removed',
+                description: 'Preview removed (close)',
+                previewUrl: null,
+            })
+        )
     })
 
     it('cleans the preview on merge with the merge trigger', async () => {
@@ -310,6 +359,25 @@ describe('GiteaWebhookDispatchService', () => {
         expect(t.provisioning.cleanupPreview).toHaveBeenCalledWith(
             expect.objectContaining({ trigger: 'merge', prNumber: 7 })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'removed',
+                description: 'Preview removed (merge)',
+            })
+        )
+    })
+
+    it('keeps the dispatch successful when the reporter cannot reach Gitea', async () => {
+        t.reporter.report.mockReturnValue(
+            Effect.fail(new Error('Gitea is unavailable'))
+        )
+
+        const result = await Effect.runPromise(
+            t.service.dispatchPullRequest(event)
+        )
+
+        expect(result).toMatchObject({ action: 'created', reason: 'pr_opened' })
+        expect(t.provisioning.enqueuePreview).toHaveBeenCalledTimes(1)
     })
 
     it('honours a project policy that keeps previews on close', async () => {

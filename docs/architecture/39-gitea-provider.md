@@ -19,6 +19,7 @@
 | Durable delivery ledger | `gitea_webhook_events` (unique `delivery_id`) |
 | Push → deployment | fleet relays to runtime; `GiteaPushTriggerSource` applies policy |
 | PR preview → deployment/teardown | `gitea-webhook-dispatch.service.ts` reuses the preview stack |
+| Preview feedback (commit status + PR comment) | `gitea/services/gitea-preview-reporter.service.ts` |
 | Clone credential | runtime `GiteaCredentials` reads `gitea_apps` |
 | BFF screen contract | `integrations/gitea-accounts` + `giteaAccounts` on `gitProviders` |
 
@@ -26,8 +27,10 @@
 
 1. Create an access token in Gitea: **Settings → Applications → Generate New Token**. The token
    needs repository read access; a private repository additionally needs the user to be able to
-   read it. If the instance offers token scopes, include `read:user` (or `all`) so the account
-   can be validated with `GET /api/v1/user` and its login recorded for clones.
+   read it. For preview feedback it also needs write access (see
+   [Required token scopes](#required-token-scopes)). If the instance offers token scopes, include
+   `read:user` (or `all`) so the account can be validated with `GET /api/v1/user` and its login
+   recorded for clones.
 2. Add the account through the Gitea account BFF endpoints (`/integrations/gitea-accounts`) or
    fleet's `POST /gitea/apps` (the dashboard's GitLab sheet does not render a Gitea form yet —
    see Limitations):
@@ -133,6 +136,44 @@ Fork PRs are refused on purpose: the runtime's fork provenance gate understands 
 only, and building an untrusted fork without the project's explicit opt-in would silently bypass
 that gate. This is a reported limitation, not a silent fallback.
 
+## Preview feedback (commit status + PR comment)
+
+Every preview outcome is reported back to the pull request by
+`gitea/services/gitea-preview-reporter.service.ts`:
+
+| Outcome | Commit status (`context` = `deployer/preview`) | PR comment |
+| --- | --- | --- |
+| create/update queued | `success` with `target_url` = preview URL | one comment, edited in place |
+| deployment could not start, or the queue refused it | `failure` (Gitea has no `failed` state) | same comment, edited to the failure |
+| closed or merged | none — the preview is gone | edited to `Preview removed (close)` / `(merge)` |
+
+- The reporter resolves the account from the repository's web URL (longest active account prefix)
+  and reads the decrypted token from `gitea_apps`. It authenticates with
+  `Authorization: token <token>`.
+- Gitea's commit-state vocabulary is `pending` / `success` / `error` / `failure` / `warning`;
+  the reporter maps its internal `failed` to `failure`. The status context is `deployer/preview`.
+- One comment per pull request, marked `<!-- deployer-preview -->`. A bounded scan (three pages of
+  50) finds the marker and edits that comment; otherwise it posts a new one. Closing or merging a
+  PR never posts another commit status.
+- Reporting is **best effort**. The dispatcher recovers the reporter's failure and logs a warning,
+  so a Gitea API error never changes the webhook acknowledgement or undoes the preview. Every
+  request has a 10 s abort timeout. The token travels only in the header — never in a URL, body,
+  error message or log line.
+- A repository outside every active account gets no feedback: the report is skipped and the
+  dispatch still succeeds.
+
+### Required token scopes
+
+| Scope | Why |
+| --- | --- |
+| `read:repository` + `write:repository` | commit statuses, and repository browsing/clone access |
+| `read:issue` + `write:issue` | PR comments (Gitea models PR discussion as issue comments) |
+| `read:user` | `GET /api/v1/user` account validation and the clone login |
+
+Tokens created on an instance without scoped tokens (or scoped `all`) cover all of these. A
+read-only token still deploys previews; its feedback calls are rejected and logged, and the
+webhook remains acknowledged.
+
 ## Clone credentials
 
 `GiteaCredentials` matches the repository URL by host against active `gitea_apps` rows and returns
@@ -165,8 +206,9 @@ repository's refs.
 1. **Single-service previews.** A Gitea PR deploys each linked service individually at the PR ref.
    The whole-dependency-graph preview-RUN plan remains GitHub-specific.
 2. **No fork previews.** See the fork gate above; there is no project opt-in for Gitea forks.
-3. **No commit status / PR comment reporting.** The preview URL is in the console and lifecycle
-   events, not on the Gitea PR.
+3. **Preview feedback is best effort.** A status or comment failure is logged as a warning and is
+   not retried; there is no outbox. The preview itself is unaffected and the PR may be missing the
+   latest note until the next delivery or a manual retry.
 4. **`github_deployment_rules` are GitHub-only.** Gitea pushes use branch triggers, watch paths
    and the environment/service toggles; the per-project rule table is not evaluated.
 5. **Branch previews from `providerConfig.previewBranches` are GitHub-only.** A Gitea push to a
@@ -186,6 +228,12 @@ repository's refs.
     `/integrations/gitea-accounts` procedures and `giteaAccounts` on `gitProviders` are ready,
     but the user-WIP dashboard integration pages were intentionally not edited. Until a Gitea
     sheet is added, accounts are created through the API and the status fields are not shown.
+11. **Feedback needs a write-scoped token.** Statuses require `write:repository` and comments
+    require `write:issue`; a read-only token (enough for cloning and browsing) silently lacks
+    both. Both failures are visible in the logs as warnings, not as a webhook error.
+12. **Only the first three comment pages are scanned.** A pull request with more than 150 comments
+    before the bot's marker can get a second marker comment; the later event still edits the
+    first marker it finds.
 
 ## Tests
 
@@ -197,9 +245,14 @@ repository's refs.
   fallback, push relay, PR open/update/reopen/close/merge, fork/draft/label/marker gates, replay
   and derived delivery id, malformed payloads.
 - `gitea-webhook-dispatch.service.spec.ts` — preview create/update, PR ref, teardown on
-  close/merge, quota refusal, deploy failure, post-deploy admission refusal.
+  close/merge, quota refusal, deploy failure, post-deploy admission refusal, feedback calls and
+  the reporter-failure isolation.
+- `gitea-preview-reporter.service.spec.ts` — marker create/update, pending/success/failure
+  payloads, path/sha encoding, token header, 401/404/500, timeout, `removed` and no-account
+  behaviour.
 - `gitea-webhook-gates.spec.ts` — label/draft/fork/action normalization in isolation.
-- `gitea-apps.repository.spec.ts` — account secret candidates and atomic claim.
+- `gitea-apps.repository.spec.ts` — account secret candidates, longest-prefix lookup and atomic
+  claim.
 - Runtime `gitea-credentials.service.spec.ts` — host matching, stored login, `oauth2` fallback,
   disabled accounts, ssh remotes.
 - Shared `git-credential.spec.ts` — the Basic username and token stay in the child environment

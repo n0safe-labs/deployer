@@ -56,6 +56,41 @@ describe('BitbucketAppsStore', () => {
         ).toBe(false)
     })
 
+    it('finds the active account with the longest matching workspace and its credential', async () => {
+        const rows = [
+            {
+                id: 'bb-1',
+                workspace: 'acme',
+                username: 'bot',
+                authType: 'app_password',
+                accessToken: 'tok-acme',
+            },
+            {
+                id: 'bb-2',
+                workspace: 'acme-team',
+                username: 'bot',
+                authType: 'access_token',
+                accessToken: 'tok-team',
+            },
+        ]
+        expect(
+            await run(
+                BitbucketAppsStore.live.findAccountForRepositoryUrl(
+                    'https://bitbucket.org/acme-team/app'
+                ),
+                rows
+            )
+        ).toEqual(rows[1])
+        expect(
+            await run(
+                BitbucketAppsStore.live.findAccountForRepositoryUrl(
+                    'https://bitbucket.org/other/app'
+                ),
+                rows
+            )
+        ).toBeNull()
+    })
+
     it('answers the created row, or null when the insert returned none', async () => {
         const input = {
             name: 'main',

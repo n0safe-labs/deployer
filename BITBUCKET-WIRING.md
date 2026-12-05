@@ -89,11 +89,11 @@ import {
 ```
 
 `BITBUCKET_PROVIDERS` contains `BitbucketAppsStore`, `BitbucketApi`,
-`BitbucketSourceProviderService` and `BitbucketWebhookDispatchService`. They
-read the parent module's `FleetDb`, `PublicAccessPoint`, `DomainRouting`,
-`PreviewNaming`, `PreviewCleanupPolicy`, `DeploymentTriggerGateway` and
-`PreviewProvisioningService`, so they must stay in this module (not a nested
-module).
+`BitbucketPreviewReporter`, `BitbucketSourceProviderService` and
+`BitbucketWebhookDispatchService`. They read the parent module's `FleetDb`,
+`PublicAccessPoint`, `DomainRouting`, `PreviewNaming`, `PreviewCleanupPolicy`,
+`DeploymentTriggerGateway` and `PreviewProvisioningService`, so they must stay
+in this module (not a nested module).
 
 `apps/api/tier/fleet/src/modules/providers/code/shared/code-provider-registry.service.ts`:
 

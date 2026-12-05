@@ -32,6 +32,10 @@ import {
 } from '../../github/services/preview-provisioning.service'
 
 import {
+    BitbucketPreviewReporter,
+    type BitbucketPreviewReporterShape,
+} from './bitbucket-preview-reporter.service'
+import {
     BitbucketWebhookDispatchService,
     type BitbucketPullRequestEvent,
 } from './bitbucket-webhook-dispatch.service'
@@ -103,6 +107,11 @@ function setup() {
             })
         ),
     }
+    const reporter = {
+        report: vi.fn((): Effect.Effect<{ reported: boolean }, unknown> =>
+            Effect.succeed({ reported: true })
+        ),
+    }
     const service = provideTo(
         new BitbucketWebhookDispatchService.live(),
         (effect) =>
@@ -134,6 +143,10 @@ function setup() {
                 Effect.provideService(
                     DeploymentTriggerGateway,
                     gateway as unknown as DeploymentTriggerGatewayShape
+                ),
+                Effect.provideService(
+                    BitbucketPreviewReporter,
+                    reporter as unknown as BitbucketPreviewReporterShape
                 )
             ) as Effect.Effect<unknown>
     )
@@ -146,6 +159,7 @@ function setup() {
         routing,
         store,
         gateway,
+        reporter,
     }
 }
 
@@ -196,6 +210,15 @@ describe('BitbucketWebhookDispatchService', () => {
                 commitSha: event.commitSha,
             })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith({
+            repositoryUrl: 'https://bitbucket.org/acme/app',
+            pullRequestId: 7,
+            commitSha: event.commitSha,
+            outcome: 'success',
+            sourceBranch: 'feature/checkout',
+            description: 'Preview created',
+            previewUrl: 'preview-pr-7.example.com',
+        })
     })
 
     it('updates the preview on a pullrequest:updated and emits previewUpdated', async () => {
@@ -216,6 +239,12 @@ describe('BitbucketWebhookDispatchService', () => {
                 sourceType: 'bitbucket',
             })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'success',
+                description: 'Preview updated',
+            })
+        )
     })
 
     it('does not deploy when the project preview quota refuses the PR', async () => {
@@ -234,6 +263,7 @@ describe('BitbucketWebhookDispatchService', () => {
         })
         expect(t.gateway.triggerDeployment).not.toHaveBeenCalled()
         expect(t.provisioning.enqueuePreview).not.toHaveBeenCalled()
+        expect(t.reporter.report).not.toHaveBeenCalled()
     })
 
     it('does not queue a preview when the deployment could not be started', async () => {
@@ -248,6 +278,13 @@ describe('BitbucketWebhookDispatchService', () => {
         expect(result.action).toBe('skipped')
         expect(result.reason).toBe('pr_preview_deploy_failed')
         expect(t.provisioning.enqueuePreview).not.toHaveBeenCalled()
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'failed',
+                description: 'Preview deployment could not be started',
+                previewUrl: null,
+            })
+        )
     })
 
     it('tears the deployment down when provisioning refuses it after the deploy', async () => {
@@ -261,6 +298,12 @@ describe('BitbucketWebhookDispatchService', () => {
 
         expect(result.action).toBe('skipped')
         expect(t.gateway.teardownPreview).toHaveBeenCalledWith('dep-1')
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'failed',
+                description: 'Preview queue refused (preview_cap_reached)',
+            })
+        )
     })
 
     it('cleans the preview on reject with the close trigger', async () => {
@@ -296,6 +339,13 @@ describe('BitbucketWebhookDispatchService', () => {
                 trigger: 'close',
             })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'removed',
+                description: 'Preview removed (close)',
+                previewUrl: null,
+            })
+        )
     })
 
     it('cleans the preview on merge with the merge trigger', async () => {
@@ -308,6 +358,25 @@ describe('BitbucketWebhookDispatchService', () => {
         expect(t.provisioning.cleanupPreview).toHaveBeenCalledWith(
             expect.objectContaining({ trigger: 'merge', prNumber: 7 })
         )
+        expect(t.reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                outcome: 'removed',
+                description: 'Preview removed (merge)',
+            })
+        )
+    })
+
+    it('keeps the dispatch successful when the reporter cannot reach Bitbucket', async () => {
+        t.reporter.report.mockReturnValue(
+            Effect.fail(new Error('Bitbucket is unavailable'))
+        )
+
+        const result = await Effect.runPromise(
+            t.service.dispatchPullRequest(event)
+        )
+
+        expect(result).toMatchObject({ action: 'created', reason: 'pr_opened' })
+        expect(t.provisioning.enqueuePreview).toHaveBeenCalledTimes(1)
     })
 
     it('honours a project policy that keeps previews on close', async () => {

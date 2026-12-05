@@ -18,6 +18,13 @@ export type GiteaWebhookAccount = {
     webhookSecret: string
 }
 
+/** The account and decrypted token an API call (commit status, PR comment) authenticates with. */
+export type GiteaPreviewAccount = {
+    id: string
+    url: string
+    accessToken: string
+}
+
 /** The last delivery the account received, as the provider screen shows it. */
 export type GiteaLastDelivery = {
     deliveryId: string
@@ -98,6 +105,38 @@ export class GiteaAppsStoreImpl {
                     .limit(1)
                 return row ?? null
             })
+        })
+    }
+
+    /**
+     * The active account whose configured URL is the longest prefix of a repository's web URL.
+     * This is the one lookup that returns the decrypted token: only the preview reporter calls
+     * it, and the token stays in memory for the outbound request.
+     */
+    findAccountForRepositoryUrl(repositoryUrl: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<GiteaPreviewAccount | null> => {
+                    const rows = await db
+                        .select({
+                            id: giteaApps.id,
+                            url: giteaApps.url,
+                            accessToken: giteaApps.accessToken,
+                        })
+                        .from(giteaApps)
+                        .where(eq(giteaApps.isActive, true))
+                    const matches = rows.filter((row) =>
+                        isUnderGiteaAccount(repositoryUrl, row.url)
+                    )
+                    matches.sort(
+                        (a, b) =>
+                            normalizeUrl(b.url).length -
+                            normalizeUrl(a.url).length
+                    )
+                    return matches[0] ?? null
+                }
+            )
         })
     }
 

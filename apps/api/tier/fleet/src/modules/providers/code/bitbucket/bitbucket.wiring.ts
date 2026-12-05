@@ -16,6 +16,7 @@ import { BitbucketRepositoriesController } from './controllers/bitbucket-reposit
 import { BitbucketWebhooksController } from './controllers/bitbucket.webhooks.controller'
 import { BitbucketAppsStore } from './repositories/bitbucket-apps.repository'
 import { BitbucketApi } from './services/bitbucket-api.service'
+import { BitbucketPreviewReporter } from './services/bitbucket-preview-reporter.service'
 import { BitbucketSourceProviderService } from './services/bitbucket-source-provider.service'
 import { BitbucketWebhookDispatchService } from './services/bitbucket-webhook-dispatch.service'
 
@@ -30,6 +31,10 @@ export const BITBUCKET_CONTROLLERS = [
 export const BITBUCKET_PROVIDERS = [
     { provide: BitbucketAppsStore, useValue: BitbucketAppsStore.live },
     { provide: BitbucketApi, useClass: BitbucketApi.live },
+    {
+        provide: BitbucketPreviewReporter,
+        useClass: BitbucketPreviewReporter.live,
+    },
     {
         provide: BitbucketSourceProviderService,
         useClass: BitbucketSourceProviderService.live,

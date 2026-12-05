@@ -18,6 +18,16 @@ export type BitbucketWebhookAccount = {
     webhookSecret: string
 }
 
+/** The account and decrypted credential an API call (commit status, PR comment) authenticates with. */
+export type BitbucketPreviewAccount = {
+    id: string
+    workspace: string
+    username: string | null
+    /** `app_password` or `access_token`; decides Basic vs Bearer. */
+    authType: string
+    accessToken: string
+}
+
 /** The last delivery the account received, as the provider screen shows it. */
 export type BitbucketLastDelivery = {
     deliveryId: string
@@ -130,6 +140,40 @@ export class BitbucketAppsStoreImpl {
                     .limit(1)
                 return row ?? null
             })
+        })
+    }
+
+    /**
+     * The active account whose workspace is the longest prefix of a repository's web URL.
+     * This is the one lookup that returns the decrypted credential: only the preview reporter
+     * calls it, and the token stays in memory for the outbound request.
+     */
+    findAccountForRepositoryUrl(repositoryUrl: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(
+                async (db): Promise<BitbucketPreviewAccount | null> => {
+                    const rows = await db
+                        .select({
+                            id: bitbucketApps.id,
+                            workspace: bitbucketApps.workspace,
+                            username: bitbucketApps.username,
+                            authType: bitbucketApps.authType,
+                            accessToken: bitbucketApps.accessToken,
+                        })
+                        .from(bitbucketApps)
+                        .where(eq(bitbucketApps.isActive, true))
+                    const matches = rows.filter((row) =>
+                        isUnderBitbucketWorkspace(repositoryUrl, row.workspace)
+                    )
+                    matches.sort(
+                        (a, b) =>
+                            bitbucketAccountUrl(b.workspace).length -
+                            bitbucketAccountUrl(a.workspace).length
+                    )
+                    return matches[0] ?? null
+                }
+            )
         })
     }
 
