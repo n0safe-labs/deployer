@@ -1228,7 +1228,6 @@ export const integrationsContract = oc.router({
     bitbucketRepos: integrationsBitbucketReposContract,
     bitbucketBranches: integrationsBitbucketBranchesContract,
     bitbucketTags: integrationsBitbucketTagsContract,
-    bitbucketWebhook: integrationsBitbucketWebhookContract,
     channels: integrationsChannelsContract,
     channelCreate: integrationsChannelCreateContract,
     channelUpdate: integrationsChannelUpdateContract,

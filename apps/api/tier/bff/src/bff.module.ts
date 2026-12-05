@@ -24,6 +24,7 @@ import { AuthModule } from '@/core/modules/auth/auth.module'
 import { DatabaseModule } from '@/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
+import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
 import { GroupsModule } from './modules/groups/groups.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
@@ -160,6 +161,7 @@ export class BffModule extends createModuleContext({
         TraefikCoreModule,
 
         // ── SCREENS ─────────────────────────────────────────────────────────
+        BitbucketIntegrationsModule,
         BoardModule,
         GroupsModule,
         ServicesModule,
