@@ -870,10 +870,13 @@
         "zod": "catalog:utils",
       },
       "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@n0safe-labs/pkg-build": "^1.0.3",
         "@types/node": "catalog:build",
         "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
         "rimraf": "catalog:build",
         "typescript": "catalog:build",
       },
@@ -1877,6 +1880,9 @@
         "zod": "catalog:utils",
       },
       "devDependencies": {
+        "eslint": "catalog:linting",
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@n0safe-labs/pkg-build": "^1.0.3",
         "@vitest/coverage-v8": "catalog:testing",

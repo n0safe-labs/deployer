@@ -59,7 +59,7 @@ export const environmentTriggerSchema = z
         // stores a control that silently does nothing.
         if (trigger.source === 'branch' && !trigger.sourceBranch?.trim()) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['sourceBranch'],
                 message:
                     'source=branch requires the branch pattern it matches (e.g. feat/*).',
@@ -67,7 +67,7 @@ export const environmentTriggerSchema = z
         }
         if (trigger.source === 'schedule' && !trigger.schedule?.trim()) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['schedule'],
                 message: 'source=schedule requires a cron expression.',
             })
@@ -92,7 +92,7 @@ export const ENV_NAME_VALUES = envNameSchema.options
 export const REQUIRED_ENV_NAMES = ['production'] as const
 export const SPECIAL_ENV_NAMES = ['preview', 'development'] as const
 
-export const withRequiredEnvironments = <T extends z.ZodTypeAny>(
+export const withRequiredEnvironments = <T extends z.ZodType>(
     valueSchema: T
 ) =>
     z
