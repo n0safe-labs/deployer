@@ -31,6 +31,7 @@ import { ServicesModule } from './modules/services/services.module'
 import { ProjectsModule } from './modules/projects/projects.module'
 import { UploadsModule } from './modules/uploads/uploads.module'
 import { ReleasesModule } from './modules/releases/releases.module'
+import { EmailModule } from './modules/email/email.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { NetworkModule } from './modules/network/network.module'
@@ -169,6 +170,7 @@ export class BffModule extends createModuleContext({
         ProjectsModule,
         UploadsModule,
         ReleasesModule,
+        EmailModule,
         FleetModule,
         NetworkModule,
         IngressModule,

@@ -81,9 +81,13 @@ Every attempt returns the normal `DeliveryOutcome`:
 Nothing is a silent success: an unconfigured transport fails the attempt and the
 outbox retries it; the operator can see why in the delivery ledger.
 
-The identity channel contract accepts `kind: 'email'` and `recipients` now; the
-existing BFF integrations screen deliberately omits email channels until its editor
-is wired, so the dashboard cannot create one yet (follow-up).
+The identity channel contract accepts `kind: 'email'` and `recipients`. The existing
+integrations screen still omits email channels (its generic editor is a follow-up),
+but `/settings/email` is the dedicated admin surface: it shows the read-only transport
+state, edits the non-secret recipient list and enabled flag, and runs a real test send
+through the same transport. A test send is recorded in the delivery ledger when the
+email channel exists; an invalid recipient or missing SMTP configuration is reported
+instead of guessing.
 
 ## Security limits
 
