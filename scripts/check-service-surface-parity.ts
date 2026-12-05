@@ -52,9 +52,7 @@ for (const path of COPIES) {
         )
     }
     if (!new RegExp(`export\\s+const\\s+${EXPORT}\\b`).test(source)) {
-        fail(
-            `${relativePath} must export the shared router as '${EXPORT}'.`
-        )
+        fail(`${relativePath} must export the shared router as '${EXPORT}'.`)
     }
     // A local procedure/router would make one side serve names the other does not.
     if (
