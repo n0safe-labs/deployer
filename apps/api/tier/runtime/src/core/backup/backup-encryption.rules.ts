@@ -39,6 +39,8 @@ export const BACKUP_ENCRYPTION_MIN_KDF_SECRET_LENGTH = 32
 export const BACKUP_ENCRYPTION_ENV = {
     key: 'BACKUP_ENCRYPTION_KEY',
     kdfSecret: 'BACKUP_ENCRYPTION_KDF_SECRET',
+    keys: 'BACKUP_ENCRYPTION_KEYS',
+    activeKeyVersion: 'BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION',
 } as const
 
 const KDF_SALT = 'deployer-backup-encryption'
@@ -95,9 +97,12 @@ export type BackupEncryptionResolution =
     | {
           readonly kind: 'configured'
           readonly status: BackupEncryptionStatus
+          /** The active key, and the keyring every archive version may be read with. */
           readonly key: Buffer
+          readonly keys: ReadonlyMap<number, Buffer>
           readonly version: number
           readonly keyVersion: number
+          readonly activeKeyVersion: number
           readonly kdfVersion: number | null
       }
 
@@ -218,6 +223,60 @@ export function deriveBackupEncryptionKey(secret: string): Buffer {
 }
 
 /**
+ * Parse a versioned keyring: comma/newline-separated `vN:<key>` entries.
+ *
+ * The active version is explicit when `BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION`
+ * is set, otherwise it is the highest version. A duplicate, malformed or
+ * unknown active version is a refusal; guessing would silently make new
+ * archives unreadable by the key the operator expects.
+ */
+export function parseBackupEncryptionKeyring(
+    raw: string,
+    activeRaw: string | null
+): { readonly keys: ReadonlyMap<number, Buffer>; readonly active: number } {
+    const entries = raw
+        .split(/[,\n]/)
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '')
+    if (entries.length === 0) {
+        throw new TypeError(
+            `${BACKUP_ENCRYPTION_ENV.keys} must contain at least one vN:<key> entry`
+        )
+    }
+    const keys = new Map<number, Buffer>()
+    for (const entry of entries) {
+        const match = /^v([1-9][0-9]*):(.+)$/.exec(entry)
+        if (match === null) {
+            throw new TypeError(
+                `${BACKUP_ENCRYPTION_ENV.keys} entries must be vN:<key>; '${entry.slice(0, 16)}' is not`
+            )
+        }
+        const version = Number(match[1])
+        if (keys.has(version)) {
+            throw new TypeError(
+                `${BACKUP_ENCRYPTION_ENV.keys} names key version ${String(version)} more than once`
+            )
+        }
+        keys.set(version, parseBackupEncryptionKey(match[2] ?? ''))
+    }
+    let active = Math.max(...keys.keys())
+    if (activeRaw !== null) {
+        if (!/^[1-9][0-9]*$/.test(activeRaw)) {
+            throw new TypeError(
+                `${BACKUP_ENCRYPTION_ENV.activeKeyVersion} must be a positive integer`
+            )
+        }
+        active = Number(activeRaw)
+        if (!keys.has(active)) {
+            throw new TypeError(
+                `${BACKUP_ENCRYPTION_ENV.activeKeyVersion} names v${String(active)}, which is not in ${BACKUP_ENCRYPTION_ENV.keys}`
+            )
+        }
+    }
+    return { keys, active }
+}
+
+/**
  * Resolve the configured key. Nothing set is `disabled` (local backups keep
  * working, marked `unencrypted`). Anything present but invalid is
  * `misconfigured`: a backup must refuse rather than silently fall back.
@@ -227,6 +286,63 @@ export function resolveBackupEncryption(
 ): BackupEncryptionResolution {
     const rawKey = readEnv(source, BACKUP_ENCRYPTION_ENV.key)
     const kdfSecret = readEnv(source, BACKUP_ENCRYPTION_ENV.kdfSecret)
+    const rawKeys = readEnv(source, BACKUP_ENCRYPTION_ENV.keys)
+    const rawActive = readEnv(source, BACKUP_ENCRYPTION_ENV.activeKeyVersion)
+
+    if (rawKeys !== null) {
+        if (rawKey !== null || kdfSecret !== null) {
+            const reason = `Use either ${BACKUP_ENCRYPTION_ENV.keys} or the single ${BACKUP_ENCRYPTION_ENV.key}/${BACKUP_ENCRYPTION_ENV.kdfSecret} form, not both; backups refuse rather than choose a key silently`
+            return {
+                kind: 'misconfigured',
+                status: misconfiguredStatus(reason),
+                reason,
+            }
+        }
+        try {
+            const keyring = parseBackupEncryptionKeyring(rawKeys, rawActive)
+            const key = keyring.keys.get(keyring.active)
+            if (key === undefined) {
+                throw new TypeError('the active key version is missing')
+            }
+            const versions = [...keyring.keys.keys()].sort((a, b) => a - b)
+            return {
+                kind: 'configured',
+                status: {
+                    configured: true,
+                    misconfigured: false,
+                    algorithm: BACKUP_ENCRYPTION_ALGORITHM,
+                    reason: null,
+                    activeKeyVersion: keyring.active,
+                    keyVersions: versions,
+                },
+                key,
+                keys: keyring.keys,
+                version: BACKUP_ENCRYPTION_FORMAT_VERSION,
+                keyVersion: keyring.active,
+                activeKeyVersion: keyring.active,
+                kdfVersion: null,
+            }
+        } catch (cause) {
+            const reason =
+                cause instanceof Error
+                    ? cause.message
+                    : `${BACKUP_ENCRYPTION_ENV.keys} is invalid`
+            return {
+                kind: 'misconfigured',
+                status: misconfiguredStatus(reason),
+                reason,
+            }
+        }
+    }
+
+    if (rawActive !== null) {
+        const reason = `${BACKUP_ENCRYPTION_ENV.activeKeyVersion} is set without ${BACKUP_ENCRYPTION_ENV.keys}; backups refuse rather than ignore it`
+        return {
+            kind: 'misconfigured',
+            status: misconfiguredStatus(reason),
+            reason,
+        }
+    }
 
     if (rawKey === null && kdfSecret === null) {
         return { kind: 'disabled', status: disabledStatus() }
@@ -281,8 +397,10 @@ export function resolveBackupEncryption(
             reason: null,
         },
         key,
+        keys: new Map([[BACKUP_ENCRYPTION_KEY_VERSION, key]]),
         version: BACKUP_ENCRYPTION_FORMAT_VERSION,
         keyVersion: BACKUP_ENCRYPTION_KEY_VERSION,
+        activeKeyVersion: BACKUP_ENCRYPTION_KEY_VERSION,
         kdfVersion,
     }
 }
@@ -376,14 +494,26 @@ export function decryptBackupArchive(input: {
                     : `${input.resolution.reason}; refusing to decrypt an encrypted backup`,
         }
     }
-    if (
-        input.state.keyVersion !== input.resolution.keyVersion ||
-        input.state.kdfVersion !== input.resolution.kdfVersion
-    ) {
+    if (input.state.keyVersion === null) {
         return {
             ok: false,
             missingKey: false,
-            reason: `The backup was encrypted with key version ${String(input.state.keyVersion)}${input.state.kdfVersion === null ? ' (raw key)' : ` (KDF v${String(input.state.kdfVersion)})`}, but the configured key is version ${String(input.resolution.keyVersion)}${input.resolution.kdfVersion === null ? ' (raw key)' : ` (KDF v${String(input.resolution.kdfVersion)})`}; refusing to decrypt`,
+            reason: 'The backup sidecar has no key version; refusing to decrypt',
+        }
+    }
+    const key = input.resolution.keys.get(input.state.keyVersion)
+    if (key === undefined) {
+        return {
+            ok: false,
+            missingKey: true,
+            reason: `The backup was encrypted with key version ${String(input.state.keyVersion)}, which is not present in the configured keyring; refusing to decrypt`,
+        }
+    }
+    if ((input.state.kdfVersion ?? null) !== input.resolution.kdfVersion) {
+        return {
+            ok: false,
+            missingKey: false,
+            reason: `The backup was encrypted with KDF version ${String(input.state.kdfVersion)}, but the configured key for v${String(input.state.keyVersion)} uses ${input.resolution.kdfVersion === null ? 'a raw key' : `KDF v${String(input.resolution.kdfVersion)}`}; refusing to decrypt`,
         }
     }
     const nonce =
@@ -405,7 +535,7 @@ export function decryptBackupArchive(input: {
     try {
         const decipher = createDecipheriv(
             BACKUP_ENCRYPTION_ALGORITHM,
-            input.resolution.key,
+            key,
             nonce
         )
         decipher.setAAD(additionalData(input.state.version))

@@ -6,6 +6,7 @@ import {
     deriveBackupEncryptionKey,
     encryptBackupArchive,
     parseBackupEncryptionKey,
+    parseBackupEncryptionKeyring,
     resolveBackupEncryption,
 } from './backup-encryption.rules'
 
@@ -93,6 +94,59 @@ describe('backup encryption key resolution', () => {
         })
         expect(resolution.kdfVersion).toBe(1)
     })
+
+    it('parses a versioned keyring and uses the highest version by default', () => {
+        const keyring = parseBackupEncryptionKeyring(
+            `v1:${KEY_HEX},v2:${OTHER_KEY_HEX}`,
+            null
+        )
+        expect([...keyring.keys.keys()].sort()).toEqual([1, 2])
+        expect(keyring.active).toBe(2)
+
+        const resolution = configured({
+            BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX},v2:${OTHER_KEY_HEX}`,
+        })
+        expect(resolution.keyVersion).toBe(2)
+        expect(resolution.activeKeyVersion).toBe(2)
+        expect(resolution.status).toMatchObject({
+            configured: true,
+            activeKeyVersion: 2,
+            keyVersions: [1, 2],
+        })
+    })
+
+    it('honours an explicit active version and refuses an unknown one', () => {
+        const active = configured({
+            BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX},v2:${OTHER_KEY_HEX}`,
+            BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: '1',
+        })
+        expect(active.keyVersion).toBe(1)
+        expect(active.key.equals(Buffer.from(KEY_HEX, 'hex'))).toBe(true)
+
+        const unknown = resolveBackupEncryption({
+            BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX}`,
+            BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: '3',
+        })
+        expect(unknown.kind).toBe('misconfigured')
+    })
+
+    it('refuses duplicate versions, malformed entries and mixed key forms', () => {
+        for (const env of [
+            {
+                BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX},v1:${OTHER_KEY_HEX}`,
+            },
+            { BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX},nope` },
+            {
+                BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX}`,
+                BACKUP_ENCRYPTION_KEY: OTHER_KEY_HEX,
+            },
+            { BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: '1' },
+        ]) {
+            expect(resolveBackupEncryption(env).kind, JSON.stringify(env)).toBe(
+                'misconfigured'
+            )
+        }
+    })
 })
 
 describe('AES-256-GCM archive encryption', () => {
@@ -126,6 +180,51 @@ describe('AES-256-GCM archive encryption', () => {
         expect(decrypted.ok).toBe(true)
         if (decrypted.ok)
             expect(decrypted.plaintext.equals(PLAINTEXT)).toBe(true)
+    })
+
+    it('decrypts an older version while new archives use the active version', () => {
+        const oldResolution = configured({
+            BACKUP_ENCRYPTION_KEY: KEY_HEX,
+        })
+        const oldArchive = encryptBackupArchive({
+            plaintext: PLAINTEXT,
+            resolution: oldResolution,
+        })
+
+        const keyring = configured({
+            BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX},v2:${OTHER_KEY_HEX}`,
+        })
+        expect(keyring.keyVersion).toBe(2)
+
+        const decryptedOld = decryptBackupArchive({
+            state: oldArchive.state,
+            ciphertext: oldArchive.ciphertext,
+            nonceBase64: oldArchive.nonceBase64,
+            tagBase64: oldArchive.tagBase64,
+            plaintextSha256: oldArchive.plaintextSha256,
+            resolution: keyring,
+        })
+        expect(decryptedOld.ok).toBe(true)
+        if (decryptedOld.ok)
+            expect(decryptedOld.plaintext.equals(PLAINTEXT)).toBe(true)
+
+        const newArchive = encryptBackupArchive({
+            plaintext: PLAINTEXT,
+            resolution: keyring,
+        })
+        expect(newArchive.state.keyVersion).toBe(2)
+
+        const missingV2 = decryptBackupArchive({
+            state: newArchive.state,
+            ciphertext: newArchive.ciphertext,
+            nonceBase64: newArchive.nonceBase64,
+            tagBase64: newArchive.tagBase64,
+            plaintextSha256: newArchive.plaintextSha256,
+            resolution: configured({
+                BACKUP_ENCRYPTION_KEYS: `v1:${KEY_HEX}`,
+            }),
+        })
+        expect(missingV2).toMatchObject({ ok: false, missingKey: true })
     })
 
     it('uses a fresh nonce for every archive', () => {

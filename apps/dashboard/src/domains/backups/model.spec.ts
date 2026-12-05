@@ -122,6 +122,18 @@ describe('the backups screen model', () => {
                 reason: 'bad key',
             })
         ).toContain('bad key')
+        expect(
+            encryptionKeyStatus({
+                configured: true,
+                misconfigured: false,
+                algorithm: 'aes-256-gcm',
+                reason: null,
+                activeKeyVersion: 2,
+                keyVersions: [1, 2],
+            })
+        ).toBe(
+            'Enabled (aes-256-gcm, key v2; 2 versions available)'
+        )
     })
 
     it('describes the last drill and its verified count', () => {

@@ -122,6 +122,10 @@ export const backupEncryptionStatusSchema = z.object({
     algorithm: z.literal('aes-256-gcm').nullable(),
     /** A safe explanation; never contains key material. */
     reason: z.string().nullable(),
+    /** The version new archives use; variants of the status shape omit it. */
+    activeKeyVersion: z.number().int().positive().optional(),
+    /** Every version this runtime can decrypt; variants of the status shape omit it. */
+    keyVersions: z.array(z.number().int().positive()).optional(),
 })
 export type BackupEncryptionStatus = z.output<
     typeof backupEncryptionStatusSchema

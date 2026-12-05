@@ -208,6 +208,9 @@ x-api-service-common: &api-service-common
     # rather than silently writing plaintext.
     BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
     BACKUP_ENCRYPTION_KDF_SECRET: ${BACKUP_ENCRYPTION_KDF_SECRET:-}
+    # A versioned keyring may be used instead of the single-key form.
+    BACKUP_ENCRYPTION_KEYS: ${BACKUP_ENCRYPTION_KEYS:-}
+    BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: ${BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION:-}
     # Compose owns Traefik in this profile (the `traefik` service below publishes
     # :80). Without this flag the setup flow counts the deployment as
     # NOT-everything-managed, takes the swarm path and provisions a second

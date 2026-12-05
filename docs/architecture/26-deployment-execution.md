@@ -1066,19 +1066,31 @@ runs rather than a fixed interval.
 | `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` | `0`                 | Automatic cadence; `0` disables it                                |
 | `BACKUP_ENCRYPTION_KEY`               | unset               | 32-byte key as 64 hex chars or base64; enables AES-256-GCM        |
 | `BACKUP_ENCRYPTION_KDF_SECRET`        | unset               | Passphrase (≥32 chars) derived with HKDF-SHA256 into the same key |
+| `BACKUP_ENCRYPTION_KEYS`              | unset               | Versioned keyring: `v1:<key>,v2:<key>` (comma or newline separated) |
+| `BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION`| highest in the ring | Version new archives use; must exist in `BACKUP_ENCRYPTION_KEYS`  |
 
-Set at most one of `BACKUP_ENCRYPTION_KEY` and `BACKUP_ENCRYPTION_KDF_SECRET`.
-Neither means "local backups, unencrypted" (every sidecar says so). Some value
-that is present but invalid, or both values set, is a named misconfiguration:
-new backups refuse and existing encrypted backups cannot be read until it is
-fixed. The KDF secret may be an existing platform secret (for example the value
-of `AUTH_SECRET`) copied into `BACKUP_ENCRYPTION_KDF_SECRET`; keep that value
+Use **either** the single-key form (`BACKUP_ENCRYPTION_KEY` or
+`BACKUP_ENCRYPTION_KDF_SECRET`) **or** the keyring (`BACKUP_ENCRYPTION_KEYS`,
+optionally with an explicit active version). Mixing them is a named
+misconfiguration. Neither form set means "local backups, unencrypted" (every
+sidecar says so). Some value that is present but invalid, a duplicate version,
+an unknown active version, or both single-key sources set is a named
+misconfiguration: new backups refuse and existing encrypted backups cannot be
+read until it is fixed.
+
+The KDF secret may be an existing platform secret (for example the value of
+`AUTH_SECRET`) copied into `BACKUP_ENCRYPTION_KDF_SECRET`; keep that value
 stable for as long as its archives must be readable. The key is never stored in
-a sidecar, a container environment, an argv or an error sentence. Rotating it
-requires keeping the old key available for old archives: a key ring
-(`BACKUP_ENCRYPTION_KEY_<version>`) is the documented follow-up; today a
-rotation makes older encrypted archives unreadable by this runtime, so
-decrypt/re-encrypt them first.
+a sidecar, a container environment, an argv or an error sentence.
+
+**Rotation without re-encryption:** add the new key as a higher version and
+leave the old version in the ring. New archives use the active (highest by
+default) version; every older archive still decrypts because its sidecar's
+`keyVersion` selects the matching key. Once no archive with the old version
+remains, remove the old entry. The runtime does not re-encrypt old local or
+S3 archives in place yet; if an old version must be retired while its archives
+still exist, decrypt/download and restore them first. The status surface shows
+the active version and every version the runtime can read.
 
 The database credentials are NOT separate variables: they are the same
 `MANAGED_GLOBAL_DB_*` block (or node `database_url`) the platform already uses.

@@ -556,8 +556,16 @@ export const apiEnvSchema = zod.object({
     // Neither set is the valid "local backups, unencrypted" state. SOME set but
     // invalid (short secret, bad key length, both sources) is a named
     // misconfiguration: backups refuse rather than silently write plaintext.
+    //
+    // A keyring may be supplied instead:
+    //   BACKUP_ENCRYPTION_KEYS=v1:<key>,v2:<key>
+    //   BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION=2
+    // New archives use the active version; older versions stay decryptable.
+    // The keyring and the single-key form are mutually exclusive.
     BACKUP_ENCRYPTION_KEY: emptyableString().optional(),
     BACKUP_ENCRYPTION_KDF_SECRET: emptyableString().optional(),
+    BACKUP_ENCRYPTION_KEYS: emptyableString().optional(),
+    BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: emptyableString().optional(),
 
     // The global DB pool size is a per-process CONSTANT (POOL_SIZING in
     // global-database.module.ts): `max` multiplies across the fleet, so it

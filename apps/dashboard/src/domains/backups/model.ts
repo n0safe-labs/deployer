@@ -91,7 +91,15 @@ export function encryptionKeyStatus(status: BackupEncryptionStatus): string {
     if (!status.configured) {
         return 'No key configured; new backups are stored unencrypted'
     }
-    return `Enabled (${status.algorithm ?? 'aes-256-gcm'})`
+    const version =
+        status.activeKeyVersion === undefined
+            ? ''
+            : `, key v${String(status.activeKeyVersion)}`
+    const ring =
+        status.keyVersions === undefined || status.keyVersions.length <= 1
+            ? ''
+            : `; ${String(status.keyVersions.length)} versions available`
+    return `Enabled (${status.algorithm ?? 'aes-256-gcm'}${version}${ring})`
 }
 
 export function drillStatus(result: BackupDrillResult | null): {
