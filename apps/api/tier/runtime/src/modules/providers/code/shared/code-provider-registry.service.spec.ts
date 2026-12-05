@@ -13,6 +13,8 @@ import {
 } from '../../../../core/database/runtime-db'
 import { SourceGitPort } from '../../providers.ports'
 import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
+import { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
+import { GiteaSourceProvider } from '../gitea/services/gitea-source-provider.service'
 import { GithubCredentials } from '../github/services/github-credentials.service'
 import { GithubSourceProvider } from '../github/services/github-source-provider.service'
 import { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
@@ -44,6 +46,10 @@ describe('CodeProviderRegistry', () => {
                     new GitlabSourceProvider.live()
                 ),
                 Effect.provideService(
+                    GiteaSourceProvider,
+                    new GiteaSourceProvider.live()
+                ),
+                Effect.provideService(
                     UploadSourceProvider,
                     new UploadSourceProvider.live()
                 ),
@@ -54,6 +60,7 @@ describe('CodeProviderRegistry', () => {
                 Effect.provideService(SourceGitPort, {} as never),
                 Effect.provideService(GithubCredentials, {} as never),
                 Effect.provideService(GitlabCredentials, {} as never),
+                Effect.provideService(GiteaCredentials, {} as never),
                 Effect.provideService(GitHubService, {} as never),
                 Effect.provideService(RuntimeDb, {} as never),
                 Effect.provideService(RuntimeDatabasePort, {} as never),
@@ -65,6 +72,7 @@ describe('CodeProviderRegistry', () => {
         expect(await Effect.runPromise(registry.listProviderTypes())).toEqual([
             'github',
             'gitlab',
+            'gitea',
             'upload',
             'custom',
         ])

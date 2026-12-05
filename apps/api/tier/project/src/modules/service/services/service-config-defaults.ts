@@ -72,6 +72,7 @@ export function defaultProviderConfig(
     switch (providerId) {
         case 'github':
         case 'gitlab':
+        case 'gitea':
         case 'bitbucket':
             return {
                 sourceUrl: defaults.sourceUrl,

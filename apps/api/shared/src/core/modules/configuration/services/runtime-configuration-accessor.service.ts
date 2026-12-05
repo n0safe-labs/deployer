@@ -22,6 +22,7 @@ import type { ConfigurationResolverServiceShape } from './configuration-resolver
 const PROVIDER_TYPE_SET = new Set<ConfigurationProviderType>([
     'github',
     'gitlab',
+    'gitea',
     'git',
     'upload',
     'custom',

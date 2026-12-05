@@ -31,6 +31,17 @@ export type GitlabSourceCheckoutContext = z.infer<
     typeof gitlabSourceCheckoutContextSchema
 >
 
+export const giteaSourceCheckoutContextSchema = z.object({
+    provider: z.literal('gitea'),
+    repositoryUrl: z.string().min(1),
+    branch: z.string().min(1),
+    commitSha: z.string().min(1).optional(),
+    pullRequestNumber: z.number().int().positive().optional(),
+})
+export type GiteaSourceCheckoutContext = z.infer<
+    typeof giteaSourceCheckoutContextSchema
+>
+
 export const uploadSourceCheckoutContextSchema = z
     .object({
         provider: z.literal('upload'),
@@ -76,6 +87,7 @@ export const deploymentSourceCheckoutContextSchema = z.discriminatedUnion(
     [
         githubSourceCheckoutContextSchema,
         gitlabSourceCheckoutContextSchema,
+        giteaSourceCheckoutContextSchema,
         uploadSourceCheckoutContextSchema,
         customSourceCheckoutContextSchema,
     ]

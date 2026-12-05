@@ -1,6 +1,7 @@
 export {
     githubProviderConfigSchema,
     gitlabProviderConfigSchema,
+    giteaProviderConfigSchema,
     bitbucketProviderConfigSchema,
     artifactBundleProviderConfigSchema,
     containerRegistryProviderConfigSchema,

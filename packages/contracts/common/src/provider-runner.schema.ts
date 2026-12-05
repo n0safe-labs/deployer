@@ -3,6 +3,7 @@ import z from 'zod'
 export const serviceProviderTypeSchema = z.enum([
     'github',
     'gitlab',
+    'gitea',
     'bitbucket',
     'container-registry',
     'artifact-bundle',

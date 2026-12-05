@@ -21,6 +21,7 @@ import {
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
 import { GitlabCredentials } from '../../gitlab/services/gitlab-credentials.service'
+import { GiteaCredentials } from '../../gitea/services/gitea-credentials.service'
 import { UploadBundleRegistry } from '../../upload/services/upload-bundle-registry.service'
 import {
     GithubCredentials,
@@ -73,6 +74,9 @@ describe('GithubSourceProvider', () => {
             Effect.provideService(SourceGitPort, git),
             Effect.provideService(GithubCredentials, credentials),
             Effect.provideService(GitlabCredentials, {
+                forRepository: () => Effect.succeed(null),
+            }),
+            Effect.provideService(GiteaCredentials, {
                 forRepository: () => Effect.succeed(null),
             }),
             Effect.provideService(GitHubService, new GitHubService.live()),

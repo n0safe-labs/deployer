@@ -19,6 +19,7 @@ import type {
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 import type { SourceGitPort } from '../../providers.ports'
 import type { GithubCredentials } from '../github/services/github-credentials.service'
+import type { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import type { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
 import type { UploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
 
@@ -27,6 +28,7 @@ export type CodeProviderRequirements =
     | SourceGitPort
     | GithubCredentials
     | GitlabCredentials
+    | GiteaCredentials
     | GitHubService
     | RuntimeDb
     | RuntimeDatabasePort

@@ -30,6 +30,7 @@ export const githubProviderConfigSchema = z
     .strict()
 
 export const gitlabProviderConfigSchema = githubProviderConfigSchema
+export const giteaProviderConfigSchema = githubProviderConfigSchema
 export const bitbucketProviderConfigSchema = githubProviderConfigSchema
 
 export const artifactBundleProviderConfigSchema = z
@@ -79,6 +80,7 @@ export const manualProviderConfigSchema = z
 export const providerConfigSchemaById = {
     github: githubProviderConfigSchema,
     gitlab: gitlabProviderConfigSchema,
+    gitea: giteaProviderConfigSchema,
     bitbucket: bitbucketProviderConfigSchema,
     'artifact-bundle': artifactBundleProviderConfigSchema,
     'container-registry': containerRegistryProviderConfigSchema,
@@ -88,6 +90,7 @@ export const providerConfigSchemaById = {
 export const serviceProviderConfigUnionSchema = z.union([
     githubProviderConfigSchema,
     gitlabProviderConfigSchema,
+    giteaProviderConfigSchema,
     bitbucketProviderConfigSchema,
     artifactBundleProviderConfigSchema,
     containerRegistryProviderConfigSchema,

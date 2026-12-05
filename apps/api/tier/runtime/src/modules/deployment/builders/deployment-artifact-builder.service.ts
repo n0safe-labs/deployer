@@ -19,6 +19,7 @@ import type {
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
+import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
@@ -116,6 +117,7 @@ export type DeploymentArtifactBuilderRequirements =
     | RegistryCredentials
     | BuildCacheProbePort
     | GitlabCredentials
+    | GiteaCredentials
     | GithubCredentials
     // Both credential services read the global database and the GitHub App registry when they run.
     | GitHubService
@@ -250,22 +252,26 @@ export class DeploymentArtifactBuilder extends Context.Service<
 
                 if (
                     sourceCheckout?.provider === 'github' ||
-                    sourceCheckout?.provider === 'gitlab'
+                    sourceCheckout?.provider === 'gitlab' ||
+                    sourceCheckout?.provider === 'gitea'
                 ) {
-                    // Both providers resolve to a cloneable URL + ref (the git port is provider-agnostic);
-                    // GitLab used to fall into the "unsupported provider" branch, so every GitLab deploy
-                    // failed at the build stage after a successful checkout.
+                    // All three providers resolve to a cloneable URL + ref (the git port is
+                    // provider-agnostic).
                     const gitService = yield* BuilderGitPort
-                    // A private repository clones with the credential stored for it (DEPLOY-028/034);
-                    // the git port keeps it out of the URL, the argv and every log line.
+                    // A private repository clones with the credential stored for it; the git port
+                    // keeps it out of the URL, the argv and every log line.
                     const credential =
                         sourceCheckout.provider === 'gitlab'
                             ? yield* (yield* GitlabCredentials).forRepository(
                                   sourceCheckout.repositoryUrl
                               )
-                            : yield* (yield* GithubCredentials).forService(
-                                  input.serviceId
-                              )
+                            : sourceCheckout.provider === 'gitea'
+                              ? yield* (yield* GiteaCredentials).forRepository(
+                                    sourceCheckout.repositoryUrl
+                                )
+                              : yield* (yield* GithubCredentials).forService(
+                                    input.serviceId
+                                )
                     buildContextPath = yield* gitService.cloneRepository({
                         url: sourceCheckout.repositoryUrl,
                         branch: sourceCheckout.branch,
@@ -296,7 +302,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     return yield* new RuntimeInvalid({
                         reason:
                             `Provider '${sourceCheckout?.provider ?? 'none'}' is not supported for builder '${effectiveBuilder ?? 'none'}'. ` +
-                            'Supported providers: github, gitlab, upload',
+                            'Supported providers: github, gitlab, gitea, upload',
                     })
                 }
 
@@ -467,7 +473,8 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     const checkout = input.sourceCheckout
                     return checkout &&
                         (checkout.provider === 'github' ||
-                            checkout.provider === 'gitlab') &&
+                            checkout.provider === 'gitlab' ||
+                            checkout.provider === 'gitea') &&
                         checkout.branch.trim() !== ''
                         ? checkout.branch.trim()
                         : null
@@ -602,7 +609,7 @@ function hasCustomCommandsIn(
 
 function resolveProviderKind(
     sourceCheckout: DeploymentSourceCheckoutContext | null
-): 'github' | 'gitlab' | 'upload' | 'custom' {
+): 'github' | 'gitlab' | 'gitea' | 'upload' | 'custom' {
     if (!sourceCheckout) {
         return 'upload'
     }
@@ -614,6 +621,9 @@ function resolveProviderKind(
         // different provider than the one the deployment came from.
         return 'gitlab'
     }
+    if (sourceCheckout.provider === 'gitea') {
+        return 'gitea'
+    }
     if (sourceCheckout.provider === 'custom') {
         return 'custom'
     }
@@ -621,7 +631,7 @@ function resolveProviderKind(
 }
 
 /**
- * DEPLOY-050: only the git providers (github/gitlab) carry a `branch` and a `commitSha`; the
+ * DEPLOY-050: only the git providers (github/gitlab/gitea) carry a `branch` and a `commitSha`; the
  * upload and custom arms of the checkout union do not. Read them through `in` guards instead of a
  * cast, so a new provider arm cannot silently read an absent field as `undefined`.
  */

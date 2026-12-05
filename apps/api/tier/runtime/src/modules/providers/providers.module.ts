@@ -10,6 +10,8 @@ import { RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
 
 import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
+import { GiteaCredentials } from './code/gitea/services/gitea-credentials.service'
+import { GiteaSourceProvider } from './code/gitea/services/gitea-source-provider.service'
 import { GithubCredentials } from './code/github/services/github-credentials.service'
 import { GithubSourceProvider } from './code/github/services/github-source-provider.service'
 import { GitlabCredentials } from './code/gitlab/services/gitlab-credentials.service'
@@ -48,9 +50,11 @@ export class ProviderDomainsModule extends createModuleContext({
         // method runs. `RuntimeDatabasePort` itself is global (`RuntimeDatabaseModule`).
         { provide: RuntimeDb, useValue: RuntimeDb.live },
         { provide: GitlabCredentials, useClass: GitlabCredentials.live },
+        { provide: GiteaCredentials, useClass: GiteaCredentials.live },
         { provide: GithubCredentials, useClass: GithubCredentials.live },
         { provide: GithubSourceProvider, useClass: GithubSourceProvider.live },
         { provide: GitlabSourceProvider, useClass: GitlabSourceProvider.live },
+        { provide: GiteaSourceProvider, useClass: GiteaSourceProvider.live },
         { provide: UploadBundleRegistry, useClass: UploadBundleRegistry.live },
         { provide: UploadSourceProvider, useClass: UploadSourceProvider.live },
         { provide: CustomSourceProvider, useClass: CustomSourceProvider.live },
@@ -65,6 +69,7 @@ export class ProviderDomainsModule extends createModuleContext({
         CodeProviderRegistry,
         UploadBundleRegistry,
         GitlabCredentials,
+        GiteaCredentials,
         GithubCredentials,
     ],
 }) {}

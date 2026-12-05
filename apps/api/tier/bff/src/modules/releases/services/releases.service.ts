@@ -1280,12 +1280,18 @@ function triggerSourceOf(
     if (
         providerId !== 'github' &&
         providerId !== 'gitlab' &&
+        providerId !== 'gitea' &&
         providerId !== 'manual'
     ) {
         return null
     }
     return {
-        sourceType: providerId === 'gitlab' ? 'gitlab' : 'github',
+        sourceType:
+            providerId === 'gitlab'
+                ? 'gitlab'
+                : providerId === 'gitea'
+                  ? 'gitea'
+                  : 'github',
         repositoryUrl,
         ...(branch === undefined ? {} : { branch }),
         ...(commitSha === undefined ? {} : { commitSha }),

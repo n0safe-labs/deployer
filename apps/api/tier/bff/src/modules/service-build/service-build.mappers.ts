@@ -171,6 +171,7 @@ function runSource(value: string | null): ServiceBuildRun['source'] {
     switch (value) {
         case 'github':
         case 'gitlab':
+        case 'gitea':
         case 'git':
         case 'upload':
         case 'custom':

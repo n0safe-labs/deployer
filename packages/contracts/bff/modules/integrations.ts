@@ -71,11 +71,42 @@ export type IntegrationGitlabAccount = z.output<
     typeof integrationGitlabAccountSchema
 >
 
+/** A Gitea account: self-hosted instance URL + access token, with the same status shape as GitLab. */
+export const integrationGiteaAccountSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    /** The Gitea instance, e.g. `https://gitea.example.com`. */
+    url: z.string(),
+    /** The login Gitea reported for the token, when validation recorded one. */
+    username: z.string().nullable(),
+    isActive: z.boolean(),
+    /** Whether a webhook secret is stored. The secret itself is never returned. */
+    webhookConfigured: z.boolean(),
+    /** The address to paste into Gitea's webhook form, when the platform has a public URL. */
+    webhookUrl: z.string().nullable(),
+    /** The newest verified delivery, or null before the first one. */
+    lastDelivery: z
+        .object({
+            deliveryId: z.string(),
+            event: z.string(),
+            receivedAt: z.string(),
+        })
+        .nullable(),
+    /** The newest active preview across the account's services, or null. */
+    lastPreviewUrl: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type IntegrationGiteaAccount = z.output<
+    typeof integrationGiteaAccountSchema
+>
+
 export const integrationGitProvidersSchema = z.object({
     githubApps: z.array(integrationGithubAppSchema),
     gitlabAccounts: z.array(integrationGitlabAccountSchema),
+    giteaAccounts: z.array(integrationGiteaAccountSchema),
     /** Sources that did not answer: their blocks are empty, not zero. */
-    notChecked: z.array(z.enum(['github', 'gitlab'])),
+    notChecked: z.array(z.enum(['github', 'gitlab', 'gitea'])),
     generatedAt: z.string(),
 })
 export type IntegrationGitProviders = z.output<
@@ -604,6 +635,10 @@ const gitlabAccountOps = standard.zod(
     integrationGitlabAccountSchema,
     'integrationGitlabAccount'
 )
+const giteaAccountOps = standard.zod(
+    integrationGiteaAccountSchema,
+    'integrationGiteaAccount'
+)
 const deletedOps = standard.zod(integrationDeletedSchema, 'integrationDeleted')
 const channelsOps = standard.zod(
     integrationChannelsSchema,
@@ -826,6 +861,55 @@ export const integrationsGitlabAccountDeleteContract = deletedOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const integrationsGiteaAccountCreateContract = giteaAccountOps
+    .create()
+    .path('/integrations/gitea-accounts')
+    .input((b) =>
+        b.body(
+            z.object({
+                name: z.string().min(1).max(120),
+                url: z.string().min(1),
+                accessToken: z.string().min(1),
+                /** Optional; without it the webhook endpoint fails closed for this account. */
+                webhookSecret: z.string().min(1).optional(),
+            })
+        )
+    )
+    .output(integrationGiteaAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsGiteaAccountUpdateContract = giteaAccountOps
+    .patch()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/integrations/gitea-accounts/${p('id', z.string())}`
+            )
+            .body(
+                z.object({
+                    name: z.string().min(1).max(120).optional(),
+                    url: z.string().min(1).optional(),
+                    accessToken: z.string().min(1).optional(),
+                    /** A new token, or null to clear it (webhooks then fail closed). */
+                    webhookSecret: z.string().min(1).nullable().optional(),
+                    isActive: z.boolean().optional(),
+                })
+            )
+    )
+    .output(integrationGiteaAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsGiteaAccountDeleteContract = deletedOps
+    .delete()
+    .input((b) =>
+        b.params((p) => p`/integrations/gitea-accounts/${p('id', z.string())}`)
+    )
+    .output(integrationDeletedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const integrationsChannelsContract = channelsOps
     .list()
     .path('/integrations/channels')
@@ -945,6 +1029,9 @@ export const integrationsContract = oc.router({
     gitlabAccountCreate: integrationsGitlabAccountCreateContract,
     gitlabAccountUpdate: integrationsGitlabAccountUpdateContract,
     gitlabAccountDelete: integrationsGitlabAccountDeleteContract,
+    giteaAccountCreate: integrationsGiteaAccountCreateContract,
+    giteaAccountUpdate: integrationsGiteaAccountUpdateContract,
+    giteaAccountDelete: integrationsGiteaAccountDeleteContract,
     channels: integrationsChannelsContract,
     channelCreate: integrationsChannelCreateContract,
     channelUpdate: integrationsChannelUpdateContract,

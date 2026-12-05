@@ -26,9 +26,9 @@ export function webhookProxyHandler(): RequestHandler {
             return
         }
 
-        // One line per delivery, so "GitHub did not send" and "we did not forward" are different facts.
+        // One line per delivery, so "the provider did not send" and "we did not forward" are different facts.
         console.log(
-            `[webhook-proxy] ${req.path} delivery=${String(req.headers['x-github-delivery'] ?? req.headers['x-gitlab-event-uuid'] ?? req.headers['idempotency-key'] ?? '-')} event=${String(req.headers['x-github-event'] ?? req.headers['x-gitlab-event'] ?? '-')} bytes=${req.headers['content-length'] ?? '?'}`
+            `[webhook-proxy] ${req.path} delivery=${String(req.headers['x-github-delivery'] ?? req.headers['x-gitlab-event-uuid'] ?? req.headers['x-gitea-delivery'] ?? req.headers['x-forgejo-delivery'] ?? req.headers['idempotency-key'] ?? '-')} event=${String(req.headers['x-github-event'] ?? req.headers['x-gitlab-event'] ?? req.headers['x-gitea-event'] ?? req.headers['x-forgejo-event'] ?? '-')} bytes=${req.headers['content-length'] ?? '?'}`
         )
         const chunks: Buffer[] = []
         req.on('data', (chunk: Buffer) => {
@@ -57,6 +57,13 @@ export function webhookProxyHandler(): RequestHandler {
                 'x-gitlab-secret-token',
                 'x-gitlab-instance',
                 'x-gitlab-webhook-uuid',
+                'x-gitea-event',
+                'x-gitea-event-type',
+                'x-gitea-delivery',
+                'x-gitea-signature',
+                'x-forgejo-event',
+                'x-forgejo-delivery',
+                'x-forgejo-signature',
                 'user-agent',
             ]) {
                 const value = req.headers[name]

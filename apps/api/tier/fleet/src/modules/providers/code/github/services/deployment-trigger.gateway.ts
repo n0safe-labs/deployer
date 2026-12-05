@@ -102,11 +102,14 @@ export type DeploymentTriggerGatewayShape = {
         deliveryId: string
         /**
          * Which code provider owns the ref. Defaults to `github` for existing callers; the GitLab
-         * MR preview passes `gitlab` so the ref is decoded by the GitLab checkout, not GitHub's.
+         * MR preview passes `gitlab` and the Gitea PR preview passes `gitea` so the ref is decoded
+         * by the provider's checkout.
          */
-        sourceType?: 'github' | 'gitlab'
+        sourceType?: 'github' | 'gitlab' | 'gitea'
         /** GitLab merge request iid, used by the checkout fallback and provenance. */
         mergeRequestIid?: number
+        /** Gitea pull request number, used by the checkout fallback and provenance. */
+        pullRequestNumber?: number
     }) => Effect.Effect<
         { deploymentId: string; status: string },
         unknown,
@@ -218,8 +221,9 @@ export class DeploymentTriggerGateway extends Context.Service<
                 commitSha: string
                 environment: string
                 deliveryId: string
-                sourceType?: 'github' | 'gitlab'
+                sourceType?: 'github' | 'gitlab' | 'gitea'
                 mergeRequestIid?: number
+                pullRequestNumber?: number
             }
         ): ReturnType<DeploymentTriggerGatewayShape['triggerDeployment']> {
             return Effect.gen({ self: this }, function* () {
@@ -241,6 +245,12 @@ export class DeploymentTriggerGateway extends Context.Service<
                             ...(input.mergeRequestIid === undefined
                                 ? {}
                                 : { mergeRequestIid: input.mergeRequestIid }),
+                            ...(input.pullRequestNumber === undefined
+                                ? {}
+                                : {
+                                      pullRequestNumber:
+                                          input.pullRequestNumber,
+                                  }),
                         },
                     })
                 )

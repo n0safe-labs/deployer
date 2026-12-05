@@ -90,6 +90,13 @@ import {
     startPreviewTtlCleanup,
 } from './code/github/services/preview-ttl-cleanup.service'
 import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency.service'
+import { GiteaAppsController } from './code/gitea/controllers/gitea-account.controller'
+import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
+import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
+import { GiteaAppsStore } from './code/gitea/repositories/gitea-apps.repository'
+import { GiteaApi } from './code/gitea/services/gitea-api.service'
+import { GiteaSourceProviderService } from './code/gitea/services/gitea-source-provider.service'
+import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook-dispatch.service'
 import { GitlabAppsController } from './code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './code/gitlab/controllers/gitlab.webhooks.controller'
 import { GitlabAppsStore } from './code/gitlab/repositories/gitlab-apps.repository'
@@ -145,6 +152,9 @@ export class ProvidersModule extends createModuleContext(
         controllers: [
             GitHubAppsController,
             GitlabAppsController,
+            GiteaAppsController,
+            GiteaRepositoriesController,
+            GiteaWebhooksController,
             GitlabWebhooksController,
             GithubWebhooksController,
             GithubDeploymentRulesController,
@@ -167,6 +177,10 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: GitlabSourceProviderService,
                 useClass: GitlabSourceProviderService.live,
+            },
+            {
+                provide: GiteaSourceProviderService,
+                useClass: GiteaSourceProviderService.live,
             },
             {
                 provide: UploadSourceProviderService,
@@ -247,6 +261,8 @@ export class ProvidersModule extends createModuleContext(
             // GitHub webhook / preview stack — stores and use cases are constants; the lifecycle bus is built over the stream pool.
             { provide: GithubAppsStore, useValue: GithubAppsStore.live },
             { provide: GitlabAppsStore, useValue: GitlabAppsStore.live },
+            { provide: GiteaAppsStore, useValue: GiteaAppsStore.live },
+            { provide: GiteaApi, useClass: GiteaApi.live },
             {
                 provide: PreviewEnvironmentStore,
                 useValue: PreviewEnvironmentStore.live,
@@ -278,6 +294,10 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: GitlabWebhookDispatchService,
                 useClass: GitlabWebhookDispatchService.live,
+            },
+            {
+                provide: GiteaWebhookDispatchService,
+                useClass: GiteaWebhookDispatchService.live,
             },
             {
                 provide: GithubPreviewReporter,

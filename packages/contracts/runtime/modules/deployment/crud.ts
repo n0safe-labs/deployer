@@ -77,6 +77,19 @@ export const gitlabTriggerSourceSchema = z
     })
     .strict()
 
+export const giteaTriggerSourceSchema = z
+    .object({
+        sourceType: z.literal('gitea'),
+        repositoryUrl: z.string().min(1),
+        branch: z.string().min(1).optional(),
+        commitSha: z.string().min(1).optional(),
+        /** Gitea pull request number; the checkout targets `refs/pull/<n>/head`. */
+        pullRequestNumber: z.number().int().positive().optional(),
+        /** Provenance from the verified webhook; a fork preview builds only with opt-in. */
+        isFork: z.boolean().optional(),
+    })
+    .strict()
+
 export const customTriggerSourceSchema = z
     .object({
         sourceType: z.literal('custom'),
@@ -89,6 +102,7 @@ export const deploymentTriggerSourceSchema = z.discriminatedUnion(
     [
         githubTriggerSourceSchema,
         gitlabTriggerSourceSchema,
+        giteaTriggerSourceSchema,
         uploadTriggerSourceSchema,
         customTriggerSourceSchema,
     ]

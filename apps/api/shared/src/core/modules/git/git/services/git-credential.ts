@@ -12,13 +12,22 @@
  */
 
 export type GitCredential =
-    | { readonly kind: 'token'; readonly token: string }
+    | {
+          readonly kind: 'token'
+          readonly token: string
+          /**
+           * The Basic-auth username. GitHub accepts any username with a token;
+           * Gitea authenticates a real login, or its documented `oauth2`
+           * convention for a token-only setup.
+           */
+          readonly username?: string
+      }
     | { readonly kind: 'sshKey'; readonly privateKeyPath: string }
 
-/** `AUTHORIZATION: basic …` for a token; GitHub accepts any username as long as the password is the token. */
-function basicAuthValue(token: string): string {
+/** `AUTHORIZATION: basic …` for a token; the username defaults to GitHub's accepted placeholder. */
+function basicAuthValue(token: string, username = 'x-access-token'): string {
     return `AUTHORIZATION: basic ${Buffer.from(
-        `x-access-token:${token}`
+        `${username}:${token}`
     ).toString('base64')}`
 }
 
@@ -37,7 +46,10 @@ export function gitCredentialEnv(
     return {
         GIT_CONFIG_COUNT: '1',
         GIT_CONFIG_KEY_0: 'http.extraHeader',
-        GIT_CONFIG_VALUE_0: basicAuthValue(credential.token),
+        GIT_CONFIG_VALUE_0: basicAuthValue(
+            credential.token,
+            credential.username
+        ),
     }
 }
 
@@ -52,6 +64,6 @@ export function redactCredential(
     return text
         .split(credential.token)
         .join('[REDACTED]')
-        .split(basicAuthValue(credential.token))
+        .split(basicAuthValue(credential.token, credential.username))
         .join('[REDACTED]')
 }

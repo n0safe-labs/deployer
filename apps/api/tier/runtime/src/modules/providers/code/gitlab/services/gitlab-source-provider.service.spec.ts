@@ -11,6 +11,7 @@ import {
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
 import { GithubCredentials } from '../../github/services/github-credentials.service'
+import { GiteaCredentials } from '../../gitea/services/gitea-credentials.service'
 import { UploadBundleRegistry } from '../../upload/services/upload-bundle-registry.service'
 
 import {
@@ -67,6 +68,9 @@ describe('GitlabSourceProvider (DEPLOY-034)', () => {
                 // never touched by the GitLab branch and are provided so `R` closes at `never`.
                 Effect.provideService(GithubCredentials, {
                     forService: () => Effect.succeed(null),
+                }),
+                Effect.provideService(GiteaCredentials, {
+                    forRepository: () => Effect.succeed(null),
                 }),
                 Effect.provideService(GitHubService, new GitHubService.live()),
                 Effect.provideService(RuntimeDb, RuntimeDb.live),

@@ -24,6 +24,7 @@ import {
     type GithubCredentialsShape,
 } from '../github/services/github-credentials.service'
 import { GithubSourceProvider } from '../github/services/github-source-provider.service'
+import { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
 import {
     UploadBundleRegistry,
@@ -73,6 +74,9 @@ const provideAll = <A, E>(
             }
         ),
         Effect.provideService(GitlabCredentials, {
+            forRepository: () => Effect.succeed(null),
+        }),
+        Effect.provideService(GiteaCredentials, {
             forRepository: () => Effect.succeed(null),
         }),
         Effect.provideService(GitHubService, new GitHubService.live()),

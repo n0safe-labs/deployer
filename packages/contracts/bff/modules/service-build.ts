@@ -120,6 +120,7 @@ export type ServiceBuildRunStatus = z.output<
 export const serviceBuildRunSourceSchema = z.enum([
     'github',
     'gitlab',
+    'gitea',
     'git',
     'upload',
     'custom',

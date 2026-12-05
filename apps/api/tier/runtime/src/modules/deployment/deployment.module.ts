@@ -163,6 +163,7 @@ import {
 import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
 import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
+import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
 import { Effect, type Context } from 'effect'
@@ -593,6 +594,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     // no owner and a PR preview never builds the PR's code.
                     new GithubPullRequestTriggerSource(),
                     new GitlabPushTriggerSource(),
+                    // Gitea pushes use the GitHub-compatible payload and the same policy.
+                    new GiteaPushTriggerSource(),
                     // DEPLOY-081: a tokenised call from CI. The token is verified in
                     // `DeployHookService` before this source is asked.
                     new DeployHookTriggerSource(),

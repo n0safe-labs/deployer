@@ -98,6 +98,7 @@ export const SERVICE_RUNNER_EXECUTIONS = {
 export const SERVICE_PROVIDER_EXECUTIONS = {
     github: { status: 'executable', provider: 'github', aliasOf: null },
     gitlab: { status: 'executable', provider: 'gitlab', aliasOf: null },
+    gitea: { status: 'executable', provider: 'gitea', aliasOf: null },
     'container-registry': {
         status: 'executable',
         provider: 'custom',

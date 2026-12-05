@@ -205,4 +205,40 @@ export class GitProvidersController {
                 return yield* providers.deleteGitlab(input.params.id)
             })
     }
+
+    @Implement(bffContract.integrations.giteaAccountCreate)
+    giteaAccountCreate() {
+        return procedure(bffContract.integrations.giteaAccountCreate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* GitProvidersService
+                return yield* providers.createGitea(input)
+            })
+    }
+
+    @Implement(bffContract.integrations.giteaAccountUpdate)
+    giteaAccountUpdate() {
+        return procedure(bffContract.integrations.giteaAccountUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* GitProvidersService
+                return yield* providers.updateGitea(
+                    input.params.id,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(bffContract.integrations.giteaAccountDelete)
+    giteaAccountDelete() {
+        return procedure(bffContract.integrations.giteaAccountDelete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* GitProvidersService
+                return yield* providers.deleteGitea(input.params.id)
+            })
+    }
 }

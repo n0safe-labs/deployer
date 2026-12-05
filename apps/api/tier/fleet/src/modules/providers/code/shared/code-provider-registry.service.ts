@@ -9,6 +9,10 @@ import {
     type CustomSourceProviderServiceShape,
 } from '../custom/services/custom-source-provider.service'
 import {
+    GiteaSourceProviderService,
+    type GiteaSourceProviderServiceShape,
+} from '../gitea/services/gitea-source-provider.service'
+import {
     GithubSourceProviderService,
     type GithubSourceProviderServiceShape,
 } from '../github/services/github-source-provider.service'
@@ -25,6 +29,7 @@ import {
 type RegisteredProviders = {
     readonly github: GithubSourceProviderServiceShape
     readonly gitlab: GitlabSourceProviderServiceShape
+    readonly gitea: GiteaSourceProviderServiceShape
     readonly upload: UploadSourceProviderServiceShape
     readonly custom: CustomSourceProviderServiceShape
 }
@@ -44,6 +49,7 @@ type ProviderRequirements =
     // Each provider is itself a tag the dispatch yields before calling it.
     | GithubSourceProviderService
     | GitlabSourceProviderService
+    | GiteaSourceProviderService
     | UploadSourceProviderService
     | CustomSourceProviderService
 
@@ -77,7 +83,7 @@ export class CodeProviderRegistryService extends Context.Service<
         listProviderTypes(): ReturnType<
             CodeProviderRegistryServiceShape['listProviderTypes']
         > {
-            return Effect.succeed(['github', 'gitlab', 'upload', 'custom'])
+            return Effect.succeed(['github', 'gitlab', 'gitea', 'upload', 'custom'])
         }
 
         resolveSourceCheckout(
@@ -95,6 +101,10 @@ export class CodeProviderRegistryService extends Context.Service<
                         )
                     case 'gitlab':
                         return yield* (yield* GitlabSourceProviderService).resolveSourceCheckout(
+                            input
+                        )
+                    case 'gitea':
+                        return yield* (yield* GiteaSourceProviderService).resolveSourceCheckout(
                             input
                         )
                     case 'upload':

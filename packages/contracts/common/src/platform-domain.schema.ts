@@ -62,6 +62,7 @@ export const DEPLOYMENT_ENVIRONMENT_VALUES = envNameSchema.options
 export const sourceTypeSchema = z.enum([
     'github',
     'gitlab',
+    'gitea',
     'git',
     'upload',
     'custom',

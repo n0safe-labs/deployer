@@ -272,7 +272,7 @@ export const BUILTIN_VARIABLES: readonly BuiltinVariableDef[] = [
     {
         key: 'deployer.SOURCE_TYPE',
         label: 'Source type',
-        description: 'github, gitlab, upload, custom or image.',
+        description: 'github, gitlab, gitea, upload, custom or image.',
         example: 'github',
         category: 'source',
         scope: 'both',
@@ -395,7 +395,13 @@ export function availableBuiltinVariables(
                     if (facts.siblingNames.length === 0) return false
                     break
                 case 'sourceGit':
-                    if (facts.sourceType !== 'github' && facts.sourceType !== 'gitlab' && facts.sourceType !== 'custom') return false
+                    if (
+                        facts.sourceType !== 'github' &&
+                        facts.sourceType !== 'gitlab' &&
+                        facts.sourceType !== 'gitea' &&
+                        facts.sourceType !== 'custom'
+                    )
+                        return false
                     break
                 case 'sourceImage':
                     if (facts.sourceType !== 'image') return false

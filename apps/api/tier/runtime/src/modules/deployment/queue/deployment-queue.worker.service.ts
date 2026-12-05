@@ -60,6 +60,7 @@ import {
     type DeploymentArtifactBuilderShape,
 } from '../builders/deployment-artifact-builder.service'
 import { TERMINAL_DEPLOYMENT_STATUSES } from '../repositories/deployment.repository'
+import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import {
@@ -531,6 +532,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 // DEPLOY-028/034: the clone credential is resolved per service, server-side.
                 GithubCredentials,
                 GitlabCredentials,
+                GiteaCredentials,
                 // …which reads the global database and the GitHub App registry when it runs.
                 GitHubService,
                 RuntimeDb,

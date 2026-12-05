@@ -18,6 +18,7 @@ export { RUNTIME_RUNNER_KINDS }
 export const DEPLOYMENT_PROVIDER_KINDS = [
     'github',
     'gitlab',
+    'gitea',
     'upload',
     'custom',
 ] as const

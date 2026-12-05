@@ -5,6 +5,7 @@ import type {
     IntegrationGitProviders,
 } from '@deployer/bff-contracts'
 import {
+    giteaCodeProviderContract,
     githubCodeProviderContract,
     gitlabCodeProviderContract,
 } from '@deployer/fleet-contracts'
@@ -17,6 +18,7 @@ import { IntegrationsClientsPort } from '../integrations.ports'
 import {
     failedSources,
     githubInstallUrl,
+    toGiteaAccount,
     toGithubApp,
     toGitlabAccount,
 } from '../mappers'
@@ -49,12 +51,17 @@ class GitProvidersServiceImpl {
                 'fleet',
                 gitlabCodeProviderContract
             )
+            const gitea = clients.effectFor(
+                'fleet',
+                giteaCodeProviderContract
+            )
             const sections: Section[] = []
 
-            const [githubApps, gitlabAccounts] = yield* Effect.all(
+            const [githubApps, gitlabAccounts, giteaAccounts] = yield* Effect.all(
                 [
                     optional(sections, 'github', github.list({})),
                     optional(sections, 'gitlab', gitlab.list({})),
+                    optional(sections, 'gitea', gitea.list({})),
                 ] as const,
                 { concurrency: 'unbounded' }
             )
@@ -64,9 +71,11 @@ class GitProvidersServiceImpl {
                 gitlabAccounts: (gitlabAccounts?.apps ?? []).map(
                     toGitlabAccount
                 ),
+                giteaAccounts: (giteaAccounts?.apps ?? []).map(toGiteaAccount),
                 notChecked: failedSources(sections, [
                     'github',
                     'gitlab',
+                    'gitea',
                 ] as const),
                 generatedAt: new Date().toISOString(),
             }
@@ -389,6 +398,56 @@ class GitProvidersServiceImpl {
                 gitlabCodeProviderContract
             )
             yield* gitlab.delete({ params: { id } })
+            return { id }
+        })
+    }
+
+    createGitea(input: {
+        name: string
+        url: string
+        accessToken: string
+        webhookSecret?: string
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* IntegrationsClientsPort
+            const gitea = clients.effectFor(
+                'fleet',
+                giteaCodeProviderContract
+            )
+            return toGiteaAccount(yield* gitea.create(input))
+        })
+    }
+
+    updateGitea(
+        id: string,
+        input: {
+            name?: string
+            url?: string
+            accessToken?: string
+            webhookSecret?: string | null
+            isActive?: boolean
+        }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* IntegrationsClientsPort
+            const gitea = clients.effectFor(
+                'fleet',
+                giteaCodeProviderContract
+            )
+            return toGiteaAccount(
+                yield* gitea.update({ params: { id }, body: input })
+            )
+        })
+    }
+
+    deleteGitea(id: string) {
+        return Effect.gen(function* () {
+            const clients = yield* IntegrationsClientsPort
+            const gitea = clients.effectFor(
+                'fleet',
+                giteaCodeProviderContract
+            )
+            yield* gitea.delete({ params: { id } })
             return { id }
         })
     }

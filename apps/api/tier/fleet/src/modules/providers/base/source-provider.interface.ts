@@ -9,11 +9,13 @@ import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entiti
 export {
     githubSourceCheckoutContextSchema,
     gitlabSourceCheckoutContextSchema,
+    giteaSourceCheckoutContextSchema,
     uploadSourceCheckoutContextSchema,
     customSourceCheckoutContextSchema,
     deploymentSourceCheckoutContextSchema,
     type GithubSourceCheckoutContext,
     type GitlabSourceCheckoutContext,
+    type GiteaSourceCheckoutContext,
     type UploadSourceCheckoutContext,
     type CustomSourceCheckoutContext,
 } from '@deployer/contracts-entities'

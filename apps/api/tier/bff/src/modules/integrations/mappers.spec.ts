@@ -6,6 +6,7 @@ import {
     inboundWebhookUrl,
     latestAttempts,
     toChannel,
+    toGiteaAccount,
     toGithubApp,
     toGitlabAccount,
     toPushDevice,
@@ -77,6 +78,57 @@ describe('toGitlabAccount', () => {
             webhookConfigured: true,
             lastDelivery: { event: 'merge_request' },
             lastPreviewUrl: 'https://preview-pr-7.example.com',
+        })
+    })
+})
+
+describe('toGiteaAccount', () => {
+    it('carries the validated login and webhook status', () => {
+        expect(
+            toGiteaAccount({
+                id: 'g',
+                name: 'Gitea',
+                url: 'https://gitea.example.com',
+                username: 'acme',
+                isActive: true,
+                webhookConfigured: true,
+                webhookUrl: 'https://deploy.example.com/webhooks/gitea',
+                lastDelivery: null,
+                lastPreviewUrl: null,
+                createdAt: 'c',
+                updatedAt: 'u',
+            })
+        ).toEqual({
+            id: 'g',
+            name: 'Gitea',
+            url: 'https://gitea.example.com',
+            username: 'acme',
+            isActive: true,
+            webhookConfigured: true,
+            webhookUrl: 'https://deploy.example.com/webhooks/gitea',
+            lastDelivery: null,
+            lastPreviewUrl: null,
+            createdAt: 'c',
+            updatedAt: 'u',
+        })
+    })
+
+    it('defaults a missing login and webhook fields safely', () => {
+        expect(
+            toGiteaAccount({
+                id: 'g',
+                name: 'Gitea',
+                url: 'https://gitea.example.com',
+                isActive: true,
+                createdAt: 'c',
+                updatedAt: 'u',
+            })
+        ).toMatchObject({
+            username: null,
+            webhookConfigured: false,
+            webhookUrl: null,
+            lastDelivery: null,
+            lastPreviewUrl: null,
         })
     })
 })

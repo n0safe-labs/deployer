@@ -2,6 +2,7 @@ import type {
     IntegrationChannel,
     IntegrationChannelAttempt,
     IntegrationDelivery,
+    IntegrationGiteaAccount,
     IntegrationGithubApp,
     IntegrationGitlabAccount,
     IntegrationPushDevice,
@@ -63,6 +64,26 @@ export function toGitlabAccount(
         id: row.id,
         name: row.name,
         url: row.url,
+        isActive: row.isActive,
+        webhookConfigured: row.webhookConfigured ?? false,
+        webhookUrl: row.webhookUrl ?? null,
+        lastDelivery: row.lastDelivery ?? null,
+        lastPreviewUrl: row.lastPreviewUrl ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+    }
+}
+
+export type GiteaAccountRow = GitlabAccountRow & {
+    username?: string | null
+}
+
+export function toGiteaAccount(row: GiteaAccountRow): IntegrationGiteaAccount {
+    return {
+        id: row.id,
+        name: row.name,
+        url: row.url,
+        username: row.username ?? null,
         isActive: row.isActive,
         webhookConfigured: row.webhookConfigured ?? false,
         webhookUrl: row.webhookUrl ?? null,

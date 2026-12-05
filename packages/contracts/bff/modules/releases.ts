@@ -36,6 +36,7 @@ import { releaseStatusSchema } from './board'
 export const releaseSourceSchema = z.enum([
     'github',
     'gitlab',
+    'gitea',
     'git',
     'upload',
     'custom',

@@ -50,6 +50,11 @@
             "import": "./dist/esm/global/fleet/dns-providers.mjs",
             "require": "./dist/cjs/global/fleet/dns-providers.js"
         },
+        "./global/fleet/gitea-provider": {
+            "types": "./dist/types/global/fleet/gitea-provider.d.ts",
+            "import": "./dist/esm/global/fleet/gitea-provider.mjs",
+            "require": "./dist/cjs/global/fleet/gitea-provider.js"
+        },
         "./global/fleet/github-provider": {
             "types": "./dist/types/global/fleet/github-provider.d.ts",
             "import": "./dist/esm/global/fleet/github-provider.mjs",

@@ -1493,7 +1493,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             providerConfig: runtimeConfigurationSeed.service.providerConfig,
             branch:
                 settings.source.sourceType === 'github' ||
-                settings.source.sourceType === 'gitlab'
+                settings.source.sourceType === 'gitlab' ||
+                settings.source.sourceType === 'gitea'
                     ? (settings.source.branch ?? null)
                     : null,
         })

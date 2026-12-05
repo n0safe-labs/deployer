@@ -113,6 +113,7 @@ function mapProviderType(
 ): ConfigurationProviderType {
     if (providerId === 'github') return 'github'
     if (providerId === 'gitlab') return 'gitlab'
+    if (providerId === 'gitea') return 'gitea'
     if (providerId === 'bitbucket') return 'git'
     return 'custom'
 }

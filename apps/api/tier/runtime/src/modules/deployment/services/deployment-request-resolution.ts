@@ -395,6 +395,37 @@ function resolveSource(
         }
     }
 
+    if (providerId === 'gitea') {
+        if (!savedRepositoryUrl) {
+            throw new RuntimeInvalid({
+                reason: 'Service has no Gitea repository URL saved; configure the source provider before deploying',
+            })
+        }
+        const refs =
+            dynamicSource?.sourceType === 'gitea'
+                ? {
+                      ...(dynamicSource.branch
+                          ? { branch: dynamicSource.branch }
+                          : {}),
+                      ...(dynamicSource.commitSha
+                          ? { commitSha: dynamicSource.commitSha }
+                          : {}),
+                      ...(dynamicSource.pullRequestNumber
+                          ? {
+                                pullRequestNumber:
+                                    dynamicSource.pullRequestNumber,
+                            }
+                          : {}),
+                  }
+                : {}
+        return {
+            sourceType: 'gitea',
+            repositoryUrl: savedRepositoryUrl,
+            ...(savedBranch ? { branch: savedBranch } : {}),
+            ...refs,
+        }
+    }
+
     if (IMAGE_PROVIDER_IDS.has(providerId)) {
         if (!savedImage) {
             throw new RuntimeInvalid({

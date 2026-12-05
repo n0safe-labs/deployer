@@ -135,7 +135,7 @@ describe('service executor registry (PROJ-041)', () => {
         ).toEqual(['manual', 'compose', 'kubernetes', 'nomad', 'static'])
         expect(
             SERVICE_PROVIDER_TYPES.filter((id) => isServiceProviderOffered(id))
-        ).toEqual(['github', 'gitlab', 'container-registry'])
+        ).toEqual(['github', 'gitlab', 'gitea', 'container-registry'])
     })
 
     it('reports the Kubernetes and Nomad runners executable with their own runner kind', () => {

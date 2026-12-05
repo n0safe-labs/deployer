@@ -219,7 +219,7 @@ export function componentFromLegacyService(service: LegacyServiceSource): Compon
         source = { ...sourceFromImage(image), watchPaths: [] }
     } else {
         const split = splitRepositoryUrl(sourceUrl)
-        const provider = service.providerId === 'github' || service.providerId === 'gitlab' || service.providerId === 'bitbucket' ? (service.providerId as ComponentProvider) : split.provider
+        const provider = service.providerId === 'github' || service.providerId === 'gitlab' || service.providerId === 'gitea' || service.providerId === 'bitbucket' ? (service.providerId as ComponentProvider) : split.provider
         source = {
             ...emptyComponentSource(provider),
             location: provider === split.provider ? split.location : sourceUrl,
