@@ -11,8 +11,9 @@
 | --- | --- |
 | BFF/dashboard contract composition parity | **fixed** (`scripts/check-service-surface-parity.ts`) |
 | `@deployer` package subpath exports | **fixed** for Gitea/Bitbucket/log-drain; script passes |
+| Table ownership for provider webhook tables | **fixed** (`gitea_*`, `bitbucket_*`, `gitlab_webhook_events`) |
 | Contract implementation guard | **red** — 181 disagreements on the WIP contract surface |
-| Workspace lint coverage | **gap** — 8 workspaces have no `eslint.config.ts` / `lint` script |
+| Workspace lint coverage | **partial** — contracts-common and provider-schema enabled; 6 workspaces still gap |
 | Hard service-implementation rule | **debt** — pre-existing `make*` / `Ports` / `Effect.context` |
 | Build path | **contradiction** — tier apps bundle `dist` while Docker runs source |
 | Docs/AGENTS accuracy | **drift** — many pages still describe `apps/web` / the monolith |
@@ -21,8 +22,9 @@
 
 ### 1. Contract implementation guard is red
 
-`scripts/check-contract-implementations.ts` reports missing/undeclared procedures
-across the WIP contracts, for example:
+`scripts/check-contract-implementations.ts` reports 188 remaining missing/undeclared
+procedures across the WIP contracts. The seven Bitbucket BFF procedures were
+implemented after the first audit pass, but the rest remain. Examples:
 
 - `bffContract.access.*` procedures missing;
 - `setupContract.getPreflight`, `fleetServiceContract.ingress.routes`,
@@ -36,17 +38,18 @@ or the checker must be corrected before the branch can pass CI.
 
 ### 2. Lint coverage is incomplete
 
-These workspaces have no `eslint.config.ts` and no `lint`/`lint:fix` scripts, so
-`turbo lint` skips them:
+`packages/contracts/common` and `packages/utils/provider-schema` now have the
+standard scripts/config and pass lint. These still have no `eslint.config.ts`
+and no `lint`/`lint:fix` scripts, so `turbo lint` skips them:
 
 - `apps/dashboard`
 - `apps/setup`
 - `apps/setup/ui`
 - `packages/capabilities`
 - `packages/config/env`
-- `packages/contracts/common`
 - `packages/contracts/entities`
-- `packages/utils/provider-schema`
+
+Measured pre-existing violations before enabling: capabilities 38 errors, config/env 24, contracts/entities 161 (149 zod-v4 deprecations).
 
 The orchestrator also omits the Nest/Effect lint presets; `bff`, `runtime` and
 `node-agent` omit `effectConventions`.
