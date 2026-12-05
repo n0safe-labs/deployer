@@ -1494,7 +1494,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             branch:
                 settings.source.sourceType === 'github' ||
                 settings.source.sourceType === 'gitlab' ||
-                settings.source.sourceType === 'gitea'
+                settings.source.sourceType === 'gitea' ||
+                settings.source.sourceType === 'bitbucket'
                     ? (settings.source.branch ?? null)
                     : null,
         })

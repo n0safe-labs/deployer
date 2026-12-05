@@ -380,11 +380,17 @@ describe('service config parity (PROJ-040)', () => {
         }
     })
 
-    it('refuses a provider the runtime cannot build', () => {
-        expect(() =>
-            resolveDeploymentRequest({
-                service: { ...baseline(), providerId: 'bitbucket' },
-            })
-        ).toThrowError(/Bitbucket/)
+    it('resolves a Bitbucket provider to the Bitbucket source arm', () => {
+        const resolved = resolveDeploymentRequest({
+            service: {
+                ...baseline(),
+                providerId: 'bitbucket',
+                providerConfig: {
+                    ...baseline().providerConfig,
+                    sourceUrl: 'https://bitbucket.org/acme/repo.git',
+                },
+            },
+        })
+        expect(resolved.source.sourceType).toBe('bitbucket')
     })
 })

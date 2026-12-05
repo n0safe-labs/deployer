@@ -90,6 +90,17 @@ export const giteaTriggerSourceSchema = z
     })
     .strict()
 
+export const bitbucketTriggerSourceSchema = z
+    .object({
+        sourceType: z.literal('bitbucket'),
+        repositoryUrl: z.string().min(1),
+        branch: z.string().min(1).optional(),
+        commitSha: z.string().min(1).optional(),
+        /** Bitbucket pull request id; the checkout targets `refs/pull-requests/<id>/from`. */
+        pullRequestId: z.number().int().positive().optional(),
+    })
+    .strict()
+
 export const customTriggerSourceSchema = z
     .object({
         sourceType: z.literal('custom'),
@@ -103,6 +114,7 @@ export const deploymentTriggerSourceSchema = z.discriminatedUnion(
         githubTriggerSourceSchema,
         gitlabTriggerSourceSchema,
         giteaTriggerSourceSchema,
+        bitbucketTriggerSourceSchema,
         uploadTriggerSourceSchema,
         customTriggerSourceSchema,
     ]

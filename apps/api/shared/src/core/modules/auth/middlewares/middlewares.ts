@@ -26,7 +26,10 @@ export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
     const jsonParser = express.json({
         limit: JSON_BODY_MAX_BYTES,
         verify: (req, _res, buf) => {
-            if (req.headers['x-hub-signature-256'] !== undefined) {
+            if (
+                req.headers['x-hub-signature-256'] !== undefined ||
+                req.headers['x-hub-signature'] !== undefined
+            ) {
                 ;(req as express.Request & { rawBody?: Buffer }).rawBody = buf
             }
         },

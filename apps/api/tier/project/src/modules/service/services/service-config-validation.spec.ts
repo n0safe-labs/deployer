@@ -16,7 +16,7 @@ import {
  * PROJ-041 — the write path refuses what the deploy pipeline cannot execute.
  *
  * The service entity's `builderId`/`providerId` enums still contain values from before the
- * runtime existed (`kubernetes`, `nomad`, `worker-runtime`, `static`, `mock`, `bitbucket`).
+ * runtime existed (`kubernetes`, `nomad`, `worker-runtime`, `static`, `mock`).
  * Removing them would rewrite a persisted enum, so the contract keeps accepting them for
  * rows already stored and the write path refuses a NEW one, naming the missing executor.
  * The classification lives in `SERVICE_RUNNER_EXECUTIONS` / `SERVICE_PROVIDER_EXECUTIONS`
@@ -31,8 +31,8 @@ const unavailableRunners = SERVICE_RUNNER_TYPES.filter(
 )
 
 describe('service executor gate (PROJ-041)', () => {
-    it('refuses every provider id with no source resolver', () => {
-        expect([...unavailableProviders]).toEqual(['bitbucket'])
+    it('accepts every provider id with a source resolver', () => {
+        expect([...unavailableProviders]).toEqual([])
     })
 
     it('refuses every runner id with no executor', () => {
@@ -44,10 +44,10 @@ describe('service executor gate (PROJ-041)', () => {
         ])
     })
 
-    it('carries the runtime gap as the refusal reason', () => {
-        const providerIssue = providerExecutorIssues('bitbucket')
-        expect(providerIssue?.field).toBe('providerId')
-        expect(providerIssue?.issues[0]).toContain('DEPLOY-036')
+    it('accepts the provider ids the pipeline executes', () => {
+        for (const id of SERVICE_PROVIDER_TYPES) {
+            expect(providerExecutorIssues(id), `provider '${id}'`).toBeNull()
+        }
     })
 
     it('accepts the runner ids the pipeline executes', () => {
@@ -75,9 +75,9 @@ describe('service executor gate (PROJ-041)', () => {
 
         const child = serviceConfigIssues({
             ...base,
-            children: [{ ...base, providerId: 'bitbucket' }],
+            children: [{ ...base, builderId: 'mock' }],
         })
-        expect(child.map((issue) => issue.field)).toEqual(['providerId'])
+        expect(child.map((issue) => issue.field)).toEqual(['builderId'])
     })
 })
 

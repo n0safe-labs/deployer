@@ -17,7 +17,14 @@ import { assertProjectAccess } from './project-access'
 export type CreateWebhookInput = {
     projectId: string
     requesterId: string
-    sourceType: 'github' | 'gitlab' | 'gitea' | 'git' | 'upload' | 'custom'
+    sourceType:
+        | 'github'
+        | 'gitlab'
+        | 'gitea'
+        | 'bitbucket'
+        | 'git'
+        | 'upload'
+        | 'custom'
     webhookUrl: string
     serviceId?: string
     externalWebhookId?: string

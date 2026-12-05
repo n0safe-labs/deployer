@@ -80,8 +80,8 @@ export const deployments = pgTable(
         sourceType: sourceTypeEnum('source_type').notNull(),
         sourceConfig: jsonb('source_config').$type<{
             // Discriminated union shape — see DeploymentTriggerSourceSchema.
-            sourceType: 'github' | 'gitlab' | 'upload' | 'custom'
-            // GitHub / GitLab
+            sourceType: 'github' | 'gitlab' | 'gitea' | 'bitbucket' | 'upload' | 'custom'
+            // GitHub / GitLab / Gitea / Bitbucket
             repositoryUrl?: string
             branch?: string
             commitSha?: string
@@ -89,6 +89,8 @@ export const deployments = pgTable(
             pullRequestNumber?: number
             // GitLab
             mergeRequestIid?: number
+            // Bitbucket
+            pullRequestId?: number
             // Upload
             uploadId?: string
             uploadPath?: string

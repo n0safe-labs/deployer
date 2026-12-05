@@ -7,21 +7,15 @@ import { attemptSync } from '@/core/effects'
 import { FleetInvalid } from '@/core/fleet.errors'
 import { Git } from '@/core/ports/git.port'
 
-import type { DeploymentSourceCheckoutContext } from '../../../base/source-provider.interface'
+import {
+    bitbucketSourceCheckoutContextSchema,
+    type DeploymentSourceCheckoutContext,
+} from '../../../base/source-provider.interface'
 import type { CodeProvider } from '../../shared/code-provider.interface'
 
 const bitbucketSourceContextSchema = z.object({
     repositoryUrl: z.string().min(1),
     branch: z.string().min(1).optional(),
-    commitSha: z.string().min(1).optional(),
-    pullRequestId: z.number().int().positive().optional(),
-})
-
-/** Fleets's own checkout view of a Bitbucket Cloud repository. */
-const bitbucketSourceCheckoutContextSchema = z.object({
-    provider: z.literal('bitbucket'),
-    repositoryUrl: z.string().min(1),
-    branch: z.string().min(1),
     commitSha: z.string().min(1).optional(),
     pullRequestId: z.number().int().positive().optional(),
 })
@@ -47,8 +41,6 @@ export class BitbucketSourceProviderService extends Context.Service<
             return Effect.gen(function* () {
                 const source = input.source
                 const sourceType: string | undefined = source?.sourceType
-                // `bitbucket` joins the runtime contract's source union in the wiring
-                // step; until then the provider still answers for a relayed trigger.
                 if (source === undefined || sourceType !== 'bitbucket') {
                     return null
                 }
@@ -111,7 +103,7 @@ export class BitbucketSourceProviderService extends Context.Service<
                             ...(pullRequestId !== undefined
                                 ? { pullRequestId }
                                 : {}),
-                        }) as unknown as DeploymentSourceCheckoutContext
+                        }) as DeploymentSourceCheckoutContext
                 )
             })
         }

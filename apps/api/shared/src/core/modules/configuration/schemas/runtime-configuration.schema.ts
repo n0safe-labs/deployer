@@ -22,6 +22,8 @@ export const configurationSourceProviderSchema = z.enum([
     'git',
     'github',
     'gitlab',
+    'gitea',
+    'bitbucket',
     'upload',
     'custom',
 ])
@@ -35,6 +37,7 @@ export const configurationProviderTypeSchema = z.enum([
     'github',
     'gitlab',
     'gitea',
+    'bitbucket',
     'git',
     'upload',
     'custom',

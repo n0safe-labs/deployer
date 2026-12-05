@@ -10,6 +10,7 @@ import {
 } from '../../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
+import { BitbucketCredentials } from '../../bitbucket/services/bitbucket-credentials.service'
 import { GithubCredentials } from '../../github/services/github-credentials.service'
 import { GitlabCredentials } from '../../gitlab/services/gitlab-credentials.service'
 import { UploadBundleRegistry } from '../../upload/services/upload-bundle-registry.service'
@@ -74,6 +75,9 @@ describe('GiteaSourceProvider', () => {
                 // never touched by the Gitea branch and are provided so `R` closes at `never`.
                 Effect.provideService(GithubCredentials, {
                     forService: () => Effect.succeed(null),
+                }),
+                Effect.provideService(BitbucketCredentials, {
+                    forRepository: () => Effect.succeed(null),
                 }),
                 Effect.provideService(GitHubService, new GitHubService.live()),
                 Effect.provideService(RuntimeDb, RuntimeDb.live),

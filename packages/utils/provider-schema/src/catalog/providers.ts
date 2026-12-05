@@ -7,9 +7,10 @@ import type { ProviderMetadata } from '@deployer/provider-schema/domain/index'
  * The ids below are exactly the members of the deployment provider kind enum the runtime
  * dispatches on (`apps/api/shared/.../deployment-provider-builder-runner-state-machine.service.ts`,
  * `deploymentProviderKindSchema`) and of the source checkout union
- * (`@deployer/contracts-entities`): `github`, `gitlab`, `upload`, `custom`. A provider the
- * registry does not dispatch (fleet `CodeProviderRegistryService.listProviderTypes()` returns
- * these four) has no id here, so the UI cannot offer it.
+ * (`@deployer/contracts-entities`): `github`, `gitlab`, `gitea`, `bitbucket`, `upload`,
+ * `custom`. A provider the registry does not dispatch (fleet
+ * `CodeProviderRegistryService.listProviderTypes()` returns exactly these six) has no id
+ * here, so the UI cannot offer it.
  *
  * `static` used to be listed. It is not a provider: no code path resolves a static source
  * (a static SITE is a build/runner concern — DEPLOY-039), so choosing it could only fail
@@ -50,6 +51,42 @@ export const providersCatalog: ProviderMetadata[] = [
             'external',
         ],
         tags: ['git', 'gitlab', 'ci-cd'],
+    },
+    {
+        id: 'gitea',
+        name: 'Gitea',
+        description:
+            'Deploy from a Gitea repository (clone authenticated with the stored account token)',
+        icon: 'git',
+        category: 'git',
+        supportedBuilders: [
+            'dockerfile',
+            'docker_compose',
+            'nixpacks',
+            'buildpack',
+            'railpack',
+            'static',
+            'external',
+        ],
+        tags: ['git', 'gitea', 'ci-cd'],
+    },
+    {
+        id: 'bitbucket',
+        name: 'Bitbucket Cloud',
+        description:
+            'Deploy from a Bitbucket Cloud repository (clone authenticated with the stored workspace account)',
+        icon: 'git',
+        category: 'git',
+        supportedBuilders: [
+            'dockerfile',
+            'docker_compose',
+            'nixpacks',
+            'buildpack',
+            'railpack',
+            'static',
+            'external',
+        ],
+        tags: ['git', 'bitbucket', 'ci-cd'],
     },
     {
         id: 'upload',

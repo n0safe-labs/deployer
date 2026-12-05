@@ -7,6 +7,7 @@ import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
 import { GithubSourceProvider } from '../github/services/github-source-provider.service'
+import { BitbucketSourceProvider } from '../bitbucket/services/bitbucket-source-provider.service'
 import { GiteaSourceProvider } from '../gitea/services/gitea-source-provider.service'
 import { GitlabSourceProvider } from '../gitlab/services/gitlab-source-provider.service'
 import { UploadSourceProvider } from '../upload/services/upload-source-provider.service'
@@ -18,6 +19,7 @@ const REGISTERED_PROVIDERS = [
     { sourceType: 'github', provider: GithubSourceProvider },
     { sourceType: 'gitlab', provider: GitlabSourceProvider },
     { sourceType: 'gitea', provider: GiteaSourceProvider },
+    { sourceType: 'bitbucket', provider: BitbucketSourceProvider },
     { sourceType: 'upload', provider: UploadSourceProvider },
     { sourceType: 'custom', provider: CustomSourceProvider },
 ] as const
@@ -28,6 +30,7 @@ export type CodeProviderRegistryRequirements =
     | GithubSourceProvider
     | GitlabSourceProvider
     | GiteaSourceProvider
+    | BitbucketSourceProvider
     | UploadSourceProvider
     | CustomSourceProvider
 

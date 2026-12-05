@@ -22,7 +22,7 @@ import {
  *
  * The service entity stores `builderId`/`providerId` from its own two enums. Those enums
  * once offered `kubernetes`, `nomad`, `worker-runtime`, `static`, `mock` and `bitbucket`,
- * none of which the runtime dispatches: they were stored and then deployed as an ordinary
+ * not all of which the runtime dispatched: they were stored and then deployed as an ordinary
  * docker container (or refused only at trigger time). The registry classifies every value
  * once; these assertions are what keeps the classification honest, so adding an enum value
  * cannot silently inherit "deploys as docker".
@@ -72,7 +72,7 @@ describe('service executor registry (PROJ-041)', () => {
         }
     })
 
-    it('gives every unavailable value a reason and no half mapping', () => {
+    it('gives every unavailable runner a reason and no half mapping', () => {
         for (const [id, execution] of runnerEntries) {
             if (execution.status !== 'unavailable') continue
             expect(
@@ -81,14 +81,6 @@ describe('service executor registry (PROJ-041)', () => {
             ).toBeGreaterThan(0)
             expect(execution).not.toHaveProperty('builder')
             expect(execution).not.toHaveProperty('runner')
-        }
-        for (const [id, execution] of providerEntries) {
-            if (execution.status !== 'unavailable') continue
-            expect(
-                execution.reason.length,
-                `reason for '${id}'`
-            ).toBeGreaterThan(0)
-            expect(execution).not.toHaveProperty('provider')
         }
     })
 
@@ -125,8 +117,8 @@ describe('service executor registry (PROJ-041)', () => {
         }
     })
 
-    it('refuses the provider ids with no source resolver', () => {
-        expect(SERVICE_PROVIDER_EXECUTIONS.bitbucket.status).toBe('unavailable')
+    it('offers the Bitbucket provider now that its source resolver is registered', () => {
+        expect(SERVICE_PROVIDER_EXECUTIONS.bitbucket.status).toBe('executable')
     })
 
     it('offers exactly the canonical ids that have an executor', () => {
@@ -135,7 +127,7 @@ describe('service executor registry (PROJ-041)', () => {
         ).toEqual(['manual', 'compose', 'kubernetes', 'nomad', 'static'])
         expect(
             SERVICE_PROVIDER_TYPES.filter((id) => isServiceProviderOffered(id))
-        ).toEqual(['github', 'gitlab', 'gitea', 'container-registry'])
+        ).toEqual(['github', 'gitlab', 'gitea', 'bitbucket', 'container-registry'])
     })
 
     it('reports the Kubernetes and Nomad runners executable with their own runner kind', () => {

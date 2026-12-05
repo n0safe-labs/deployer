@@ -10,6 +10,8 @@ import { RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
 
 import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
+import { BITBUCKET_PROVIDERS } from './code/bitbucket/bitbucket.wiring'
+import { BitbucketCredentials } from './code/bitbucket/services/bitbucket-credentials.service'
 import { GiteaCredentials } from './code/gitea/services/gitea-credentials.service'
 import { GiteaSourceProvider } from './code/gitea/services/gitea-source-provider.service'
 import { GithubCredentials } from './code/github/services/github-credentials.service'
@@ -51,6 +53,7 @@ export class ProviderDomainsModule extends createModuleContext({
         { provide: RuntimeDb, useValue: RuntimeDb.live },
         { provide: GitlabCredentials, useClass: GitlabCredentials.live },
         { provide: GiteaCredentials, useClass: GiteaCredentials.live },
+        ...BITBUCKET_PROVIDERS,
         { provide: GithubCredentials, useClass: GithubCredentials.live },
         { provide: GithubSourceProvider, useClass: GithubSourceProvider.live },
         { provide: GitlabSourceProvider, useClass: GitlabSourceProvider.live },
@@ -70,6 +73,7 @@ export class ProviderDomainsModule extends createModuleContext({
         UploadBundleRegistry,
         GitlabCredentials,
         GiteaCredentials,
+        BitbucketCredentials,
         GithubCredentials,
     ],
 }) {}

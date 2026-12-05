@@ -90,6 +90,10 @@ import {
     startPreviewTtlCleanup,
 } from './code/github/services/preview-ttl-cleanup.service'
 import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency.service'
+import {
+    BITBUCKET_CONTROLLERS,
+    BITBUCKET_PROVIDERS,
+} from './code/bitbucket/bitbucket.wiring'
 import { GiteaAppsController } from './code/gitea/controllers/gitea-account.controller'
 import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
 import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
@@ -155,6 +159,7 @@ export class ProvidersModule extends createModuleContext(
             GiteaAppsController,
             GiteaRepositoriesController,
             GiteaWebhooksController,
+            ...BITBUCKET_CONTROLLERS,
             GitlabWebhooksController,
             GithubWebhooksController,
             GithubDeploymentRulesController,
@@ -182,6 +187,7 @@ export class ProvidersModule extends createModuleContext(
                 provide: GiteaSourceProviderService,
                 useClass: GiteaSourceProviderService.live,
             },
+            ...BITBUCKET_PROVIDERS,
             {
                 provide: UploadSourceProviderService,
                 useClass: UploadSourceProviderService.live,

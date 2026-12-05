@@ -143,8 +143,8 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                     if (seen.has(dedupeKey)) continue
                     seen.add(dedupeKey)
 
-                    // The shared trigger union gains the `bitbucket` arm in the
-                    // wiring step; this is the one widening until it lands.
+                    // The shared trigger union now has the `bitbucket` arm; this is
+                    // the push (branch) shape, not a pull-request trigger.
                     inputs.push({
                         serviceId: service.serviceId,
                         environment,
@@ -154,7 +154,7 @@ export class BitbucketPushTriggerSource implements DeploymentTriggerSource<Trigg
                             branch,
                             commitSha,
                         },
-                    } as unknown as DeploymentTriggerInput)
+                    })
                 }
             }
             return inputs.length === 0 ? null : inputs

@@ -18,6 +18,7 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { SourceGitPort } from '../../providers.ports'
+import { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
 import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
 import {
     GithubCredentials,
@@ -77,6 +78,9 @@ const provideAll = <A, E>(
             forRepository: () => Effect.succeed(null),
         }),
         Effect.provideService(GiteaCredentials, {
+            forRepository: () => Effect.succeed(null),
+        }),
+        Effect.provideService(BitbucketCredentials, {
             forRepository: () => Effect.succeed(null),
         }),
         Effect.provideService(GitHubService, new GitHubService.live()),

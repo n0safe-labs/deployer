@@ -168,6 +168,7 @@ import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-t
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
 import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
 import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
+import { BitbucketPushTriggerSource } from './triggers/bitbucket-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
 import { Effect, type Context } from 'effect'
@@ -626,6 +627,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     new GitlabPushTriggerSource(),
                     // Gitea pushes use the GitHub-compatible payload and the same policy.
                     new GiteaPushTriggerSource(),
+                    // Bitbucket repo:push deliveries use the same policy with Bitbucket's payload shape.
+                    new BitbucketPushTriggerSource(),
                     // DEPLOY-081: a tokenised call from CI. The token is verified in
                     // `DeployHookService` before this source is asked.
                     new DeployHookTriggerSource(),

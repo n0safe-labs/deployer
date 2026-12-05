@@ -9,6 +9,10 @@ import {
     type CustomSourceProviderServiceShape,
 } from '../custom/services/custom-source-provider.service'
 import {
+    BitbucketSourceProviderService,
+    type BitbucketSourceProviderServiceShape,
+} from '../bitbucket/services/bitbucket-source-provider.service'
+import {
     GiteaSourceProviderService,
     type GiteaSourceProviderServiceShape,
 } from '../gitea/services/gitea-source-provider.service'
@@ -30,6 +34,7 @@ type RegisteredProviders = {
     readonly github: GithubSourceProviderServiceShape
     readonly gitlab: GitlabSourceProviderServiceShape
     readonly gitea: GiteaSourceProviderServiceShape
+    readonly bitbucket: BitbucketSourceProviderServiceShape
     readonly upload: UploadSourceProviderServiceShape
     readonly custom: CustomSourceProviderServiceShape
 }
@@ -50,6 +55,7 @@ type ProviderRequirements =
     | GithubSourceProviderService
     | GitlabSourceProviderService
     | GiteaSourceProviderService
+    | BitbucketSourceProviderService
     | UploadSourceProviderService
     | CustomSourceProviderService
 
@@ -83,7 +89,14 @@ export class CodeProviderRegistryService extends Context.Service<
         listProviderTypes(): ReturnType<
             CodeProviderRegistryServiceShape['listProviderTypes']
         > {
-            return Effect.succeed(['github', 'gitlab', 'gitea', 'upload', 'custom'])
+            return Effect.succeed([
+                'github',
+                'gitlab',
+                'gitea',
+                'bitbucket',
+                'upload',
+                'custom',
+            ])
         }
 
         resolveSourceCheckout(
@@ -105,6 +118,10 @@ export class CodeProviderRegistryService extends Context.Service<
                         )
                     case 'gitea':
                         return yield* (yield* GiteaSourceProviderService).resolveSourceCheckout(
+                            input
+                        )
+                    case 'bitbucket':
+                        return yield* (yield* BitbucketSourceProviderService).resolveSourceCheckout(
                             input
                         )
                     case 'upload':

@@ -39,17 +39,12 @@ export class BitbucketSourceProviderImpl implements CodeProviderShape {
     resolveSourceCheckout(
         input: DeploymentTriggerInput
     ): ReturnType<CodeProviderShape['resolveSourceCheckout']> {
-        // `BitbucketCredentials` joins the shared `CodeProviderRequirements` union
-        // in the wiring step; the cast keeps this provider in new files until
-        // the Gitea/Bitbucket registrations land together.
         const resolve = Effect.gen({ self: this }, function* () {
             if (!matchesSourceType(this.sourceType, input)) {
                 return null
             }
             const source = input.source
             const sourceType: string | undefined = source?.sourceType
-            // `bitbucket` joins the runtime contract's source union in the wiring
-            // step; until then the provider still answers a relayed trigger.
             if (source === undefined || sourceType !== 'bitbucket') {
                 return null
             }
@@ -114,10 +109,7 @@ export class BitbucketSourceProviderImpl implements CodeProviderShape {
                     ...(commitSha ? { commitSha } : {}),
                     ...(pullRequestId !== undefined ? { pullRequestId } : {}),
                 })
-            // The shared checkout union gains the `bitbucket` arm in the wiring
-            // step; the one widening happens here so the provider still compiles
-            // while both providers land in parallel.
-            return checkout as unknown as DeploymentSourceCheckoutContext
+            return checkout
         })
         return resolve as unknown as ReturnType<
             CodeProviderShape['resolveSourceCheckout']

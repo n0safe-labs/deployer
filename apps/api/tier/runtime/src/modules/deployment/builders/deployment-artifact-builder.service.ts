@@ -18,6 +18,7 @@ import type {
 } from '../../../core/database/runtime-db'
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
@@ -118,6 +119,7 @@ export type DeploymentArtifactBuilderRequirements =
     | BuildCacheProbePort
     | GitlabCredentials
     | GiteaCredentials
+    | BitbucketCredentials
     | GithubCredentials
     // Both credential services read the global database and the GitHub App registry when they run.
     | GitHubService
@@ -253,9 +255,10 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 if (
                     sourceCheckout?.provider === 'github' ||
                     sourceCheckout?.provider === 'gitlab' ||
-                    sourceCheckout?.provider === 'gitea'
+                    sourceCheckout?.provider === 'gitea' ||
+                    sourceCheckout?.provider === 'bitbucket'
                 ) {
-                    // All three providers resolve to a cloneable URL + ref (the git port is
+                    // All four providers resolve to a cloneable URL + ref (the git port is
                     // provider-agnostic).
                     const gitService = yield* BuilderGitPort
                     // A private repository clones with the credential stored for it; the git port
@@ -269,9 +272,13 @@ export class DeploymentArtifactBuilder extends Context.Service<
                               ? yield* (yield* GiteaCredentials).forRepository(
                                     sourceCheckout.repositoryUrl
                                 )
-                              : yield* (yield* GithubCredentials).forService(
-                                    input.serviceId
-                                )
+                              : sourceCheckout.provider === 'bitbucket'
+                                ? yield* (yield* BitbucketCredentials).forRepository(
+                                      sourceCheckout.repositoryUrl
+                                  )
+                                : yield* (yield* GithubCredentials).forService(
+                                      input.serviceId
+                                  )
                     buildContextPath = yield* gitService.cloneRepository({
                         url: sourceCheckout.repositoryUrl,
                         branch: sourceCheckout.branch,
@@ -302,7 +309,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     return yield* new RuntimeInvalid({
                         reason:
                             `Provider '${sourceCheckout?.provider ?? 'none'}' is not supported for builder '${effectiveBuilder ?? 'none'}'. ` +
-                            'Supported providers: github, gitlab, gitea, upload',
+                            'Supported providers: github, gitlab, gitea, bitbucket, upload',
                     })
                 }
 
@@ -474,7 +481,8 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     return checkout &&
                         (checkout.provider === 'github' ||
                             checkout.provider === 'gitlab' ||
-                            checkout.provider === 'gitea') &&
+                            checkout.provider === 'gitea' ||
+                            checkout.provider === 'bitbucket') &&
                         checkout.branch.trim() !== ''
                         ? checkout.branch.trim()
                         : null
@@ -609,7 +617,7 @@ function hasCustomCommandsIn(
 
 function resolveProviderKind(
     sourceCheckout: DeploymentSourceCheckoutContext | null
-): 'github' | 'gitlab' | 'gitea' | 'upload' | 'custom' {
+): 'github' | 'gitlab' | 'gitea' | 'bitbucket' | 'upload' | 'custom' {
     if (!sourceCheckout) {
         return 'upload'
     }
@@ -623,6 +631,9 @@ function resolveProviderKind(
     }
     if (sourceCheckout.provider === 'gitea') {
         return 'gitea'
+    }
+    if (sourceCheckout.provider === 'bitbucket') {
+        return 'bitbucket'
     }
     if (sourceCheckout.provider === 'custom') {
         return 'custom'

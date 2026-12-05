@@ -1392,19 +1392,21 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
         ).not.toHaveProperty('trailingSlash')
     })
 
-    it('refuses the provider id with no source resolver', () => {
-        expect(() =>
-            resolveDeploymentRequest({
-                service: {
-                    ...savedService(),
-                    providerId: 'bitbucket',
-                    providerConfig: {
-                        ...savedService().providerConfig,
-                        sourceUrl: 'https://bitbucket.org/acme/repo.git',
-                    },
+    it('resolves the Bitbucket provider to its own source arm', () => {
+        const resolved = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                providerId: 'bitbucket',
+                providerConfig: {
+                    ...savedService().providerConfig,
+                    sourceUrl: 'https://bitbucket.org/acme/repo.git',
                 },
-            })
-        ).toThrow(/DEPLOY-036/)
+            },
+        })
+        expect(resolved.source).toMatchObject({
+            sourceType: 'bitbucket',
+            repositoryUrl: 'https://bitbucket.org/acme/repo.git',
+        })
     })
 })
 

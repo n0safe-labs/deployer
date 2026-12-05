@@ -114,7 +114,7 @@ function mapProviderType(
     if (providerId === 'github') return 'github'
     if (providerId === 'gitlab') return 'gitlab'
     if (providerId === 'gitea') return 'gitea'
-    if (providerId === 'bitbucket') return 'git'
+    if (providerId === 'bitbucket') return 'bitbucket'
     return 'custom'
 }
 

@@ -1,6 +1,16 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    bitbucketAppConfigSchema,
+    bitbucketBranchSchema,
+    bitbucketRepoSchema,
+    bitbucketTagSchema,
+    bitbucketWebhookContract,
+    bitbucketWorkspaceSchema,
+    createBitbucketAppInputSchema,
+    updateBitbucketAppInputSchema,
+} from '@deployer/fleet-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -101,12 +111,24 @@ export type IntegrationGiteaAccount = z.output<
     typeof integrationGiteaAccountSchema
 >
 
+/**
+ * A Bitbucket Cloud account: a workspace slug plus an app password or access
+ * token. Fleet's row already carries the screen's status vocabulary, so the
+ * screen contract reuses it instead of restating the same fields.
+ */
+export const integrationBitbucketAccountSchema = bitbucketAppConfigSchema
+export type IntegrationBitbucketAccount = z.output<
+    typeof integrationBitbucketAccountSchema
+>
+
 export const integrationGitProvidersSchema = z.object({
     githubApps: z.array(integrationGithubAppSchema),
     gitlabAccounts: z.array(integrationGitlabAccountSchema),
     giteaAccounts: z.array(integrationGiteaAccountSchema),
+    /** Optional until the BFF list implementation reads fleet's Bitbucket accounts. */
+    bitbucketAccounts: z.array(integrationBitbucketAccountSchema).optional(),
     /** Sources that did not answer: their blocks are empty, not zero. */
-    notChecked: z.array(z.enum(['github', 'gitlab', 'gitea'])),
+    notChecked: z.array(z.enum(['github', 'gitlab', 'gitea', 'bitbucket'])),
     generatedAt: z.string(),
 })
 export type IntegrationGitProviders = z.output<
@@ -639,6 +661,89 @@ const giteaAccountOps = standard.zod(
     integrationGiteaAccountSchema,
     'integrationGiteaAccount'
 )
+const bitbucketAccountOps = standard.zod(
+    integrationBitbucketAccountSchema,
+    'integrationBitbucketAccount'
+)
+const bitbucketPageQuerySchema = z.object({
+    accountId: z.string().optional(),
+    page: z.coerce.number().int().min(1).max(10_000).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+})
+const bitbucketRepoQuerySchema = z.object({
+    ...bitbucketPageQuerySchema.shape,
+    /** Defaults to the account's own workspace. */
+    workspace: z.string().optional(),
+})
+
+export const integrationBitbucketWorkspacesSchema = z.object({
+    accountId: z.string(),
+    workspaces: z.array(bitbucketWorkspaceSchema),
+    page: z.number(),
+    limit: z.number(),
+    nextPage: z.number().nullable(),
+    truncated: z.boolean(),
+})
+export type IntegrationBitbucketWorkspaces = z.output<
+    typeof integrationBitbucketWorkspacesSchema
+>
+
+export const integrationBitbucketReposSchema = z.object({
+    accountId: z.string(),
+    workspace: z.string(),
+    repos: z.array(bitbucketRepoSchema),
+    page: z.number(),
+    limit: z.number(),
+    nextPage: z.number().nullable(),
+    truncated: z.boolean(),
+})
+export type IntegrationBitbucketRepos = z.output<
+    typeof integrationBitbucketReposSchema
+>
+
+export const integrationBitbucketBranchesSchema = z.object({
+    accountId: z.string(),
+    workspace: z.string(),
+    repo: z.string(),
+    branches: z.array(bitbucketBranchSchema),
+    page: z.number(),
+    limit: z.number(),
+    nextPage: z.number().nullable(),
+    truncated: z.boolean(),
+})
+export type IntegrationBitbucketBranches = z.output<
+    typeof integrationBitbucketBranchesSchema
+>
+
+export const integrationBitbucketTagsSchema = z.object({
+    accountId: z.string(),
+    workspace: z.string(),
+    repo: z.string(),
+    tags: z.array(bitbucketTagSchema),
+    page: z.number(),
+    limit: z.number(),
+    nextPage: z.number().nullable(),
+    truncated: z.boolean(),
+})
+export type IntegrationBitbucketTags = z.output<
+    typeof integrationBitbucketTagsSchema
+>
+const bitbucketWorkspacesOps = standard.zod(
+    integrationBitbucketWorkspacesSchema,
+    'integrationBitbucketWorkspaces'
+)
+const bitbucketReposOps = standard.zod(
+    integrationBitbucketReposSchema,
+    'integrationBitbucketRepos'
+)
+const bitbucketBranchesOps = standard.zod(
+    integrationBitbucketBranchesSchema,
+    'integrationBitbucketBranches'
+)
+const bitbucketTagsOps = standard.zod(
+    integrationBitbucketTagsSchema,
+    'integrationBitbucketTags'
+)
 const deletedOps = standard.zod(integrationDeletedSchema, 'integrationDeleted')
 const channelsOps = standard.zod(
     integrationChannelsSchema,
@@ -910,6 +1015,90 @@ export const integrationsGiteaAccountDeleteContract = deletedOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const integrationsBitbucketAccountCreateContract = bitbucketAccountOps
+    .create()
+    .path('/integrations/bitbucket-accounts')
+    .input((b) => b.body(createBitbucketAppInputSchema))
+    .output(integrationBitbucketAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsBitbucketAccountUpdateContract = bitbucketAccountOps
+    .patch()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/integrations/bitbucket-accounts/${p('id', z.string())}`
+            )
+            .body(updateBitbucketAppInputSchema)
+    )
+    .output(integrationBitbucketAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsBitbucketAccountDeleteContract = deletedOps
+    .delete()
+    .input((b) =>
+        b.params(
+            (p) => p`/integrations/bitbucket-accounts/${p('id', z.string())}`
+        )
+    )
+    .output(integrationDeletedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsBitbucketWorkspacesContract = bitbucketWorkspacesOps
+    .list()
+    .path('/integrations/bitbucket/workspaces')
+    .input((b) => b.query(bitbucketPageQuerySchema))
+    .output(integrationBitbucketWorkspacesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsBitbucketReposContract = bitbucketReposOps
+    .list()
+    .path('/integrations/bitbucket/repos')
+    .input((b) => b.query(bitbucketRepoQuerySchema))
+    .output(integrationBitbucketReposSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsBitbucketBranchesContract = bitbucketBranchesOps
+    .list()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/integrations/bitbucket/repos/${p('workspace', z.string())}/${p('repo', z.string())}/branches`
+            )
+            .query(bitbucketPageQuerySchema)
+    )
+    .output(integrationBitbucketBranchesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsBitbucketTagsContract = bitbucketTagsOps
+    .list()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/integrations/bitbucket/repos/${p('workspace', z.string())}/${p('repo', z.string())}/tags`
+            )
+            .query(bitbucketPageQuerySchema)
+    )
+    .output(integrationBitbucketTagsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * The inbound delivery endpoint, exposed under its fleet path. The public API
+ * mounts a raw-body proxy for `/webhooks/*`, so this contract names the route
+ * while the fleet verifies the signature and dispatches the event.
+ */
+export const integrationsBitbucketWebhookContract = bitbucketWebhookContract
+
 export const integrationsChannelsContract = channelsOps
     .list()
     .path('/integrations/channels')
@@ -1032,6 +1221,14 @@ export const integrationsContract = oc.router({
     giteaAccountCreate: integrationsGiteaAccountCreateContract,
     giteaAccountUpdate: integrationsGiteaAccountUpdateContract,
     giteaAccountDelete: integrationsGiteaAccountDeleteContract,
+    bitbucketAccountCreate: integrationsBitbucketAccountCreateContract,
+    bitbucketAccountUpdate: integrationsBitbucketAccountUpdateContract,
+    bitbucketAccountDelete: integrationsBitbucketAccountDeleteContract,
+    bitbucketWorkspaces: integrationsBitbucketWorkspacesContract,
+    bitbucketRepos: integrationsBitbucketReposContract,
+    bitbucketBranches: integrationsBitbucketBranchesContract,
+    bitbucketTags: integrationsBitbucketTagsContract,
+    bitbucketWebhook: integrationsBitbucketWebhookContract,
     channels: integrationsChannelsContract,
     channelCreate: integrationsChannelCreateContract,
     channelUpdate: integrationsChannelUpdateContract,

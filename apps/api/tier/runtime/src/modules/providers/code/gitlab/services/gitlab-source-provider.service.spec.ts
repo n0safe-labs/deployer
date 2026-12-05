@@ -10,6 +10,7 @@ import {
 } from '../../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
+import { BitbucketCredentials } from '../../bitbucket/services/bitbucket-credentials.service'
 import { GithubCredentials } from '../../github/services/github-credentials.service'
 import { GiteaCredentials } from '../../gitea/services/gitea-credentials.service'
 import { UploadBundleRegistry } from '../../upload/services/upload-bundle-registry.service'
@@ -70,6 +71,9 @@ describe('GitlabSourceProvider (DEPLOY-034)', () => {
                     forService: () => Effect.succeed(null),
                 }),
                 Effect.provideService(GiteaCredentials, {
+                    forRepository: () => Effect.succeed(null),
+                }),
+                Effect.provideService(BitbucketCredentials, {
                     forRepository: () => Effect.succeed(null),
                 }),
                 Effect.provideService(GitHubService, new GitHubService.live()),

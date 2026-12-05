@@ -7,11 +7,13 @@
  */
 import { oc } from '@orpc/contract'
 
+import { bitbucketCodeProviderContract } from './bitbucket'
 import { giteaCodeProviderContract } from './gitea'
 import { githubCodeProviderContract } from './github'
 import { gitlabCodeProviderContract } from './gitlab'
 
 export const codeProvidersContract = oc.router({
+    bitbucket: bitbucketCodeProviderContract,
     gitea: giteaCodeProviderContract,
     github: githubCodeProviderContract,
     gitlab: gitlabCodeProviderContract,
@@ -19,6 +21,7 @@ export const codeProvidersContract = oc.router({
 
 export type CodeProvidersContract = typeof codeProvidersContract
 
+export { bitbucketCodeProviderContract } from './bitbucket'
 export { giteaCodeProviderContract } from './gitea'
 export { githubCodeProviderContract } from './github'
 export { gitlabCodeProviderContract } from './gitlab'

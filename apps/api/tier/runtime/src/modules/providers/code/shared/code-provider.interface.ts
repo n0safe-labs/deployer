@@ -18,6 +18,7 @@ import type {
 } from '../../../../core/database/runtime-db'
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 import type { SourceGitPort } from '../../providers.ports'
+import type { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
 import type { GithubCredentials } from '../github/services/github-credentials.service'
 import type { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import type { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
@@ -26,6 +27,7 @@ import type { UploadBundleRegistry } from '../upload/services/upload-bundle-regi
 /** Everything a CODE source provider may read from the Effect context while it resolves. */
 export type CodeProviderRequirements =
     | SourceGitPort
+    | BitbucketCredentials
     | GithubCredentials
     | GitlabCredentials
     | GiteaCredentials

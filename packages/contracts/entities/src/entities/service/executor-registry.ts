@@ -95,10 +95,14 @@ export const SERVICE_RUNNER_EXECUTIONS = {
     },
 } satisfies Record<ServiceRunnerType, ServiceRunnerExecution>
 
-export const SERVICE_PROVIDER_EXECUTIONS = {
+export const SERVICE_PROVIDER_EXECUTIONS: Record<
+    ServiceProviderType,
+    ServiceProviderExecution
+> = {
     github: { status: 'executable', provider: 'github', aliasOf: null },
     gitlab: { status: 'executable', provider: 'gitlab', aliasOf: null },
     gitea: { status: 'executable', provider: 'gitea', aliasOf: null },
+    bitbucket: { status: 'executable', provider: 'bitbucket', aliasOf: null },
     'container-registry': {
         status: 'executable',
         provider: 'custom',
@@ -114,11 +118,7 @@ export const SERVICE_PROVIDER_EXECUTIONS = {
     // No source resolver of its own: it falls back to the repository URL path,
     // which is the github source. Alias, not a kind.
     manual: { status: 'executable', provider: 'github', aliasOf: 'github' },
-    bitbucket: {
-        status: 'unavailable',
-        reason: 'No Bitbucket source provider is registered (DEPLOY-036); the deploy refuses the source.',
-    },
-} satisfies Record<ServiceProviderType, ServiceProviderExecution>
+}
 
 export function serviceRunnerExecution(
     id: ServiceRunnerType

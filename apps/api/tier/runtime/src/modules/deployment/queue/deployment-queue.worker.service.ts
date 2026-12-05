@@ -60,6 +60,7 @@ import {
     type DeploymentArtifactBuilderShape,
 } from '../builders/deployment-artifact-builder.service'
 import { TERMINAL_DEPLOYMENT_STATUSES } from '../repositories/deployment.repository'
+import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
 import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
@@ -533,6 +534,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 GithubCredentials,
                 GitlabCredentials,
                 GiteaCredentials,
+                BitbucketCredentials,
                 // …which reads the global database and the GitHub App registry when it runs.
                 GitHubService,
                 RuntimeDb,

@@ -105,7 +105,7 @@ export type DeploymentTriggerGatewayShape = {
          * MR preview passes `gitlab` and the Gitea PR preview passes `gitea` so the ref is decoded
          * by the provider's checkout.
          */
-        sourceType?: 'github' | 'gitlab' | 'gitea'
+        sourceType?: 'github' | 'gitlab' | 'gitea' | 'bitbucket'
         /** GitLab merge request iid, used by the checkout fallback and provenance. */
         mergeRequestIid?: number
         /** Gitea pull request number, used by the checkout fallback and provenance. */
@@ -221,7 +221,7 @@ export class DeploymentTriggerGateway extends Context.Service<
                 commitSha: string
                 environment: string
                 deliveryId: string
-                sourceType?: 'github' | 'gitlab' | 'gitea'
+                sourceType?: 'github' | 'gitlab' | 'gitea' | 'bitbucket'
                 mergeRequestIid?: number
                 pullRequestNumber?: number
             }

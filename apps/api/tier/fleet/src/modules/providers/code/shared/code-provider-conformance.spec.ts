@@ -7,9 +7,17 @@ import { FleetInvalid } from '@/core/fleet.errors'
 import { Git, type GitShape } from '@/core/ports/git.port'
 
 import {
+    BitbucketSourceProviderService,
+    type BitbucketSourceProviderServiceShape,
+} from '../bitbucket/services/bitbucket-source-provider.service'
+import {
     CustomSourceProviderService,
     type CustomSourceProviderServiceShape,
 } from '../custom/services/custom-source-provider.service'
+import {
+    GiteaSourceProviderService,
+    type GiteaSourceProviderServiceShape,
+} from '../gitea/services/gitea-source-provider.service'
 import {
     GithubSourceProviderService,
     type GithubSourceProviderServiceShape,
@@ -75,6 +83,11 @@ function setup(
     const custom = provideTo(new CustomSourceProviderService.live(), ports)
     const github = provideTo(new GithubSourceProviderService.live(), ports)
     const gitlab = provideTo(new GitlabSourceProviderService.live(), ports)
+    const gitea = provideTo(new GiteaSourceProviderService.live(), ports)
+    const bitbucket = provideTo(
+        new BitbucketSourceProviderService.live(),
+        ports
+    )
     const registry = provideTo(
         new CodeProviderRegistryService.live(),
         (effect) =>
@@ -88,6 +101,14 @@ function setup(
                     gitlab as unknown as GitlabSourceProviderServiceShape
                 ),
                 Effect.provideService(
+                    GiteaSourceProviderService,
+                    gitea as unknown as GiteaSourceProviderServiceShape
+                ),
+                Effect.provideService(
+                    BitbucketSourceProviderService,
+                    bitbucket as unknown as BitbucketSourceProviderServiceShape
+                ),
+                Effect.provideService(
                     UploadSourceProviderService,
                     upload as unknown as UploadSourceProviderServiceShape
                 ),
@@ -97,7 +118,17 @@ function setup(
                 )
             ) as Effect.Effect<unknown>
     )
-    return { bundles, git, upload, custom, github, gitlab, registry }
+    return {
+        bundles,
+        git,
+        upload,
+        custom,
+        github,
+        gitlab,
+        gitea,
+        bitbucket,
+        registry,
+    }
 }
 
 describe('Source provider conformance', () => {
@@ -263,6 +294,8 @@ describe('Source provider conformance', () => {
             expect(await run(registry.listProviderTypes())).toEqual([
                 'github',
                 'gitlab',
+                'gitea',
+                'bitbucket',
                 'upload',
                 'custom',
             ])

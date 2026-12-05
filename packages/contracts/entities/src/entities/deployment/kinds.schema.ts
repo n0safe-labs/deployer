@@ -19,6 +19,7 @@ export const DEPLOYMENT_PROVIDER_KINDS = [
     'github',
     'gitlab',
     'gitea',
+    'bitbucket',
     'upload',
     'custom',
 ] as const

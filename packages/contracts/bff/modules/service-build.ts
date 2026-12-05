@@ -121,6 +121,7 @@ export const serviceBuildRunSourceSchema = z.enum([
     'github',
     'gitlab',
     'gitea',
+    'bitbucket',
     'git',
     'upload',
     'custom',

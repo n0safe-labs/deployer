@@ -11,6 +11,7 @@ import type {
     ServiceConfigFile,
     ServicePortMapping,
     ServiceProcess,
+    ServiceProviderExecution,
     ServiceSidecar,
     SecurityScanPolicy,
 } from '@deployer/contracts-entities'
@@ -310,8 +311,8 @@ function resolveSource(
     }
 
     // PROJ-041: a saved provider with no source resolver is refused with the shared
-    // registry's reason (bitbucket until DEPLOY-036), not by a check re-listed here.
-    const providerExecution = Object.hasOwn(
+    // registry's reason, not by a check re-listed here.
+    const providerExecution: ServiceProviderExecution | null = Object.hasOwn(
         SERVICE_PROVIDER_EXECUTIONS,
         providerId
     )
@@ -420,6 +421,34 @@ function resolveSource(
                 : {}
         return {
             sourceType: 'gitea',
+            repositoryUrl: savedRepositoryUrl,
+            ...(savedBranch ? { branch: savedBranch } : {}),
+            ...refs,
+        }
+    }
+
+    if (providerId === 'bitbucket') {
+        if (!savedRepositoryUrl) {
+            throw new RuntimeInvalid({
+                reason: 'Service has no Bitbucket repository URL saved; configure the source provider before deploying',
+            })
+        }
+        const refs =
+            dynamicSource?.sourceType === 'bitbucket'
+                ? {
+                      ...(dynamicSource.branch
+                          ? { branch: dynamicSource.branch }
+                          : {}),
+                      ...(dynamicSource.commitSha
+                          ? { commitSha: dynamicSource.commitSha }
+                          : {}),
+                      ...(dynamicSource.pullRequestId
+                          ? { pullRequestId: dynamicSource.pullRequestId }
+                          : {}),
+                  }
+                : {}
+        return {
+            sourceType: 'bitbucket',
             repositoryUrl: savedRepositoryUrl,
             ...(savedBranch ? { branch: savedBranch } : {}),
             ...refs,

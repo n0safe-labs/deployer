@@ -19,6 +19,8 @@ import type z from 'zod/v4'
 const ALL_PROVIDER_TYPES = [
     'github',
     'gitlab',
+    'gitea',
+    'bitbucket',
     'git',
     'upload',
     'custom',
@@ -201,6 +203,14 @@ function resolveProviderFromSource(
 
     if (sourceProvider === 'gitlab') {
         return 'gitlab'
+    }
+
+    if (sourceProvider === 'gitea') {
+        return 'gitea'
+    }
+
+    if (sourceProvider === 'bitbucket') {
+        return 'bitbucket'
     }
 
     if (sourceProvider === 'upload') {

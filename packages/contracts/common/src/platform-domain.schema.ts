@@ -63,6 +63,7 @@ export const sourceTypeSchema = z.enum([
     'github',
     'gitlab',
     'gitea',
+    'bitbucket',
     'git',
     'upload',
     'custom',

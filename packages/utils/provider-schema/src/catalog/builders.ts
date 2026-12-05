@@ -26,7 +26,7 @@ export const buildersCatalog: BuilderMetadata[] = [
         description: 'Build and run from a Dockerfile in the repository',
         icon: 'container',
         category: 'container',
-        compatibleProviders: ['github', 'gitlab', 'upload'],
+        compatibleProviders: ['github', 'gitlab', 'gitea', 'bitbucket', 'upload'],
         tags: ['docker', 'container'],
     },
     {
@@ -75,7 +75,14 @@ export const buildersCatalog: BuilderMetadata[] = [
         description: 'Deploy an image built elsewhere — no build step',
         icon: 'external-link',
         category: 'container',
-        compatibleProviders: ['github', 'upload', 'gitlab', 'custom'],
+        compatibleProviders: [
+            'github',
+            'upload',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'custom',
+        ],
         tags: ['image', 'registry', 'byo'],
     },
 ]

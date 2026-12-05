@@ -287,14 +287,7 @@ export class BitbucketWebhookDispatchService extends Context.Service<
                     deploymentId: string
                     status: string
                 } | null = yield* gateway
-                    .triggerDeployment(
-                        // The runtime contract gains the `bitbucket` source arm in the
-                        // wiring step (`BITBUCKET-WIRING.md`); this cast keeps the new
-                        // provider in new files until that shared union lands.
-                        triggerInput as unknown as Parameters<
-                            typeof gateway.triggerDeployment
-                        >[0]
-                    )
+                    .triggerDeployment(triggerInput)
                     .pipe(
                         Effect.catch((error) =>
                             Effect.logWarning(

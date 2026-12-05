@@ -12,6 +12,8 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { SourceGitPort } from '../../providers.ports'
+import { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
+import { BitbucketSourceProvider } from '../bitbucket/services/bitbucket-source-provider.service'
 import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
 import { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import { GiteaSourceProvider } from '../gitea/services/gitea-source-provider.service'
@@ -50,6 +52,10 @@ describe('CodeProviderRegistry', () => {
                     new GiteaSourceProvider.live()
                 ),
                 Effect.provideService(
+                    BitbucketSourceProvider,
+                    new BitbucketSourceProvider.live()
+                ),
+                Effect.provideService(
                     UploadSourceProvider,
                     new UploadSourceProvider.live()
                 ),
@@ -58,6 +64,7 @@ describe('CodeProviderRegistry', () => {
                     new CustomSourceProvider.live()
                 ),
                 Effect.provideService(SourceGitPort, {} as never),
+                Effect.provideService(BitbucketCredentials, {} as never),
                 Effect.provideService(GithubCredentials, {} as never),
                 Effect.provideService(GitlabCredentials, {} as never),
                 Effect.provideService(GiteaCredentials, {} as never),
@@ -73,6 +80,7 @@ describe('CodeProviderRegistry', () => {
             'github',
             'gitlab',
             'gitea',
+            'bitbucket',
             'upload',
             'custom',
         ])
@@ -81,7 +89,7 @@ describe('CodeProviderRegistry', () => {
     it('resolves null for an unsupported source type', async () => {
         const result = await run(
             registry.resolveSourceCheckout({
-                source: { sourceType: 'bitbucket' },
+                source: { sourceType: 'svn' },
             } as never)
         )
         expect(result).toBeNull()

@@ -23,6 +23,7 @@ const PROVIDER_TYPE_SET = new Set<ConfigurationProviderType>([
     'github',
     'gitlab',
     'gitea',
+    'bitbucket',
     'git',
     'upload',
     'custom',
@@ -434,13 +435,17 @@ export class RuntimeConfigurationAccessorService extends Context.Service<
                     sourceProvider:
                         input.sourceType === 'gitlab'
                             ? 'gitlab'
-                            : input.sourceType === 'github'
-                              ? 'github'
-                              : input.sourceType === 'git'
-                                ? 'git'
-                                : input.sourceType === 'upload'
-                                  ? 'upload'
-                                  : 'custom',
+                            : input.sourceType === 'gitea'
+                              ? 'gitea'
+                              : input.sourceType === 'bitbucket'
+                                ? 'bitbucket'
+                                : input.sourceType === 'github'
+                                  ? 'github'
+                                  : input.sourceType === 'git'
+                                    ? 'git'
+                                    : input.sourceType === 'upload'
+                                      ? 'upload'
+                                      : 'custom',
                     requestedProviderType: toProviderType(
                         input.serviceRecord?.providerId
                     ),

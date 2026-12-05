@@ -42,6 +42,18 @@ export type GiteaSourceCheckoutContext = z.infer<
     typeof giteaSourceCheckoutContextSchema
 >
 
+export const bitbucketSourceCheckoutContextSchema = z.object({
+    provider: z.literal('bitbucket'),
+    repositoryUrl: z.string().min(1),
+    branch: z.string().min(1),
+    commitSha: z.string().min(1).optional(),
+    /** The pull request id, when the ref is `refs/pull-requests/<id>/from`. */
+    pullRequestId: z.number().int().positive().optional(),
+})
+export type BitbucketSourceCheckoutContext = z.infer<
+    typeof bitbucketSourceCheckoutContextSchema
+>
+
 export const uploadSourceCheckoutContextSchema = z
     .object({
         provider: z.literal('upload'),
@@ -88,6 +100,7 @@ export const deploymentSourceCheckoutContextSchema = z.discriminatedUnion(
         githubSourceCheckoutContextSchema,
         gitlabSourceCheckoutContextSchema,
         giteaSourceCheckoutContextSchema,
+        bitbucketSourceCheckoutContextSchema,
         uploadSourceCheckoutContextSchema,
         customSourceCheckoutContextSchema,
     ]

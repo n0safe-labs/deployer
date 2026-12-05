@@ -37,6 +37,7 @@ export const releaseSourceSchema = z.enum([
     'github',
     'gitlab',
     'gitea',
+    'bitbucket',
     'git',
     'upload',
     'custom',
