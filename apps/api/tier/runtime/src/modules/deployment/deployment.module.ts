@@ -136,6 +136,8 @@ import { DeploymentScaleService } from './services/deployment-scale.service'
 import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
 import { ServiceTeardownService } from './services/service-teardown.service'
+import { VolumeBackupConfig } from './services/volume-backup.config'
+import { VolumeBackupConfigPort } from './services/volume-backup.ports'
 import { VolumeBackupService } from './services/volume-backup.service'
 import {
     ORPHAN_RECONCILIATION,
@@ -673,6 +675,11 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: ServiceVolumeAccessPort,
             useExisting: DeploymentService,
+        },
+        {
+            provide: VolumeBackupConfigPort,
+            useFactory: (env: EnvService) => new VolumeBackupConfig(env),
+            inject: [EnvService],
         },
         {
             provide: VolumeBackupService,

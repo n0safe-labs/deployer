@@ -18,6 +18,7 @@ import {
     isSafeVolumeName,
     parseBackupMetadataLines,
     parseSizeBytes,
+    planVolumeBackupRetention,
     runningVolumeMountNames,
     serviceVolumeIdentity,
     toServiceVolume,
@@ -386,5 +387,194 @@ describe('metadata listing', () => {
         expect(parseSizeBytes('4096\n')).toBe(4096)
         expect(parseSizeBytes('oops')).toBeNull()
         expect(parseSizeBytes('')).toBeNull()
+    })
+})
+
+describe('volume backup retention', () => {
+    const backup = (
+        id: string,
+        minute: number,
+        overrides: Partial<VolumeBackupMetadata> = {}
+    ): VolumeBackupMetadata => ({
+        id,
+        volumeName: VOLUME,
+        serviceId: SERVICE_ID,
+        environment: 'production',
+        sizeBytes: 2048,
+        createdAt: `2026-01-01T00:${String(minute).padStart(2, '0')}:00.000Z`,
+        status: 'completed',
+        encryption: {
+            status: 'unencrypted',
+            algorithm: null,
+            version: null,
+            keyVersion: null,
+            kdfVersion: null,
+            nonceBase64: null,
+            tagBase64: null,
+            plaintextSizeBytes: null,
+            plaintextSha256: null,
+        },
+        lastDrill: null,
+        drills: [],
+        source: 'local',
+        sourceDestination: null,
+        remote: {
+            status: 'not-configured',
+            destination: null,
+            objectKey: null,
+            uploadedAt: null,
+            sizeBytes: null,
+            etag: null,
+            error: null,
+        },
+        secondary: {
+            status: 'not-configured',
+            destination: null,
+            objectKey: null,
+            uploadedAt: null,
+            sizeBytes: null,
+            etag: null,
+            error: null,
+        },
+        ...overrides,
+    })
+
+    const ids = (...values: string[]) => values
+
+    it('keeps the newest 3 completed backups and prunes the older ones', () => {
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1),
+            backup('00000002-0000-4000-8000-000000000000', 2),
+            backup('00000003-0000-4000-8000-000000000000', 3),
+            backup('00000004-0000-4000-8000-000000000000', 4),
+            backup('00000005-0000-4000-8000-000000000000', 5),
+        ]
+
+        expect(planVolumeBackupRetention(rows, 3).prunedIds.sort()).toEqual(
+            ids(
+                '00000001-0000-4000-8000-000000000000',
+                '00000002-0000-4000-8000-000000000000'
+            ).sort()
+        )
+    })
+
+    it('keeps only the newest completed backup when keep is 1', () => {
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1),
+            backup('00000002-0000-4000-8000-000000000000', 2),
+        ]
+
+        expect(planVolumeBackupRetention(rows, 1)).toMatchObject({
+            completedCount: 2,
+            prunedIds: ['00000001-0000-4000-8000-000000000000'],
+        })
+    })
+
+    it('defaults to keeping 7 and deletes nothing when under the limit', () => {
+        const rows = Array.from({ length: 7 }, (_, index) =>
+            backup(
+                `0000000${String(index)}-0000-4000-8000-000000000000`,
+                index
+            )
+        )
+
+        expect(planVolumeBackupRetention(rows, 7).prunedIds).toEqual([])
+    })
+
+    it('never prunes the newest completed row, even with keep 0', () => {
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1),
+            backup('00000002-0000-4000-8000-000000000000', 2),
+        ]
+
+        expect(planVolumeBackupRetention(rows, 0).prunedIds).toEqual([
+            '00000001-0000-4000-8000-000000000000',
+        ])
+    })
+
+    it('protects the just-created backup even when the listing has not seen it', () => {
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1),
+            backup('00000002-0000-4000-8000-000000000000', 2),
+        ]
+
+        expect(
+            planVolumeBackupRetention(rows, 1, {
+                localArchiveIds: new Set(rows.map((row) => row.id)),
+                remoteCopyIds: new Set(),
+                protectId: BACKUP_ID,
+            })
+        ).toEqual({
+            completedCount: 3,
+            prunedIds: [
+                '00000002-0000-4000-8000-000000000000',
+                '00000001-0000-4000-8000-000000000000',
+            ],
+            skippedRemoteOnlyIds: [],
+        })
+    })
+
+    it('ignores failed and in-flight rows', () => {
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1, {
+                status: 'failed',
+            }),
+            backup('00000002-0000-4000-8000-000000000000', 2, {
+                status: 'creating',
+            }),
+            backup('00000003-0000-4000-8000-000000000000', 3),
+            backup('00000004-0000-4000-8000-000000000000', 4),
+        ]
+
+        expect(planVolumeBackupRetention(rows, 1)).toEqual({
+            completedCount: 2,
+            prunedIds: ['00000003-0000-4000-8000-000000000000'],
+            skippedRemoteOnlyIds: [],
+        })
+    })
+
+    it('keeps an older row whose only remaining copy is remote', () => {
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1),
+            backup('00000002-0000-4000-8000-000000000000', 2),
+        ]
+
+        expect(
+            planVolumeBackupRetention(rows, 1, {
+                localArchiveIds: new Set([
+                    '00000001-0000-4000-8000-000000000000',
+                ]),
+                remoteCopyIds: new Set([
+                    '00000002-0000-4000-8000-000000000000',
+                ]),
+                protectId: BACKUP_ID,
+            })
+        ).toMatchObject({
+            prunedIds: ['00000001-0000-4000-8000-000000000000'],
+            skippedRemoteOnlyIds: [
+                '00000002-0000-4000-8000-000000000000',
+            ],
+        })
+    })
+
+    it('applies the limit per volume, not across the service', () => {
+        const otherVolume = 'deployer-storage-111111111111-staging'
+        const rows = [
+            backup('00000001-0000-4000-8000-000000000000', 1),
+            backup('00000002-0000-4000-8000-000000000000', 2),
+            backup('00000003-0000-4000-8000-000000000000', 3, {
+                volumeName: otherVolume,
+            }),
+            backup('00000004-0000-4000-8000-000000000000', 4, {
+                volumeName: otherVolume,
+            }),
+        ]
+
+        expect(planVolumeBackupRetention(rows, 1).prunedIds.sort()).toEqual(
+            ids(
+                '00000001-0000-4000-8000-000000000000',
+                '00000003-0000-4000-8000-000000000000'
+            ).sort()
+        )
     })
 })

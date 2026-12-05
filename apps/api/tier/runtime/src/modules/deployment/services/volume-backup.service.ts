@@ -40,6 +40,7 @@ import {
 } from '../../../core/runtime.errors'
 import { ServiceVolumeAccessPort } from '../deployment.ports'
 
+import { VolumeBackupConfigPort } from './volume-backup.ports'
 import {
     assertSafeBackupId,
     assertSafeVolumeName,
@@ -52,21 +53,26 @@ import {
     buildDrillVerifyContainer,
     buildListMetadataContainer,
     buildReadMetadataContainer,
+    buildReadRetentionContainer,
     buildRestoreContainer,
     buildStatContainer,
     buildWriteMetadataContainer,
+    buildWriteRetentionContainer,
     containersMountingVolume,
     MAX_BACKUP_DOWNLOAD_BYTES,
     parseBackupMetadata,
     parseBackupMetadataLines,
+    parseBackupPruneResult,
     parseSizeBytes,
     parseVolumeDrillFileCount,
+    planVolumeBackupRetention,
     runningVolumeMountNames,
     toServiceVolume,
     volumeBackupScratchVolume,
     volumeRestoreDrillVolume,
     type ServiceVolume,
     type VolumeBackupMetadata,
+    type VolumeBackupPruneResult,
 } from './volume-backup.rules'
 
 export type VolumeBackupAccessInput = {
@@ -91,6 +97,10 @@ export type ListServiceVolumeBackupsResult = {
     readonly copyCounts: BackupCopyCounts
     /** Whether NEW archives are encrypted; existing rows carry their own state. */
     readonly encryption: BackupEncryptionStatus
+    /** Completed backups automatic retention keeps per service volume. */
+    readonly retentionKeep: number
+    /** The last automatic retention pass recorded for this service, if any. */
+    readonly lastPrune: VolumeBackupPruneResult | null
 }
 
 export type CreateServiceVolumeBackupInput = VolumeBackupAccessInput & {
@@ -166,6 +176,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | VolumeBackupConfigPort
     >
     /** Compress one owned volume into the platform backup volume. */
     readonly createBackup: (
@@ -177,6 +188,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | VolumeBackupConfigPort
     >
     /** The archive as base64, for the dashboard's download. */
     readonly downloadBackup: (
@@ -292,6 +304,7 @@ export class VolumeBackupService extends Context.Service<
                 const docker = yield* DockerEngine
                 const destination = yield* BackupDestination
                 const encryption = yield* BackupEncryption
+                const config = yield* VolumeBackupConfigPort
                 const destinationStatus = yield* destination.status()
                 const secondaryStatus = yield* destination.secondaryStatus()
                 const encryptionStatus = yield* encryption.status()
@@ -308,6 +321,18 @@ export class VolumeBackupService extends Context.Service<
                 const local = exists
                     ? yield* this.listLocalBackups(docker, input.serviceId)
                     : []
+                const lastPrune = exists
+                    ? yield* this.readLocalRetention(
+                          docker,
+                          input.serviceId
+                      ).pipe(
+                          Effect.catch((cause) =>
+                              Effect.logWarning(
+                                  `The last volume-backup retention result for service '${input.serviceId}' could not be read: ${safeVolumeRemoteReasonOf(cause)}`
+                              ).pipe(Effect.as(null))
+                          )
+                      )
+                    : null
                 const primaryRemote = yield* this.listRemoteBackups(
                     destinationStatus,
                     input.serviceId,
@@ -339,6 +364,8 @@ export class VolumeBackupService extends Context.Service<
                         ),
                     }),
                     encryption: encryptionStatus,
+                    retentionKeep: config.retentionKeep(),
+                    lastPrune,
                 }
             })
         }
@@ -355,6 +382,7 @@ export class VolumeBackupService extends Context.Service<
                 )
                 yield* this.validateVolumeName(input.volumeName)
                 const docker = yield* DockerEngine
+                const config = yield* VolumeBackupConfigPort
 
                 const owned = yield* this.ownVolumes(docker, input.serviceId)
                 const volume = owned.find(
@@ -523,7 +551,21 @@ export class VolumeBackupService extends Context.Service<
 
                     // Best effort: a failed upload records a safe remote failure
                     // and never turns a successful local backup into a failure.
-                    return yield* this.publishToDestination(docker, metadata)
+                    const published = yield* this.publishToDestination(
+                        docker,
+                        metadata
+                    )
+                    // Automatic retention runs only after the backup is safely
+                    // recorded and published. It is best effort: a prune
+                    // failure is logged (and recorded) but never fails the
+                    // backup or deletes the archive just created.
+                    yield* this.pruneVolumeBackups(docker, {
+                        serviceId: input.serviceId,
+                        volumeName: input.volumeName,
+                        keep: config.retentionKeep(),
+                        protectId: metadata.id,
+                    }).pipe(Effect.ignore)
+                    return published
                 }).pipe(
                     Effect.ensuring(
                         docker.volumes.remove(scratchVolume).pipe(Effect.ignore)
@@ -1321,6 +1363,207 @@ export class VolumeBackupService extends Context.Service<
                     (backup) => backup.serviceId === serviceId
                 )
             })
+        }
+
+        /** The last automatic-retention result recorded for this service. */
+        private readLocalRetention(
+            docker: DockerEngineShape,
+            serviceId: string
+        ): Effect.Effect<VolumeBackupPruneResult | null, unknown> {
+            return Effect.gen({ self: this }, function* () {
+                const result = yield* this.runOneShot(
+                    docker,
+                    buildReadRetentionContainer(serviceId)
+                )
+                if (result.exitCode !== 0) return null
+                return parseBackupPruneResult(result.output)
+            })
+        }
+
+        private writeRetention(
+            docker: DockerEngineShape,
+            serviceId: string,
+            result: VolumeBackupPruneResult
+        ): Effect.Effect<boolean, unknown> {
+            return Effect.gen({ self: this }, function* () {
+                const written = yield* this.runOneShot(
+                    docker,
+                    buildWriteRetentionContainer({ serviceId, result })
+                )
+                if (written.exitCode !== 0) {
+                    yield* Effect.logWarning(
+                        `The retention result for service '${serviceId}' could not be recorded: ${tail(written.output)}`
+                    )
+                    return false
+                }
+                return true
+            })
+        }
+
+        /**
+         * Automatic retention for one service volume. It reads the local
+         * sidecars, protects the newest completed backup (and the one just
+         * created), and deletes older completed backups locally and at every
+         * configured destination. Failed and in-flight rows are ignored.
+         *
+         * This method never fails the caller: every failure is logged and
+         * returned as a result, so a prune can never undo a successful backup.
+         */
+        private pruneVolumeBackups(
+            docker: DockerEngineShape,
+            input: {
+                readonly serviceId: string
+                readonly volumeName: string
+                readonly keep: number
+                readonly protectId: string
+            }
+        ): Effect.Effect<VolumeBackupPruneResult, never, BackupDestination> {
+            const at = new Date().toISOString()
+            const limit = Math.max(1, Math.floor(input.keep))
+            const failure = (error: string): VolumeBackupPruneResult => ({
+                at,
+                volumeName: input.volumeName,
+                keep: limit,
+                completedCount: 0,
+                prunedCount: 0,
+                prunedBackupIds: [],
+                skippedRemoteOnlyCount: 0,
+                skippedRemoteOnlyIds: [],
+                failed: true,
+                error,
+            })
+
+            return Effect.gen({ self: this }, function* () {
+                const listed = yield* this.runOneShot(
+                    docker,
+                    buildListMetadataContainer()
+                )
+                if (listed.exitCode !== 0) {
+                    yield* Effect.logWarning(
+                        `Volume-backup retention could not list the backup volume: ${tail(listed.output)}`
+                    )
+                    const failed = failure(
+                        `The backup volume could not be listed: ${tail(listed.output)}`
+                    )
+                    yield* this.writeRetention(
+                        docker,
+                        input.serviceId,
+                        failed
+                    ).pipe(Effect.ignore)
+                    return failed
+                }
+                const backups = parseBackupMetadataLines(listed.output).filter(
+                    (backup) =>
+                        backup.serviceId === input.serviceId &&
+                        backup.volumeName === input.volumeName
+                )
+                const completed = backups.filter(
+                    (backup) => backup.status === 'completed'
+                )
+
+                // Cross-copy safety: only an id with no local archive AND a
+                // remote copy is the operator's only remaining copy. It is
+                // never a prune candidate. A stat error is treated as "local
+                // archive not found"; the remote-copy check then keeps it.
+                const localArchiveIds = new Set<string>()
+                for (const backup of completed) {
+                    const sizeBytes = yield* this.statArchive(
+                        docker,
+                        backup.id
+                    ).pipe(
+                        Effect.catch(() => Effect.succeed(null))
+                    )
+                    if (sizeBytes !== null) localArchiveIds.add(backup.id)
+                }
+                const remoteCopyIds = new Set(
+                    backups
+                        .filter(
+                            (backup) =>
+                                backupRemoteCopyPresent(backup.remote) ||
+                                backupRemoteCopyPresent(backup.secondary)
+                        )
+                        .map((backup) => backup.id)
+                )
+                const plan = planVolumeBackupRetention(backups, limit, {
+                    localArchiveIds,
+                    remoteCopyIds,
+                    protectId: input.protectId,
+                })
+                const byId = new Map(
+                    backups.map((backup) => [backup.id, backup] as const)
+                )
+
+                const prunedBackupIds: string[] = []
+                const failures: string[] = []
+                for (const id of plan.prunedIds) {
+                    const removed = yield* this.runOneShot(
+                        docker,
+                        buildDeleteContainer(id)
+                    ).pipe(Effect.result)
+                    if (
+                        Result.isFailure(removed) ||
+                        removed.success.exitCode !== 0
+                    ) {
+                        const reason = Result.isFailure(removed)
+                            ? safeVolumeRemoteReasonOf(removed.failure)
+                            : tail(removed.success.output)
+                        failures.push(
+                            `backup '${id}' could not be deleted locally: ${reason}`
+                        )
+                        continue
+                    }
+                    prunedBackupIds.push(id)
+                    const metadata = byId.get(id)
+                    if (metadata !== undefined) {
+                        yield* this.deleteRemoteBackup(metadata).pipe(
+                            Effect.catch((cause) =>
+                                Effect.logWarning(
+                                    `The remote copy of pruned volume backup '${id}' could not be deleted: ${safeBackupRemoteError(cause)}`
+                                )
+                            )
+                        )
+                    }
+                }
+
+                const result: VolumeBackupPruneResult = {
+                    at,
+                    volumeName: input.volumeName,
+                    keep: limit,
+                    completedCount: plan.completedCount,
+                    prunedCount: prunedBackupIds.length,
+                    prunedBackupIds,
+                    skippedRemoteOnlyCount: plan.skippedRemoteOnlyIds.length,
+                    skippedRemoteOnlyIds: plan.skippedRemoteOnlyIds,
+                    failed: failures.length > 0,
+                    error: failures[0] ?? null,
+                }
+                // Recording the result is best effort too; the pass itself is
+                // already complete when this runs.
+                yield* this.writeRetention(
+                    docker,
+                    input.serviceId,
+                    result
+                ).pipe(Effect.ignore)
+                return result
+            }).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.gen({ self: this }, function* () {
+                        const reason = safeVolumeRemoteReasonOf(cause)
+                        yield* Effect.logWarning(
+                            `Volume-backup retention for volume '${input.volumeName}' failed: ${reason}`
+                        )
+                        const failed = failure(
+                            `The retention pass failed: ${reason}`
+                        )
+                        yield* this.writeRetention(
+                            docker,
+                            input.serviceId,
+                            failed
+                        ).pipe(Effect.ignore)
+                        return failed
+                    })
+                )
+            )
         }
 
         private listRemoteBackups(

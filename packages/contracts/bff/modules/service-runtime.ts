@@ -12,11 +12,14 @@ import {
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
+    backupCopyCountsSchema,
+    backupCopySourceSchema,
     backupDestinationStatusSchema,
     backupDrillResultSchema,
     backupEncryptionStateSchema,
     backupEncryptionStatusSchema,
     backupRemoteStateSchema,
+    serviceVolumePruneResultSchema,
 } from '@deployer/runtime-contracts'
 
 import { releaseStatusSchema } from './board'
@@ -748,8 +751,15 @@ export const serviceRuntimeVolumeBackupSchema = z.object({
     lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` means the local archive is gone and the row came from S3. */
     source: z.enum(['local', 'remote']).default('local'),
+    /** Which destination a remote-only row came from; null for local rows. */
+    sourceDestination: z
+        .enum(['primary', 'secondary'])
+        .nullable()
+        .default(null),
     /** The off-host copy; `not-configured` is a valid local-only state. */
     remote: backupRemoteStateSchema,
+    /** The replica copy; `not-configured` is a valid single-destination state. */
+    secondary: backupRemoteStateSchema,
 })
 export type ServiceRuntimeVolumeBackup = z.output<
     typeof serviceRuntimeVolumeBackupSchema
@@ -760,8 +770,16 @@ export const serviceRuntimeVolumeBackupsSchema = z.object({
     backups: z.array(serviceRuntimeVolumeBackupSchema),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Configured/healthy state of the optional replica destination. */
+    secondaryDestination: backupDestinationStatusSchema,
+    /** Counts of local-only, primary-only, secondary-only and dual copies. */
+    copyCounts: backupCopyCountsSchema,
     /** Whether NEW archives are encrypted; existing rows keep their own state. */
     encryption: backupEncryptionStatusSchema,
+    /** Completed backups automatic retention keeps per service volume. */
+    retentionKeep: z.number().int().min(1),
+    /** What the most recent automatic prune removed and deliberately kept. */
+    lastPrune: serviceVolumePruneResultSchema.nullable(),
 })
 export type ServiceRuntimeVolumeBackups = z.output<
     typeof serviceRuntimeVolumeBackupsSchema
@@ -837,6 +855,8 @@ export const serviceRuntimeVolumeBackupDownloadSchema = z.object({
     /** Base64-encoded gzip archive; the runtime refuses files over its size cap. */
     content: z.string(),
     sizeBytes: z.number().int().nonnegative(),
+    /** Where the bytes were read from (local, primary or secondary S3). */
+    source: backupCopySourceSchema,
 })
 export type ServiceRuntimeVolumeBackupDownload = z.output<
     typeof serviceRuntimeVolumeBackupDownloadSchema
@@ -873,6 +893,8 @@ export const serviceRuntimeRestoreVolumeBackupResultSchema = z.object({
     volumeName: z.string(),
     environment: z.string().nullable(),
     restoredAt: z.string(),
+    /** Where the archive was read from (local, primary or secondary S3). */
+    source: backupCopySourceSchema,
     message: z.string(),
 })
 export type ServiceRuntimeRestoreVolumeBackupResult = z.output<

@@ -190,6 +190,10 @@ x-api-service-common: &api-service-common
     MANAGED_GLOBAL_DB_USER: ${MANAGED_GLOBAL_DB_USER:-deployer}
     MANAGED_GLOBAL_DB_PASSWORD: ${MANAGED_GLOBAL_DB_PASSWORD:-deployer}
     MANAGED_GLOBAL_DB_NAME: ${MANAGED_GLOBAL_DB_NAME:-deployer}
+    # ── NAMED SERVICE-VOLUME BACKUPS ───────────────────────────────────────
+    # Completed backups retained per service volume after each successful
+    # backup. The newest completed backup is never pruned.
+    VOLUME_BACKUP_KEEP: ${VOLUME_BACKUP_KEEP:-7}
     # ── OFF-HOST BACKUP DESTINATION (S3-COMPATIBLE) ────────────────────────
     # Optional. Empty values pass through as empty, which the API treats as
     # "not configured". A partial set is reported as a misconfiguration and

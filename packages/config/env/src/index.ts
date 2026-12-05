@@ -541,6 +541,12 @@ export const apiEnvSchema = zod.object({
     /** Drill each scheduled backup into a scratch database after it completes. */
     PLATFORM_DB_BACKUP_DRILL_AFTER: booleanEnv().optional(),
 
+    // ─── Service volume backups ─────────────────────────────────────
+    // After a successful named-volume backup the runtime keeps the newest
+    // completed archives for that service volume and prunes the rest. The
+    // newest completed backup is never pruned, even when this is lower.
+    VOLUME_BACKUP_KEEP: zod.coerce.number().int().min(1).max(100).default(7),
+
     // ─── Off-host backup destination (S3-compatible) ─────────────────
     // Optional and env-first: no secret is ever stored in the database. When
     // NONE of these are set, backups stay local. When SOME are set, the runtime

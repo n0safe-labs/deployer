@@ -914,13 +914,38 @@ an interval scheduler is the documented follow-up, not part of this change.
 
 ### Retention
 
-Retention is manual: a backup stays in `deployer-volume-backups` until the
-operator deletes it through the Runtime tab (or the `deleteBackup` procedure).
-There is no scheduled pruning or count/age policy. Deleting a backup removes
-the local archive and sidecar AND the archive and sidecar at each configured
-destination; the delete succeeds locally even if a remote delete fails, and the
-failure is logged. A restore from a destination materialises the verified
-archive in the local backup volume first.
+After every successful backup the runtime keeps the newest
+`VOLUME_BACKUP_KEEP` completed backups of THAT SERVICE VOLUME (default 7,
+minimum 1, maximum 100) and prunes the rest. Retention is per volume, not per
+service: backing up volume A never decides volume B's history. The newest
+completed backup is never pruned, even if the configured count is lower, and
+the archive just created is always the newest. `creating` (in-flight) and
+`failed` rows are ignored: retention neither counts nor deletes them.
+
+| Variable             | Default | Purpose                                                     |
+| -------------------- | ------- | ----------------------------------------------------------- |
+| `VOLUME_BACKUP_KEEP` | `7`     | Completed backups retained per service volume (1–100)        |
+
+Pruning removes the local archive and sidecar and, best effort, the archive and
+sidecar at every configured destination. A prune failure is logged and recorded
+in the last-prune result; it never fails the backup that triggered it and never
+deletes the archive just created. The result (keep count, completed rows
+considered, pruned ids/count, ids skipped for cross-copy safety and a safe
+error) is stored in a small local `retention-<serviceId>.json` sidecar and
+returned by the backups procedure as `retentionKeep` and `lastPrune`; the
+Runtime tab's Persistent volumes panel shows it.
+
+Cross-copy safety matches platform database retention: if a completed row's
+local archive is already gone but a primary and/or secondary copy still exists,
+that id is removed from the prune plan. The remote copy is the only remaining
+copy, and automatic retention must not silently make it disappear; only an
+explicit operator delete does. Remote-only rows discovered in S3 are never part
+of the automatic pass for the same reason.
+
+Manual deletion is unchanged: it removes the local archive and sidecar and the
+archive and sidecar at each configured destination; the delete succeeds locally
+even if a remote delete fails, and the failure is logged. A restore from a
+destination materialises the verified archive in the local backup volume first.
 
 ### API surface
 

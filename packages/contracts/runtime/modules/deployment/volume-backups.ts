@@ -57,6 +57,27 @@ export type ServiceVolumeBackupStatus = z.output<
     typeof serviceVolumeBackupStatusSchema
 >
 
+/**
+ * The result of the last automatic retention pass for one service.
+ * `prunedCount` is the number of older completed archives deleted; ids kept
+ * because only a remote copy remained are listed separately.
+ */
+export const serviceVolumePruneResultSchema = z.object({
+    at: z.string(),
+    volumeName: z.string(),
+    keep: z.number().int().min(1),
+    completedCount: z.number().int().nonnegative(),
+    prunedCount: z.number().int().nonnegative(),
+    prunedBackupIds: z.array(z.string()),
+    skippedRemoteOnlyCount: z.number().int().nonnegative(),
+    skippedRemoteOnlyIds: z.array(z.string()),
+    failed: z.boolean(),
+    error: z.string().nullable(),
+})
+export type ServiceVolumePruneResult = z.output<
+    typeof serviceVolumePruneResultSchema
+>
+
 export const serviceVolumeBackupSchema = z.object({
     id: z.string(),
     volumeName: z.string(),
@@ -94,6 +115,10 @@ export const serviceVolumeBackupsOutputSchema = z.object({
     copyCounts: backupCopyCountsSchema,
     /** Whether NEW archives are encrypted; existing rows keep their own state. */
     encryption: backupEncryptionStatusSchema,
+    /** Completed backups automatic retention keeps per service volume. */
+    retentionKeep: z.number().int().min(1),
+    /** What the most recent automatic prune removed and deliberately kept. */
+    lastPrune: serviceVolumePruneResultSchema.nullable(),
 })
 export type ServiceVolumeBackupsOutput = z.output<
     typeof serviceVolumeBackupsOutputSchema

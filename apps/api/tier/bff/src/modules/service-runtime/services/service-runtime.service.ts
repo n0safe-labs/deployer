@@ -997,11 +997,17 @@ class ServiceRuntimeServiceImpl {
                         encryption: encryptionStateOf(backup.encryption),
                         lastDrill: backup.lastDrill,
                         source: backup.source,
+                        sourceDestination: backup.sourceDestination,
                         remote: backup.remote,
+                        secondary: backup.secondary,
                     })
                 ),
                 destination: result.destination,
+                secondaryDestination: result.secondaryDestination,
+                copyCounts: result.copyCounts,
                 encryption: result.encryption,
+                retentionKeep: result.retentionKeep,
+                lastPrune: result.lastPrune,
             } satisfies ServiceRuntimeVolumeBackups
         })
     }
@@ -1062,7 +1068,9 @@ class ServiceRuntimeServiceImpl {
                     encryption: encryptionStateOf(result.backup.encryption),
                     lastDrill: result.backup.lastDrill,
                     source: result.backup.source,
+                    sourceDestination: result.backup.sourceDestination,
                     remote: result.backup.remote,
+                    secondary: result.backup.secondary,
                 } satisfies ServiceRuntimeVolumeBackup,
                 message: result.message,
             }
@@ -1088,7 +1096,9 @@ class ServiceRuntimeServiceImpl {
                     encryption: encryptionStateOf(result.backup.encryption),
                     lastDrill: result.backup.lastDrill,
                     source: result.backup.source,
+                    sourceDestination: result.backup.sourceDestination,
                     remote: result.backup.remote,
+                    secondary: result.backup.secondary,
                 } satisfies ServiceRuntimeVolumeBackup,
                 drill: result.drill,
                 message: result.message,

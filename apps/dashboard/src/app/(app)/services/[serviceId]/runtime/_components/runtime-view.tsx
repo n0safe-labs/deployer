@@ -1725,13 +1725,33 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
             id: 'remote',
             header: 'Destination',
             cell: (backup) => {
-                const mark = backupRemoteStatus(backup.remote.status)
+                const primary = backupRemoteStatus(backup.remote.status)
+                const secondary = backupRemoteStatus(backup.secondary.status)
                 return (
-                    <span className="flex flex-wrap items-center gap-2">
-                        <StatusMark tone={mark.tone} word={mark.word} />
+                    <span className="flex flex-col gap-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                            <span className="text-muted-foreground text-xs">
+                                Primary
+                            </span>
+                            <StatusMark
+                                tone={primary.tone}
+                                word={primary.word}
+                            />
+                        </span>
+                        <span className="flex flex-wrap items-center gap-2">
+                            <span className="text-muted-foreground text-xs">
+                                Secondary
+                            </span>
+                            <StatusMark
+                                tone={secondary.tone}
+                                word={secondary.word}
+                            />
+                        </span>
                         {backup.source === 'remote' ? (
                             <span className="text-muted-foreground text-xs">
-                                remote only
+                                {backup.sourceDestination === 'secondary'
+                                    ? 'secondary only'
+                                    : 'primary only'}
                             </span>
                         ) : null}
                     </span>
@@ -1771,6 +1791,9 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
     const volumeRows = volumes.data?.volumes ?? []
     const backupRows = backups.data?.backups ?? []
     const destination = backups.data?.destination ?? null
+    const secondaryDestination = backups.data?.secondaryDestination ?? null
+    const retentionKeep = backups.data?.retentionKeep ?? null
+    const lastPrune = backups.data?.lastPrune ?? null
 
     return (
         <Panel
@@ -1824,15 +1847,31 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                         <p className="text-muted-foreground mt-1 max-w-prose text-sm">
                             Each backup is a compressed copy of one volume.
                             Restoring overwrites that volume and asks for
-                            confirmation first. Backups are kept until you
-                            delete them; there is no automatic retention yet.
+                            confirmation first.{' '}
+                            {retentionKeep === null
+                                ? 'Completed backups are pruned automatically after a successful backup.'
+                                : `Automatic retention keeps the newest ${String(retentionKeep)} completed ${retentionKeep === 1 ? 'backup' : 'backups'} of each volume; older completed backups are pruned after a successful backup.`}{' '}
+                            You can still delete any backup manually; the delete
+                            asks for confirmation.
+                        </p>
+                        <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                            {lastPrune === null
+                                ? 'No automatic prune has run yet.'
+                                : `Last prune of ${lastPrune.volumeName} ${backupTime(lastPrune.at)}: ${String(lastPrune.prunedCount)} removed${lastPrune.skippedRemoteOnlyCount > 0 ? `; ${String(lastPrune.skippedRemoteOnlyCount)} kept because only a remote copy remains` : ''}${lastPrune.failed ? `; the pass failed: ${lastPrune.error ?? 'unknown error'}` : ''}.`}
                         </p>
                         <p className="text-muted-foreground mt-1 max-w-prose text-sm">
                             {destination?.configured === true
-                                ? `Off-host destination: s3://${destination.bucket ?? ''}/${destination.prefix ?? ''} (${destination.healthy === true ? 'healthy' : destination.healthy === false ? 'unreachable' : 'not checked'}).`
+                                ? `Primary destination: s3://${destination.bucket ?? ''}/${destination.prefix ?? ''} (${destination.healthy === true ? 'healthy' : destination.healthy === false ? 'unreachable' : 'not checked'}).`
                                 : destination?.misconfigured === true
-                                  ? `Off-host destination is misconfigured: ${destination.reason ?? 'check the BACKUP_S3_* variables'}. Local backups continue.`
-                                  : 'Off-host destination: not configured; backups stay on this node.'}
+                                  ? `Primary destination is misconfigured: ${destination.reason ?? 'check the BACKUP_S3_* variables'}. Local backups continue.`
+                                  : 'Primary destination: not configured; backups stay on this node.'}
+                        </p>
+                        <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                            {secondaryDestination?.configured === true
+                                ? `Secondary destination: s3://${secondaryDestination.bucket ?? ''}/${secondaryDestination.prefix ?? ''} (${secondaryDestination.healthy === true ? 'healthy' : secondaryDestination.healthy === false ? 'unreachable' : 'not checked'}).`
+                                : secondaryDestination?.misconfigured === true
+                                  ? `Secondary destination is misconfigured: ${secondaryDestination.reason ?? 'check the BACKUP_S3_SECONDARY_* variables'}. The primary is unaffected.`
+                                  : 'Secondary destination: not configured.'}
                         </p>
                         <p className="text-muted-foreground mt-1 max-w-prose text-sm">
                             Encryption:{' '}
@@ -1880,15 +1919,20 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                                         disabled: download.pending,
                                     },
                                     ...(backup.source === 'local' &&
-                                    backup.remote.status !== 'ok' &&
-                                    destination?.configured === true
+                                    ((destination?.configured === true &&
+                                        backup.remote.status !== 'ok') ||
+                                        (secondaryDestination?.configured ===
+                                            true &&
+                                            backup.secondary.status !== 'ok'))
                                         ? [
                                               {
                                                   label:
                                                       backup.remote.status ===
-                                                      'failed'
+                                                          'failed' ||
+                                                      backup.secondary
+                                                          .status === 'failed'
                                                           ? 'Retry copy…'
-                                                          : 'Copy to destination',
+                                                          : 'Copy missing copy',
                                                   icon: <Copy aria-hidden />,
                                                   onSelect: () => {
                                                       copy.mutate(backup.id)

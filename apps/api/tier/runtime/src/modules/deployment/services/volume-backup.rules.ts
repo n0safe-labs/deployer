@@ -49,6 +49,7 @@ export const MAX_BACKUP_DOWNLOAD_BYTES = 64 * 1024 * 1024
 const VOLUME_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/
 const BACKUP_ID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SERVICE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/
 const DRILL_TOKEN_PATTERN = /^[a-z0-9]{8,24}$/
 
 /** Docker's own volume-name grammar; a path, a flag or an empty string is refused. */
@@ -85,6 +86,20 @@ export function backupArchivePath(id: string): string {
 export function backupMetadataPath(id: string): string {
     assertSafeBackupId(id)
     return `${BACKUP_MOUNT_PATH}/${id}.json`
+}
+
+/** The per-service sidecar that records the last automatic retention pass. */
+export function volumeBackupRetentionPath(serviceId: string): string {
+    return `${BACKUP_MOUNT_PATH}/${volumeBackupRetentionFilename(serviceId)}`
+}
+
+function volumeBackupRetentionFilename(serviceId: string): string {
+    if (!SERVICE_ID_PATTERN.test(serviceId)) {
+        throw new RuntimeInvalid({
+            reason: `'${serviceId}' is not a valid service id`,
+        })
+    }
+    return `retention-${serviceId}.json`
 }
 
 /** A generated scratch volume for plaintext staging; never the platform backup volume. */
@@ -173,6 +188,142 @@ export function parseBackupMetadata(
         source,
     })
     return parsed.success ? parsed.data : null
+}
+
+// ─── Retention ──────────────────────────────────────────────────────────────
+
+/**
+ * The result of the last automatic retention pass for one service. It is stored
+ * in a small local sidecar (never uploaded) so the console can show what the
+ * most recent successful backup pruned, and what it deliberately skipped.
+ */
+export const volumeBackupPruneResultSchema = z.object({
+    at: z.string(),
+    /** The volume whose successful backup triggered the pass. */
+    volumeName: z.string(),
+    /** The configured limit in force when the pass ran. */
+    keep: z.number().int().min(1),
+    /** Completed backups considered, including the one just created. */
+    completedCount: z.number().int().nonnegative(),
+    /** Archives removed locally and, best effort, from every destination. */
+    prunedCount: z.number().int().nonnegative(),
+    prunedBackupIds: z.array(z.string()),
+    /** Older rows kept because a remote copy is the only remaining copy. */
+    skippedRemoteOnlyCount: z.number().int().nonnegative(),
+    skippedRemoteOnlyIds: z.array(z.string()),
+    /** True when listing or a local delete failed; the backup still succeeded. */
+    failed: z.boolean(),
+    /** A safe sentence when `failed`; null otherwise. */
+    error: z.string().nullable(),
+})
+export type VolumeBackupPruneResult = z.output<
+    typeof volumeBackupPruneResultSchema
+>
+
+export function parseBackupPruneResult(
+    output: string
+): VolumeBackupPruneResult | null {
+    const parsed = volumeBackupPruneResultSchema.safeParse(
+        safeObject(safeJsonParse(output.trim()))
+    )
+    return parsed.success ? parsed.data : null
+}
+
+export type VolumeBackupRetentionSafety = {
+    /** Ids whose archive still exists in the local backup volume. */
+    readonly localArchiveIds: ReadonlySet<string>
+    /** Ids with a primary and/or secondary destination copy. */
+    readonly remoteCopyIds: ReadonlySet<string>
+    /**
+     * The id of the backup the caller just created. It is the newest completed
+     * backup even when a listing does not contain it yet (a race) and is never
+     * a prune candidate.
+     */
+    readonly protectId?: string
+}
+
+export type VolumeBackupRetentionPlan = {
+    readonly completedCount: number
+    readonly prunedIds: string[]
+    readonly skippedRemoteOnlyIds: string[]
+}
+
+/**
+ * Automatic retention, scoped per volume.
+ *
+ * The newest `keep` COMPLETED backups of each volume are kept. The newest
+ * completed backup is never pruned, even when `keep` is lower than 1. An
+ * in-flight (`creating`) or failed row is ignored: it is neither counted nor
+ * deleted. When `safety` is supplied, an id whose local archive is already gone
+ * but whose remote copy still exists is removed from the plan: that remote copy
+ * is the only remaining copy, and automatic retention must not silently make it
+ * disappear. An explicit manual delete still does.
+ */
+export function planVolumeBackupRetention(
+    backups: readonly VolumeBackupMetadata[],
+    keep: number,
+    safety?: VolumeBackupRetentionSafety
+): VolumeBackupRetentionPlan {
+    const limit = Math.max(1, Math.floor(keep))
+    const groups = new Map<string, VolumeBackupMetadata[]>()
+    for (const backup of backups) {
+        const group = groups.get(backup.volumeName)
+        if (group === undefined) groups.set(backup.volumeName, [backup])
+        else group.push(backup)
+    }
+
+    const doomed = new Set<string>()
+    let completedCount = 0
+    for (const group of groups.values()) {
+        const completed = group
+            .filter((backup) => backup.status === 'completed')
+            .sort(
+                (left, right) =>
+                    Date.parse(right.createdAt) - Date.parse(left.createdAt)
+            )
+
+        // The caller's just-created backup is the newest even when the list it
+        // read has not observed it yet. Removing it from the sorted list and
+        // re-adding it at the front keeps the newest-protection honest.
+        const protectedId = safety?.protectId
+        const candidates: readonly { readonly id: string }[] =
+            protectedId === undefined
+                ? completed
+                : [
+                      { id: protectedId },
+                      ...completed.filter(
+                          (backup) => backup.id !== protectedId
+                      ),
+                  ]
+        completedCount += candidates.length
+
+        const newestCompleted = candidates[0]?.id
+        for (const [index, backup] of candidates.entries()) {
+            if (backup.id === protectedId) continue
+            if (index >= limit && backup.id !== newestCompleted) {
+                doomed.add(backup.id)
+            }
+        }
+    }
+
+    const skippedRemoteOnly = new Set<string>()
+    if (safety !== undefined) {
+        for (const id of doomed) {
+            if (
+                !safety.localArchiveIds.has(id) &&
+                safety.remoteCopyIds.has(id)
+            ) {
+                doomed.delete(id)
+                skippedRemoteOnly.add(id)
+            }
+        }
+    }
+
+    return {
+        completedCount,
+        prunedIds: [...doomed],
+        skippedRemoteOnlyIds: [...skippedRemoteOnly],
+    }
 }
 
 function safeObject(value: unknown): Record<string, unknown> {
@@ -539,6 +690,18 @@ export function buildReadMetadataContainer(
     )
 }
 
+/** Reads the last automatic-retention result for one service. */
+export function buildReadRetentionContainer(
+    serviceId: string
+): CreateContainerOptions {
+    return oneShot(
+        'read-retention',
+        null,
+        ['cat', volumeBackupRetentionPath(serviceId)],
+        [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, true)]
+    )
+}
+
 /**
  * One sidecar per backup, each on its own line. `find` is a binary, not a shell:
  * the argv is fixed and there is nothing client-supplied to interpolate.
@@ -633,6 +796,31 @@ export function buildWriteMetadataContainer(input: {
         ],
         [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, false)],
         [`METADATA_JSON=${JSON.stringify(input.metadata)}`]
+    )
+}
+
+/**
+ * Persists the last automatic-retention result. The script is constant; the
+ * expanded values are our own JSON and a service id validated by
+ * `volumeBackupRetentionPath`.
+ */
+export function buildWriteRetentionContainer(input: {
+    readonly serviceId: string
+    readonly result: VolumeBackupPruneResult
+}): CreateContainerOptions {
+    const filename = volumeBackupRetentionFilename(input.serviceId)
+    return oneShot(
+        'write-retention',
+        null,
+        [
+            'sh',
+            '-c',
+            'printf "%s" "$RETENTION_JSON" > "/backups/$1"',
+            'write-retention',
+            filename,
+        ],
+        [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, false)],
+        [`RETENTION_JSON=${JSON.stringify(input.result)}`]
     )
 }
 

@@ -26,6 +26,7 @@ import {
 import { provideTo } from '../../runners/testing'
 import { ServiceVolumeAccessPort } from '../deployment.ports'
 
+import { VolumeBackupConfigPort } from './volume-backup.ports'
 import { VolumeBackupService } from './volume-backup.service'
 
 import type { VolumeBackupMetadata } from './volume-backup.rules'
@@ -42,13 +43,17 @@ const ARCHIVE_B64 = ARCHIVE.toString('base64')
 /**
  * Unencrypted volume create: tar scratch -> stat -> download -> write backup ->
  * stat backup -> sidecar. No key is configured, so the bytes are unchanged.
+ * The last two entries are automatic retention: list sidecars, then record the
+ * (empty) prune result.
  */
-const CREATE_EXIT_CODES = [0, 0, 0, 0, 0] as const
+const CREATE_EXIT_CODES = [0, 0, 0, 0, 0, 0, 0] as const
 const CREATE_OUTPUTS = [
     '',
     ARCHIVE_SIZE,
     ARCHIVE_B64,
     '@written-size',
+    '',
+    '',
     '',
 ] as const
 const TEST_KEY =
@@ -86,10 +91,17 @@ type FakeDockerInput = {
     readonly exitCodes?: readonly number[]
     readonly outputs?: readonly string[]
     readonly missingVolume?: string | null
+    /** Sidecars the fake `find` reports before any written by this operation. */
+    readonly metadataRows?: readonly VolumeBackupMetadata[]
+    /** Archive ids whose local `stat` fails (the archive is gone locally). */
+    readonly missingArchiveIds?: ReadonlySet<string>
 }
 
 function fakeDocker(input: FakeDockerInput = {}) {
     const created: CreateContainerOptions[] = []
+    const byContainerId = new Map<string, CreateContainerOptions>()
+    const metadataById = new Map<string, string>()
+    let lastRetentionJson: string | null = null
     const exitCodes = [...(input.exitCodes ?? [])]
     const outputs = [...(input.outputs ?? [])]
 
@@ -107,6 +119,15 @@ function fakeDocker(input: FakeDockerInput = {}) {
                 .update(Buffer.from(writtenArchiveBase64(), 'base64'))
                 .digest('hex')
         }
+        if (value === '@backup-lines') {
+            return [
+                ...(input.metadataRows ?? []).map((row) =>
+                    JSON.stringify(row)
+                ),
+                ...metadataById.values(),
+            ].join('\n')
+        }
+        if (value === '@retention-json') return lastRetentionJson ?? ''
         return value
     }
 
@@ -127,12 +148,54 @@ function fakeDocker(input: FakeDockerInput = {}) {
             list: vi.fn(() => Effect.succeed([...(input.containers ?? [])])),
             create: vi.fn((options: CreateContainerOptions) => {
                 created.push(options)
-                return Effect.succeed({
-                    id: `container-${String(created.length)}`,
-                })
+                const id = `container-${String(created.length)}`
+                byContainerId.set(id, options)
+                const operation =
+                    options.Labels?.['deployer.volume_backup_operation']
+                const backupId =
+                    options.Labels?.['deployer.volume_backup_id']
+                const metadataJson = options.Env?.find((entry) =>
+                    entry.startsWith('METADATA_JSON=')
+                )
+                if (
+                    operation === 'write-metadata' &&
+                    backupId !== undefined &&
+                    metadataJson !== undefined
+                ) {
+                    metadataById.set(
+                        backupId,
+                        metadataJson.slice('METADATA_JSON='.length)
+                    )
+                }
+                const retentionJson = options.Env?.find((entry) =>
+                    entry.startsWith('RETENTION_JSON=')
+                )
+                if (
+                    operation === 'write-retention' &&
+                    retentionJson !== undefined
+                ) {
+                    lastRetentionJson = retentionJson.slice(
+                        'RETENTION_JSON='.length
+                    )
+                }
+                return Effect.succeed({ id })
             }),
             start: vi.fn(() => Effect.void),
-            wait: vi.fn(() => Effect.succeed(exitCodes.shift() ?? 0)),
+            wait: vi.fn((id: string) => {
+                const options = byContainerId.get(id)
+                const operation =
+                    options?.Labels?.['deployer.volume_backup_operation']
+                const backupId =
+                    options?.Labels?.['deployer.volume_backup_id']
+                if (
+                    operation === 'stat' &&
+                    backupId !== undefined &&
+                    input.missingArchiveIds?.has(backupId) === true
+                ) {
+                    return Effect.succeed(1)
+                }
+                return Effect.succeed(exitCodes.shift() ?? 0)
+            }),
             remove: vi.fn(() => Effect.void),
         },
         exec: {
@@ -146,7 +209,15 @@ function fakeDocker(input: FakeDockerInput = {}) {
         },
     }
 
-    return { engine, created, exitCodes, outputs, exec: engine.exec }
+    return {
+        engine,
+        created,
+        exitCodes,
+        outputs,
+        exec: engine.exec,
+        metadataById,
+        retentionJson: () => lastRetentionJson,
+    }
 }
 
 const DISABLED_DESTINATION = {
@@ -176,7 +247,8 @@ function fakeDestination() {
 function makeService(
     docker: FakeDockerInput = {},
     destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination(),
-    encryptionEnv: Record<string, string | undefined> = {}
+    encryptionEnv: Record<string, string | undefined> = {},
+    retentionKeep = 7
 ) {
     const fake = fakeDocker(docker)
     const access = {
@@ -188,6 +260,9 @@ function makeService(
             Effect.provideService(DockerEngine, fake.engine as never),
             Effect.provideService(ServiceVolumeAccessPort, access as never),
             Effect.provideService(BackupDestination, destination as never),
+            Effect.provideService(VolumeBackupConfigPort, {
+                retentionKeep: () => retentionKeep,
+            } as never),
             Effect.provideService(
                 BackupEncryption,
                 new BackupEncryption.live({
@@ -333,7 +408,7 @@ describe('volume backup encryption and drills', () => {
         const { service, exec } = makeService(
             {
                 volumes: [{ Name: VOLUME }],
-                exitCodes: [0, 0, 0, 0, 0, 0, 0],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0],
                 outputs: [
                     '',
                     ARCHIVE_SIZE,
@@ -341,6 +416,8 @@ describe('volume backup encryption and drills', () => {
                     '@written-size',
                     '',
                     '@written-archive',
+                    '',
+                    '',
                     '',
                 ],
             },
@@ -399,7 +476,7 @@ describe('volume backup encryption and drills', () => {
         const { service, created } = makeService(
             {
                 volumes: [{ Name: VOLUME }],
-                exitCodes: [0, 0, 0, 0, 0, 0, 0],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0],
                 outputs: [
                     '',
                     ARCHIVE_SIZE,
@@ -407,6 +484,8 @@ describe('volume backup encryption and drills', () => {
                     '@written-size',
                     '',
                     '@written-archive',
+                    '',
+                    '',
                     '',
                 ],
             },
@@ -537,8 +616,14 @@ describe('off-host destination', () => {
         const { service, created } = makeService(
             {
                 volumes: [{ Name: VOLUME }],
-                exitCodes: [0, 0, 0, 0, 0, 0, 0],
-                outputs: [...CREATE_OUTPUTS, ARCHIVE_B64, ''],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+                outputs: [
+                    ...CREATE_OUTPUTS.slice(0, 5),
+                    ARCHIVE_B64,
+                    '',
+                    '',
+                    '',
+                ],
             },
             destination
         )
@@ -760,7 +845,7 @@ describe('create backup', () => {
         expect(result.status).toBe('completed')
         expect(result.encryption.status).toBe('unencrypted')
 
-        expect(created).toHaveLength(6)
+        expect(created).toHaveLength(8)
         expect(created[0]?.Cmd).toEqual([
             'tar',
             'czf',
@@ -1053,5 +1138,254 @@ describe('backup metadata and ownership', () => {
 
         expect(error).toBeInstanceOf(RuntimeInvalid)
         expect(created).toEqual([])
+    })
+})
+
+describe('automatic volume-backup retention', () => {
+    const OLD_IDS = [
+        'aaaaaaaa-0000-4000-8000-000000000001',
+        'aaaaaaaa-0000-4000-8000-000000000002',
+        'aaaaaaaa-0000-4000-8000-000000000003',
+        'aaaaaaaa-0000-4000-8000-000000000004',
+        'aaaaaaaa-0000-4000-8000-000000000005',
+    ] as const
+
+    const oldBackup = (
+        id: string,
+        minute: number,
+        overrides: Partial<VolumeBackupMetadata> = {}
+    ) =>
+        metadataOf({
+            id,
+            createdAt: `2026-01-01T00:${String(minute).padStart(2, '0')}:00.000Z`,
+            ...overrides,
+        })
+
+    const deletedIds = (created: CreateContainerOptions[]) =>
+        created
+            .filter(
+                (options) =>
+                    options.Labels?.['deployer.volume_backup_operation'] ===
+                    'delete'
+            )
+            .map(
+                (options) =>
+                    options.Labels?.['deployer.volume_backup_id'] ?? ''
+            )
+
+    const createOutputs = (listOutput: string) => [
+        ...CREATE_OUTPUTS.slice(0, 5),
+        listOutput,
+        '',
+    ]
+
+    it('prunes the oldest completed backups beyond keep=3 and protects the newest', async () => {
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: createOutputs('@backup-lines'),
+                metadataRows: OLD_IDS.map((id, index) => oldBackup(id, index)),
+            },
+            undefined,
+            {},
+            3
+        )
+
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.status).toBe('completed')
+        expect(deletedIds(created).sort()).toEqual(
+            [OLD_IDS[0], OLD_IDS[1], OLD_IDS[2]].sort()
+        )
+        expect(created).not.toContainEqual(
+            expect.objectContaining({
+                Labels: expect.objectContaining({
+                    'deployer.volume_backup_id': result.id,
+                    'deployer.volume_backup_operation': 'delete',
+                }),
+            })
+        )
+        expect(created).toContainEqual(
+            expect.objectContaining({
+                Labels: expect.objectContaining({
+                    'deployer.volume_backup_operation': 'write-retention',
+                }),
+            })
+        )
+    })
+
+    it('keeps only the newest completed backup when keep=1', async () => {
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: createOutputs('@backup-lines'),
+                metadataRows: OLD_IDS.slice(0, 2).map((id, index) =>
+                    oldBackup(id, index)
+                ),
+            },
+            undefined,
+            {},
+            1
+        )
+
+        await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(deletedIds(created).sort()).toEqual(
+            [OLD_IDS[0], OLD_IDS[1]].sort()
+        )
+    })
+
+    it('deletes nothing while under the default limit and reports the result', async () => {
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+                outputs: [
+                    ...createOutputs('@backup-lines'),
+                    '',
+                    '',
+                    '',
+                    '@backup-lines',
+                    '@retention-json',
+                ],
+                metadataRows: OLD_IDS.slice(0, 2).map((id, index) =>
+                    oldBackup(id, index)
+                ),
+            },
+            undefined,
+            {},
+            7
+        )
+
+        await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+        const answer = await Effect.runPromise(service.listBackups(access))
+
+        expect(deletedIds(created)).toEqual([])
+        expect(answer.retentionKeep).toBe(7)
+        expect(answer.lastPrune).toMatchObject({
+            keep: 7,
+            completedCount: 3,
+            prunedCount: 0,
+            failed: false,
+        })
+    })
+
+    it('never deletes a row whose only remaining copy is remote', async () => {
+        const remoteOnlyOld = oldBackup(OLD_IDS[1], 2, {
+            remote: {
+                status: 'ok',
+                destination: 's3://backups/deployer-backups',
+                objectKey: `deployer-backups/volumes/${SERVICE_ID}/${OLD_IDS[1]}.tar.gz`,
+                uploadedAt: '2026-01-01T00:02:00.000Z',
+                sizeBytes: 2048,
+                etag: 'etag',
+                error: null,
+            },
+        })
+        const { service, created, retentionJson } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: createOutputs('@backup-lines'),
+                metadataRows: [oldBackup(OLD_IDS[0], 1), remoteOnlyOld],
+                missingArchiveIds: new Set([OLD_IDS[1]]),
+            },
+            undefined,
+            {},
+            1
+        )
+
+        await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(deletedIds(created)).toEqual([OLD_IDS[0]])
+        expect(retentionJson()).toContain(
+            `"skippedRemoteOnlyIds":["${OLD_IDS[1]}"]`
+        )
+    })
+
+    it('ignores failed and in-flight rows', async () => {
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: createOutputs('@backup-lines'),
+                metadataRows: [
+                    oldBackup(OLD_IDS[0], 1, { status: 'failed' }),
+                    oldBackup(OLD_IDS[1], 2, { status: 'creating' }),
+                    oldBackup(OLD_IDS[2], 3),
+                ],
+            },
+            undefined,
+            {},
+            1
+        )
+
+        await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(deletedIds(created)).toEqual([OLD_IDS[2]])
+    })
+
+    it('does not fail the backup when the prune listing fails', async () => {
+        const { service, created, retentionJson } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0, 1],
+                outputs: [...CREATE_OUTPUTS.slice(0, 5), 'find: boom'],
+            },
+            undefined,
+            {},
+            1
+        )
+
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.status).toBe('completed')
+        expect(deletedIds(created)).toEqual([])
+        expect(retentionJson()).toContain('"failed":true')
+    })
+
+    it('records a failed prune and keeps the new backup when one delete fails', async () => {
+        const { service, created, retentionJson } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 1],
+                outputs: createOutputs('@backup-lines'),
+                metadataRows: [oldBackup(OLD_IDS[0], 1)],
+            },
+            undefined,
+            {},
+            1
+        )
+
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.status).toBe('completed')
+        expect(deletedIds(created)).toEqual([OLD_IDS[0]])
+        expect(retentionJson()).toContain('"failed":true')
+        expect(retentionJson()).toContain('"prunedCount":0')
+        expect(created).not.toContainEqual(
+            expect.objectContaining({
+                Labels: expect.objectContaining({
+                    'deployer.volume_backup_id': result.id,
+                    'deployer.volume_backup_operation': 'delete',
+                }),
+            })
+        )
     })
 })
