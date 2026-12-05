@@ -202,6 +202,11 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     github_preview_deployments: 'fleet',
     github_webhook_events: 'fleet',
     gitlab_apps: 'fleet',
+    gitlab_webhook_events: 'fleet',
+    gitea_apps: 'fleet',
+    gitea_webhook_events: 'fleet',
+    bitbucket_apps: 'fleet',
+    bitbucket_webhook_events: 'fleet',
     // ── health: probes and their history ────────────────────────────────────
     health_checks: 'health',
     health_check_jobs: 'health',
