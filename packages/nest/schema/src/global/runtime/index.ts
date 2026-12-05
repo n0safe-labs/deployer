@@ -1,5 +1,6 @@
 export * from './deployment'
 export * from './deployment.schemas'
+export * from './log-drain'
 export * from './docker-runtime-activity'
 export * from './docker-security-scan'
 export * from './github-provider'

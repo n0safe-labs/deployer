@@ -86,6 +86,8 @@ import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
 
+import type { DeploymentLogSink } from '../log-drains/log-drain.sink'
+
 // ─── Local types ─────────────────────────────────────────────────────────────
 
 export type DeploymentRow = typeof deployments.$inferSelect
@@ -324,7 +326,11 @@ export type ImageAutoUpdateCandidate = {
 }
 
 export class DeploymentRepository {
-    constructor(private readonly databaseService: GlobalDatabaseServiceShape) {}
+    constructor(
+        private readonly databaseService: GlobalDatabaseServiceShape,
+        /** Optional by design: the repository works without a drain pipeline, and the module binds one. */
+        private readonly logDrainSink?: DeploymentLogSink
+    ) {}
 
     private runtimeDb: DbShape<GlobalDatabase> | undefined
 
@@ -2302,7 +2308,59 @@ export class DeploymentRepository {
             throw new RuntimeConflict({
                 reason: 'Failed to insert deployment log',
             })
+
+        // DEPLOY-LOG-DRAIN: the row is committed above. This lookup only supplies the
+        // project/service/environment filters, and only when a drain pipeline is wired;
+        // a failed lookup or a throwing sink is swallowed so a drain can never roll back
+        // or fail the local write.
+        if (this.logDrainSink !== undefined) {
+            const context = await this.findLogDrainContext(deploymentId)
+            try {
+                this.logDrainSink.record({
+                    id: row.id,
+                    deploymentId,
+                    serviceId: context?.serviceId ?? null,
+                    projectId: context?.projectId ?? null,
+                    serviceName: context?.serviceName ?? row.service,
+                    environment: context?.environment ?? 'production',
+                    level: row.level,
+                    message: row.message,
+                    phase: row.phase,
+                    step: row.step,
+                    stage: row.stage,
+                    timestamp: row.timestamp,
+                })
+            } catch {
+                // Logging must never fail a deployment that otherwise succeeded.
+            }
+        }
+
         return toLogDto(row)
+    }
+
+    /** Best-effort filter context for the drain pipeline; null means "unknown, let the drain decide". */
+    private async findLogDrainContext(deploymentId: string): Promise<{
+        readonly serviceId: string
+        readonly projectId: string | null
+        readonly serviceName: string | null
+        readonly environment: string
+    } | null> {
+        try {
+            const [row] = await this.databaseService.db
+                .select({
+                    serviceId: deployments.serviceId,
+                    environment: deployments.environment,
+                    projectId: services.projectId,
+                    serviceName: services.name,
+                })
+                .from(deployments)
+                .leftJoin(services, eq(services.id, deployments.serviceId))
+                .where(eq(deployments.id, deploymentId))
+                .limit(1)
+            return row ?? null
+        } catch {
+            return null
+        }
     }
 
     private buildLifecycleEventType(input: {

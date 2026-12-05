@@ -10,6 +10,7 @@ import { groupsContract } from './modules/groups'
 import { inboxContract } from './modules/inbox'
 import { ingressContract } from './modules/ingress'
 import { integrationsContract } from './modules/integrations'
+import { logDrainsContract } from './modules/log-drains'
 import { metricsContract } from './modules/platform-metrics'
 import { networkContract } from './modules/network'
 import { platformAuditContract } from './modules/platform-audit'
@@ -60,6 +61,7 @@ type BffContractShape = {
     settings: typeof settingsContract
     inbox: typeof inboxContract
     integrations: typeof integrationsContract
+    logDrains: typeof logDrainsContract
     projects: typeof projectsContract
     uploads: typeof uploadsContract
     usage: typeof usageContract
@@ -87,6 +89,7 @@ export const bffContract: BffContractShape = oc.router({
     settings: settingsContract,
     inbox: inboxContract,
     integrations: integrationsContract,
+    logDrains: logDrainsContract,
     projects: projectsContract,
     uploads: uploadsContract,
     usage: usageContract,
@@ -118,6 +121,7 @@ export * from './modules/platform-audit'
 export * from './modules/settings'
 export * from './modules/inbox'
 export * from './modules/integrations'
+export * from './modules/log-drains'
 export * from './modules/projects'
 export * from './modules/uploads'
 // The BFF owns these outright (no service behind them): the wizard's client surface and the

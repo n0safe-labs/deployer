@@ -50,6 +50,7 @@ import { ServiceObservabilityModule } from './modules/service-observability/serv
 import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
+import { LogDrainsModule } from './modules/log-drains/log-drains.module'
 import { DocsModule } from './modules/docs/docs.module'
 import { SetupModule } from './modules/setup/setup.module'
 
@@ -183,6 +184,7 @@ export class BffModule extends createModuleContext({
         ContainersModule,
         InboxModule,
         IntegrationsModule,
+        LogDrainsModule,
     ],
     providers: [
         // Services compose project-scoped reads, so the gate evaluates the SAME project-scoped

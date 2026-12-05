@@ -81,6 +81,7 @@ import { PublishedBuilderStrategy } from './builders/strategies/published-builde
 import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder.strategy'
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
+import { LogDrainController } from './controllers/log-drain.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
 import { VolumeBackupController } from './controllers/volume-backup.controller'
 import {
@@ -101,6 +102,9 @@ import {
     registerServiceDeletionConsumer,
     SERVICE_DELETION_CONSUMER_NAME,
 } from './events/service-deletion.consumer'
+import { LogDrainDispatcher } from './log-drains/log-drain.dispatcher'
+import { LogDrainRepository } from './log-drains/log-drain.repository'
+import { LogDrainService } from './log-drains/log-drain.service'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
 import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
@@ -208,6 +212,7 @@ export class DeploymentDomainModule extends createModuleContext({
     ],
     controllers: [
         DeploymentController,
+        LogDrainController,
         PreviewGatewayController,
         VolumeBackupController,
     ],
@@ -218,9 +223,34 @@ export class DeploymentDomainModule extends createModuleContext({
         },
         {
             provide: DeploymentRepository,
+            useFactory: (
+                database: GlobalDatabaseServiceShape,
+                logDrains: LogDrainDispatcher
+            ) => new DeploymentRepository(database, logDrains),
+            inject: [GlobalDatabaseService, LogDrainDispatcher],
+        },
+        // Outbound log drains: the store, the bounded dispatcher and the admin surface.
+        // The dispatcher is a plain Nest provider with start/stop hooks; the repository
+        // above calls `record` only after a log row commits.
+        {
+            provide: LogDrainRepository,
             useFactory: (database: GlobalDatabaseServiceShape) =>
-                new DeploymentRepository(database),
+                new LogDrainRepository(database),
             inject: [GlobalDatabaseService],
+        },
+        {
+            provide: LogDrainDispatcher,
+            useFactory: (store: LogDrainRepository) =>
+                new LogDrainDispatcher(store),
+            inject: [LogDrainRepository],
+        },
+        {
+            provide: LogDrainService,
+            useFactory: (
+                store: LogDrainRepository,
+                dispatcher: LogDrainDispatcher
+            ) => new LogDrainService.live(store, dispatcher),
+            inject: [LogDrainRepository, LogDrainDispatcher],
         },
         // The event buses are typed plain classes built over the shared stream pool.
         {

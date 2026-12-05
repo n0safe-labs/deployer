@@ -13,6 +13,7 @@ import {
     Server,
     SlidersHorizontal,
     Users,
+    Webhook,
 } from 'lucide-react'
 
 import { AppLink } from '@/lib/app-link'
@@ -91,6 +92,13 @@ const PLATFORM: readonly Area[] = [
         description:
             'The container registries images are pulled from, their credentials and a connection test.',
         icon: Package,
+    },
+    {
+        href: '/settings/log-drains',
+        title: 'Log drains',
+        description:
+            'Copy deployment and service logs to a webhook, Loki or an OTLP collector, with filters, batching and delivery history.',
+        icon: Webhook,
     },
     {
         href: '/settings/alerts',

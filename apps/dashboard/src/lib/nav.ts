@@ -21,6 +21,7 @@ import {
     Users,
     SlidersHorizontal,
     Waypoints,
+    Webhook,
     Workflow,
 } from 'lucide-react'
 
@@ -410,6 +411,13 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         label: 'Image registries',
         icon: Container,
         keywords: ['docker hub', 'ghcr'],
+    },
+    {
+        group: 'Settings',
+        href: '/settings/log-drains',
+        label: 'Log drains',
+        icon: Webhook,
+        keywords: ['logs', 'loki', 'otlp', 'webhook', 'export'],
     },
     {
         group: 'Settings',

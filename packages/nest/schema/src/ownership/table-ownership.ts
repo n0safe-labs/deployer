@@ -153,6 +153,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // ── runtime: what is running, and where it came from ────────────────────
     deployments: 'runtime',
     deployment_logs: 'runtime',
+    // Outbound log drains: config + the batch delivery ledger. The log rows stay in
+    // deployment_logs; a failure here never touches them.
+    log_drains: 'runtime',
+    log_drain_deliveries: 'runtime',
     deployment_streams: 'runtime',
     deployment_rollbacks: 'runtime',
     deployment_rules: 'runtime',
