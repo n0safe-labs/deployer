@@ -13,6 +13,7 @@ function harness(setupState: string | null) {
         start: vi.fn(),
         withdraw: vi.fn(() => Promise.resolve()),
     }
+    const phases = { record: vi.fn() }
 
     const service = new SetupSessionService.live(
         ingress as never,
@@ -24,10 +25,11 @@ function harness(setupState: string | null) {
                 Effect.succeed(
                     setupState === null ? null : ({ setupState } as never)
                 ),
-        } as unknown as LocalNodeConfig['Service']
+        } as unknown as LocalNodeConfig['Service'],
+        phases as never
     )
 
-    return { service, ingress, routes, gate, handover }
+    return { service, ingress, routes, gate, handover, phases }
 }
 
 describe('SetupSessionService', () => {
@@ -49,11 +51,15 @@ describe('SetupSessionService', () => {
      * promoted ingress owns it, so re-releasing setup would fight for the socket.
      */
     it('touches nothing privileged on a configured node, but keeps retry reachable', async () => {
-        const { service, ingress, routes, gate, handover } =
+        const { service, ingress, routes, gate, handover, phases } =
             harness('setup_done')
 
         await service.start()
 
+        expect(phases.record).toHaveBeenCalledWith(
+            'ready',
+            expect.stringContaining('already complete')
+        )
         expect(ingress.bootstrap).not.toHaveBeenCalled()
         expect(routes.bootstrap).not.toHaveBeenCalled()
         expect(gate.start).not.toHaveBeenCalled()

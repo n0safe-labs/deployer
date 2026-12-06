@@ -6,6 +6,8 @@ import { HandoverOrchestratorService } from '../setup-handover/services/handover
 import { IngressHandoverService } from '../setup-handover/services/ingress-handover.service'
 import { BootstrapIngressService } from '../setup-ingress/services/bootstrap-ingress.service'
 import { SetupIngressModule } from '../setup-ingress/setup-ingress.module'
+import { SetupHealthModule } from '../setup-health/setup-health.module'
+import { SetupPhase } from '../setup-health/setup-phase.service'
 import { SetupGateService } from '../setup-wizard/setup-gate.service'
 import { WizardModule } from '../setup-wizard/wizard.module'
 
@@ -23,7 +25,12 @@ import { SetupSessionService } from './setup-session.service'
  * asks first) has any say.
  */
 export class SetupSessionModule extends createModuleContext({
-    imports: [SetupIngressModule, WizardModule, HandoverModule],
+    imports: [
+        SetupIngressModule,
+        SetupHealthModule,
+        WizardModule,
+        HandoverModule,
+    ],
     providers: [
         {
             provide: SetupSessionService,
@@ -36,6 +43,7 @@ export class SetupSessionModule extends createModuleContext({
                 SetupGateService,
                 HandoverOrchestratorService,
                 LocalNodeConfig,
+                SetupPhase,
             ],
         },
     ],

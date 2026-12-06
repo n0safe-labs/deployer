@@ -6,6 +6,7 @@ import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/l
 import type { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator.service'
 import type { IngressHandoverService } from '../setup-handover/services/ingress-handover.service'
 import type { BootstrapIngressService } from '../setup-ingress/services/bootstrap-ingress.service'
+import type { SetupPhase } from '../setup-health/setup-phase.service'
 import type { SetupGateService } from '../setup-wizard/setup-gate.service'
 
 /**
@@ -38,7 +39,8 @@ class SetupSessionServiceImpl {
         private readonly routes: IngressHandoverService['Service'],
         private readonly gate: SetupGateService['Service'],
         private readonly handover: HandoverOrchestratorService['Service'],
-        private readonly nodeConfig: LocalNodeConfig['Service']
+        private readonly nodeConfig: LocalNodeConfig['Service'],
+        private readonly phases: SetupPhase['Service']
     ) {}
 
     /** Release the setup surface. Idempotent: `main.ts` calls it once, a restart reuses it. */
@@ -55,6 +57,13 @@ class SetupSessionServiceImpl {
         if (this.configured()) {
             this.logger.log(
                 'Node is configured — arming the handover subscription only'
+            )
+            // The wizard's read model must not report the boot default
+            // ("awaiting / setup has not started") on a platform that is already
+            // serving. `ready` is the terminal setup phase, not the API's phase.
+            this.phases.record(
+                'ready',
+                'Setup is already complete — the platform is serving'
             )
             this.handover.start()
             // `setup.<host>` must answer, not 502: rewrite it at the API's done
