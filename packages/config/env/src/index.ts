@@ -139,6 +139,12 @@ export const booleanEnv = (options: BooleanEnvOptions = {}) => {
             return value
         }
 
+        // Compose renders an unset `${FLAG:-}` as an EMPTY string, not an absent
+        // key. Treat it as unset so optional flags do not fail boot.
+        if (value === '') {
+            return undefined
+        }
+
         if (
             typeof value !== 'string' &&
             typeof value !== 'number' &&
