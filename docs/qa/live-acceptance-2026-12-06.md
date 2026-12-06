@@ -121,10 +121,12 @@ Against the live platform database:
   svc-node-agent`) while treating it as non-fatal. The compose service is named
   `node-agent` / `deployer-node-agent`; an alias or the expected URL is needed in
   that profile.
-- **Scanner fallback is unavailable.** The scanner-runner image
-  (`deployer-scanner-runner:latest`) is not built in this checkout, so dive/grype/
-  trivy time out and fall back to ephemeral containers. This is an image-build
-  prerequisite, not a route failure.
+- **Image scanning is blocked by the Colima layer export.** The scanner-runner
+  image now builds and starts on arm64 (`71c8b6025`), but trivy fails to read a
+  layer (`file blobs/sha256/... not found in tar`), dive exits 1, and
+  `/fleet/images/scan` answers 500 instead of streaming an error event. This
+  blocks the scan-gated-deploy acceptance until the scanner/engine path is
+  repaired.
 - **The dashboard rewrite is uncommitted.** Hundreds of dashboard files are
   modified/untracked user WIP. It now passes lint and type-check, but its lint
   config cannot be committed independently of that rewrite, so `turbo lint` skips
@@ -134,8 +136,8 @@ Against the live platform database:
 
 1. Rebuild all app images from the current tree once the long export path is
    reliable, then repeat the sweep without hot patches.
-2. Exercise a scan-gated release, auto-update, autoscaling, K8s/Nomad runners
-   and cloud provisioning with real credentials. (The basic deployment path is
-   covered above.)
+2. Exercise a scan-gated release (currently blocked by the scanner layer
+   export), auto-update, autoscaling, K8s/Nomad runners and cloud provisioning
+   with real credentials. (The basic deployment path is covered above.)
 3. The quality ratchet now passes with its two documented baseline tasks; keep
    it green as the dashboard rewrite lands.
