@@ -35,7 +35,14 @@ import {
  * samples it was built from, so downsampling never loses a day.
  */
 
-const byteSeconds = () => numeric({ precision: 30, scale: 0, mode: 'number' })
+/**
+ * A byte-second counter. The COLUMN NAME is explicit: the migration and the
+ * physical table use snake_case, and Drizzle otherwise derives the column from
+ * the property key (`memoryByteSeconds`), so every read/write targets a column
+ * that does not exist.
+ */
+const byteSeconds = (name: string) =>
+    numeric(name, { precision: 30, scale: 0, mode: 'number' })
 
 export const meteringSamples = pgTable(
     'metering_samples',
@@ -58,18 +65,18 @@ export const meteringSamples = pgTable(
             .notNull()
             .default(0),
         /** Working-set bytes integrated over the interval. */
-        memoryByteSeconds: byteSeconds().notNull().default(0),
-        networkRxBytes: byteSeconds().notNull().default(0),
-        networkTxBytes: byteSeconds().notNull().default(0),
-        blockReadBytes: byteSeconds().notNull().default(0),
-        blockWriteBytes: byteSeconds().notNull().default(0),
+        memoryByteSeconds: byteSeconds('memory_byte_seconds').notNull().default(0),
+        networkRxBytes: byteSeconds('network_rx_bytes').notNull().default(0),
+        networkTxBytes: byteSeconds('network_tx_bytes').notNull().default(0),
+        blockReadBytes: byteSeconds('block_read_bytes').notNull().default(0),
+        blockWriteBytes: byteSeconds('block_write_bytes').notNull().default(0),
         /** Containers of this service/environment running at the sample. */
         runningReplicas: integer('running_replicas').notNull().default(0),
         /** The host filesystem's used/total bytes, when the engine host reports them. */
-        hostDiskUsedBytes: byteSeconds(),
-        hostDiskTotalBytes: byteSeconds(),
+        hostDiskUsedBytes: byteSeconds('host_disk_used_bytes'),
+        hostDiskTotalBytes: byteSeconds('host_disk_total_bytes'),
         /** Labelled volume bytes, when the engine reports `UsageData.Size`. */
-        storageBytes: byteSeconds(),
+        storageBytes: byteSeconds('storage_bytes'),
         /** Where the numbers came from; a future source can be told apart. */
         source: text('source').notNull().default('docker'),
     },
@@ -108,11 +115,11 @@ export const meteringRollups = pgTable(
         })
             .notNull()
             .default(0),
-        memoryByteSeconds: byteSeconds().notNull().default(0),
-        networkRxBytes: byteSeconds().notNull().default(0),
-        networkTxBytes: byteSeconds().notNull().default(0),
-        blockReadBytes: byteSeconds().notNull().default(0),
-        blockWriteBytes: byteSeconds().notNull().default(0),
+        memoryByteSeconds: byteSeconds('memory_byte_seconds').notNull().default(0),
+        networkRxBytes: byteSeconds('network_rx_bytes').notNull().default(0),
+        networkTxBytes: byteSeconds('network_tx_bytes').notNull().default(0),
+        blockReadBytes: byteSeconds('block_read_bytes').notNull().default(0),
+        blockWriteBytes: byteSeconds('block_write_bytes').notNull().default(0),
         /** Highest replica count observed in the bucket. */
         runningReplicasMax: integer('running_replicas_max')
             .notNull()
@@ -120,9 +127,9 @@ export const meteringRollups = pgTable(
         /** Samples folded into this bucket; 0 marks a bucket with no source. */
         sampleCount: integer('sample_count').notNull().default(0),
         /** Largest measured storage value in the bucket; null when unmeasured. */
-        storageBytesMax: byteSeconds(),
-        hostDiskUsedBytesMax: byteSeconds(),
-        hostDiskTotalBytesMax: byteSeconds(),
+        storageBytesMax: byteSeconds('storage_bytes_max'),
+        hostDiskUsedBytesMax: byteSeconds('host_disk_used_bytes_max'),
+        hostDiskTotalBytesMax: byteSeconds('host_disk_total_bytes_max'),
         updatedAt: timestamp('updated_at', { withTimezone: true })
             .defaultNow()
             .notNull(),
