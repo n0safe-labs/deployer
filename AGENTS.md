@@ -83,7 +83,7 @@ This file defines how AI coding agents must operate in this repository. It exist
 
 5) Documentation is mandatory
 - If you add new concepts, patterns, or workflows, update documentation in the same change: the nearest `AGENTS.md` and the page that answers the question (e.g. `docs/architecture/16-web-data.md` for loader/cache, `docs/architecture/17-console-contracts.md` for console primitives). A new concept without its doc is incomplete.
-- The console's operating contracts (URL grammar, `DataTableShell`, page frame/fallback and PPR holes, dialog tiers, capability gates, node metric history, focus/panes) are in [`docs/architecture/17-console-contracts.md`](docs/architecture/17-console-contracts.md). Read it before building or changing a dashboard route; `apps/web/UI-PRINCIPLES.md` is the review bar.
+- The console's operating contracts (URL grammar, page frame/fallback, dialog tiers, capability gates, node metric history, focus/panes) are in [`docs/architecture/17-console-contracts.md`](docs/architecture/17-console-contracts.md). Read it before building or changing a dashboard route; [`apps/dashboard/DESIGN.md`](apps/dashboard/DESIGN.md) is the review bar.
 
 6) Immediate error recovery for MCP actions
 - When using the MCP Repo Manager tools/resources and an error occurs, you must immediately attempt to fix it and retry.
@@ -183,9 +183,9 @@ Schema / database (packages/nest/schema):
 - `bun --cwd packages/nest/schema run db:local:generate` — generate the local SQLite migration
 - `db:push` / `db:studio` exist there too. `auth:generate` is gone on purpose: the Better Auth tables are hand-maintained in `src/global/identity/auth.ts`.
 
-Web (apps/web):
-- Use `run-script` to execute `dr:build` (and `dr:build:watch`) after route changes
-- Start stack via `docker-up { target: web }` as needed
+Web (apps/dashboard):
+- `bun --cwd apps/dashboard run dev` (or the `@deployer/dashboard` workspace script) for the console alone
+- The browser calls `/api/*`; `next.config.ts` rewrites it to `API_URL`, so start the API/compose stack when a screen needs data
 
 UI (packages/ui):
 - `ui-add { components: [...] }` — add Shadcn components to the shared UI library

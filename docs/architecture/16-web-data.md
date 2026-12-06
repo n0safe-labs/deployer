@@ -1,8 +1,14 @@
-# 16 — Web data: server loader, hydration, cache
+# 16 — Web data: server loader, hydration, cache (legacy)
 
-> **Status:** the pattern every page follows.
-> **Answers:** where a page's first fetch happens, how it reaches the client, and
-> what may be cached.
+> **Status:** **LEGACY reference** — this describes the removed `apps/web`
+> server-loader/PPR pattern. The current console is `apps/dashboard`, which calls
+> the API through the oRPC client in `apps/dashboard/src/lib/orpc` (the browser
+> uses `/api/*`, rewritten by `next.config.ts` to `API_URL`, and TanStack Query
+> owns the cache). Do not add `apps/web` loaders, `DataTableShell` expectations or
+> PPR holes to new routes; the dashboard's data pattern is documented alongside
+> that rewrite.
+> **Answers (historical):** where the old app's first fetch happened, how it
+> reached the client, and what could be cached.
 
 ## 16.1 The rule
 
