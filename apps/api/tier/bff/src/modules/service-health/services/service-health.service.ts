@@ -13,7 +13,6 @@ import { dockerContract } from '@deployer/runtime-contracts'
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
-
 import { ServiceHealthClientsPort } from '../service-health.ports'
 
 /** Every container of one service, in one page. The runtime caps a page at 500. */
@@ -57,9 +56,7 @@ function toHealthContainer(container: Container): ServiceHealthContainer {
     }
 }
 
-function toComponentContainer(
-    container: Container
-): ServiceComponentContainer {
+function toComponentContainer(container: Container): ServiceComponentContainer {
     return {
         ...toHealthContainer(container),
         ports: container.ports.map((binding) => ({
@@ -214,10 +211,7 @@ class ServiceHealthServiceImpl {
                 'containers',
                 Effect.gen(function* () {
                     const clients = yield* ServiceHealthClientsPort
-                    const docker = clients.effectFor(
-                        'runtime',
-                        dockerContract
-                    )
+                    const docker = clients.effectFor('runtime', dockerContract)
                     return yield* docker.containers.list({
                         query: {
                             limit: CONTAINER_WINDOW,

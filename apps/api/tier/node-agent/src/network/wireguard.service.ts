@@ -1,98 +1,15 @@
 import { writeFile } from 'node:fs/promises'
 
-import { Context, Data, Effect } from 'effect'
+import { Context, Effect } from 'effect'
 
+import { HostCommands } from './host-commands.port'
+import { WireguardCommandError } from './wireguard.errors'
 import {
     MESH_INTERFACE_MTU,
-    MESH_INTERFACE_NAME,
     parseWireguardDump,
     type WireguardDump,
 } from './wireguard'
-
-/** A host command that exited non-zero, or a config write that failed. */
-export class WireguardCommandError extends Data.TaggedError(
-    'WireguardCommandError'
-)<{
-    readonly command: string
-    readonly stderr: string
-}> {}
-
-export type CommandResult = {
-    readonly code: number
-    readonly stdout: string
-    readonly stderr: string
-}
-
-/**
- * The agent's only way into the kernel (`ip`, `wg`): a port, so every test runs without spawning a process.
- *
- * `Bun.spawn` and not a shell: arguments are never interpreted, so nothing can be injected. Both pipes are drained
- * concurrently with the exit code — reading them sequentially deadlocks once a chatty `ip` or `wg` fills one.
- */
-export class HostCommands extends Context.Service<
-    HostCommands,
-    {
-        readonly run: (
-            command: string,
-            args: readonly string[]
-        ) => Effect.Effect<CommandResult>
-        /** `stdin` is written and closed before the process is read: `wg pubkey` reads the private key from there. */
-        readonly runWithInput: (
-            command: string,
-            args: readonly string[],
-            input: string
-        ) => Effect.Effect<CommandResult>
-    }
->()('node-agent/HostCommands') {
-    static readonly live = class HostCommandsImpl {
-        run = (command: string, args: readonly string[]) => spawn(command, args)
-        runWithInput = (
-            command: string,
-            args: readonly string[],
-            input: string
-        ) => spawn(command, args, input)
-    }
-}
-
-function spawn(command: string, args: readonly string[], input?: string) {
-    return Effect.promise(async (): Promise<CommandResult> => {
-        try {
-            const proc = Bun.spawn([command, ...args], {
-                stdin: input === undefined ? 'ignore' : 'pipe',
-                stdout: 'pipe',
-                stderr: 'pipe',
-            })
-            if (input !== undefined && proc.stdin !== undefined) {
-                await proc.stdin.write(input)
-                await proc.stdin.end()
-            }
-            const [stdout, stderr, code] = await Promise.all([
-                new Response(proc.stdout).text(),
-                new Response(proc.stderr).text(),
-                proc.exited,
-            ])
-            return { code, stdout, stderr }
-        } catch (error: unknown) {
-            // A missing binary throws rather than reporting an exit code; 127 is the shell's convention.
-            return {
-                code: 127,
-                stdout: '',
-                stderr: error instanceof Error ? error.message : String(error),
-            }
-        }
-    })
-}
-
-/** Where the interface and its `syncconf` file live. Defaults to the agent's state dir; dev can override it. */
-export class WireguardPaths extends Context.Service<
-    WireguardPaths,
-    { readonly interfaceName: string; readonly configPath: string }
->()('node-agent/WireguardPaths') {
-    static readonly live = class WireguardPathsImpl {
-        interfaceName = MESH_INTERFACE_NAME
-        configPath = `${process.env.NODE_AGENT_STATE_DIR ?? '/var/lib/deployer/node-agent'}/wireguard.conf`
-    }
-}
+import { WireguardPaths } from './wireguard-paths.port'
 
 export type WireguardDriverShape = {
     /**

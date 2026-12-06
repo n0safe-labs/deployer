@@ -25,20 +25,22 @@ import {
 } from '@/modules/deployment/queue/deployment-queue-reconciliation.service'
 import { DeploymentRepository } from '@/modules/deployment/repositories/deployment.repository'
 import {
-    buildReleaseManifest,
-    type ResolvedDeploymentSettings,
-} from '@/modules/deployment/services/deployment-request-resolution'
-import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
 } from '@/modules/deployment/services/deployment-execution-workflow.service'
+import {
+    buildReleaseManifest,
+    type ResolvedDeploymentSettings,
+} from '@/modules/deployment/services/deployment-request-resolution'
+import { DEFAULT_SECURITY_SCAN_POLICY } from '@/modules/deployment/services/deployment-security-scan.policy'
 import {
     DeploymentService,
     type DeploymentServiceShape,
 } from '@/modules/deployment/services/deployment.service'
 
-import type { DeploymentFixtures } from './deployment-complete-strategy-context'
 import { createDeploymentCompleteStrategyContext } from './deployment-complete-strategy-context'
+
+import type { DeploymentFixtures } from './deployment-complete-strategy-context'
 
 /** Turns the lifted (Effect-returning) service methods into Promises the spec reads better with. */
 type Awaitable<T> = {
@@ -93,9 +95,7 @@ export async function runtimeDeploymentHarness(
         ) as unknown as GlobalDatabaseServiceShape,
         fixtures: seeded.fixtures,
         ownerId: seeded.ownerId,
-        repository: context.serviceMapper.get(
-            DeploymentRepository
-        ) as InstanceType<typeof DeploymentRepository>,
+        repository: context.serviceMapper.get(DeploymentRepository),
         deployment: awaitable(
             context.serviceMapper.get(
                 DeploymentService
@@ -118,9 +118,7 @@ export async function runtimeDeploymentHarness(
         docker: context.serviceMapper.get(
             DockerEngine
         ) as unknown as DockerEngineShape,
-        effectRuntime: context.serviceMapper.get(
-            EffectRuntime
-        ) as unknown as EffectRuntime,
+        effectRuntime: context.serviceMapper.get(EffectRuntime),
     }
 }
 
@@ -142,6 +140,7 @@ export function sealedManifest(input: {
         // DEPLOY-054: this fixture seals a replayable manifest for a rollback, which never runs a
         // release phase — the harness stays generic by declaring the absent form.
         lifecycleCommands: null,
+        securityScan: DEFAULT_SECURITY_SCAN_POLICY,
         effectiveConfig: {},
     }
     return buildReleaseManifest({

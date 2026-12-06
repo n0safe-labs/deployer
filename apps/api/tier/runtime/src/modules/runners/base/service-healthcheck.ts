@@ -60,7 +60,7 @@ export function resolveWorkloadHealthcheck(
         return null
     }
     const command = healthCheck.command?.trim() ?? ''
-    const savedPath = (healthCheck.path ?? '').trim()
+    const savedPath = healthCheck.path.trim()
     // An HTTP probe needs a path and a port; a command probe needs neither.
     // A TCP service (redis, a database) saves no path: probing it over HTTP was a
     // guaranteed failure, so "no path" means "no probe" unless a command is set.
@@ -70,9 +70,7 @@ export function resolveWorkloadHealthcheck(
     if (healthCheck.port === null && command.length === 0) {
         return null
     }
-    const path = savedPath.startsWith('/')
-        ? savedPath
-        : `/${savedPath}`
+    const path = savedPath.startsWith('/') ? savedPath : `/${savedPath}`
     const url =
         healthCheck.port === null
             ? ''
@@ -113,7 +111,7 @@ export function healthCheckPathOf(
     healthCheckUrl: string | null
 ): string | null {
     if (healthCheck) {
-        const savedPath = (healthCheck.path ?? '').trim()
+        const savedPath = healthCheck.path.trim()
         if (savedPath === '') return null
         return savedPath.startsWith('/') ? savedPath : `/${savedPath}`
     }

@@ -35,12 +35,10 @@ import {
     renderWireguardConfig,
     type PlannedPeer,
 } from './wireguard'
-import {
-    type HostCommands,
-    type WireguardCommandError,
-    WireguardDriver,
-    type WireguardPaths,
-} from './wireguard.service'
+import type { HostCommands } from './host-commands.port'
+import type { WireguardPaths } from './wireguard-paths.port'
+import type { WireguardCommandError } from './wireguard.errors'
+import { WireguardDriver } from './wireguard.service'
 
 /** Where this node's WireGuard listener answers: deployment configuration, not node state. */
 export class OverlaySettings extends Context.Service<

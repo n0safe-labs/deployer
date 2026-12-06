@@ -156,8 +156,8 @@ export type ServiceComponentPortMapping = z.output<
     typeof serviceComponentPortMappingSchema
 >
 
-export const serviceComponentContainerSchema = serviceHealthContainerSchema.extend(
-    {
+export const serviceComponentContainerSchema =
+    serviceHealthContainerSchema.extend({
         ports: z.array(
             z.object({
                 containerPort: z.number().int().min(1).max(65535),
@@ -165,8 +165,7 @@ export const serviceComponentContainerSchema = serviceHealthContainerSchema.exte
                 protocol: z.enum(['tcp', 'udp']),
             })
         ),
-    }
-)
+    })
 export type ServiceComponentContainer = z.output<
     typeof serviceComponentContainerSchema
 >
@@ -191,9 +190,7 @@ export const serviceComponentsViewSchema = z.object({
     denied: z.array(z.enum(['containers'])),
     generatedAt: z.string(),
 })
-export type ServiceComponentsView = z.output<
-    typeof serviceComponentsViewSchema
->
+export type ServiceComponentsView = z.output<typeof serviceComponentsViewSchema>
 
 // ─── Procedures ─────────────────────────────────────────────────────────────
 
@@ -205,7 +202,9 @@ const serviceComponentsOps = standard.zod(
 
 export const serviceHealthViewContract = serviceHealthOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
-    .summary('Declared health check, current container health and recent outcomes')
+    .summary(
+        'Declared health check, current container health and recent outcomes'
+    )
     .input((b) =>
         b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/health`)
     )

@@ -6,12 +6,10 @@ import {
     parseWireguardDump,
     renderWireguardConfig,
 } from './wireguard'
-import {
-    HostCommands,
-    WireguardCommandError,
-    WireguardDriver,
-    WireguardPaths,
-} from './wireguard.service'
+import { HostCommands } from './host-commands.port'
+import { WireguardPaths } from './wireguard-paths.port'
+import { WireguardCommandError } from './wireguard.errors'
+import { WireguardDriver } from './wireguard.service'
 
 type Call = readonly [string, readonly string[]]
 

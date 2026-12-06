@@ -2,14 +2,15 @@ import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+
 import type { NodeDoorFleetSecrets } from '@deployer/mesh-client'
 
 import {
-    SecretInventory,
     SecretInventoryUnavailable,
     SecretRotationNotAllowed,
     StoredSecretsUnavailable,
-} from './secret-inventory.service'
+} from './secret-inventory.errors'
+import { SecretInventory } from './secret-inventory.service'
 import {
     SecretsDoor,
     StoredSecretsPort,

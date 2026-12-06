@@ -10,6 +10,18 @@ import { NodeAgents } from '../modules/mesh/services/node-agents.service'
 import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
+
+import {
+    MESH_REVOKED_SECRET,
+    OVERLAY_PREFIX_LENGTH,
+    OVERLAY_SALT_SECRET,
+    OVERLAY_SELF_SECRET,
+    WIREGUARD_PRIVATE_KEY_SECRET,
+    WIREGUARD_PUBLIC_KEY_SECRET,
+    overlayAddressFor,
+    parseOverlaySelf,
+    settleOverlayAddress,
+} from './overlay'
 import { RelayForwarder } from './relay-forwarder'
 import { RELAY_MTU, relayPortFor } from './relay-plan'
 
@@ -32,27 +44,13 @@ vi.mock('./endpoint-discovery', async (importOriginal) => ({
 }))
 
 import {
-    MESH_REVOKED_SECRET,
-    OVERLAY_PREFIX_LENGTH,
-    OVERLAY_SALT_SECRET,
-    OVERLAY_SELF_SECRET,
-    WIREGUARD_PRIVATE_KEY_SECRET,
-    WIREGUARD_PUBLIC_KEY_SECRET,
-    overlayAddressFor,
-    parseOverlaySelf,
-    settleOverlayAddress,
-} from './overlay'
-import {
     OverlaySettings,
     WireguardTick,
     type WireguardConvergence,
 } from './wireguard-tick.service'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-    type WireguardDriverShape,
-} from './wireguard.service'
+import { HostCommands } from './host-commands.port'
+import { WireguardPaths } from './wireguard-paths.port'
+import { WireguardDriver, type WireguardDriverShape } from './wireguard.service'
 
 const PEER: AgentOverlay = {
     wireguardKey: 'PEERKEY',
