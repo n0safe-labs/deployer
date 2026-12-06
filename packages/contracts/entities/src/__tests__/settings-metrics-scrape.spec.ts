@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { validateSettings } from '@deployer/capabilities'
-
 import type { CapabilityFacts } from '@deployer/capabilities'
 
 import { SETTING_SPECS } from '../entities/settings/specs'

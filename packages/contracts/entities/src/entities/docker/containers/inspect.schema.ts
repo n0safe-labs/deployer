@@ -1,11 +1,12 @@
 import z from 'zod/v4'
+
 import { dockerImageLayerEntrySchema } from '../images/index'
 import {
     dockerNetworkDriverSchema,
     dockerNetworkScopeSchema,
 } from '../networks/index'
+
 import { dockerContainerProcessEntrySchema } from './processes.schema'
-import { dockerFileEntrySchema } from './logs.schema'
 
 export const dockerContainerPortMappingSchema = z.object({
     containerPort: z.number().int().min(1).max(65535),

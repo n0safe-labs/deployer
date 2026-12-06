@@ -12,11 +12,13 @@
  * processor and the deployment execution workflow.
  */
 import z from 'zod/v4'
+
 import {
     autoscalingPolicySchema,
     autoSleepPolicySchema,
     runnerNetworkModeSchema,
 } from '@deployer/contracts-common'
+
 export {
     autoscalingPolicySchema,
     autoSleepApplyToSchema,
@@ -26,13 +28,13 @@ export {
     type AutoSleepSchedule,
 } from '@deployer/contracts-common'
 import {
-    servicePortMappingSchema,
-    serviceProcessSchema,
-} from '../service/process.schema'
-import {
     serviceConfigFileSchema,
     serviceSidecarSchema,
 } from '../service/pod.schema'
+import {
+    servicePortMappingSchema,
+    serviceProcessSchema,
+} from '../service/process.schema'
 
 // ─── Deployment strategy ──────────────────────────────────────────────────
 

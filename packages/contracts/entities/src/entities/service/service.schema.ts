@@ -1,11 +1,27 @@
 import z from 'zod/v4'
+
 import {
     serviceProviderTypeSchema,
     serviceRunnerTypeSchema,
     serviceTypeSchema,
     perEnvironmentStrategySchema,
 } from '@deployer/contracts-common'
+
+import { previewSourceTemplateSchema } from '../configuration/preview-template.schema'
+import { serviceNetworkConfigSchema } from '../project/network.schema'
 import { traefikDynamicConfigSchema } from '../traefik/index'
+
+import { implementedContractSchema } from './mock-config.schema'
+import {
+    serviceConfigFileSchema,
+    servicePodIssues,
+    serviceSidecarSchema,
+} from './pod.schema'
+import {
+    servicePortMappingSchema,
+    serviceProcessSchema,
+    serviceTopologyIssues,
+} from './process.schema'
 import {
     providerConfigSchemaById,
     serviceProviderConfigUnionSchema,
@@ -14,19 +30,6 @@ import {
     runnerConfigSchemaById,
     serviceRunnerConfigUnionSchema,
 } from './runner-config.schema'
-import { implementedContractSchema } from './mock-config.schema'
-import {
-    servicePortMappingSchema,
-    serviceProcessSchema,
-    serviceTopologyIssues,
-} from './process.schema'
-import {
-    serviceConfigFileSchema,
-    servicePodIssues,
-    serviceSidecarSchema,
-} from './pod.schema'
-import { previewSourceTemplateSchema } from '../configuration/preview-template.schema'
-import { serviceNetworkConfigSchema } from '../project/network.schema'
 
 /**
  * PROJ-025: where a variable is consumed. `runtime` (the default when the key is
@@ -196,7 +199,7 @@ const serviceSchemaBase = serviceObjectShape.superRefine((service, ctx) => {
         portMappings: service.portMappings ?? null,
     })) {
         ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             path: [issue.field],
             message: issue.message,
         })
@@ -210,7 +213,7 @@ const serviceSchemaBase = serviceObjectShape.superRefine((service, ctx) => {
         configFiles: service.configFiles ?? null,
     })) {
         ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             path: [issue.field],
             message: issue.message,
         })
@@ -220,7 +223,7 @@ const serviceSchemaBase = serviceObjectShape.superRefine((service, ctx) => {
         const providerSchema = providerConfigSchemaById[service.providerId]
         if (!providerSchema.safeParse(service.providerConfig).success) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['providerConfig'],
                 message: `providerConfig does not match providerId '${service.providerId}'.`,
             })
@@ -231,7 +234,7 @@ const serviceSchemaBase = serviceObjectShape.superRefine((service, ctx) => {
         const runnerSchema = runnerConfigSchemaById[service.builderId]
         if (!runnerSchema.safeParse(service.builderConfig).success) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['builderConfig'],
                 message: `builderConfig does not match builderId '${service.builderId}'.`,
             })

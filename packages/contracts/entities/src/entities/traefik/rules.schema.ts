@@ -27,7 +27,7 @@ export const traefikServiceSchema = z.object({
         .object({
             servers: z.array(
                 z.object({
-                    url: z.string().url().optional(),
+                    url: z.url().optional(),
                     address: z.string().optional(),
                 })
             ),

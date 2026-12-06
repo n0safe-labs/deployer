@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { setupStateSnapshotSchema } from './state.schema'
 
 export const setupConfigureDatabaseInputSchema = z.object({

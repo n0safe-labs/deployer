@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { serviceSchema } from '@/entities/service.schema'
 
 describe('service schema validation', () => {

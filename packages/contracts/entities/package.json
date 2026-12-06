@@ -24,6 +24,9 @@
         "test:coverage": "bun --bun vitest run --coverage",
         "format": "bun fmt .",
         "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
         "build": "bun --bun pkg-build",
         "dev": "bun --bun pkg-build --watch",
         "clean": "rimraf dist",
@@ -39,13 +42,16 @@
         "@deployer/capabilities": "*"
     },
     "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
         "@types/node": "catalog:build",
+        "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-vitest": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@vitest/coverage-v8": "catalog:testing",
         "vitest": "catalog:testing",
         "typescript": "catalog:build",
         "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
         "rimraf": "catalog:build",
         "@n0safe-labs/pkg-build": "^1.0.3"
     },

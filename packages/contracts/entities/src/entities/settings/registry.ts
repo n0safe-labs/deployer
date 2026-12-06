@@ -60,7 +60,11 @@ export function validateRegistry(
         }
         if (spec.control.kind === 'select' && spec.default !== undefined) {
             const allowed = spec.control.options.map((option) => option.value)
-            if (!allowed.includes(String(spec.default))) {
+            const defaultText =
+                typeof spec.default === 'object'
+                    ? JSON.stringify(spec.default)
+                    : String(spec.default)
+            if (!allowed.includes(defaultText)) {
                 problems.push(`${spec.key}: default is not one of the options`)
             }
         }

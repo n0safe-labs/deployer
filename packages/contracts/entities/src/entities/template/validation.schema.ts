@@ -1,11 +1,12 @@
 import z from 'zod/v4'
+
+import { templateCompatibilityValidationResultSchema } from './compatibility.schema'
 import {
     builderIdSchema,
     deployStrategySchema,
     providerIdSchema,
     templateEnvironmentSchema,
 } from './config.schema'
-import { templateCompatibilityValidationResultSchema } from './compatibility.schema'
 import { templateCreateInputSchema } from './templates.schema'
 import { templateKindSchema } from './vocabulary.schema'
 

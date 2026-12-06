@@ -39,14 +39,14 @@ export const dockerodeSwarmInfoSchema = z
                         NodeID: z.string(),
                         Addr: z.string(),
                     })
-                    .passthrough()
+                    .loose()
             )
             .nullable()
             .default(null),
         Nodes: z.number().int().nonnegative().default(0),
         Managers: z.number().int().nonnegative().default(0),
     })
-    .passthrough()
+    .loose()
 export type DockerodeSwarmInfo = z.infer<typeof dockerodeSwarmInfoSchema>
 
 // ─── Swarm inspect (GET /swarm → .Swarm) ────────────────────────────────────
@@ -58,25 +58,25 @@ export const dockerodeSwarmInspectSchema = z
             .object({
                 Index: z.number().default(0),
             })
-            .passthrough()
+            .loose()
             .optional(),
         Spec: z
             .object({
                 Name: z.string().optional(),
                 Labels: z.record(z.string(), z.string()).default({}),
             })
-            .passthrough()
+            .loose()
             .optional(),
         JoinTokens: z
             .object({
                 Worker: z.string().default(''),
                 Manager: z.string().default(''),
             })
-            .passthrough()
+            .loose()
             .optional(),
-        Cluster: z.object({}).passthrough().optional(),
+        Cluster: z.object({}).loose().optional(),
     })
-    .passthrough()
+    .loose()
 export type DockerodeSwarmInspect = z.infer<typeof dockerodeSwarmInspectSchema>
 
 // ─── Swarm init / join request bodies (POST /swarm/init, POST /swarm/join) ──
@@ -93,10 +93,10 @@ export const swarmInitOptionsSchema = z
                 Name: z.string().optional(),
                 Labels: z.record(z.string(), z.string()).optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
     })
-    .passthrough()
+    .loose()
 export type SwarmInitOptions = z.infer<typeof swarmInitOptionsSchema>
 
 /**
@@ -117,7 +117,7 @@ export const swarmJoinOptionsSchema = z
         RemoteAddrs: z.array(z.string().min(1)).min(1),
         JoinToken: z.string().min(1),
     })
-    .passthrough()
+    .loose()
 export type SwarmJoinOptions = z.infer<typeof swarmJoinOptionsSchema>
 
 // ─── Service (GET /services, GET /services/{id}) ────────────────────────────
@@ -129,7 +129,7 @@ export const dockerodeServiceSummarySchema = z
             .object({
                 Index: z.number().default(0),
             })
-            .passthrough()
+            .loose()
             .default({ Index: 0 }),
         CreatedAt: z.string().default(''),
         UpdatedAt: z.string().default(''),
@@ -146,7 +146,7 @@ export const dockerodeServiceSummarySchema = z
                                     .record(z.string(), z.string())
                                     .default({}),
                             })
-                            .passthrough()
+                            .loose()
                             .optional(),
                         Networks: z
                             .array(
@@ -160,11 +160,11 @@ export const dockerodeServiceSummarySchema = z
         z.array(z.string()).optional()
     ),
                                     })
-                                    .passthrough()
+                                    .loose()
                             )
                             .optional(),
                     })
-                    .passthrough()
+                    .loose()
                     .optional(),
                 Mode: z
                     .object({
@@ -177,14 +177,14 @@ export const dockerodeServiceSummarySchema = z
                                     .nullable()
                                     .optional(),
                             })
-                            .passthrough()
+                            .loose()
                             .optional(),
-                        Global: z.object({}).passthrough().optional(),
+                        Global: z.object({}).loose().optional(),
                     })
-                    .passthrough()
+                    .loose()
                     .optional(),
             })
-            .passthrough()
+            .loose()
             .default({ Name: '', Labels: {} }),
         Endpoint: z
             .object({
@@ -195,11 +195,11 @@ export const dockerodeServiceSummarySchema = z
                                 NetworkID: z.string().optional(),
                                 Addr: z.string().optional(),
                             })
-                            .passthrough()
+                            .loose()
                     )
                     .optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
         UpdateStatus: z
             .object({
@@ -207,11 +207,11 @@ export const dockerodeServiceSummarySchema = z
                 StartedAt: z.string().optional(),
                 Message: z.string().optional(),
             })
-            .passthrough()
+            .loose()
             .nullable()
             .optional(),
     })
-    .passthrough()
+    .loose()
 export type DockerodeServiceSummary = z.infer<
     typeof dockerodeServiceSummarySchema
 >
@@ -225,7 +225,7 @@ export const dockerodeTaskSummarySchema = z
             .object({
                 Index: z.number().default(0),
             })
-            .passthrough()
+            .loose()
             .default({ Index: 0 }),
         ServiceID: z.string().default(''),
         NodeID: z.string().nullable().optional(),
@@ -242,13 +242,13 @@ export const dockerodeTaskSummarySchema = z
                         ContainerID: z.string().optional(),
                         PID: z.number().optional(),
                     })
-                    .passthrough()
+                    .loose()
                     .optional(),
             })
-            .passthrough()
+            .loose()
             .default({ State: '' }),
     })
-    .passthrough()
+    .loose()
 export type DockerodeTaskSummary = z.infer<typeof dockerodeTaskSummarySchema>
 
 // ─── Node (GET /nodes) ──────────────────────────────────────────────────────
@@ -260,7 +260,7 @@ export const dockerodeNodeSummarySchema = z
             .object({
                 Index: z.number().default(0),
             })
-            .passthrough()
+            .loose()
             .default({ Index: 0 }),
         CreatedAt: z.string().default(''),
         UpdatedAt: z.string().default(''),
@@ -271,7 +271,7 @@ export const dockerodeNodeSummarySchema = z
                 Role: z.string().default('worker'),
                 Availability: z.string().default('active'),
             })
-            .passthrough()
+            .loose()
             .default({
                 Name: '',
                 Labels: {},
@@ -286,23 +286,23 @@ export const dockerodeNodeSummarySchema = z
                         Architecture: z.string().optional(),
                         OS: z.string().optional(),
                     })
-                    .passthrough()
+                    .loose()
                     .optional(),
                 Resources: z
                     .object({
                         NanoCPUs: z.number().optional(),
                         MemoryBytes: z.number().optional(),
                     })
-                    .passthrough()
+                    .loose()
                     .optional(),
                 Engine: z
                     .object({
                         EngineVersion: z.string().optional(),
                     })
-                    .passthrough()
+                    .loose()
                     .optional(),
             })
-            .passthrough()
+            .loose()
             .default({ Hostname: '' }),
         Status: z
             .object({
@@ -310,7 +310,7 @@ export const dockerodeNodeSummarySchema = z
                 Message: z.string().optional(),
                 Addr: z.string().optional(),
             })
-            .passthrough()
+            .loose()
             .default({ State: '' }),
         ManagerStatus: z
             .object({
@@ -318,11 +318,11 @@ export const dockerodeNodeSummarySchema = z
                 Reachability: z.string().optional(),
                 Addr: z.string().optional(),
             })
-            .passthrough()
+            .loose()
             .nullable()
             .default(null),
     })
-    .passthrough()
+    .loose()
 export type DockerodeNodeSummary = z.infer<typeof dockerodeNodeSummarySchema>
 
 // ─── Secret / Config (GET /secrets, GET /configs) ───────────────────────────
@@ -334,7 +334,7 @@ export const dockerodeSecretSummarySchema = z
             .object({
                 Index: z.number().default(0),
             })
-            .passthrough()
+            .loose()
             .default({ Index: 0 }),
         CreatedAt: z.string().default(''),
         UpdatedAt: z.string().default(''),
@@ -343,10 +343,10 @@ export const dockerodeSecretSummarySchema = z
                 Name: z.string().default(''),
                 Labels: z.record(z.string(), z.string()).default({}),
             })
-            .passthrough()
+            .loose()
             .default({ Name: '', Labels: {} }),
     })
-    .passthrough()
+    .loose()
 export type DockerodeSecretSummary = z.infer<
     typeof dockerodeSecretSummarySchema
 >
@@ -358,7 +358,7 @@ export const dockerodeConfigSummarySchema = z
             .object({
                 Index: z.number().default(0),
             })
-            .passthrough()
+            .loose()
             .default({ Index: 0 }),
         CreatedAt: z.string().default(''),
         UpdatedAt: z.string().default(''),
@@ -367,10 +367,10 @@ export const dockerodeConfigSummarySchema = z
                 Name: z.string().default(''),
                 Labels: z.record(z.string(), z.string()).default({}),
             })
-            .passthrough()
+            .loose()
             .default({ Name: '', Labels: {} }),
     })
-    .passthrough()
+    .loose()
 export type DockerodeConfigSummary = z.infer<
     typeof dockerodeConfigSummarySchema
 >

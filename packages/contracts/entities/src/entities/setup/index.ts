@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import {
     swarmFoundingSelectionSchema,
     swarmJoinSelectionSchema,
@@ -220,8 +221,8 @@ export const setupStreamStepStateSchema = z.object({
     logs: z.array(z.string()).default([]),
     durationMs: z.number().optional(),
     error: z.string().optional(),
-    startedAt: z.string().datetime().optional(),
-    completedAt: z.string().datetime().optional(),
+    startedAt: z.iso.datetime().optional(),
+    completedAt: z.iso.datetime().optional(),
 })
 export type SetupStreamStepState = z.infer<typeof setupStreamStepStateSchema>
 
@@ -236,7 +237,7 @@ export const setupStreamLogEventSchema = z.object({
     stepId: setupStepIdSchema,
     line: z.string(),
     seq: z.number().int().nonnegative(),
-    ts: z.string().datetime(),
+    ts: z.iso.datetime(),
 })
 export type SetupStreamLogEvent = z.infer<typeof setupStreamLogEventSchema>
 
@@ -257,7 +258,7 @@ export const setupStreamStepDetailEventSchema = z.object({
     title: z.string(),
     description: z.string(),
     seq: z.number().int().nonnegative(),
-    ts: z.string().datetime(),
+    ts: z.iso.datetime(),
 })
 export type SetupStreamStepDetailEvent = z.infer<
     typeof setupStreamStepDetailEventSchema
@@ -273,7 +274,7 @@ export type SetupStreamStepDetailEvent = z.infer<
 export const setupStreamSnapshotEventSchema = z.object({
     type: z.literal('snapshot'),
     seq: z.number().int().nonnegative(),
-    ts: z.string().datetime(),
+    ts: z.iso.datetime(),
     steps: z.array(setupStreamStepStateSchema),
 })
 export type SetupStreamSnapshotEvent = z.infer<
@@ -314,7 +315,7 @@ export type SetupStreamSnapshotEvent = z.infer<
 export const setupStreamHeartbeatEventSchema = z.object({
     type: z.literal('heartbeat'),
     seq: z.number().int().nonnegative(),
-    ts: z.string().datetime(),
+    ts: z.iso.datetime(),
 })
 export type SetupStreamHeartbeatEvent = z.infer<
     typeof setupStreamHeartbeatEventSchema
@@ -331,7 +332,7 @@ export const setupStreamEventSchema = z.discriminatedUnion('type', [
             nodeId: z.uuid(),
             strategy: setupBootstrapStrategySchema,
             databaseUrl: z.string(),
-            completedAt: z.string().datetime(),
+            completedAt: z.iso.datetime(),
         }),
     }),
     z.object({
@@ -501,7 +502,7 @@ export type SetupVerificationTarget = z.infer<
 >
 
 export const setupPostSetupVerificationSchema = z.object({
-    checkedAt: z.string().datetime(),
+    checkedAt: z.iso.datetime(),
     targets: z.array(setupVerificationTargetSchema),
 })
 export type SetupPostSetupVerification = z.infer<

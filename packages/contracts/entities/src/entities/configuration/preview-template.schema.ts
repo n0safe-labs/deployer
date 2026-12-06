@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { mockEngineSchema } from '../service/mock-config.schema'
 
 /**
@@ -159,14 +160,14 @@ export const previewLinkedServiceSchema = z
     .superRefine((value, ctx) => {
         if (value.mode === 'external' && !value.externalUrl) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['externalUrl'],
                 message: 'mode=external requires externalUrl',
             })
         }
         if (value.mode === 'mock' && !value.mockRef) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['mockRef'],
                 message: 'mode=mock requires mockRef',
             })

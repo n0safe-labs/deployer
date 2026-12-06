@@ -10,6 +10,7 @@
  */
 
 import z from 'zod/v4'
+
 import { swarmServiceSpecInputSchema } from './service.spec.schema'
 
 // ─── Compatibility report ───────────────────────────────────────────────────

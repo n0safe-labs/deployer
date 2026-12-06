@@ -30,7 +30,7 @@ export const meshEnrollmentEnrollInputSchema = z.object({
     token: z.string().min(1),
     /** The joiner's own node id: the id its agent generated on first boot. */
     nodeId: z.string().min(1),
-    serverUrl: z.string().url(),
+    serverUrl: z.url(),
     displayName: z.string().min(1).max(255).optional(),
     /** The role the joiner asked for; the fleet decides what it grants. */
     requestedSwarmPolicy: z.enum(['auto', 'manager', 'worker']).optional(),

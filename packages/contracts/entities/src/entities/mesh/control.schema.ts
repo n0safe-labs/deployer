@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { coreDomainEventEnvelopeSchema } from '../event-stream/index'
 
 export const meshControlEnvelopeTypeSchema = z.enum([

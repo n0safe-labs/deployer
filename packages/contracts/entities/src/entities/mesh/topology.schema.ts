@@ -233,7 +233,7 @@ export type MeshPeerSessionState = z.infer<typeof meshPeerSessionStateSchema>
 export const meshPeerSessionSchema = z.object({
     sessionId: z.uuid(),
     peerNodeId: z.uuid().nullable(),
-    endpointUrl: z.string().url(),
+    endpointUrl: z.url(),
     state: meshPeerSessionStateSchema,
     reconnectAttempt: z.number().int().min(0),
     nextReconnectAt: z.string().nullable(),
@@ -255,10 +255,10 @@ export type MeshPeerSessionsListResult = z.infer<
 >
 
 export const meshRemoteAuthSessionSchema = z.object({
-    serverUrl: z.string().url(),
+    serverUrl: z.url(),
     sessionId: z.string().min(1).optional(),
     userId: z.string().min(1).optional(),
-    userEmail: z.string().email().optional(),
+    userEmail: z.email().optional(),
     expiresAt: z.string().optional(),
     retrievedAt: z.string(),
     raw: z.record(z.string(), z.unknown()).nullable().default(null),
@@ -266,8 +266,8 @@ export const meshRemoteAuthSessionSchema = z.object({
 export type MeshRemoteAuthSession = z.infer<typeof meshRemoteAuthSessionSchema>
 
 export const meshPeerConnectInputSchema = z.object({
-    serverUrl: z.string().url().optional(),
-    endpointUrl: z.string().url(),
+    serverUrl: z.url().optional(),
+    endpointUrl: z.url(),
     resumeToken: z.string().min(1).optional(),
     remoteAuthSession: meshRemoteAuthSessionSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),

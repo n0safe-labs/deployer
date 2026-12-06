@@ -18,7 +18,7 @@ export const dockerodeNetworkIpamConfigSchema = z
         IPRange: z.string().optional(),
         AuxAddress: stringRecord.nullish().transform((v) => v ?? undefined),
     })
-    .passthrough()
+    .loose()
 
 export const dockerodeNetworkIpamSchema = z
     .object({
@@ -29,7 +29,7 @@ export const dockerodeNetworkIpamSchema = z
             .nullish()
             .transform((v) => v ?? []),
     })
-    .passthrough()
+    .loose()
 
 export const dockerodeNetworkContainerAttachmentSchema = z
     .object({
@@ -38,7 +38,7 @@ export const dockerodeNetworkContainerAttachmentSchema = z
         IPv4Address: z.string().optional(),
         IPv6Address: z.string().optional(),
     })
-    .passthrough()
+    .loose()
 
 export const dockerodeNetworkSummarySchema = z
     .object({
@@ -58,7 +58,7 @@ export const dockerodeNetworkSummarySchema = z
         EnableIPv6: z.boolean().optional(),
         Options: stringRecord.nullish().transform((v) => v ?? undefined),
     })
-    .passthrough()
+    .loose()
 
 export type DockerodeNetworkSummary = z.infer<
     typeof dockerodeNetworkSummarySchema

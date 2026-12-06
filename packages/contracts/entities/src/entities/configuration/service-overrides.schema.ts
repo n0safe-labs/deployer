@@ -1,5 +1,7 @@
 import z from 'zod'
+
 import { serviceRunnerStrategySchema } from '@deployer/contracts-common'
+
 import {
     serviceEnvironmentDependencyBehaviorSchema,
     serviceDependencyLinkPolicySchema,
@@ -24,7 +26,7 @@ const serviceEnvironmentExecutionOverrideBaseSchema = z
     .superRefine((value, ctx) => {
         if (value.replicas && value.replicas.max < value.replicas.min) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['replicas', 'max'],
                 message:
                     'replicas.max must be greater than or equal to replicas.min',
@@ -52,7 +54,7 @@ export const serviceEnvironmentExecutionOverrideByEnvSchema = z
             previewTarget.targetEnvironment === 'production'
         ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: [
                     'preview',
                     'dependencyLinkPolicy',
@@ -69,7 +71,7 @@ export const serviceEnvironmentExecutionOverrideByEnvSchema = z
             previewTarget.fallbackEnvironment === 'production'
         ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: [
                     'preview',
                     'dependencyLinkPolicy',
@@ -88,7 +90,7 @@ export const serviceEnvironmentExecutionOverrideByEnvSchema = z
             developmentTarget.targetEnvironment === 'production'
         ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: [
                     'development',
                     'dependencyLinkPolicy',
@@ -105,7 +107,7 @@ export const serviceEnvironmentExecutionOverrideByEnvSchema = z
             developmentTarget.fallbackEnvironment === 'production'
         ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: [
                     'development',
                     'dependencyLinkPolicy',

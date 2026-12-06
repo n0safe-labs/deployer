@@ -1,5 +1,7 @@
 import z from 'zod/v4'
+
 import { managedDatabaseEngineSchema } from '../database/managed-database.schema'
+
 import {
     builderIdSchema,
     nonEmptyString,
@@ -141,8 +143,8 @@ export const appTemplateConfigSchema = z.object({
         })
         .optional(),
     /** App metadata beyond the catalogue fields (docs URL, category…). */
-    homepage: z.string().url().optional(),
-    docsUrl: z.string().url().optional(),
+    homepage: z.url().optional(),
+    docsUrl: z.url().optional(),
 })
 export type AppTemplateConfig = z.infer<typeof appTemplateConfigSchema>
 

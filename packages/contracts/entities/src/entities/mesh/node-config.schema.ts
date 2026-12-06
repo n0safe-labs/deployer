@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import {
     meshNodeRoleSchema,
     meshRoutingModeSchema,
@@ -19,7 +20,7 @@ export type MeshBootstrapStrategy = z.infer<typeof meshBootstrapStrategySchema>
  */
 export const meshNodeConfigSchema = z.object({
     /** Unique node identifier (UUID v7) */
-    nodeId: z.string().uuid(),
+    nodeId: z.uuid(),
     /** Bootstrap strategy */
     strategy: meshBootstrapStrategySchema,
     /** Snapshot of mesh URLs used during bootstrap */
@@ -49,7 +50,7 @@ export type MeshNodeConfig = z.infer<typeof meshNodeConfigSchema>
  */
 export const meshNodeConfigUpdateInputSchema = z.object({
     /** Override the node ID */
-    nodeId: z.string().uuid().optional(),
+    nodeId: z.uuid().optional(),
     /** Bootstrap strategy */
     strategy: meshBootstrapStrategySchema.optional(),
     /** Replace the mesh URLs snapshot */
@@ -83,7 +84,7 @@ export type MeshNodeConfigUpdateResult = z.infer<
  * Input for testing a database connection.
  */
 export const meshNodeConfigTestDbInputSchema = z.object({
-    databaseUrl: z.string().url(),
+    databaseUrl: z.url(),
 })
 export type MeshNodeConfigTestDbInput = z.infer<
     typeof meshNodeConfigTestDbInputSchema

@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { templateConfigSchema } from './config.schema'
 import { templateValidationIssueSchema } from './validation.schema'
 import { templateKindSchema, templateVersionSchema } from './vocabulary.schema'

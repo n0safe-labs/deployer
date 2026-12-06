@@ -20,7 +20,8 @@ import {
 
 // ── providers ────────────────────────────────────────────────────────────────
 
-export type ProviderFamily = 'git' | 'registry' | 'archive' | 'template' | 'platform'
+export type ProviderFamily =
+    'git' | 'registry' | 'archive' | 'template' | 'platform'
 
 const FAMILY: Record<ComponentProvider, ProviderFamily> = {
     github: 'git',
@@ -42,12 +43,16 @@ const FAMILY: Record<ComponentProvider, ProviderFamily> = {
     service: 'platform',
 }
 
-export function componentProviderFamily(provider: ComponentProvider): ProviderFamily {
+export function componentProviderFamily(
+    provider: ComponentProvider
+): ProviderFamily {
     return FAMILY[provider]
 }
 
 /** A source that yields an image is pulled as it is; the rest yield code and need a builder. */
-export function componentNeedsBuild(source: Pick<ComponentSource, 'provider'>): boolean {
+export function componentNeedsBuild(
+    source: Pick<ComponentSource, 'provider'>
+): boolean {
     const family = FAMILY[source.provider]
     return family === 'git' || family === 'archive' || family === 'template'
 }
@@ -99,7 +104,8 @@ export function splitImage(reference: string): ImageParts {
         rest = rest.slice(0, colon)
     }
     return {
-        host: host === 'docker.io' || host === 'registry-1.docker.io' ? '' : host,
+        host:
+            host === 'docker.io' || host === 'registry-1.docker.io' ? '' : host,
         location: rest,
         refType,
         ref,
@@ -112,9 +118,9 @@ export function providerFromHost(host: string): ComponentProvider {
     if (host === 'ghcr.io') return 'ghcr'
     if (host === 'quay.io') return 'quay'
     if (host === 'registry.gitlab.com') return 'gitlab-registry'
-    if (/\.dkr\.ecr\./.test(host)) return 'ecr'
+    if (host.includes('.dkr.ecr.')) return 'ecr'
     if (/(^|\.)(gcr\.io|pkg\.dev)$/.test(host)) return 'gar'
-    if (/\.azurecr\.io$/.test(host)) return 'acr'
+    if (host.endsWith(".azurecr.io")) return 'acr'
     return 'registry-url'
 }
 
@@ -131,14 +137,25 @@ export function triggersFor(provider: ComponentProvider): ComponentTrigger[] {
     }
 }
 
-export function emptyComponentSource(provider: ComponentProvider): ComponentSource {
+export function emptyComponentSource(
+    provider: ComponentProvider
+): ComponentSource {
     const family = FAMILY[provider]
     return componentSourceSchema.parse({
         provider,
-        refType: family === 'git' ? 'branch' : family === 'registry' ? 'version' : 'latest',
+        refType:
+            family === 'git'
+                ? 'branch'
+                : family === 'registry'
+                  ? 'version'
+                  : 'latest',
         ref: family === 'git' ? 'main' : family === 'registry' ? 'latest' : '',
         trigger:
-            family === 'git' ? 'push' : family === 'platform' ? 'upstream' : 'manual',
+            family === 'git'
+                ? 'push'
+                : family === 'platform'
+                  ? 'upstream'
+                  : 'manual',
     })
 }
 
@@ -171,7 +188,9 @@ export function componentImageRef(source: ComponentSource): string | null {
 export function componentRepositoryUrl(source: ComponentSource): string | null {
     if (FAMILY[source.provider] !== 'git') return null
     const base = GIT_BASE[source.provider]
-    return base === undefined ? source.location.trim() : `${base}${source.location.trim()}`
+    return base === undefined
+        ? source.location.trim()
+        : `${base}${source.location.trim()}`
 }
 
 // ── migration of the legacy source ───────────────────────────────────────────
@@ -191,11 +210,23 @@ export interface LegacyServiceSource {
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 /** `https://github.com/acme/api.git` to `github`, `acme/api`. Anything else is a generic git URL. */
-export function splitRepositoryUrl(url: string): { provider: ComponentProvider; location: string } {
+export function splitRepositoryUrl(url: string): {
+    provider: ComponentProvider
+    location: string
+} {
     const trimmed = url.trim()
-    for (const [provider, base] of Object.entries(GIT_BASE) as [ComponentProvider, string][]) {
+    for (const [provider, base] of Object.entries(GIT_BASE) as [
+        ComponentProvider,
+        string,
+    ][]) {
         if (trimmed.startsWith(base)) {
-            return { provider, location: trimmed.slice(base.length).replace(/\.git$/, '').replace(/\/$/, '') }
+            return {
+                provider,
+                location: trimmed
+                    .slice(base.length)
+                    .replace(/\.git$/, '')
+                    .replace(/\/$/, ''),
+            }
         }
     }
     return { provider: 'git-url', location: trimmed }
@@ -206,7 +237,9 @@ export function splitRepositoryUrl(url: string): { provider: ComponentProvider; 
  * provider inferred from the image host. The SQL migration does the same thing in bulk; this is
  * the reference the spec checks it against and what a create-without-components uses.
  */
-export function componentFromLegacyService(service: LegacyServiceSource): ComponentInput {
+export function componentFromLegacyService(
+    service: LegacyServiceSource
+): ComponentInput {
     const config = service.providerConfig ?? {}
     const image = str(config.image)
     const sourceUrl = str(config.sourceUrl)
@@ -219,18 +252,32 @@ export function componentFromLegacyService(service: LegacyServiceSource): Compon
         source = { ...sourceFromImage(image), watchPaths: [] }
     } else {
         const split = splitRepositoryUrl(sourceUrl)
-        const provider = service.providerId === 'github' || service.providerId === 'gitlab' || service.providerId === 'gitea' || service.providerId === 'bitbucket' ? (service.providerId as ComponentProvider) : split.provider
+        const provider =
+            service.providerId === 'github' ||
+            service.providerId === 'gitlab' ||
+            service.providerId === 'gitea' ||
+            service.providerId === 'bitbucket'
+                ? (service.providerId as ComponentProvider)
+                : split.provider
         source = {
             ...emptyComponentSource(provider),
             location: provider === split.provider ? split.location : sourceUrl,
             ref: str(config.branch) || 'main',
-            rootDirectory: str(config.rootPath) === '.' ? '' : str(config.rootPath),
-            watchPaths: Array.isArray(config.watchPaths) ? (config.watchPaths as string[]) : [],
+            rootDirectory:
+                str(config.rootPath) === '.' ? '' : str(config.rootPath),
+            watchPaths: Array.isArray(config.watchPaths)
+                ? (config.watchPaths as string[])
+                : [],
             connectionId: null,
             credentialRef: str(config.authSecretRef) || null,
         }
     }
-    const kind = service.type === 'worker' ? 'worker' : service.type === 'database' ? 'database' : 'webapp'
+    const kind =
+        service.type === 'worker'
+            ? 'worker'
+            : service.type === 'database'
+              ? 'database'
+              : 'webapp'
     const stateful = kind === 'database'
     const build = componentNeedsBuild(source)
         ? componentBuildSchema.parse({
@@ -248,7 +295,9 @@ export function componentFromLegacyService(service: LegacyServiceSource): Compon
             kind: 'service',
             graceSeconds: stateful ? 60 : 30,
             health:
-                kind === 'worker' || kind === 'database' || !service.healthCheckPath
+                kind === 'worker' ||
+                kind === 'database' ||
+                !service.healthCheckPath
                     ? { type: 'none' }
                     : { type: 'http', path: service.healthCheckPath },
         }),
@@ -261,13 +310,25 @@ export function componentFromLegacyService(service: LegacyServiceSource): Compon
         ports:
             service.port === null || service.port === undefined
                 ? []
-                : [{ name: 'main', number: service.port, protocol: 'http', exposure: kind === 'webapp' ? 'public' : 'service', publishedAs: null }],
+                : [
+                      {
+                          name: 'main',
+                          number: service.port,
+                          protocol: 'http',
+                          exposure: kind === 'webapp' ? 'public' : 'service',
+                          publishedAs: null,
+                      },
+                  ],
         composeService: null,
     }
 }
 
-function legacyBuilder(builderId: string | null | undefined): 'auto' | 'compose' {
-    return builderId === 'compose' || builderId === 'orchestrator' ? 'compose' : 'auto'
+function legacyBuilder(
+    builderId: string | null | undefined
+): 'auto' | 'compose' {
+    return builderId === 'compose' || builderId === 'orchestrator'
+        ? 'compose'
+        : 'auto'
 }
 
 // ── checking ─────────────────────────────────────────────────────────────────
@@ -276,44 +337,102 @@ const OWNER_REPO = /^[\w.-]+(\/[\w.-]+)+$/
 const GIT_URL = /^(https?:\/\/|git@|ssh:\/\/)\S+$/
 
 /** What makes a source unusable. Server-side twin of the dashboard's `sourceProblems`. */
-export function componentSourceProblems(source: ComponentSource, who = 'The source'): string[] {
+export function componentSourceProblems(
+    source: ComponentSource,
+    who = 'The source'
+): string[] {
     const problems: string[] = []
     const location = source.location.trim()
     const family = FAMILY[source.provider]
     if (family === 'git') {
         const url = source.provider === 'git-url' || source.provider === 'gitea'
-        if (location === '') problems.push(`${who} needs ${url ? 'the repository URL' : 'a repository, like acme/api'}.`)
-        else if (url && !GIT_URL.test(location)) problems.push(`${who}: the repository URL should start with https:// or git@.`)
-        else if (!url && !OWNER_REPO.test(location)) problems.push(`${who}: write the repository as owner/name.`)
-        if (source.ref.trim() === '') problems.push(`${who} needs a ${source.refType}.`)
-        if (source.refType === 'commit' && !/^[0-9a-f]{7,40}$/i.test(source.ref.trim())) problems.push(`${who}: a commit is 7 to 40 hexadecimal characters.`)
+        if (location === '')
+            problems.push(
+                `${who} needs ${url ? 'the repository URL' : 'a repository, like acme/api'}.`
+            )
+        else if (url && !GIT_URL.test(location))
+            problems.push(
+                `${who}: the repository URL should start with https:// or git@.`
+            )
+        else if (!url && !OWNER_REPO.test(location))
+            problems.push(`${who}: write the repository as owner/name.`)
+        if (source.ref.trim() === '')
+            problems.push(`${who} needs a ${source.refType}.`)
+        if (
+            source.refType === 'commit' &&
+            !/^[0-9a-f]{7,40}$/i.test(source.ref.trim())
+        )
+            problems.push(`${who}: a commit is 7 to 40 hexadecimal characters.`)
     }
     if (family === 'registry') {
         if (location === '') problems.push(`${who} needs an image name.`)
-        else if (/\s/.test(location) || /[A-Z]/.test(location)) problems.push(`${who}: an image name is lowercase with no spaces.`)
-        if (source.refType === 'digest' && !/^sha256:[0-9a-f]{64}$/.test(source.ref.trim())) problems.push(`${who}: a digest is sha256: followed by 64 hexadecimal characters.`)
-        if (source.refType !== 'digest' && source.ref.trim() === '') problems.push(`${who} needs a tag.`)
-        if (REGISTRY_HOST[source.provider] === undefined && source.host.trim() === '') problems.push(`${who} needs the registry host.`)
+        else if (/\s/.test(location) || /[A-Z]/.test(location))
+            problems.push(`${who}: an image name is lowercase with no spaces.`)
+        if (
+            source.refType === 'digest' &&
+            !/^sha256:[0-9a-f]{64}$/.test(source.ref.trim())
+        )
+            problems.push(
+                `${who}: a digest is sha256: followed by 64 hexadecimal characters.`
+            )
+        if (source.refType !== 'digest' && source.ref.trim() === '')
+            problems.push(`${who} needs a tag.`)
+        if (
+            REGISTRY_HOST[source.provider] === undefined &&
+            source.host.trim() === ''
+        )
+            problems.push(`${who} needs the registry host.`)
     }
-    if (source.provider === 'archive-url' && !/^https?:\/\/\S+\.(zip|tar|tgz|tar\.gz)(\?\S*)?$/i.test(location)) problems.push(`${who} needs the address of a .zip or .tar.gz file.`)
-    if (source.provider === 'upload' && location === '') problems.push(`${who} needs an uploaded archive.`)
-    if (source.provider === 'template' && location === '') problems.push(`${who} needs a template.`)
-    if (source.provider === 'service' && location === '') problems.push(`${who} needs the service whose image it runs.`)
-    if (!triggersFor(source.provider).includes(source.trigger)) problems.push(`${who}: the trigger "${source.trigger}" does not apply to ${source.provider}.`)
+    if (
+        source.provider === 'archive-url' &&
+        !/^https?:\/\/\S+\.(zip|tar|tgz|tar\.gz)(\?\S*)?$/i.test(location)
+    )
+        problems.push(`${who} needs the address of a .zip or .tar.gz file.`)
+    if (source.provider === 'upload' && location === '')
+        problems.push(`${who} needs an uploaded archive.`)
+    if (source.provider === 'template' && location === '')
+        problems.push(`${who} needs a template.`)
+    if (source.provider === 'service' && location === '')
+        problems.push(`${who} needs the service whose image it runs.`)
+    if (!triggersFor(source.provider).includes(source.trigger))
+        problems.push(
+            `${who}: the trigger "${source.trigger}" does not apply to ${source.provider}.`
+        )
     return problems
 }
 
 /** All problems of a component draft, so a write is refused with the reasons. */
 export function componentProblems(component: ComponentInput): string[] {
-    const problems = componentSourceProblems(component.source, `Component ${component.name}`)
+    const problems = componentSourceProblems(
+        component.source,
+        `Component ${component.name}`
+    )
     const needs = componentNeedsBuild(component.source)
-    if (needs && component.build === null) problems.push(`Component ${component.name} builds from code and needs a build.`)
-    if (!needs && component.build !== null && component.build !== undefined) problems.push(`Component ${component.name} pulls an image and has no build.`)
+    if (needs && component.build === null)
+        problems.push(
+            `Component ${component.name} builds from code and needs a build.`
+        )
+    if (!needs && component.build !== null && component.build !== undefined)
+        problems.push(
+            `Component ${component.name} pulls an image and has no build.`
+        )
     const runner = component.runner
-    if ((runner.kind === 'schedule' || runner.kind === 'job') && runner.command.trim() === '' && runner.entrypoint.trim() === '') problems.push(`Component ${component.name} needs the command it runs.`)
-    if (runner.kind === 'schedule' && (component.config.schedule ?? '').trim() === '') problems.push(`Component ${component.name} needs a schedule.`)
+    if (
+        (runner.kind === 'schedule' || runner.kind === 'job') &&
+        runner.command.trim() === '' &&
+        runner.entrypoint.trim() === ''
+    )
+        problems.push(`Component ${component.name} needs the command it runs.`)
+    if (
+        runner.kind === 'schedule' &&
+        (component.config.schedule ?? '').trim() === ''
+    )
+        problems.push(`Component ${component.name} needs a schedule.`)
     const ports = component.ports.map((port) => port.name)
-    if (new Set(ports).size !== ports.length) problems.push(`Component ${component.name} has two ports with the same name.`)
+    if (new Set(ports).size !== ports.length)
+        problems.push(
+            `Component ${component.name} has two ports with the same name.`
+        )
     return problems
 }
 
@@ -359,35 +478,68 @@ export interface PlannedStep {
     text: string
 }
 
-function stepFor(component: PlannableComponent): Pick<PlannedStep, 'action' | 'text'> {
+function stepFor(
+    component: PlannableComponent
+): Pick<PlannedStep, 'action' | 'text'> {
     const { source } = component
-    if (component.primitive === 'cron') return { action: 'schedule', text: 'Updates the schedule and the command. It runs next when it is due.' }
+    if (component.primitive === 'cron')
+        return {
+            action: 'schedule',
+            text: 'Updates the schedule and the command. It runs next when it is due.',
+        }
     if (component.primitive === 'job') {
         return component.config.trigger === 'manual'
-            ? { action: 'leave', text: 'Not run by a release. Start it yourself when you need it.' }
-            : { action: 'run-first', text: 'Runs before the others. If it fails, the release stops and nothing else changes.' }
+            ? {
+                  action: 'leave',
+                  text: 'Not run by a release. Start it yourself when you need it.',
+              }
+            : {
+                  action: 'run-first',
+                  text: 'Runs before the others. If it fails, the release stops and nothing else changes.',
+              }
     }
     const stateful = component.placement.mode === 'stateful'
     const family = FAMILY[source.provider]
-    if (family === 'platform') return { action: 'follow', text: 'Follows the service it runs the image of; it changes when that one releases.' }
+    if (family === 'platform')
+        return {
+            action: 'follow',
+            text: 'Follows the service it runs the image of; it changes when that one releases.',
+        }
     if (family === 'registry') {
         const image = componentImageRef(source) ?? ''
-        const floating = source.refType === 'pattern' || (source.refType === 'version' && source.ref === 'latest')
-        if (!floating) return { action: 'leave', text: `Left as it is: pinned to ${source.ref}. Change the tag to update it.` }
-        return { action: 'pull', text: `Pulls the newest ${image}${stateful ? ' and restarts it. Its data stays on its volume.' : ' and replaces the running copies.'}` }
+        const floating =
+            source.refType === 'pattern' ||
+            (source.refType === 'version' && source.ref === 'latest')
+        if (!floating)
+            return {
+                action: 'leave',
+                text: `Left as it is: pinned to ${source.ref}. Change the tag to update it.`,
+            }
+        return {
+            action: 'pull',
+            text: `Pulls the newest ${image}${stateful ? ' and restarts it. Its data stays on its volume.' : ' and replaces the running copies.'}`,
+        }
     }
     const pinned = source.refType === 'commit' || source.refType === 'tag'
     return {
         action: 'build',
-        text: pinned ? `Builds ${source.ref} (pinned) and replaces the running copies.` : `Builds the latest commit of ${source.ref} and replaces the running copies.`,
+        text: pinned
+            ? `Builds ${source.ref} (pinned) and replaces the running copies.`
+            : `Builds the latest commit of ${source.ref} and replaces the running copies.`,
     }
 }
 
 /** Jobs first, data next, then tools, workers, schedules, functions, apps, edge. Ties keep their order. */
-export function planComponentRelease(components: readonly PlannableComponent[]): PlannedStep[] {
+export function planComponentRelease(
+    components: readonly PlannableComponent[]
+): PlannedStep[] {
     return components
         .map((component, index) => ({ component, index }))
-        .sort((a, b) => RANK[a.component.primitive] - RANK[b.component.primitive] || a.index - b.index)
+        .sort(
+            (a, b) =>
+                RANK[a.component.primitive] - RANK[b.component.primitive] ||
+                a.index - b.index
+        )
         .map(({ component }) => ({
             componentId: component.id,
             name: component.name,
@@ -411,10 +563,26 @@ export interface RollbackTarget {
  * schema its data store no longer has. A component the release left alone is not touched.
  */
 export function planServiceRollback(
-    steps: readonly { componentId: string; rank: number; status: string; image: string | null; previousImage: string | null }[]
+    steps: readonly {
+        componentId: string
+        rank: number
+        status: string
+        image: string | null
+        previousImage: string | null
+    }[]
 ): RollbackTarget[] {
     return [...steps]
-        .filter((step) => (step.status === 'succeeded' || step.status === 'failed' || step.status === 'running') && step.image !== step.previousImage)
+        .filter(
+            (step) =>
+                (step.status === 'succeeded' ||
+                    step.status === 'failed' ||
+                    step.status === 'running') &&
+                step.image !== step.previousImage
+        )
         .sort((a, b) => b.rank - a.rank)
-        .map((step) => ({ componentId: step.componentId, previousImage: step.previousImage, image: step.image }))
+        .map((step) => ({
+            componentId: step.componentId,
+            previousImage: step.previousImage,
+            image: step.image,
+        }))
 }

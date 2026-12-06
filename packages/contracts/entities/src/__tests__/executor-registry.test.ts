@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import {
     SERVICE_PROVIDER_TYPES,
     SERVICE_RUNNER_TYPES,
@@ -67,7 +68,7 @@ describe('service executor registry (PROJ-041)', () => {
             if (execution.status !== 'executable') continue
             expect(
                 DEPLOYMENT_PROVIDER_KINDS as readonly string[],
-                `provider '${id}' names source '${execution.provider}'`
+                `provider '${id}' names source '${String(execution.provider)}'`
             ).toContain(execution.provider)
         }
     })
@@ -90,7 +91,6 @@ describe('service executor registry (PROJ-041)', () => {
                 continue
             const target = SERVICE_RUNNER_EXECUTIONS[execution.aliasOf]
             expect(target.status, `alias '${id}' target`).toBe('executable')
-            if (target.status !== 'executable') continue
             expect(target.aliasOf, `alias '${id}' chain`).toBeNull()
             expect({
                 builder: target.builder,

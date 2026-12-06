@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { dockerListMetaSchema } from '../common.schema'
 import {
     dockerContainerProjectRefSchema,
@@ -10,6 +11,7 @@ import { dockerImageSchema } from '../images/index'
 import { dockerNetworkSchema } from '../networks/index'
 import { dockerRegistrySchema } from '../registries/index'
 import { dockerVolumeSchema } from '../volumes/index'
+
 import { dockerStackSchema } from './base.schema'
 
 export const dockerStackListSchema = z.object({

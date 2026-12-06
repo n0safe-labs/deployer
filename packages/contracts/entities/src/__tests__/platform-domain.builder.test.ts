@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { platformDomainSchemas } from '@/contracts/platform-domain.builder'
 
 function createBaseScenario() {

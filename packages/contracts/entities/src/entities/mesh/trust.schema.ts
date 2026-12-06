@@ -50,7 +50,7 @@ export type MeshJoinGrantIssueResult = z.infer<
 export const meshJoinGrantConsumeInputSchema = z.object({
     grantToken: z.string().min(1),
     nodeId: z.uuid(),
-    serverUrl: z.string().url(),
+    serverUrl: z.url(),
     displayName: z.string().min(1).max(255).optional(),
     capabilities: z.record(z.string(), z.unknown()).nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),

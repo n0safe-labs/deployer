@@ -168,7 +168,7 @@ export const dockerodeHealthcheckConfigSchema = z
         /** Start period before health check begins (nanoseconds) */
         StartPeriod: z.number().optional(),
     })
-    .passthrough()
+    .loose()
 
 export const dockerodeRestartPolicySchema = z
     .object({
@@ -177,7 +177,7 @@ export const dockerodeRestartPolicySchema = z
         /** Maximum retry count */
         MaximumRetryCount: z.number().optional(),
     })
-    .passthrough()
+    .loose()
 
 export const dockerodeContainerInspectSchema = z
     .object({
@@ -223,7 +223,7 @@ export const dockerodeContainerInspectSchema = z
                     })
                     .optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
 
         /** Container configuration */
@@ -254,7 +254,7 @@ export const dockerodeContainerInspectSchema = z
                 /** Stop timeout (seconds) */
                 StopTimeout: z.number().optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
 
         /** Host configuration */
@@ -301,7 +301,7 @@ export const dockerodeContainerInspectSchema = z
                 /** Init process */
                 Init: z.boolean().optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
 
         /** Network settings */
@@ -320,7 +320,7 @@ export const dockerodeContainerInspectSchema = z
                 /** IP Address */
                 IPAddress: z.string().optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
 
         /** Mounts */
@@ -332,7 +332,7 @@ export const dockerodeContainerInspectSchema = z
                 Type: z.string().optional(),
                 Layers: z.array(z.string()).optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
 
         /** Graph driver info */
@@ -341,10 +341,10 @@ export const dockerodeContainerInspectSchema = z
                 Name: z.string().optional(),
                 Data: z.record(z.string(), z.string()).optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
     })
-    .passthrough()
+    .loose()
 
 export type DockerodeContainerInspect = z.infer<
     typeof dockerodeContainerInspectSchema

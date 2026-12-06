@@ -15,11 +15,7 @@
  */
 
 export type BuiltinVariableCategory =
-    | 'url'
-    | 'identity'
-    | 'source'
-    | 'runtime'
-    | 'service'
+    'url' | 'identity' | 'source' | 'runtime' | 'service'
 
 export type BuiltinVariableScope = 'build' | 'run' | 'both'
 
@@ -79,7 +75,8 @@ export const BUILTIN_VARIABLES: readonly BuiltinVariableDef[] = [
     {
         key: 'deployer.PUBLIC_HOST',
         label: 'Public host',
-        description: 'The hostname this deployment answers on, without the scheme.',
+        description:
+            'The hostname this deployment answers on, without the scheme.',
         example: 'agent.sebille.net',
         category: 'url',
         scope: 'run',
@@ -110,7 +107,8 @@ export const BUILTIN_VARIABLES: readonly BuiltinVariableDef[] = [
     {
         key: 'deployer.INTERNAL_HOST',
         label: 'Internal host',
-        description: 'The name this service answers to on the platform network.',
+        description:
+            'The name this service answers to on the platform network.',
         example: '6f0e…',
         category: 'url',
         scope: 'both',
@@ -118,7 +116,8 @@ export const BUILTIN_VARIABLES: readonly BuiltinVariableDef[] = [
     {
         key: 'deployer.INTERNAL_PORT',
         label: 'Internal port',
-        description: 'The port this service listens on, inside the platform network.',
+        description:
+            'The port this service listens on, inside the platform network.',
         example: '3000',
         category: 'url',
         scope: 'both',
@@ -127,7 +126,8 @@ export const BUILTIN_VARIABLES: readonly BuiltinVariableDef[] = [
     {
         key: 'deployer.PORT',
         label: 'Port',
-        description: 'The first port the service listens on (alias of INTERNAL_PORT).',
+        description:
+            'The first port the service listens on (alias of INTERNAL_PORT).',
         example: '3000',
         category: 'url',
         scope: 'both',
@@ -280,7 +280,8 @@ export const BUILTIN_VARIABLES: readonly BuiltinVariableDef[] = [
     {
         key: 'deployer.SOURCE_URL',
         label: 'Source URL',
-        description: 'The repository or image reference the service builds from.',
+        description:
+            'The repository or image reference the service builds from.',
         example: 'https://github.com/acme/app',
         category: 'source',
         scope: 'build',
@@ -509,7 +510,8 @@ const SELF_RESOLVERS: Record<string, (c: BuiltinContext) => string | null> = {
     'DEPLOYER.SOURCE_TAG': (c) => c.self.source.tag,
     'DEPLOYER.SOURCE_REF': (c) => c.self.source.ref,
     'DEPLOYER.SOURCE_COMMIT': (c) => c.self.source.commit,
-    'DEPLOYER.SOURCE_COMMIT_SHORT': (c) => c.self.source.commit?.slice(0, 7) ?? null,
+    'DEPLOYER.SOURCE_COMMIT_SHORT': (c) =>
+        c.self.source.commit?.slice(0, 7) ?? null,
     'DEPLOYER.IMAGE': (c) => c.self.source.image,
     'DEPLOYER.HEALTH_PATH': (c) => c.self.healthPath,
     'DEPLOYER.PREVIEW_NAME': (c) => c.self.previewName,
@@ -519,15 +521,15 @@ const SIBLING_RESOLVERS: Record<
     string,
     (sibling: BuiltinSibling) => string | null
 > = {
-    'PUBLIC_URL': (s) => s.publicUrl,
-    'URL': (s) => s.publicUrl,
-    'PUBLIC_HOST': (s) => parseUrl(s.publicUrl)?.host ?? null,
-    'INTERNAL_URL': (s) => internalUrl(s.serviceId, s.port),
-    'INTERNAL_HOST': (s) => internalHost(s.serviceId),
-    'INTERNAL_PORT': (s) => (s.port === null ? null : String(s.port)),
-    'PORT': (s) => (s.port === null ? null : String(s.port)),
-    'NAME': (s) => s.name,
-    'SERVICE_ID': (s) => s.serviceId,
+    PUBLIC_URL: (s) => s.publicUrl,
+    URL: (s) => s.publicUrl,
+    PUBLIC_HOST: (s) => parseUrl(s.publicUrl)?.host ?? null,
+    INTERNAL_URL: (s) => internalUrl(s.serviceId, s.port),
+    INTERNAL_HOST: (s) => internalHost(s.serviceId),
+    INTERNAL_PORT: (s) => (s.port === null ? null : String(s.port)),
+    PORT: (s) => (s.port === null ? null : String(s.port)),
+    NAME: (s) => s.name,
+    SERVICE_ID: (s) => s.serviceId,
 }
 
 function resolveToken(
@@ -564,12 +566,14 @@ function resolveToken(
     if (parts.length === 2 && parts[1] === 'URL') {
         const name = key.split('.')[0] ?? ''
         const sibling = context.siblings.get(name)
-        if (sibling !== undefined) return { value: sibling.publicUrl, builtin: true }
+        if (sibling !== undefined)
+            return { value: sibling.publicUrl, builtin: true }
     }
     if (parts.length === 3 && parts[0] === 'DEP' && parts[2] === 'URL') {
         const name = key.split('.')[1] ?? ''
         const sibling = context.siblings.get(name)
-        if (sibling !== undefined) return { value: sibling.publicUrl, builtin: true }
+        if (sibling !== undefined)
+            return { value: sibling.publicUrl, builtin: true }
     }
 
     return { value: null, builtin: false }

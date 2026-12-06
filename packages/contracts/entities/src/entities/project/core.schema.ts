@@ -1,7 +1,9 @@
 import z from 'zod/v4'
+
 import { deploymentStatusSchema as commonDeploymentStatusSchema } from '@deployer/contracts-common'
-import { projectSettingsSchema } from './settings.schema'
+
 import { projectNetworkConfigSchema } from './network.schema'
+import { projectSettingsSchema } from './settings.schema'
 
 export const projectSchema = z.object({
     id: z.uuid(),

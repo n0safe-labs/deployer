@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import type { EdgeProviderDescriptor } from '../entities/ingress/edge-providers.schema'
 import {
     defaultIngressLanes,
     enabledLanes,
@@ -8,6 +7,8 @@ import {
     ingressLanesSchema,
     lanesForVisibility,
 } from '../entities/ingress/lanes.schema'
+
+import type { EdgeProviderDescriptor } from '../entities/ingress/edge-providers.schema'
 
 function descriptor(
     overrides: Partial<EdgeProviderDescriptor>

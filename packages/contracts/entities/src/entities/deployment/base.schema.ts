@@ -1,7 +1,7 @@
 import z from 'zod/v4'
+
 import {
     deploymentEnvironmentSchema,
-    deploymentPhaseSchema,
     deploymentStatusSchema,
     rollbackStatusSchema,
     sourceTypeSchema,

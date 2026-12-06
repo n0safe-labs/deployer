@@ -1,5 +1,7 @@
 import z from 'zod/v4'
+
 import { projectDeploymentStrategySchema } from '@deployer/contracts-common'
+
 import { serviceContractRegistryMapSchema } from '../configuration/contract-registry.schema'
 
 export const projectBaseEnvironmentSettingsSchema = z.object({
@@ -55,7 +57,7 @@ export const projectEnvironmentSettingsSchema = z
 
         if (!envNames.includes('production')) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['environments'],
                 message:
                     'Project settings must include production environment configuration.',
@@ -64,7 +66,7 @@ export const projectEnvironmentSettingsSchema = z
 
         if (value.previewEnabled !== envNames.includes('preview')) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['previewEnabled'],
                 message:
                     'previewEnabled must reflect whether preview configuration exists.',
@@ -73,7 +75,7 @@ export const projectEnvironmentSettingsSchema = z
 
         if (value.developmentEnabled !== envNames.includes('development')) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['developmentEnabled'],
                 message:
                     'developmentEnabled must reflect whether development configuration exists.',

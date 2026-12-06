@@ -1,31 +1,29 @@
 import {
-    githubProviderConfigSchema,
-    gitlabProviderConfigSchema,
-    bitbucketProviderConfigSchema,
-    artifactBundleProviderConfigSchema,
-    containerRegistryProviderConfigSchema,
-    manualProviderConfigSchema,
-    providerConfigSchemaById,
-    serviceProviderConfigUnionSchema,
-} from './service/provider-config.schema'
+    SERVICE_PROVIDER_EXECUTIONS,
+    SERVICE_RUNNER_EXECUTIONS,
+    isServiceProviderOffered,
+    isServiceRunnerOffered,
+    serviceProviderExecution,
+    serviceProviderUnavailableReason,
+    serviceRunnerExecution,
+    serviceRunnerUnavailableReason,
+    type ServiceProviderExecution,
+    type ServiceRunnerExecution,
+} from './service/executor-registry'
 import {
-    kubernetesRunnerConfigSchema,
-    manualRunnerConfigSchema,
-    orchestratorRunnerConfigSchema,
-    orchestratorSubServiceSchema,
-    workerRuntimeRunnerConfigSchema,
-    nomadRunnerConfigSchema,
-    staticRunnerConfigSchema,
-    runnerConfigSchemaById,
-    serviceRunnerConfigUnionSchema,
-} from './service/runner-config.schema'
-import {
-    SERVICE_RUNNER_BUILD_FIELDS,
-    buildConfigFields,
-    buildConfigDraft,
-    type BuildConfigField,
-    type BuildConfigFieldKind,
-} from './service/runner-config-fields'
+    IMAGE_AUTO_UPDATE_DEFAULT_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MAX_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MIN_INTERVAL_SECONDS,
+    PREBUILT_IMAGE_PROVIDER_IDS,
+    imageAutoUpdateActionSchema,
+    imageAutoUpdatePolicySchema,
+    imageAutoUpdateStatusSchema,
+    normalizeImageAutoUpdatePolicy,
+    prebuiltImageOf,
+    type ImageAutoUpdateAction,
+    type ImageAutoUpdatePolicy,
+    type ImageAutoUpdateStatus,
+} from './service/image-auto-update.schema'
 import {
     mockEngineSchema,
     mockServiceConfigSchema,
@@ -34,19 +32,6 @@ import {
     type MockServiceConfig,
     type ImplementedContract,
 } from './service/mock-config.schema'
-import {
-    SERVICE_PROCESS_ROLES,
-    serviceProcessRoleSchema,
-    serviceProcessSchema,
-    serviceProcessesSchema,
-    servicePortMappingSchema,
-    servicePortMappingsSchema,
-    serviceTopologyIssues,
-    type ServiceProcess,
-    type ServiceProcessRole,
-    type ServicePortMapping,
-    type ServiceTopologyIssue,
-} from './service/process.schema'
 import {
     POD_PRIMARY_CONTAINER_NAME,
     SERVICE_CONFIG_FILE_MAX_BYTES,
@@ -64,13 +49,46 @@ import {
     type ServiceConfigFile,
 } from './service/pod.schema'
 import {
-    watchPathGlobSchema,
-    watchPathsSchema,
-    watchPathSyntaxIssue,
-    matchesWatchPath,
-    watchPathsMatch,
-    changedFilesFromPush,
-} from './service/watch-paths'
+    SERVICE_PROCESS_ROLES,
+    serviceProcessRoleSchema,
+    serviceProcessSchema,
+    serviceProcessesSchema,
+    servicePortMappingSchema,
+    servicePortMappingsSchema,
+    serviceTopologyIssues,
+    type ServiceProcess,
+    type ServiceProcessRole,
+    type ServicePortMapping,
+    type ServiceTopologyIssue,
+} from './service/process.schema'
+import {
+    githubProviderConfigSchema,
+    gitlabProviderConfigSchema,
+    bitbucketProviderConfigSchema,
+    artifactBundleProviderConfigSchema,
+    containerRegistryProviderConfigSchema,
+    manualProviderConfigSchema,
+    providerConfigSchemaById,
+    serviceProviderConfigUnionSchema,
+} from './service/provider-config.schema'
+import {
+    SERVICE_RUNNER_BUILD_FIELDS,
+    buildConfigFields,
+    buildConfigDraft,
+    type BuildConfigField,
+    type BuildConfigFieldKind,
+} from './service/runner-config-fields'
+import {
+    kubernetesRunnerConfigSchema,
+    manualRunnerConfigSchema,
+    orchestratorRunnerConfigSchema,
+    orchestratorSubServiceSchema,
+    workerRuntimeRunnerConfigSchema,
+    nomadRunnerConfigSchema,
+    staticRunnerConfigSchema,
+    runnerConfigSchemaById,
+    serviceRunnerConfigUnionSchema,
+} from './service/runner-config.schema'
 import {
     serviceSchema,
     serviceObjectShape,
@@ -83,17 +101,13 @@ import {
     type ServiceWithEffectiveConfig,
 } from './service/service.schema'
 import {
-    SERVICE_PROVIDER_EXECUTIONS,
-    SERVICE_RUNNER_EXECUTIONS,
-    isServiceProviderOffered,
-    isServiceRunnerOffered,
-    serviceProviderExecution,
-    serviceProviderUnavailableReason,
-    serviceRunnerExecution,
-    serviceRunnerUnavailableReason,
-    type ServiceProviderExecution,
-    type ServiceRunnerExecution,
-} from './service/executor-registry'
+    watchPathGlobSchema,
+    watchPathsSchema,
+    watchPathSyntaxIssue,
+    matchesWatchPath,
+    watchPathsMatch,
+    changedFilesFromPush,
+} from './service/watch-paths'
 
 export {
     githubProviderConfigSchema,
@@ -156,6 +170,15 @@ export {
     serviceProviderUnavailableReason,
     serviceRunnerExecution,
     serviceRunnerUnavailableReason,
+    IMAGE_AUTO_UPDATE_DEFAULT_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MAX_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MIN_INTERVAL_SECONDS,
+    PREBUILT_IMAGE_PROVIDER_IDS,
+    imageAutoUpdateActionSchema,
+    imageAutoUpdatePolicySchema,
+    imageAutoUpdateStatusSchema,
+    normalizeImageAutoUpdatePolicy,
+    prebuiltImageOf,
 }
 
 export type {
@@ -177,4 +200,7 @@ export type {
     ServiceConfigFile,
     BuildConfigField,
     BuildConfigFieldKind,
+    ImageAutoUpdateAction,
+    ImageAutoUpdatePolicy,
+    ImageAutoUpdateStatus,
 }

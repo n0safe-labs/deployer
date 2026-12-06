@@ -49,8 +49,8 @@ export function swarmParticipationIssues(input: {
     mode: SwarmParticipationMode
     policy: SwarmNodePolicy
     joinAddrs?: readonly string[] | undefined
-}): Array<{ path: string; message: string }> {
-    const issues: Array<{ path: string; message: string }> = []
+}): { path: string; message: string }[] {
+    const issues: { path: string; message: string }[] = []
     if (input.mode === 'create' && input.policy === 'worker') {
         issues.push({
             path: 'policy',

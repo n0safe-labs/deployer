@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+
 import {
     providersCatalog,
     buildersCatalog,
 } from '@deployer/provider-schema/catalog/index'
+
 import {
     templateVersionSchema,
     templateCreateInputSchema,

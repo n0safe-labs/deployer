@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import {
     autoscalingPolicySchema,
     autoSleepPolicySchema,
@@ -7,9 +8,11 @@ import {
     runnerNetworkModeSchema,
     serviceRunnerStrategySchema,
 } from '@deployer/contracts-common'
+
 import { serviceVolumeSchema } from '../configuration/service-volume.schema'
-import { imageAutoUpdatePolicySchema } from './image-auto-update.schema'
 import { securityScanPolicySchema } from '../security-scan.schema'
+
+import { imageAutoUpdatePolicySchema } from './image-auto-update.schema'
 import { mockServiceConfigSchema } from './mock-config.schema'
 
 /**
@@ -85,10 +88,13 @@ export const composeStackRunnerConfigSchema = z
  */
 function isSafeReleaseCommand(command: string): boolean {
     if (command.trim().length === 0) return false
-    return [...command].every((char) => {
+    for (const char of command) {
         const code = char.codePointAt(0) ?? 0
-        return (code >= 32 && code !== 127) || code === 9 || code === 10
-    })
+        if (!((code >= 32 && code !== 127) || code === 9 || code === 10)) {
+            return false
+        }
+    }
+    return true
 }
 
 const releaseCommandSchema = z

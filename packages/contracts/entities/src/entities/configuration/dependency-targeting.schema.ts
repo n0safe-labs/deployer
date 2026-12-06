@@ -1,4 +1,5 @@
 import z from 'zod'
+
 import {
     dependencyAttachmentModeSchema,
     dependencyHealthGateSchema,
@@ -28,7 +29,7 @@ const serviceEnvironmentDependencyBehaviorSchema = z.object({
                 !selection.directServiceId
             ) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['directServiceId'],
                     message: 'direct-only strategy requires directServiceId.',
                 })
@@ -36,7 +37,7 @@ const serviceEnvironmentDependencyBehaviorSchema = z.object({
 
             if (selection.strategy === 'filter-first' && !selection.filter) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['filter'],
                     message:
                         'filter-first strategy requires a filter definition.',
@@ -49,7 +50,7 @@ const serviceEnvironmentDependencyBehaviorSchema = z.object({
                 !selection.filter
             ) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['strategy'],
                     message:
                         'preferred-then-filter requires directServiceId, filter, or both.',
@@ -94,7 +95,7 @@ const dependencyTargetFilterConditionSchema = z
 
         if (hasStaticValue && hasInputValue) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['valuesFromInputKey'],
                 message:
                     'Provide either value or valuesFromInputKey, not both.',
@@ -104,7 +105,7 @@ const dependencyTargetFilterConditionSchema = z
         if (nullaryOperators.includes(condition.operator)) {
             if (hasStaticValue || hasInputValue) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['value'],
                     message: `${condition.operator} does not accept value inputs.`,
                 })
@@ -114,7 +115,7 @@ const dependencyTargetFilterConditionSchema = z
 
         if (!hasStaticValue && !hasInputValue) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['value'],
                 message: `Operator ${condition.operator} requires value or valuesFromInputKey.`,
             })
@@ -127,7 +128,7 @@ const dependencyTargetFilterConditionSchema = z
             !Array.isArray(condition.value)
         ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['value'],
                 message: `Operator ${condition.operator} requires an array value.`,
             })
@@ -254,7 +255,7 @@ export const serviceDependencyLinkPolicySchema = z
         ) {
             if (policy.provisioning.sharingScope === 'project') {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['provisioning', 'sharingScope'],
                     message:
                         'same-environment target cannot use project sharing scope.',

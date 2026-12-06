@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import {
     meshControlEnvelopeAckSchema,
     meshControlEnvelopeSchema,
@@ -21,8 +22,8 @@ import {
 export const meshDuplexStreamAuthInputSchema = z.object({
     type: z.literal('auth'),
     credential: z.string().min(1),
-    endpointUrl: z.string().url(),
-    serverUrl: z.string().url().optional(),
+    endpointUrl: z.url(),
+    serverUrl: z.url().optional(),
     resumeToken: z.string().min(1).optional(),
     remoteAuthSession: meshRemoteAuthSessionSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
@@ -35,7 +36,7 @@ export const meshDuplexStreamHeartbeatInputSchema = z
     .object({
         type: z.literal('heartbeat'),
     })
-    .merge(meshPeerHeartbeatInputSchema)
+    .extend(meshPeerHeartbeatInputSchema.shape)
 export type MeshDuplexStreamHeartbeatInput = z.infer<
     typeof meshDuplexStreamHeartbeatInputSchema
 >

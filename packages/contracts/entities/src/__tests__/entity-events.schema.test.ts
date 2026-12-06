@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
+
+import { dockerContainerSchema } from '@/entities/docker/containers/index'
+import type { DockerContainerEntity } from '@/entities/docker/containers/index'
 import {
     buildDockerEntityEventChunk,
     dockerEntityStreamChunkSchema,
 } from '@/entities/docker/entity-events.schema'
-import { dockerContainerSchema } from '@/entities/docker/containers/index'
-import type { DockerContainerEntity } from '@/entities/docker/containers/index'
 import type { DockerImageEntity } from '@/entities/docker/images/index'
 import type { DockerNetworkEntity } from '@/entities/docker/networks/index'
 import type { DockerVolumeEntity } from '@/entities/docker/volumes/index'

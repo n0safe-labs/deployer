@@ -18,6 +18,14 @@ import z from 'zod/v4'
 export const WATCH_PATHS_MAX_PATTERNS = 50
 const WATCH_PATH_MAX_LENGTH = 256
 
+function hasControlCharacter(value: string): boolean {
+    for (const char of value) {
+        const code = char.codePointAt(0) ?? 0
+        if (code < 0x20 || code === 0x7f) return true
+    }
+    return false
+}
+
 /** Why a pattern cannot be evaluated, or `null` when it can. */
 export function watchPathSyntaxIssue(pattern: string): string | null {
     if (pattern.length === 0) return 'must not be empty'
@@ -30,7 +38,7 @@ export function watchPathSyntaxIssue(pattern: string): string | null {
     if (pattern.includes('\\')) {
         return 'must use "/" as the path separator'
     }
-    if (/[\u0000-\u001f\u007f]/.test(pattern)) {
+    if (hasControlCharacter(pattern)) {
         return 'must not contain control characters'
     }
     if (/[?[\]{}]/.test(pattern)) {
@@ -60,7 +68,7 @@ export const watchPathGlobSchema = z
     .superRefine((pattern, ctx) => {
         const issue = watchPathSyntaxIssue(pattern)
         if (issue !== null) {
-            ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue })
+            ctx.addIssue({ code: 'custom', message: issue })
         }
     })
 

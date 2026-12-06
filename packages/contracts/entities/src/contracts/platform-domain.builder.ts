@@ -1,4 +1,5 @@
 import z from 'zod'
+
 import {
     dependencyAttachmentModeSchema,
     dependencyFailureModeSchema,
@@ -30,6 +31,7 @@ import {
     serviceRunnerStrategySchema,
     serviceRunnerTypeSchema,
 } from '@deployer/contracts-common'
+
 import {
     projectEnvironmentConfigByNameSchema,
     projectEnvironmentExtensionConfigSchema,
@@ -242,7 +244,7 @@ export function createPlatformDomainSchemas(
 
                 if (!envNames.includes('production')) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['environments'],
                         message:
                             'A project must define the mandatory production environment.',
@@ -254,7 +256,7 @@ export function createPlatformDomainSchemas(
                     !envNames.includes('preview')
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['environments', 'preview'],
                         message:
                             'Preview environment must be configured when previewEnabled is true.',
@@ -266,7 +268,7 @@ export function createPlatformDomainSchemas(
                     envNames.includes('preview')
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['previewEnabled'],
                         message:
                             'previewEnabled must be true when preview environment is configured.',
@@ -278,7 +280,7 @@ export function createPlatformDomainSchemas(
                     !envNames.includes('development')
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['environments', 'development'],
                         message:
                             'Development environment must be configured when developmentEnabled is true.',
@@ -290,7 +292,7 @@ export function createPlatformDomainSchemas(
                     envNames.includes('development')
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['developmentEnabled'],
                         message:
                             'developmentEnabled must be true when development environment is configured.',
@@ -302,7 +304,7 @@ export function createPlatformDomainSchemas(
                     !environment.extensionConfig?.preview
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['extensionConfig', 'preview'],
                         message:
                             'Preview extension config must be defined when previewEnabled is true.',
@@ -314,7 +316,7 @@ export function createPlatformDomainSchemas(
                     environment.extensionConfig?.preview
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['extensionConfig', 'preview'],
                         message:
                             'Preview extension config must be omitted when previewEnabled is false.',
@@ -326,7 +328,7 @@ export function createPlatformDomainSchemas(
                     !environment.extensionConfig?.development
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['extensionConfig', 'development'],
                         message:
                             'Development extension config must be defined when developmentEnabled is true.',
@@ -338,7 +340,7 @@ export function createPlatformDomainSchemas(
                     environment.extensionConfig?.development
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['extensionConfig', 'development'],
                         message:
                             'Development extension config must be omitted when developmentEnabled is false.',
@@ -352,7 +354,7 @@ export function createPlatformDomainSchemas(
                     )
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['extensionConfig', 'preview', 'extends'],
                         message: `Preview extension base environment ${environment.extensionConfig.preview.extends} must exist in project environments.`,
                     })
@@ -365,7 +367,7 @@ export function createPlatformDomainSchemas(
                     )
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['extensionConfig', 'development', 'extends'],
                         message: `Development extension base environment ${environment.extensionConfig.development.extends} must exist in project environments.`,
                     })
@@ -470,7 +472,7 @@ export function createPlatformDomainSchemas(
 
             if (scenario.services.length === 0) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['services'],
                     message: 'A project must define at least one service.',
                 })
@@ -484,7 +486,7 @@ export function createPlatformDomainSchemas(
 
                 if (service.projectId !== projectId) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['services', index, 'projectId'],
                         message: `Service ${service.id} must belong to project ${projectId}.`,
                     })
@@ -493,7 +495,7 @@ export function createPlatformDomainSchemas(
                 const serviceConfig = scenario.serviceConfigs[service.id]
                 if (!serviceConfig) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['serviceConfigs', service.id],
                         message: `Missing configuration for service ${service.id}.`,
                     })
@@ -507,7 +509,7 @@ export function createPlatformDomainSchemas(
                     )
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: [
                             'serviceConfigs',
                             service.id,
@@ -520,7 +522,7 @@ export function createPlatformDomainSchemas(
                 for (const envName of projectEnvironmentNames) {
                     if (!(envName in serviceConfig.statusByEnvironment)) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -541,7 +543,7 @@ export function createPlatformDomainSchemas(
                 ] of executionOverrideEntries) {
                     if (!projectEnvironmentNames.includes(envName)) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -558,7 +560,7 @@ export function createPlatformDomainSchemas(
                         !scenario.configuration.environment.previewEnabled
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -574,7 +576,7 @@ export function createPlatformDomainSchemas(
                         !scenario.configuration.environment.developmentEnabled
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -585,7 +587,7 @@ export function createPlatformDomainSchemas(
                         })
                     }
 
-                    if (!executionOverride?.dependencyLinkPolicy) {
+                    if (!executionOverride.dependencyLinkPolicy) {
                         continue
                     }
 
@@ -598,7 +600,7 @@ export function createPlatformDomainSchemas(
                         )
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -619,7 +621,7 @@ export function createPlatformDomainSchemas(
                         )
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -639,7 +641,7 @@ export function createPlatformDomainSchemas(
                         targetPolicy.targetEnvironment === 'production'
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -659,7 +661,7 @@ export function createPlatformDomainSchemas(
                         targetPolicy.fallbackEnvironment === 'production'
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -681,7 +683,7 @@ export function createPlatformDomainSchemas(
                             .sharingScope === 'project'
                     ) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: [
                                 'serviceConfigs',
                                 service.id,
@@ -699,21 +701,21 @@ export function createPlatformDomainSchemas(
                 const provider = scenario.serviceProviders[service.id]
                 if (!provider) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['serviceProviders', service.id],
                         message: `Missing provider entry for service ${service.id}.`,
                     })
                 } else {
                     if (provider.projectId !== projectId) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: ['serviceProviders', service.id, 'projectId'],
                             message: `Provider ${provider.id} must belong to project ${projectId}.`,
                         })
                     }
                     if (provider.serviceId !== service.id) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: ['serviceProviders', service.id, 'serviceId'],
                             message: `Provider ${provider.id} must reference service ${service.id}.`,
                         })
@@ -723,21 +725,21 @@ export function createPlatformDomainSchemas(
                 const runner = scenario.serviceRunners[service.id]
                 if (!runner) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['serviceRunners', service.id],
                         message: `Missing runner entry for service ${service.id}.`,
                     })
                 } else {
                     if (runner.projectId !== projectId) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: ['serviceRunners', service.id, 'projectId'],
                             message: `Runner ${runner.id} must belong to project ${projectId}.`,
                         })
                     }
                     if (runner.serviceId !== service.id) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: ['serviceRunners', service.id, 'serviceId'],
                             message: `Runner ${runner.id} must reference service ${service.id}.`,
                         })
@@ -748,7 +750,7 @@ export function createPlatformDomainSchemas(
             Object.keys(scenario.serviceConfigs).forEach((serviceId) => {
                 if (!serviceIds.has(serviceId)) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['serviceConfigs', serviceId],
                         message: `Service configuration ${serviceId} has no matching service entry.`,
                     })
@@ -758,14 +760,14 @@ export function createPlatformDomainSchemas(
             scenario.dependencies.forEach((dependency, index) => {
                 if (!serviceIds.has(dependency.serviceId)) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['dependencies', index, 'serviceId'],
                         message: `Dependency source ${dependency.serviceId} is not part of project services.`,
                     })
                 }
                 if (!serviceIds.has(dependency.dependsOnServiceId)) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['dependencies', index, 'dependsOnServiceId'],
                         message: `Dependency target ${dependency.dependsOnServiceId} is not part of project services.`,
                     })
@@ -774,7 +776,7 @@ export function createPlatformDomainSchemas(
                 for (const enabledEnv of dependency.enabledIn ?? []) {
                     if (!projectEnvironmentNames.includes(enabledEnv)) {
                         ctx.addIssue({
-                            code: z.ZodIssueCode.custom,
+                            code: 'custom',
                             path: ['dependencies', index, 'enabledIn'],
                             message: `Dependency environment ${enabledEnv} must exist in project environments.`,
                         })

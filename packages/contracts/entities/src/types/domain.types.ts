@@ -1,4 +1,5 @@
 import z from 'zod'
+
 import { platformDomainSchemas } from '../contracts/platform-domain.builder'
 
 export type MockProject = z.infer<

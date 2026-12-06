@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import {
     meshMembershipSnapshotSchema,
     meshNodeRoleSchema,
@@ -46,7 +47,7 @@ export type MeshStreamRoutePlanInput = z.infer<
 
 export const meshStreamRoutePlanBranchSchema = z.object({
     ownerNodeId: z.uuid(),
-    ownerServerUrl: z.string().url(),
+    ownerServerUrl: z.url(),
     endpointPath: z.string().min(1),
     protocol: meshDirectProtocolSchema,
     priority: z.number().int().min(1),
@@ -113,7 +114,7 @@ export const meshResourceLocationSchema = z.object({
     kind: meshResourceKindSchema,
     key: z.string().min(1),
     ownerNodeId: z.uuid(),
-    ownerServerUrl: z.string().url(),
+    ownerServerUrl: z.url(),
     endpointPath: z.string().min(1),
     endpointMethod: z
         .enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
@@ -181,7 +182,7 @@ export type MeshQueuePartitionPlanInput = z.infer<
 
 export const meshQueuePartitionPlanCandidateSchema = z.object({
     nodeId: z.uuid(),
-    ownerServerUrl: z.string().url().nullable(),
+    ownerServerUrl: z.url().nullable(),
     score: z.number().int().min(0),
     role: meshNodeRoleSchema,
     local: z.boolean(),
@@ -194,7 +195,7 @@ export const meshQueuePartitionPlanResultSchema = z.object({
     queue: z.string().min(1),
     partitionKey: z.string().min(1),
     ownerNodeId: z.uuid(),
-    ownerServerUrl: z.string().url().nullable(),
+    ownerServerUrl: z.url().nullable(),
     forwardingRequired: z.boolean(),
     forwardedToNodeId: z.uuid().nullable(),
     leaseHandoff: z.boolean(),

@@ -20,7 +20,7 @@ export const dockerodeImageSummarySchema = z
         Labels: z.record(z.string(), z.string()).default({}),
         Containers: z.number().optional(),
     })
-    .passthrough()
+    .loose()
 
 export type DockerodeImageSummary = z.infer<typeof dockerodeImageSummarySchema>
 
@@ -47,7 +47,7 @@ export const dockerodeImageConfigSchema = z
         /** Shell */
         Shell: z.array(z.string()).optional(),
     })
-    .passthrough()
+    .loose()
 
 export const dockerodeImageInspectSchema = z
     .object({
@@ -71,16 +71,16 @@ export const dockerodeImageInspectSchema = z
                 Type: z.string().optional(),
                 Layers: z.array(z.string()).optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
         GraphDriver: z
             .object({
                 Name: z.string().optional(),
                 Data: z.record(z.string(), z.string()).optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
     })
-    .passthrough()
+    .loose()
 
 export type DockerodeImageInspect = z.infer<typeof dockerodeImageInspectSchema>

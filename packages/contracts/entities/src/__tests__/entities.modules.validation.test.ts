@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
+
 import { deploymentSchema } from '@/entities/deployment/index'
 import { dockerPortBindingSchema } from '@/entities/docker.schema'
-import { userSchema } from '@/entities/user/index'
-import { templateVersionSchema } from '@/entities/template/index'
-import { setupInitializeInputSchema } from '@/entities/setup/index'
 import { coreDomainEventEnvelopeSchema } from '@/entities/event-stream/index'
 import { meshPeerSessionSchema } from '@/entities/mesh/index'
+import { setupInitializeInputSchema } from '@/entities/setup/index'
+import { templateVersionSchema } from '@/entities/template/index'
 import { traefikServiceSchema } from '@/entities/traefik/index'
+import { userSchema } from '@/entities/user/index'
 
 describe('deployment schema validation', () => {
     it('accepts minimal valid deployment payload', () => {

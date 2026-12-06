@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { dockerListMetaSchema } from './common.schema'
 import {
     dockerContainerRuntimeActionSchema,
@@ -17,13 +18,13 @@ import {
     dockerNetworkRuntimeActionSchema,
     dockerNetworkRuntimeEventSchema,
 } from './networks/index'
+import { dockerRegistryEntitySchema } from './registries/index'
+import { dockerStackEntitySchema } from './stacks/index'
 import {
     dockerVolumeEntitySchema,
     dockerVolumeRuntimeActionSchema,
     dockerVolumeRuntimeEventSchema,
 } from './volumes/index'
-import { dockerRegistryEntitySchema } from './registries/index'
-import { dockerStackEntitySchema } from './stacks/index'
 
 export const dockerRuntimeEventSourceSchema = z.enum([
     'container',

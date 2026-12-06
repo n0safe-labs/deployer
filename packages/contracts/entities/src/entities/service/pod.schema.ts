@@ -170,7 +170,7 @@ export const serviceSidecarsInputSchema = z
     .superRefine((sidecars, ctx) => {
         for (const issue of servicePodIssues({ sidecars })) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 message: issue.message,
             })
         }
@@ -181,7 +181,7 @@ export const serviceConfigFilesInputSchema = z
     .superRefine((configFiles, ctx) => {
         for (const issue of servicePodIssues({ configFiles })) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 message: issue.message,
             })
         }

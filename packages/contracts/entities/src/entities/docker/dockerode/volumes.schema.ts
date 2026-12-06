@@ -32,10 +32,10 @@ export const dockerodeVolumeEntrySchema = z
                 Size: z.number().optional(),
                 RefCount: z.number().optional(),
             })
-            .passthrough()
+            .loose()
             .optional(),
     })
-    .passthrough()
+    .loose()
 
 export type DockerodeVolumeEntry = z.infer<typeof dockerodeVolumeEntrySchema>
 
@@ -50,7 +50,7 @@ export const dockerodeVolumeListResponseSchema = z
             .nullish()
             .transform((v) => v ?? undefined),
     })
-    .passthrough()
+    .loose()
 
 export type DockerodeVolumeListResponse = z.infer<
     typeof dockerodeVolumeListResponseSchema
