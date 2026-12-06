@@ -28,6 +28,9 @@ function contractInputSchema(): ValidateFn {
         }
     )['~orpc']
     const schema = descriptor.inputSchemas[0]
+    if (schema === undefined) {
+        throw new Error('the contract declares no input schema')
+    }
     return (input) => schema['~standard'].validate(input)
 }
 
