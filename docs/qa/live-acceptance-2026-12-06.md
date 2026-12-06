@@ -69,6 +69,11 @@ With `svc-project` and `svc-runtime` hot-patched from the current source:
    image has no shell. The release was cancelled cleanly. A distroless workload
    needs the external HTTP gate (or a probe binary in the image); the current
    runner documents the in-container-probe limitation.
+6. `PATCH /services/{id}` changed the image to `nginx:1.26-alpine`; the next
+   release reached `success` and the new container was healthy.
+7. `POST /releases/run/{release}/rollback` with the first release as the target
+   started a new release. It reached `success`, restored `nginx:1.27-alpine`,
+   and the new release URL served 200.
 
 ### Backups, end to end
 
