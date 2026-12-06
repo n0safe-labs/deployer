@@ -104,6 +104,10 @@ Against the live platform database:
    live `pg_dump` took 20 s; the shared 15 s deadline cancelled it mid-dump and
    surfaced a pg `result.response.status` TypeError. The backups screen now uses
    a dedicated 120 s registry.
+5. **A configured restart left the setup phase on its boot default**
+   (`6b5f9499e`). `/setup/state` reported `awaiting / setup has not started`
+   although the platform was serving. The restart path now records the terminal
+   `ready` phase.
 
 ## Measured gaps
 
@@ -116,15 +120,10 @@ Against the live platform database:
   (`deployer-scanner-runner:latest`) is not built in this checkout, so dive/grype/
   trivy time out and fall back to ephemeral containers. This is an image-build
   prerequisite, not a route failure.
-- **Setup state after a restart is cosmetic.** A configured node takes the
-  `SetupSessionService` restart path (handover subscription only), so
-  `/setup/state` reports `awaiting` although `node_config.setup_state` is
-  `setup_done` and the tier is healthy. Readiness and the compose gate are
-  unaffected.
-- **Dashboard type-check is red on active WIP.** `records.spec.ts` imports
-  `domainError` while `records.ts` exports `domainValidationError`; the file was
-  modified minutes before the check. Left untouched because the dashboard is an
-  in-progress user rewrite.
+- **The dashboard rewrite is uncommitted.** Hundreds of dashboard files are
+  modified/untracked user WIP. It now passes lint and type-check, but its lint
+  config cannot be committed independently of that rewrite, so `turbo lint` skips
+  the app on a clean checkout.
 
 ## Remaining
 
@@ -133,7 +132,5 @@ Against the live platform database:
 2. Exercise a scan-gated release, auto-update, autoscaling, K8s/Nomad runners
    and cloud provisioning with real credentials. (The basic deployment path is
    covered above.)
-3. Re-run `bun run check:quality-ratchet` once the dashboard WIP type error is
-   resolved; at the last run the only new failure was
-   `@deployer/dashboard#type-check` (the other transient failures disappeared on
-   an idle re-run).
+3. The quality ratchet now passes with its two documented baseline tasks; keep
+   it green as the dashboard rewrite lands.
