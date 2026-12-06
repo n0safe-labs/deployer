@@ -45,9 +45,19 @@ RUN curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh \
 # nothing (`|| true` swallowed it) — which later broke the binary-rename step.
 # ---------------------------------------------------------------------------
 ARG DIVE_VERSION=0.13.1
-RUN curl -sSfL "https://github.com/wagoodman/dive/releases/download/v${DIVE_VERSION}/dive_${DIVE_VERSION}_linux_amd64.tar.gz" \
-    | tar -xz -C /usr/local/bin dive \
-    && dive --version
+# Build on the host architecture: the dev stack runs on arm64 too, and the old
+# hard-coded amd64 tarball produced a binary the arm64 engine cannot execute.
+ARG TARGETARCH
+RUN set -eux; \
+    arch="${TARGETARCH:-$(uname -m)}"; \
+    case "$arch" in \
+        amd64|x86_64) dive_arch=amd64 ;; \
+        arm64|aarch64) dive_arch=arm64 ;; \
+        *) echo "unsupported architecture for dive: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -sSfL "https://github.com/wagoodman/dive/releases/download/v${DIVE_VERSION}/dive_${DIVE_VERSION}_linux_${dive_arch}.tar.gz" \
+    | tar -xz -C /usr/local/bin dive; \
+    dive --version
 
 # ---------------------------------------------------------------------------
 # Rename real scanner binaries and install timestamp-logging wrappers
