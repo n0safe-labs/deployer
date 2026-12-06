@@ -38,11 +38,20 @@ interface BooleanEnvTokenBuckets {
 interface BooleanEnvOptions {
     true?: BooleanEnvTokenBuckets
     false?: BooleanEnvTokenBuckets
+    /**
+     * What an EMPTY string means. Compose renders an unset `${FLAG:-}` as `''`
+     * rather than an absent key, so the parser has to map it to something.
+     * Defaults to `false` (an empty flag is off); a flag whose schema default is
+     * `true` passes `{ empty: true }` so a compose placeholder does not override
+     * that default.
+     */
+    empty?: boolean
 }
 
 type BooleanEnvPrimitiveToken = string | number | boolean
 
 const DEFAULT_BOOLEAN_ENV_OPTIONS: Required<BooleanEnvOptions> = {
+    empty: false,
     true: {
         strings: ['1', 'true', 'yes', 'on'],
         numbers: [1],
@@ -140,9 +149,12 @@ export const booleanEnv = (options: BooleanEnvOptions = {}) => {
         }
 
         // Compose renders an unset `${FLAG:-}` as an EMPTY string, not an absent
-        // key. Treat it as unset so optional flags do not fail boot.
+        // key. Zod's `.optional()`/`.default()` wrap this preprocess, so they
+        // never see the empty string and cannot supply absence/default; map it
+        // here instead. Defaults to `false` because an empty boolean flag is off;
+        // `{ empty: true }` keeps a schema default of `true` intact.
         if (value === '') {
-            return undefined
+            return options.empty ?? false
         }
 
         if (
@@ -347,7 +359,7 @@ export const apiEnvSchema = zod.object({
     MANAGED_WEB_APP_EXTERNAL: booleanEnv().default(false),
     // Seed value for the managed_web_app.enabled platform flag. The DB wins
     // after first boot; this only seeds the initial state.
-    MANAGED_WEB_APP_ENABLED: booleanEnv().default(true),
+    MANAGED_WEB_APP_ENABLED: booleanEnv({ empty: true }).default(true),
     // Image override for the API-spawned managed web container.
     // Default: same release tag as the API image (compatibility guarantee).
     MANAGED_WEB_APP_IMAGE: zod.string().min(1).optional(),
@@ -456,7 +468,7 @@ export const apiEnvSchema = zod.object({
     // the address it creates. See `docs/architecture/node-agent-service.md`.
     // Swarm owns the agent by default; a compose (managed) stack opts OUT with `false` and its launcher creates the host
     // container instead.
-    NODE_AGENT_SWARM_MODE: booleanEnv().default(true),
+    NODE_AGENT_SWARM_MODE: booleanEnv({ empty: true }).default(true),
     // The agent's NODE DOOR, as mounted into the deployment. Its container binds `/run/deployer-node/agent.sock` by
     // default, which is also this default — so a deployment that mounts the run volume names nothing.
     //
