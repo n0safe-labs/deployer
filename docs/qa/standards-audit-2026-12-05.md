@@ -16,7 +16,8 @@
 | Workspace lint coverage | **partial** — contracts-common, provider-schema, entities, capabilities, config/env and `apps/setup` enabled; `apps/dashboard` is blocked on its uncommitted rewrite |
 | Hard service-implementation rule | **debt** — pre-existing `make*` / `Ports` / `Effect.context` |
 | Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
-| Docs/AGENTS accuracy | **drift** — many pages still describe `apps/web` / the monolith |
+| Docs/AGENTS accuracy | **partial** — root, service anatomy, 16-web-data and doc AGENTS fixed; `apps/api`/`shared` and 17 are user WIP |
+| Live acceptance | **green for the core** — see [`live-acceptance-2026-12-06.md`](live-acceptance-2026-12-06.md) |
 
 ## Critical findings
 
@@ -34,11 +35,10 @@ Historical examples of the drift it caught:
 - `serviceContract.deployHook.*`, `setupSessionContract.session.*` and
   `orchestratorContract.upgradePlan` undeclared.
 
-Some entries look like parser drift caused by the new `setup`/`orchestrator`
-contract packages, but the CI gate is still red. Either the missing procedures
-or the checker must be corrected before the branch can pass CI.
+The parser gap is closed: the six remaining entries are deliberate
+external/deferred surfaces in the script's allowlist, not CI failures.
 
-### 2. Lint coverage is incomplete
+### 2. Lint coverage is partial (dashboard blocked)
 
 `packages/contracts/common`, `packages/utils/provider-schema`,
 `packages/contracts/entities`, `packages/capabilities`, `packages/config/env` and
@@ -80,20 +80,20 @@ service-anatomy doc was updated to match. No bundled tier artifact remains.
 
 ### 5. Docs/AGENTS drift
 
-Examples:
+Fixed: root `AGENTS.md` (dashboard paths), `docs/architecture/05-service-anatomy.md`
+(source-run build, no `app.config.ts`/`scripts/build.ts`/`apps/api/services`),
+`docs/architecture/16-web-data.md` (marked legacy, points at the dashboard),
+`apps/doc/AGENTS.md` (doc compose service), and per-workspace AGENTS for
+`orchestrator`, `node-agent`, `relay`, `packages/contracts/setup` and
+`packages/contracts/orchestrator`.
 
-- `apps/api/AGENTS.md` still says one BFF + five services, omits
-  `orchestrator`/`setup`/`node-agent` contracts, claims
-  `@deployer/contracts-entities` is deleted, and describes `.use(EffectContextOf)`
-  which no controller uses.
-- `apps/api/shared/AGENTS.md` still teaches `make<X>(deps)` factories, which the
-  root rule bans.
-- `docs/architecture/05-service-anatomy.md` is marked normative but references
-  `apps/api/services/*`, `app.config.ts`, `scripts/build.ts`, raw `tsc`/`eslint`.
-- `docs/architecture/16-web-data.md` and `17-console-contracts.md` describe
-  `apps/web` / `DataTableShell` / PPR that the dashboard no longer uses.
-- Root `AGENTS.md`, `.husky/pre-commit` and `apps/doc/AGENTS.md` contain stale
-  paths/versions.
+Still user WIP, so not edited here:
+
+- `apps/api/AGENTS.md` — service count/names, contract packages and
+  `.use(EffectContextOf)` are stale.
+- `apps/api/shared/AGENTS.md` — still teaches `make<X>(deps)` factories.
+- `docs/architecture/17-console-contracts.md` — the dashboard rewrite will decide
+  its final primitives.
 
 ## Compliant workspaces
 
@@ -111,11 +111,13 @@ Reference-quality / no blocking findings:
 
 ## Remediation order
 
-1. Make the contract guard green (missing procedures or checker).
-2. Add lint configs/scripts to the eight workspaces, then enable the missing
-   Nest/Effect presets.
-3. Convert service-rule debt in files the current work already touches.
-4. Decide the single build path and align scripts + docs.
-5. Update the stale AGENTS/docs pages.
-6. Add per-workspace AGENTS for `orchestrator`, `node-agent`, `relay`,
+1. **Done.** Make the contract guard green (missing procedures or checker).
+2. **Done except the dashboard.** Lint configs/scripts are in every package and
+   `apps/setup`; the dashboard's config rides with its uncommitted rewrite.
+   The missing Nest/Effect presets remain.
+3. **Open.** Convert service-rule debt in files the current work already touches.
+4. **Done.** Decide the single build path and align scripts + docs.
+5. **Done for the clean pages.** Update the stale AGENTS/docs pages (the
+   user-WIP ones remain).
+6. **Done.** Add per-workspace AGENTS for `orchestrator`, `node-agent`, `relay`,
    `packages/contracts/setup` and `packages/contracts/orchestrator`.
