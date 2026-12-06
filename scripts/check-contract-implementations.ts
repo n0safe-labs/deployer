@@ -226,6 +226,7 @@ type Ref =
     | { kind: 'const'; name: string }
     | { kind: 'spread'; name: string }
     | { kind: 'inline' }
+    | { kind: 'inlineObject'; children: Pair[] }
 type Pair = { key: string; ref: Ref }
 
 type Decl = {
@@ -259,6 +260,23 @@ function pairsOf(body: string): Pair[] {
             pairs.push({ key, ref: { kind: 'const', name: key } })
         } else if (/^[A-Za-z_$][\w$]*$/.test(value)) {
             pairs.push({ key, ref: { kind: 'const', name: value } })
+        } else if (value.startsWith('{') || /\.router\s*\(\s*\{/.test(value)) {
+            // A nested namespace may be a plain object or an inline `oc.router({...})`.
+            const router = /\.router\s*\(\s*\{/.exec(value)
+            const open =
+                router === null
+                    ? text.indexOf('{', colon)
+                    : colon + 1 + router.index + router[0].length
+            const close = closeOf(text, open, '{', '}')
+            pairs.push({
+                key,
+                ref: {
+                    kind: 'inlineObject',
+                    children: pairsOf(
+                        text.slice(open + 1, close === -1 ? text.length : close)
+                    ),
+                },
+            })
         } else {
             pairs.push({ key, ref: { kind: 'inline' } })
         }
@@ -324,6 +342,25 @@ function parseDecls(file: string, pkg: string, source: string): Decl[] {
             continue
         }
         decls.push({ ...base, kind: 'leaf' })
+    }
+    // `export { logDrainContract as logDrainsContract, ... } from '@deployer/…'`
+    // is a contract alias too; the source may live in another package.
+    for (const block of source.matchAll(/export\s*\{([\s\S]*?)\}\s*from/g)) {
+        for (const entry of (block[1] ?? '').split(',')) {
+            const match = /([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/.exec(
+                entry
+            )
+            if (match === null) continue
+            decls.push({
+                name: match[2] ?? '',
+                pkg,
+                file,
+                exported: true,
+                kind: 'alias',
+                alias: match[1] ?? '',
+                children: [],
+            })
+        }
     }
     return decls
 }
@@ -425,7 +462,10 @@ function treeOf(pkg: string): Tree {
     }
     const localResolve = (name: string | undefined): Decl | undefined => {
         const seen = new Set<string>()
-        let current = name === undefined ? undefined : nodes.get(name)
+        let current =
+            name === undefined
+                ? undefined
+                : (nodes.get(name) ?? byName.get(name))
         while (current?.kind === 'alias') {
             if (seen.has(current.name)) return undefined
             seen.add(current.name)
@@ -460,7 +500,7 @@ function treeOf(pkg: string): Tree {
         const key = `${name}\u0000${path.join('.')}`
         if (visited.has(key)) return
         visited.add(key)
-        const decl = nodes.get(name)
+        const decl = nodes.get(name) ?? byName.get(name)
         if (decl === undefined) return
         if (!pathOf.has(name)) pathOf.set(name, path)
         const resolved = localResolve(name)
@@ -488,6 +528,27 @@ function treeOf(pkg: string): Tree {
                     })
                 continue
             }
+            if (pair.ref.kind === 'inlineObject') {
+                const walkInline = (pairs: Pair[], base: string[]) => {
+                    for (const inner of pairs) {
+                        const innerPath = [...base, inner.key]
+                        if (inner.ref.kind === 'const') {
+                            walkNode(inner.ref.name, innerPath)
+                        } else if (inner.ref.kind === 'inlineObject') {
+                            walkInline(inner.ref.children, innerPath)
+                        } else if (inner.ref.kind === 'inline') {
+                            const identity = `inline:${resolved.file}:${innerPath.join('.')}`
+                            if (!leaves.has(identity))
+                                leaves.set(identity, {
+                                    display: innerPath.join('.'),
+                                    decl: resolved,
+                                })
+                        }
+                    }
+                }
+                walkInline(pair.ref.children, childPath)
+                continue
+            }
             if (pair.ref.kind === 'spread') {
                 const spread = localResolve(pair.ref.name)
                 if (spread === undefined || spread.kind === 'leaf') continue
@@ -497,7 +558,7 @@ function treeOf(pkg: string): Tree {
                 }
                 continue
             }
-            walkNode(pair.ref.name, childPath)
+            if (pair.ref.kind === 'const') walkNode(pair.ref.name, childPath)
         }
     }
     for (const root of roots) walkNode(root, [root])
@@ -533,6 +594,16 @@ function childOf(node: Decl, key: string): Decl | undefined {
                 kind: 'leaf',
                 children: [],
             }
+        if (pair.key === key && pair.ref.kind === 'inlineObject') {
+            return {
+                name: `inline:${resolved.file}:${pair.key}`,
+                pkg: resolved.pkg,
+                file: resolved.file,
+                exported: false,
+                kind: 'map',
+                children: pair.ref.children,
+            }
+        }
         if (pair.ref.kind === 'spread') {
             const spread = byName.get(pair.ref.name)
             const found =
