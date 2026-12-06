@@ -44,8 +44,8 @@ Deploy with `bun --bun run deploy:doc:s3 --bucket <name>`.
 
 Development:
 
-- Prefer MCP: `docker-up { mode: "dev", target: "web" }` if docs stack shares web infra
-- Legacy: `bun run dev:doc` — start docs site
+- Prefer the compose dev service: `docker compose ... up doc` (container `doc-dev`)
+- Local: `bun --cwd apps/doc run dev` (port 3020)
 
 Content sources:
 
