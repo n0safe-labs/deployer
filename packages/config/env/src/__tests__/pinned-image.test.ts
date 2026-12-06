@@ -33,9 +33,7 @@ describe('parseImageReference', () => {
             tag: null,
             digest: null,
         })
-        expect(
-            parseImageReference(`nginx@sha256:${'a'.repeat(64)}`)
-        ).toEqual({
+        expect(parseImageReference(`nginx@sha256:${'a'.repeat(64)}`)).toEqual({
             repository: 'nginx',
             tag: null,
             digest: `sha256:${'a'.repeat(64)}`,
@@ -81,12 +79,12 @@ describe('imagePinProblem', () => {
         expect(
             imagePinProblem('deployer-svc-node-agent:dev', production)
         ).toMatchObject({ level: 'refuse' })
-        expect(
-            imagePinProblem('nginx:latest', production)?.reason
-        ).toMatch(/floating tag/)
-        expect(
-            imagePinProblem('nginx:alpine', production)?.reason
-        ).toMatch(PINNED_DOOR_IMAGE)
+        expect(imagePinProblem('nginx:latest', production)?.reason).toMatch(
+            /floating tag/
+        )
+        expect(imagePinProblem('nginx:alpine', production)?.reason).toMatch(
+            PINNED_DOOR_IMAGE
+        )
     })
 
     it('runs a pinned version or a digest in production', () => {

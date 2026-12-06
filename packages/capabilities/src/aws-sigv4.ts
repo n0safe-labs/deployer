@@ -123,7 +123,7 @@ export function canonicalUri(url: URL): string {
 }
 
 export function canonicalQuery(url: URL): string {
-    const pairs: Array<readonly [string, string]> = []
+    const pairs: (readonly [string, string])[] = []
     url.searchParams.forEach((value, key) => {
         pairs.push([key, value])
     })

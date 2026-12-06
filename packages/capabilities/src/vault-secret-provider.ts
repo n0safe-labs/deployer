@@ -257,7 +257,7 @@ async function accessError(
     const detail = await vaultErrorDetail(response)
     return new Error(
         `${id}: secret '${path}'${atVersion(selector)} could not be read ` +
-            `(HTTP ${response.status})${detail.length > 0 ? `: ${detail}` : ''}`
+            `(HTTP ${String(response.status)})${detail.length > 0 ? `: ${detail}` : ''}`
     )
 }
 

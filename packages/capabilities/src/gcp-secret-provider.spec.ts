@@ -5,8 +5,9 @@ import {
     gcpAccessTokenFromEnv,
     gcpSecretProvider,
 } from './gcp-secret-provider'
-import type { GcpFetch, GcpFetchResponse } from './gcp-secret-provider'
 import { parseSecretRef, resolveSecretRefs } from './secret-ref'
+
+import type { GcpFetch, GcpFetchResponse } from './gcp-secret-provider'
 import type { SecretProvider } from './secret-ref'
 
 const PROJECT = 'regulated-prod'
@@ -25,7 +26,7 @@ function response(
     body: string,
     ok = status >= 200 && status < 300
 ): GcpFetchResponse {
-    return { status, ok, text: async () => body }
+    return { status, ok, text: () => Promise.resolve(body) }
 }
 
 function accessBody(value: string): string {
@@ -55,7 +56,7 @@ function providerWith(
 ): SecretProvider {
     return gcpSecretProvider({
         project: PROJECT,
-        getAccessToken: async () => TOKEN,
+        getAccessToken: () => Promise.resolve(TOKEN),
         fetch,
         ...extra,
     })
@@ -205,9 +206,9 @@ describe('gcpSecretProvider', () => {
         )
         const provider = gcpSecretProvider({
             project: PROJECT,
-            getAccessToken: async () => {
+            getAccessToken: () => {
                 tokenReads += 1
-                return token
+                return Promise.resolve(token)
             },
             fetch,
         })
@@ -224,9 +225,9 @@ describe('gcpSecretProvider', () => {
         )
         const provider = gcpSecretProvider({
             project: PROJECT,
-            getAccessToken: async () => {
+            getAccessToken: () => {
                 tokenReads += 1
-                return 'opaque-token'
+                return Promise.resolve('opaque-token')
             },
             fetch,
         })

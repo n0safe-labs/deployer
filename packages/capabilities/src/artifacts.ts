@@ -1,7 +1,7 @@
 import { canonicalJson } from './json'
 
-import type { ImpactItem } from './impact'
 import type { CapabilityFacts } from './ids'
+import type { ImpactItem } from './impact'
 
 /**
  * The artifact graph the impact engine compares (`21-settings-diff-engine.md` §4,
@@ -62,9 +62,6 @@ export type WorkloadArtifacts = {
 
 const mountKey = (mount: WorkloadArtifacts['mounts'][number]) =>
     `${mount.type}:${mount.target}`
-
-const sameStringSet = (left: readonly string[], right: readonly string[]) =>
-    canonicalJson([...left].sort()) === canonicalJson([...right].sort())
 
 const routesEqual = (
     left: readonly WorkloadArtifacts['routes'][number][],

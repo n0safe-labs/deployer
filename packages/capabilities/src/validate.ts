@@ -1,9 +1,10 @@
-import { availabilityOf } from './spec'
 import { evaluate } from './evaluate'
+import { canonicalJson } from './json'
+import { availabilityOf } from './spec'
 
 import type { EvaluationContext } from './evaluate'
-import type { MaybeValue } from './json'
 import type { Json } from './ids'
+import type { MaybeValue } from './json'
 import type { SettingSpec } from './spec'
 
 /**
@@ -37,6 +38,9 @@ type Input = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const isJsonArray = (value: unknown): value is readonly Json[] =>
+    Array.isArray(value)
 
 function controlIssue(
     spec: SettingSpec,
@@ -86,14 +90,17 @@ function controlIssue(
                       'option'
                   )
         case 'multiselect': {
-            if (!Array.isArray(value)) return bad('Expected a list.')
+            if (!isJsonArray(value)) return bad('Expected a list.')
             const allowed = new Set(control.options.map((option) => option.value))
             const unknown = value.find(
                 (item) => typeof item !== 'string' || !allowed.has(item)
             )
             return unknown === undefined
                 ? null
-                : bad(`'${String(unknown)}' is not an option.`, 'option')
+                : bad(
+                      `'${typeof unknown === 'string' ? unknown : canonicalJson(unknown)}' is not an option.`,
+                      'option'
+                  )
         }
         case 'map':
             return isRecord(value) ? null : bad('Expected key/value pairs.')

@@ -44,7 +44,7 @@ export type MiddlewareKind = {
     readonly phase: 'request' | 'response' | 'auth' | 'routing'
     /** True when the config carries a credential (never echoed by a read model). */
     readonly secret?: boolean
-    readonly schema: z.ZodType<unknown>
+    readonly schema: z.ZodType
     readonly requirements?: {
         readonly tls?: boolean
         readonly traefikMin?: string
@@ -80,10 +80,10 @@ function isPublicHttps(address: string): boolean {
     if (url.protocol !== 'https:') return false
     const host = url.hostname
     if (host === 'localhost' || host.endsWith('.localhost')) return false
-    if (/^127\./.test(host) || host === '::1') return false
-    if (/^10\./.test(host)) return false
-    if (/^192\.168\./.test(host)) return false
-    if (/^169\.254\./.test(host)) return false
+    if (host.startsWith('127.') || host === '::1') return false
+    if (host.startsWith('10.')) return false
+    if (host.startsWith('192.168.')) return false
+    if (host.startsWith('169.254.')) return false
     if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false
     return true
 }
@@ -581,7 +581,7 @@ export function mergeMiddlewareConfig(
     const merged: Record<string, unknown> = { ...base }
     for (const [key, value] of Object.entries(delta)) {
         if (value === null) {
-            delete merged[key]
+            Reflect.deleteProperty(merged, key)
             continue
         }
         const current = merged[key]
@@ -616,7 +616,7 @@ export function listMiddlewareKinds(): readonly MiddlewareKindInfo[] {
         label: definition.label,
         phase: definition.phase,
         secret: definition.secret === true,
-        configSchema: z.toJSONSchema(definition.schema) as Record<string, unknown>,
+        configSchema: z.toJSONSchema(definition.schema),
         ...(definition.requirements === undefined
             ? {}
             : { requirements: definition.requirements }),

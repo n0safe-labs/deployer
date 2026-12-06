@@ -60,15 +60,17 @@ export type GcpSecretProviderOptions = {
 export function gcpAccessTokenFromEnv(
     source: Record<string, string | undefined> = process.env
 ): () => Promise<string> {
-    return async () => {
+    return () => {
         const token = source[GCP_ACCESS_TOKEN_ENV]?.trim()
         if (token === undefined || token.length === 0) {
-            throw new Error(
-                `gcp secret provider: no access token; set ${GCP_ACCESS_TOKEN_ENV} ` +
-                    '(service-account files are not read)'
+            return Promise.reject(
+                new Error(
+                    `gcp secret provider: no access token; set ${GCP_ACCESS_TOKEN_ENV} ` +
+                        '(service-account files are not read)'
+                )
             )
         }
-        return token
+        return Promise.resolve(token)
     }
 }
 
@@ -229,6 +231,6 @@ async function accessError(
     const detail = (await response.text().catch(() => '')).trim().slice(0, 200)
     return new Error(
         `${id}: secret '${secret}' version '${version}' could not be accessed ` +
-            `(HTTP ${response.status})${detail.length > 0 ? `: ${detail}` : ''}`
+            `(HTTP ${String(response.status)})${detail.length > 0 ? `: ${detail}` : ''}`
     )
 }

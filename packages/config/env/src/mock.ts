@@ -3,27 +3,30 @@
  * These are safe defaults that work out of the box without configuration
  */
 
-import type zod from 'zod/v4'
 import type {
     apiEnvSchema,
     docEnvSchema,
     webEnvSchema,
 } from '@deployer/env/index'
 
-type SchemaInputRecord<TSchema extends zod.ZodTypeAny> =
+import type zod from 'zod/v4'
+
+type SchemaInputRecord<TSchema extends zod.ZodType> =
     zod.input<TSchema> extends Record<string, unknown>
         ? zod.input<TSchema>
         : never
 
-type RequiredInputKeys<TSchema extends zod.ZodTypeAny> = {
+type RequiredInputKeys<TSchema extends zod.ZodType> = {
     [
         K in keyof SchemaInputRecord<TSchema>
     ]-?: undefined extends SchemaInputRecord<TSchema>[K] ? never : K
 }[keyof SchemaInputRecord<TSchema>]
 
-type EnvMockForSchema<TSchema extends zod.ZodTypeAny> = {
-    [K in Extract<RequiredInputKeys<TSchema>, string>]-?: string
-} & Partial<Record<Extract<keyof SchemaInputRecord<TSchema>, string>, string>>
+type EnvMockForSchema<TSchema extends zod.ZodType> = Record<
+    Extract<RequiredInputKeys<TSchema>, string>,
+    string
+> &
+    Partial<Record<Extract<keyof SchemaInputRecord<TSchema>, string>, string>>
 
 const apiMockEnv: EnvMockForSchema<typeof apiEnvSchema> = {
     API_PORT: '3001',

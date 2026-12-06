@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import { parseSecretRef, resolveSecretRefs } from './secret-ref'
 import {
     DEFAULT_VAULT_FIELD,
     VAULT_ADDR_ENV,
     VAULT_TOKEN_ENV,
     vaultSecretProvider,
 } from './vault-secret-provider'
-import type { VaultFetch, VaultFetchResponse } from './vault-secret-provider'
-import { parseSecretRef, resolveSecretRefs } from './secret-ref'
+
 import type { SecretProvider, SecretRef } from './secret-ref'
+import type { VaultFetch, VaultFetchResponse } from './vault-secret-provider'
 
 const ADDRESS = 'https://vault.test'
 const TOKEN = 'test-vault-token'

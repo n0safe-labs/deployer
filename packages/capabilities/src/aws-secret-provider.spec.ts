@@ -10,12 +10,13 @@ import {
     awsSecretConfigFromEnv,
     awsSecretProvider,
 } from './aws-secret-provider'
+import { parseSecretRef, resolveSecretRefs } from './secret-ref'
+
 import type {
     AwsCredentials,
     AwsFetch,
     AwsFetchResponse,
 } from './aws-secret-provider'
-import { parseSecretRef, resolveSecretRefs } from './secret-ref'
 import type { SecretProvider, SecretRef } from './secret-ref'
 
 const REGION = 'eu-west-1'

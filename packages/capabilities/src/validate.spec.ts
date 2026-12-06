@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { validateSettings } from './validate'
 
 import type { EvaluationContext } from './evaluate'
-import type { SettingSpec } from './spec'
 import type { CapabilityFacts } from './ids'
+import type { SettingSpec } from './spec'
 
 const FACTS: CapabilityFacts = {
     runner: 'swarm',
@@ -135,7 +135,7 @@ describe('validateSettings per-key rules', () => {
                 typeof values['runtime.health.command'] === 'string' &&
                 values['runtime.health.command'] !== ''
                     ? []
-                    : String(value).startsWith('/')
+                    : typeof value === 'string' && value.startsWith('/')
                       ? []
                       : [
                             {
@@ -148,7 +148,7 @@ describe('validateSettings per-key rules', () => {
         expect(
             validateSettings({
                 specs: [spec],
-                values: { 'runtime.health.path': 'health' } as never,
+                values: { 'runtime.health.path': 'health' },
                 context: { values: {}, facts: FACTS },
             }).map((issue) => issue.message)
         ).toContain('The health path must start with "/".')
@@ -156,7 +156,7 @@ describe('validateSettings per-key rules', () => {
         expect(
             validateSettings({
                 specs: [spec],
-                values: { 'runtime.health.path': 'health' } as never,
+                values: { 'runtime.health.path': 'health' },
                 context: {
                     values: {
                         'runtime.health.path': 'health',

@@ -117,7 +117,7 @@ export function resolveMiddlewareValue(
                 continue
             }
             delta[key] = next
-            if (next === null) delete sources[key]
+            if (next === null) Reflect.deleteProperty(sources, key)
             else sources[key] = value.id
         }
 

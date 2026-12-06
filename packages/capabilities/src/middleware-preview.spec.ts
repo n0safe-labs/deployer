@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { previewMiddleware, type ScopedMiddlewareDefinitionView } from './middleware-preview'
+
 import type { MiddlewareValueView } from './middleware-values'
 
 const definition = (

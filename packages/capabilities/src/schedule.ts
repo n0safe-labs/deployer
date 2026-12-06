@@ -7,7 +7,7 @@
  *
  * ── THE CRON SUBSET ─────────────────────────────────────────────────────────
  * Five fields: minute, hour, day-of-month, month, day-of-week (0–7, 0 and 7 are Sunday).
- * Each field accepts `*`, a number, a list (`1,15,30`), a range (`1-5`), a step (`*​/15`,
+ * Each field accepts `*`, a number, a list (`1,15,30`), a range (`1-5`), a step (`*` + `/15`,
  * `0-30/5`) and combinations of those. Anything else — names (`JAN`, `MON`), `?`, `L`,
  * `W`, `#`, a seconds field, a `@daily` macro — is REFUSED with the field that holds it,
  * instead of being silently misread as something that runs at the wrong time.
@@ -187,7 +187,7 @@ export function parseCron(expression: string): CronParseResult {
 
     const parsed: number[][] = []
     for (const [index, spec] of FIELDS.entries()) {
-        const field = parseField(parts[index] as string, spec)
+        const field = parseField(parts[index] ?? '', spec)
         if (!('values' in field)) return field
         parsed.push(field.values)
     }
@@ -208,8 +208,8 @@ export function parseCron(expression: string): CronParseResult {
             daysOfMonth,
             months,
             daysOfWeek,
-            dayOfMonthRestricted: (parts[2] as string) !== '*',
-            dayOfWeekRestricted: (parts[4] as string) !== '*',
+            dayOfMonthRestricted: (parts[2] ?? '') !== '*',
+            dayOfWeekRestricted: (parts[4] ?? '') !== '*',
         },
     }
 }
@@ -225,7 +225,7 @@ export function parseInterval(
         )
     }
     const amount = Number(match[1])
-    const unit = (match[2] as string).toLowerCase()
+    const unit = (match[2] ?? '').toLowerCase()
     const multiplier =
         unit === 's' ? 1 : unit === 'm' ? 60 : unit === 'h' ? 3600 : 86400
     const seconds = amount * multiplier

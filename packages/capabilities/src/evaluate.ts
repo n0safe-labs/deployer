@@ -1,4 +1,5 @@
 import { ABSENT, sameValue, type MaybeValue } from './json'
+
 import type { Condition, Comparison } from './condition'
 import type { CapabilityFacts } from './ids'
 

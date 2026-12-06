@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { compileIngress } from './ingress'
 import {
     MIDDLEWARE_KINDS,
     listMiddlewareKinds,
@@ -7,7 +8,6 @@ import {
     renderMiddleware,
     validateMiddleware,
 } from './middleware'
-import { compileIngress } from './ingress'
 
 describe('middleware kinds', () => {
     it('renders headers and refuses to set an edge-owned request header', () => {

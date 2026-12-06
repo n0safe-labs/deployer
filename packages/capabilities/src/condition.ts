@@ -167,7 +167,7 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
             value: z.boolean(),
         }),
     ])
-) as z.ZodType<Condition>
+)
 
 /** Every key a condition reads, for the registry's declared-key and cycle checks. */
 export function conditionKeys(condition: Condition): readonly string[] {

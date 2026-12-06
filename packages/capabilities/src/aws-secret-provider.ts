@@ -322,8 +322,8 @@ function awsError(
         typeof rawMessage === 'string' ? rawMessage.trim().slice(0, 200) : ''
     return new Error(
         `${id}: secret '${secretId}' could not be read ` +
-            `(HTTP ${response.status}${type === null ? '' : ` ${type}`})` +
-            `${detail.length === 0 ? '' : `: ${detail}`}`
+            `(HTTP ${String(response.status)}${type === null ? '' : ` ${type}`})` +
+            (detail.length === 0 ? '' : `: ${detail}`)
     )
 }
 

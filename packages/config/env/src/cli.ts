@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 
-import { $ } from 'bun'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+
+import { $ } from 'bun'
 import { config as dotenvConfig } from 'dotenv'
 import zod from 'zod/v4'
+
 import { apiEnvSchema, webEnvSchema, docEnvSchema } from '@deployer/env/index'
 import { getMockEnv, getAllMockEnv } from '@deployer/env/mock'
 
@@ -66,7 +68,7 @@ async function runWithEnvironment(
         const result = await $`${{ raw: shellCommand }}`
             .env({ ...process.env, ...envVars })
             .nothrow()
-        process.exit(result.exitCode ?? 0)
+        process.exit(result.exitCode)
     } catch (err: unknown) {
         console.error(
             '❌ Failed to run command:',
@@ -291,7 +293,7 @@ async function mockEnv(appName?: AppName, command?: string[]): Promise<void> {
 
     // Get mock environment
     const mockVars = appName ? getMockEnv(appName) : getAllMockEnv()
-    console.log(`✅ Loaded mock environment for ${appName || 'all apps'}`)
+    console.log(`✅ Loaded mock environment for ${appName ?? 'all apps'}`)
 
     // Merge with existing process.env (mock as defaults, process.env overrides)
     const envVars: Record<string, string> = { ...mockVars, ...processEnv() }

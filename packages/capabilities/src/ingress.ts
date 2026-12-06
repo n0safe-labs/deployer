@@ -300,7 +300,7 @@ export function compileIngress(input: CompileInput): CompileResult {
                 loadBalancer: {
                     servers: [
                         {
-                            address: `${route.serviceName}:${String(route.port)}`,
+                            address: `${String(route.serviceName)}:${String(route.port)}`,
                         },
                     ],
                 },

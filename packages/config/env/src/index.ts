@@ -1,18 +1,19 @@
 import zod from 'zod/v4'
+
+import {
+    DEFAULT_API_PORT,
+    LOCAL_API_FALLBACK,
+    LOCAL_APP_FALLBACK,
+} from '@deployer/env/constants'
 import {
     guardedUrl,
     parseDebugScopes,
     trimTrailingSlash,
 } from '@deployer/env/utils'
 
-export * from './deployer'
-import {
-    LOCAL_APP_FALLBACK,
-    LOCAL_API_FALLBACK,
-    DEFAULT_API_PORT,
-} from '@deployer/env/constants'
-
 import { PINNED_DOOR_IMAGE } from './pinned-image'
+
+export * from './deployer'
 
 // ============================================================================
 // Shared Environment Variables
@@ -86,19 +87,23 @@ const normalizeBooleanTokenList = (
     return normalized
 }
 
+/** Trim a string env value; absent/empty stays absent. */
+const trimOptionalString = (value: unknown): string | undefined => {
+    if (value === undefined || value === '') return undefined
+    if (typeof value === 'string') return value.trim()
+    if (typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    return undefined
+}
+
 /**
  * Optional string that also tolerates an EMPTY string (compose passes
  * `${VAR:-}` which yields ""). Empty/absent → undefined (the supervisor
  * falls back to its default resolution).
  */
 const emptyableString = (minLength = 1) =>
-    zod.preprocess(
-        (value) =>
-            value === undefined || value === ''
-                ? undefined
-                : String(value).trim(),
-        zod.string().min(minLength).optional()
-    )
+    zod.preprocess(trimOptionalString, zod.string().min(minLength).optional())
 
 export { emptyableString }
 
@@ -245,7 +250,7 @@ export const apiEnvSchema = zod.object({
     // WebAuthn relying-party coordinates. The RP ID must be the PARENT domain (the page runs on the web origin,
     // the API answers on `api.<domain>`); pin both when the public hostnames do not follow AUTH_BASE_DOMAIN.
     // HTTP relay for outbound mail (`AUTH-015`). Absent means no transport: production sends nothing.
-    MAIL_WEBHOOK_URL: zod.string().url().optional(),
+    MAIL_WEBHOOK_URL: zod.url().optional(),
     // ─── Outbound SMTP for the `email` notification channel ──────────────
     // All optional: an install without mail is a named `not_configured`
     // delivery result, not a boot failure. The transport validates the
@@ -264,11 +269,8 @@ export const apiEnvSchema = zod.object({
     // failures. Absent (or empty) means disabled; it is not a project channel.
     // Set `DEPLOYER_NOTIFY_WEBHOOK_SECRET` to sign the body (HMAC-SHA256).
     DEPLOYER_NOTIFY_WEBHOOK_URL: zod.preprocess(
-        (value) =>
-            value === undefined || value === ''
-                ? undefined
-                : String(value).trim(),
-        zod.string().url().optional()
+        trimOptionalString,
+        zod.url().optional()
     ),
     DEPLOYER_NOTIFY_WEBHOOK_SECRET: emptyableString().optional(),
     // GitHub sign-in. The factory only registers the provider when both are present.
@@ -828,9 +830,9 @@ export type ManagedServicesEnv = zod.infer<typeof managedServicesSchema>
 export function resolveManagedGlobalDbUrl(managed: ManagedGlobalDbEnv): string {
     const explicit = managed.url
     if (explicit !== undefined && explicit !== '') return explicit
-    const host = managed.host ?? 'global-db'
-    const port = managed.port ?? 5432
-    const user = managed.user ?? 'deployer'
+    const host = managed.host
+    const port = managed.port
+    const user = managed.user
     // SEC-020: no default password. A deployment that supervises its own database must choose one
     // (`MANAGED_GLOBAL_DB_PASSWORD`, or `MANAGED_GLOBAL_DB_PASSWORD_FILE` for a Docker secret).
     if (managed.password === undefined || managed.password === '') {
@@ -839,8 +841,8 @@ export function resolveManagedGlobalDbUrl(managed: ManagedGlobalDbEnv): string {
         )
     }
     const password = managed.password
-    const database = managed.name ?? 'deployer'
-    return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`
+    const database = managed.name
+    return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${String(port)}/${database}`
 }
 
 /** Service name keys accepted by the managed-env split. */
@@ -891,14 +893,6 @@ const MANAGED_SERVICE_FLAT_KEYS: Record<
         dataVolumeBase: 'MANAGED_DATABASE_DATA_VOLUME_BASE',
     },
 }
-
-/** Service name → its flat-key mapping (each service key maps to exactly one flat env name). */
-type ManagedServiceFlatMap = {
-    [Service in ManagedServiceName]: Record<string, string>
-}
-
-const MANAGED_SERVICE_FLAT_MAP =
-    MANAGED_SERVICE_FLAT_KEYS as ManagedServiceFlatMap
 
 /** Flat env source — either a parsed record or an EnvService-like getter. */
 export type ManagedEnvSource =
@@ -967,7 +961,7 @@ export function splitManagedEnv(source: ManagedEnvSource): ManagedServicesEnv {
             image: read('database', 'image'),
             dataVolumeBase: read('database', 'dataVolumeBase'),
         },
-    }) as ManagedServicesEnv
+    })
 }
 
 /**
@@ -1032,7 +1026,6 @@ export const webEnvSchema = zod.object({
 
     // Optional docs site config; when set, used to render a Docs link in the navbar
     NEXT_PUBLIC_DOC_URL: zod
-        .string()
         .url()
         .optional()
         .transform((url) => (url ? trimTrailingSlash(url) : url)),
@@ -1108,7 +1101,7 @@ export function resolveRedisUrl(source: ManagedEnvSource): string {
         const auth = managed.password
             ? `${encodeURIComponent(managed.password)}@`
             : ''
-        return `redis://${auth}${managed.host ?? 'redis'}:${String(managed.port ?? 6379)}`
+        return `redis://${auth}${managed.host}:${String(managed.port)}`
     }
 
     const prefix = readFlat(source, 'DEPLOYER_PREFIX')

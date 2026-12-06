@@ -26,7 +26,7 @@ import {
 export type ScopedMiddlewareDefinitionView = {
     readonly id: string
     readonly name: string
-    readonly kind: MiddlewareKindId | string
+    readonly kind: string
     readonly config: Record<string, unknown>
     readonly enabled: boolean
     readonly scopeKind: 'global' | 'group' | 'service'

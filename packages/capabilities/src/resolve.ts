@@ -1,8 +1,8 @@
 import { ABSENT, containsSettingValue, sameValue } from './json'
 
+import type { Json } from './ids'
 import type { MaybeValue } from './json'
 import type { SettingSpec } from './spec'
-import type { Json } from './ids'
 
 /**
  * Inheritance resolution (`20-service-settings-model.md` §20.4, D9).
@@ -88,33 +88,34 @@ export type ResolutionResult = {
 const isPresent = (value: MaybeValue | undefined): value is MaybeValue =>
     value !== undefined
 
+const isJsonArray = (value: MaybeValue): value is readonly Json[] =>
+    Array.isArray(value)
+
+const isJsonObject = (
+    value: MaybeValue
+): value is Readonly<Record<string, Json>> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+
 const allowedBy = (allow: SettingAllow, value: MaybeValue): boolean => {
     if (allow.kind === 'values') {
         return allow.values.some((candidate) => sameValue(candidate, value))
     }
-    if (allow.kind === 'range') {
-        const numeric =
-            typeof value === 'number'
-                ? value
-                : typeof value === 'string' && value.trim() !== ''
-                  ? Number(value)
-                  : null
-        if (numeric === null || !Number.isFinite(numeric)) return false
-        if (allow.min !== undefined && numeric < allow.min) return false
-        if (allow.max !== undefined && numeric > allow.max) return false
-        return true
-    }
+    const numeric =
+        typeof value === 'number'
+            ? value
+            : typeof value === 'string' && value.trim() !== ''
+              ? Number(value)
+              : null
+    if (numeric === null || !Number.isFinite(numeric)) return false
+    if (allow.min !== undefined && numeric < allow.min) return false
+    if (allow.max !== undefined && numeric > allow.max) return false
     return true
 }
 
-function mergeValues(
-    spec: SettingSpec,
-    current: MaybeValue,
-    next: MaybeValue
-): MaybeValue {
-    if (Array.isArray(current) && Array.isArray(next)) {
+function mergeValues(current: MaybeValue, next: MaybeValue): MaybeValue {
+    if (isJsonArray(current) && isJsonArray(next)) {
         // Union, keeping the lower layer's order and rejecting duplicates by value.
-        const result = [...current]
+        const result: Json[] = [...current]
         for (const item of next) {
             if (!result.some((candidate) => sameValue(candidate, item))) {
                 result.push(item)
@@ -122,18 +123,10 @@ function mergeValues(
         }
         return result
     }
-    if (
-        current !== null &&
-        !Array.isArray(current) &&
-        typeof current === 'object' &&
-        next !== null &&
-        !Array.isArray(next) &&
-        typeof next === 'object'
-    ) {
+    if (isJsonObject(current) && isJsonObject(next)) {
         return { ...current, ...next }
     }
     // A merge with scalars is the higher value; validation reports the shape mismatch.
-    void spec
     return next
 }
 
@@ -176,11 +169,11 @@ export function resolveSettings(input: {
         let pendingDefault: { value: MaybeValue; layer: SettingLayerId } | null =
             null
         /** Narrowings from every layer at or below the one being applied, in layer order. */
-        const activeAllows: Array<{
+        const activeAllows: {
             readonly key: string
             readonly allow: SettingAllow
             readonly from: SettingLayerId
-        }> = []
+        }[] = []
 
         for (const layer of ordered) {
             for (const [key, allow] of Object.entries(layer.allows ?? {})) {
@@ -228,7 +221,7 @@ export function resolveSettings(input: {
 
             if (layer.enforced?.includes(spec.key) === true) {
                 if (spec.mode === 'merge' && value !== undefined) {
-                    const merged = mergeValues(spec, value, at)
+                    const merged = mergeValues(value, at)
                     if (!containsSettingValue(at, merged)) {
                         issues.push({
                             key: spec.key,
@@ -278,7 +271,7 @@ export function resolveSettings(input: {
             }
 
             if (spec.mode === 'merge' && value !== undefined) {
-                value = mergeValues(spec, value, at)
+                value = mergeValues(value, at)
                 source = layer.id
                 steps.push({
                     layer: layer.id,
