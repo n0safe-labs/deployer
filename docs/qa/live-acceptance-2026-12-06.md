@@ -11,9 +11,9 @@
 - `docker compose -p compose --profile all -f infra/docker/compose/docker-compose.dev.yml`
   with `DEFAULT_ADMIN_EMAIL=admin@admin.com`, Colima Docker 29.5.2.
 - The dependency-builder was rebuilt from the current tree. The per-app dev
-  images predate the newest modules, so `bff` and `svc-runtime` were hot-patched
-  from the current source (dev-only; no image was committed). A full image
-  rebuild is still the clean path.
+  images predate the newest modules, so `bff`, `svc-runtime` and `svc-project`
+  were hot-patched from the current source (dev-only; no image was committed). A
+  full image rebuild is still the clean path.
 
 ## Setup and handover
 
@@ -49,6 +49,26 @@
 | `/email` | 200 after the access fix (`configured: false`, SMTP unset) |
 | `/settings/registries` | 200 |
 | `/log-drains` | 200 after the runtime hot-patch |
+
+### Deployment, end to end
+
+With `svc-project` and `svc-runtime` hot-patched from the current source:
+
+1. `POST /projects` created `acceptance` (the project also creates its tree group
+   and default environments).
+2. `POST /services` created `web` from `nginx:1.27-alpine`, port 80, health path
+   `/`, application kind.
+3. `POST /releases` with the service id queued a release; the runtime pulled the
+   image, started `deployer-109a52b2-8fa-67abe222`, and the release reached
+   `success` with a healthy container.
+4. The assigned URL
+   `http://d-67abe222-7110-4c1f-ad55-b54d524df191.deployer.localhost` served the
+   nginx welcome page (`200`) through Traefik.
+5. A first attempt with `traefik/whoami:v1.10` exposed a real limitation: the
+   generated Docker healthcheck is `CMD-SHELL` with `wget`, and a distroless
+   image has no shell. The release was cancelled cleanly. A distroless workload
+   needs the external HTTP gate (or a probe binary in the image); the current
+   runner documents the in-container-probe limitation.
 
 ### Backups, end to end
 
@@ -110,8 +130,9 @@ Against the live platform database:
 
 1. Rebuild all app images from the current tree once the long export path is
    reliable, then repeat the sweep without hot patches.
-2. Exercise a real deployment, a scan-gated release, auto-update, autoscaling,
-   K8s/Nomad runners and cloud provisioning with real credentials.
+2. Exercise a scan-gated release, auto-update, autoscaling, K8s/Nomad runners
+   and cloud provisioning with real credentials. (The basic deployment path is
+   covered above.)
 3. Re-run `bun run check:quality-ratchet` once the dashboard WIP type error is
    resolved; at the last run the only new failure was
    `@deployer/dashboard#type-check` (the other transient failures disappeared on
