@@ -12,19 +12,21 @@
 | BFF/dashboard contract composition parity | **fixed** (`scripts/check-service-surface-parity.ts`) |
 | `@deployer` package subpath exports | **fixed** for Gitea/Bitbucket/log-drain; script passes |
 | Table ownership for provider webhook tables | **fixed** (`gitea_*`, `bitbucket_*`, `gitlab_webhook_events`) |
-| Contract implementation guard | **red** — 181 disagreements on the WIP contract surface |
-| Workspace lint coverage | **partial** — contracts-common and provider-schema enabled; 6 workspaces still gap |
+| Contract implementation guard | **fixed** — parses nested/aliased routers; 1,007 procedures covered; 6 external/deferred warnings |
+| Workspace lint coverage | **partial** — contracts-common, provider-schema, entities, capabilities and config/env enabled; dashboard/setup still in progress |
 | Hard service-implementation rule | **debt** — pre-existing `make*` / `Ports` / `Effect.context` |
 | Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
 | Docs/AGENTS accuracy | **drift** — many pages still describe `apps/web` / the monolith |
 
 ## Critical findings
 
-### 1. Contract implementation guard is red
+### 1. Contract implementation guard (fixed)
 
-`scripts/check-contract-implementations.ts` reports 188 remaining missing/undeclared
-procedures across the WIP contracts. The seven Bitbucket BFF procedures were
-implemented after the first audit pass, but the rest remain. Examples:
+The guard now understands inline/nested routers, re-export aliases and local leaf
+procedures. It covers 1,007 procedures with no undeclared bindings; six
+deliberately external/deferred procedures are warnings: setup `getPreflight`
+(served by `apps/setup`) and the contract-only group-access grant surface.
+Historical examples of the drift it caught:
 
 - `bffContract.access.*` procedures missing;
 - `setupContract.getPreflight`, `fleetServiceContract.ingress.routes`,
@@ -38,25 +40,19 @@ or the checker must be corrected before the branch can pass CI.
 
 ### 2. Lint coverage is incomplete
 
-`packages/contracts/common` and `packages/utils/provider-schema` now have the
-standard scripts/config and pass lint. These still have no `eslint.config.ts`
-and no `lint`/`lint:fix` scripts, so `turbo lint` skips them:
-
-- `apps/dashboard`
-- `apps/setup`
-- `apps/setup/ui`
-- `packages/capabilities`
-- `packages/config/env`
-- `packages/contracts/entities`
-
-Measured pre-existing violations before enabling: capabilities 38 errors, config/env 24, contracts/entities 161 (149 zod-v4 deprecations).
+`packages/contracts/common`, `packages/utils/provider-schema`,
+`packages/contracts/entities`, `packages/capabilities` and `packages/config/env`
+now have the standard scripts/config and pass lint. Dashboard/setup coverage is
+in progress. Measured pre-existing violations were capabilities 38, config/env
+24 and contracts/entities 161 (149 zod-v4 deprecations); all are now zero.
 
 The orchestrator also omits the Nest/Effect lint presets; `bff`, `runtime` and
 `node-agent` omit `effectConventions`.
 
 ### 3. Hard service rule debt
 
-Pre-existing code still uses banned forms:
+**One-class-per-file:** fixed in wireguard, deployment ports, service-health and
+secret-inventory. The remaining pre-existing debt uses banned service shapes:
 
 - `makeUserService` (`identity/.../user.service.ts`),
   `makeApprovalService` (`identity/.../approval.service.ts`),
