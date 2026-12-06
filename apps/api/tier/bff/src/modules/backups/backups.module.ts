@@ -19,7 +19,12 @@ export class BackupsModule extends createModuleContext(
         providers: [
             {
                 provide: BackupsClientsPort,
-                useExisting: ServiceClientRegistry,
+                // A dump is not a read: `pg_dump` on even a small database can
+                // exceed the registry's 15 s default, and cancelling it leaves a
+                // half-written archive. Give this screen its own registry with a
+                // deadline long enough for the runtime's synchronous dump/restore.
+                useFactory: () =>
+                    new ServiceClientRegistry({ timeoutMs: 120_000 }),
             },
             { provide: BackupsService, useClass: BackupsService.live },
         ],

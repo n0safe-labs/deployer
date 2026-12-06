@@ -92,8 +92,14 @@ export const bffServiceClientOptions: ServiceClientOptions = {
  * one object, with two faces.
  */
 export class ServiceClientRegistry extends PackageRegistry {
-    constructor() {
-        super(bffServiceClientOptions)
+    /**
+     * A separate instance, not a Nest singleton, is allowed for a screen whose
+     * calls are legitimately long-running (the platform database dump): the
+     * deadline is per registry, and this constructor lets that screen build one
+     * with a larger value without widening every other call.
+     */
+    constructor(overrides: Partial<ServiceClientOptions> = {}) {
+        super({ ...bffServiceClientOptions, ...overrides })
     }
 
     /**
