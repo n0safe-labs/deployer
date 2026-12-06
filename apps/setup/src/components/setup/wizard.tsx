@@ -10,9 +10,8 @@ import {
     type ReactNode,
 } from 'react'
 
-import { Button, cn } from '@deployer/ui/dashboard'
-
 import type { SetupInitializeInput } from '@deployer/contracts-entities'
+import { Button, cn } from '@deployer/ui/dashboard'
 
 import {
     buildTrigger,
@@ -106,11 +105,14 @@ export function Wizard({
         ...initialState(draft),
         step: initialStep,
     }))
-    const [attempted, setAttempted] = useState(false)
+    // Keyed by step: advancing (or going back) is a new attempt, so no effect
+    // has to reset this after the render that changed `step`.
+    const [attemptedStep, setAttemptedStep] = useState<StepId | null>(null)
     const [checking, setChecking] = useState(false)
     const bodyRef = useRef<HTMLDivElement | null>(null)
 
     const { draft, step } = state
+    const attempted = attemptedStep === step
     const steps = stepsFor(draft.mode)
     const index = steps.indexOf(step)
     const problem = stepProblem(step, draft)
@@ -128,7 +130,6 @@ export function Wizard({
     // One focus move per step: the heading is the first thing a keyboard or screen-reader user
     // lands on. Errors are only demanded after an attempt.
     useEffect(() => {
-        setAttempted(false)
         const heading = bodyRef.current?.querySelector('h2')
         if (heading) {
             heading.tabIndex = -1
@@ -146,7 +147,7 @@ export function Wizard({
         }
         if (problem !== null || checking) {
             // Show every error, and put the keyboard on the first one.
-            setAttempted(true)
+            setAttemptedStep(step)
             requestAnimationFrame(() => {
                 bodyRef.current
                     ?.querySelector<HTMLElement>('[aria-invalid="true"]')

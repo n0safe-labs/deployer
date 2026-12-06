@@ -1,16 +1,15 @@
 'use client'
 
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import type { SetupInitializeInput } from '@deployer/contracts-entities'
 import {
     Button,
     InlineAlert,
     PageFrame,
     PageHeader,
 } from '@deployer/ui/dashboard'
-
-import type { SetupInitializeInput } from '@deployer/contracts-entities'
 
 import { adoptSetupClaim } from '@/lib/setup/claim'
 import { readStartedHere, writeStartedHere } from '@/lib/setup/complete'
@@ -62,7 +61,11 @@ export function SetupApp() {
     const [claimHeld, setClaimHeld] = useState(false)
     const [saved, setSaved] = useState<SetupDraft | null>(null)
     const [triggeredHere, setTriggeredHere] = useState(false)
+    const [startedThisPage, setStartedThisPage] = useState(false)
     useEffect(() => {
+        // Browser-only boot: sessionStorage and the claim link are invisible to the server, so
+        // reading them on the first render would mismatch hydration. This runs once, after mount.
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration boot
         setClaimHeld(adoptSetupClaim(window.location.search) !== null)
         setSaved(readSetupDraft())
         if (readStartedHere()) setTriggeredHere(true)
@@ -85,7 +88,7 @@ export function SetupApp() {
     const configured =
         state.data === undefined
             ? undefined
-            : state.data.state === 'completed' || state.data.needsSetup === false
+            : state.data.state === 'completed' || !state.data.needsSetup
     const surface = deriveSurface({
         configured,
         phase: phase?.phase,
@@ -95,10 +98,9 @@ export function SetupApp() {
 
     // The flag restored from this tab is dropped when the server has been reset under it (see
     // `isStaleStartedHere`); a run THIS page lifetime started is never dropped.
-    const startedThisPage = useRef(false)
     const staleFlag = isStaleStartedHere({
         triggeredHere,
-        startedThisPage: startedThisPage.current,
+        startedThisPage,
         configured,
         phase: phase?.phase,
         phaseSettled: booted && !phaseQuery.isPending,
@@ -106,6 +108,8 @@ export function SetupApp() {
     useEffect(() => {
         if (!staleFlag) return
         writeStartedHere(false)
+        // The stored flag has just been cleared; drop the same flag from this render.
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- clear a restored session flag
         setTriggeredHere(false)
     }, [staleFlag])
 
@@ -116,41 +120,42 @@ export function SetupApp() {
         void queryClient.invalidateQueries({ queryKey: setupKeys.all })
     }, [queryClient])
 
+    // A refused trigger decides what the page becomes, from the SERVER's answer, not from this
+    // tab's guess. Handling it in the mutation callback, not in an effect on `trigger.error`, keeps
+    // the page state event-driven and avoids rendering the error once before the effect runs.
+    const handleTriggerError = useCallback(
+        (error: unknown) => {
+            const kind = classifyTriggerFailure(error)
+            writeStartedHere(false)
+            setTriggeredHere(false)
+            if (kind === 'claim') {
+                setNotice(
+                    'This browser is not holding the installer’s claim. Open the claim link the installer printed (it works once; restart the setup service for a new one), then try again.'
+                )
+            } else if (kind === 'other') {
+                setNotice(getErrorMessage(error, 'Setup could not start.'))
+            }
+            // `complete` and `running` need no message: the refreshed state shows the done screen
+            // or the run that is already going.
+            refresh()
+            trigger.reset()
+        },
+        [refresh, trigger]
+    )
+
     const start = useCallback(
         (input: SetupInitializeInput, draft: Draft) => {
             setNotice(null)
             setRetained(input)
             setLastDraft(draft)
             writeStartedHere(true)
-            startedThisPage.current = true
+            setStartedThisPage(true)
             setTriggeredHere(true)
             setSession((value) => value + 1)
-            trigger.mutate(input)
+            trigger.mutate(input, { onError: handleTriggerError })
         },
-        [trigger]
+        [handleTriggerError, trigger]
     )
-
-    // A refused trigger decides what the page becomes, from the SERVER's answer, not from this
-    // tab's guess.
-    const triggerError = trigger.error
-    useEffect(() => {
-        if (!triggerError) return
-        const kind = classifyTriggerFailure(triggerError)
-        writeStartedHere(false)
-        setTriggeredHere(false)
-        if (kind === 'claim') {
-            setNotice(
-                'This browser is not holding the installer’s claim. Open the claim link the installer printed (it works once; restart the setup service for a new one), then try again.'
-            )
-        } else if (kind === 'other') {
-            setNotice(getErrorMessage(triggerError, 'Setup could not start.'))
-        }
-        // `complete` and `running` need no message: the refreshed state shows the done screen or
-        // the run that is already going.
-        refresh()
-        trigger.reset()
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- react to a new error only
-    }, [triggerError])
 
     const changeAnswers = useCallback(() => {
         writeStartedHere(false)
@@ -207,9 +212,11 @@ export function SetupApp() {
                 onRetry={
                     triggeredHere && retained
                         ? () => {
-                              startedThisPage.current = true
+                              setStartedThisPage(true)
                               setSession((value) => value + 1)
-                              trigger.mutate(retained)
+                              trigger.mutate(retained, {
+                                  onError: handleTriggerError,
+                              })
                           }
                         : null
                 }

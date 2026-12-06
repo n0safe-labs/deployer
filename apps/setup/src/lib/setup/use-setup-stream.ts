@@ -2,10 +2,11 @@ import { useCallback, useEffect, useReducer, useRef } from 'react'
 
 import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
+import { SETUP_CLAIM_HEADER } from '../claim-constants'
+
 import { readSetupClaim } from './claim'
 import { createSseParser, eventKey, interpretFrame } from './sse'
 import { isSetupRunFinished } from './tasks'
-import { SETUP_CLAIM_HEADER } from '../claim-constants'
 
 /**
  * The install stream (SSE), with the reconnect the handover needs.
@@ -197,8 +198,8 @@ export function useSetupStream(options: {
 
         async function run(): Promise<void> {
             let failures = 0
-            let lastReason = 'The connection to setup was lost.'
             while (!lifetime.signal.aborted) {
+                let lastReason: string
                 try {
                     const before = seen.current.events.length
                     const outcome = await attempt()
@@ -206,6 +207,9 @@ export function useSetupStream(options: {
                     if (seen.current.events.length > before) failures = 0
                     lastReason = 'The connection to setup closed before the install finished.'
                 } catch (error: unknown) {
+                    // The loop condition was checked before an await; the subscription can be
+                    // aborted while `attempt()` is in flight.
+                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- abort can land during await
                     if (lifetime.signal.aborted) return
                     lastReason =
                         error instanceof StreamHttpError

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
+import type { SetupStreamEvent } from '@deployer/contracts-entities'
+
 import {
     buildTasksFromEvents,
     isPipelineComplete,
     isSetupRunFinished,
     taskCounts,
 } from './tasks'
-
-import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
 const ts = '2026-01-01T00:00:00.000Z'
 let seq = 0

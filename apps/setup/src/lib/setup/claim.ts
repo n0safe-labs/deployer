@@ -1,10 +1,10 @@
 import { SETUP_CLAIM_HEADER } from '../claim-constants'
 
+import type { ClientContext } from '@orpc/client'
 import type {
     StandardLinkOptions,
     StandardLinkPlugin,
 } from '@orpc/client/standard'
-import type { ClientContext } from '@orpc/client'
 
 /**
  * The setup claim token, as this tab holds it.

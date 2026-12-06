@@ -2,6 +2,7 @@
 
 import { RefreshCw } from 'lucide-react'
 
+import type { SetupPreflightReport } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -13,8 +14,6 @@ import {
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
-
-import type { SetupPreflightReport } from '@deployer/bff-contracts'
 
 type Outcome = SetupPreflightReport['checks'][number]['outcome']
 

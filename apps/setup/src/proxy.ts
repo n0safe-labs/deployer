@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { getClaimRuntime } from '@/lib/server/claim-runtime'
-import { absoluteOnOrigin } from '@/lib/server/origin'
 import {
     decideClaim,
     SETUP_CLAIM_HEADER,
 } from '@/lib/server/claim'
+import { getClaimRuntime } from '@/lib/server/claim-runtime'
+import { absoluteOnOrigin } from '@/lib/server/origin'
 
 /**
  * The one-time operator claim, at the edge of the app (SETUP-003). The decisions are pure and

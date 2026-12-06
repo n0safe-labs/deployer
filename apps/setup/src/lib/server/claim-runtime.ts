@@ -27,7 +27,7 @@ export interface ClaimRuntime {
 
 const KEY = Symbol.for('deployer.setup.claim-runtime')
 
-type Holder = { [KEY]?: ClaimRuntime }
+interface Holder { [KEY]?: ClaimRuntime }
 
 export function createClaimRuntime(
     env: Pick<SetupEnv, 'SETUP_CLAIM_TOKEN'>,

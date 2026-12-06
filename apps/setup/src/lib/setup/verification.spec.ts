@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { SetupVerificationTarget } from '@deployer/contracts-entities'
+
 import {
     buildVerificationTasks,
     isVerified,
@@ -7,8 +9,6 @@ import {
     probeFromBrowser,
     verificationFailed,
 } from './verification'
-
-import type { SetupVerificationTarget } from '@deployer/contracts-entities'
 
 const target = (over: Partial<SetupVerificationTarget> = {}): SetupVerificationTarget => ({
     id: 'api',
@@ -127,7 +127,7 @@ describe('probeFromBrowser', () => {
     it('gives up after the timeout', async () => {
         const result = await probeFromBrowser('http://x', {
             timeoutMs: 10,
-            fetchImpl: ((_url: unknown, init?: RequestInit) =>
+            fetchImpl: ((_url: unknown, init?: { signal?: AbortSignal }) =>
                 new Promise((_resolve, reject) => {
                     init?.signal?.addEventListener('abort', () => {
                         reject(new Error('aborted'))

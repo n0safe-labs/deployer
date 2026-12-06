@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import type { SetupHintId } from '@deployer/contracts-entities'
 import {
     Button,
     InlineAlert,
@@ -19,8 +20,6 @@ import {
     usePostSetupHints,
 } from '@/lib/setup/hooks'
 import { resolvePostSetupRedirect } from '@/lib/setup/redirect-target'
-
-import type { SetupHintId } from '@deployer/contracts-entities'
 
 /**
  * Shown until the server has said whether this node is configured and whether an install is
@@ -159,8 +158,7 @@ export function DoneScreen() {
                 <div className="flex items-center gap-3">
                     <Spinner label="Opening" />
                     <p className="text-muted-foreground">
-                        Opening {isDashboard ? 'the dashboard' : 'the API console'}. Use the button
-                        above if nothing happens.
+                        Opening the dashboard. Use the button above if nothing happens.
                     </p>
                 </div>
             ) : null}

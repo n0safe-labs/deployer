@@ -1,6 +1,6 @@
 import { readSetupEnv } from '@/lib/env'
-import { getClaimRuntime } from '@/lib/server/claim-runtime'
 import { markTriggerOutcome } from '@/lib/server/claim'
+import { getClaimRuntime } from '@/lib/server/claim-runtime'
 import { buildUpstreamUrl, forward } from '@/lib/server/forward'
 
 import type { NextRequest } from 'next/server'

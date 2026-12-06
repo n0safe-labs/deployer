@@ -57,7 +57,9 @@ export function usePublishRoute(
     const set = useContext(RouteSetter)
     // The latest handler without re-publishing on every render of the caller.
     const select = useRef(onSelect)
-    select.current = onSelect
+    useEffect(() => {
+        select.current = onSelect
+    }, [onSelect])
     const signature = steps.join('>')
 
     const value = useMemo<Route>(

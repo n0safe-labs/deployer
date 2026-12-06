@@ -18,11 +18,10 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { useProbeDatabase } from '@/lib/setup/hooks'
 import { getErrorMessage } from '@/lib/setup/errors'
+import { useProbeDatabase } from '@/lib/setup/hooks'
 import {
     type DatabaseMode,
-    type Dashboard,
     type Draft,
     type Mode,
     type Policy,
@@ -234,23 +233,29 @@ export function DatabaseStep({
     onChecking: (checking: boolean) => void
 }) {
     const { mutateAsync: probe } = useProbeDatabase()
-    const [check, setCheck] = useState<Probe>({ state: 'idle' })
+    // The answer carries the URL it belongs to: a new URL is "checking" by derivation, so the
+    // effect never needs to synchronously reset state when the input changes.
+    const [checked, setChecked] = useState<{ url: string; result: Probe } | null>(null)
     const url = draft.database.url.trim()
     const existing = draft.database.mode === 'existing'
+    const valid = existing && url !== '' && isPostgresUrl(url)
+    const check: Probe = !valid
+        ? { state: 'idle' }
+        : checked?.url !== url
+          ? { state: 'checking' }
+          : checked.result
 
     useEffect(() => {
-        if (!existing || url === '' || !isPostgresUrl(url)) {
-            setCheck({ state: 'idle' })
-            return
-        }
-        setCheck({ state: 'checking' })
+        if (!valid) return
         let cancelled = false
         const handle = setTimeout(() => {
             void probe(url).then(
                 (result) => {
                     if (cancelled) return
-                    setCheck(
-                        result.reachable
+                    const errorDetail = result.error?.trim()
+                    setChecked({
+                        url,
+                        result: result.reachable
                             ? {
                                   state: 'ok',
                                   detail: result.latencyMs
@@ -259,13 +264,19 @@ export function DatabaseStep({
                               }
                             : {
                                   state: 'fail',
-                                  detail: result.error?.trim() || 'Not reachable',
-                              }
-                    )
+                                  detail:
+                                      errorDetail === undefined || errorDetail === ''
+                                          ? 'Not reachable'
+                                          : errorDetail,
+                              },
+                    })
                 },
                 (error: unknown) => {
                     if (cancelled) return
-                    setCheck({ state: 'fail', detail: getErrorMessage(error) })
+                    setChecked({
+                        url,
+                        result: { state: 'fail', detail: getErrorMessage(error) },
+                    })
                 }
             )
         }, 500)
@@ -273,7 +284,7 @@ export function DatabaseStep({
             cancelled = true
             clearTimeout(handle)
         }
-    }, [existing, url, probe])
+    }, [valid, url, probe])
 
     const checking = check.state === 'checking'
     useEffect(() => {
@@ -381,7 +392,7 @@ function generatePassword(length = 20): string {
     while (out.length < length) {
         for (const byte of crypto.getRandomValues(new Uint8Array(length))) {
             if (byte < limit && out.length < length) {
-                out += PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]
+                out += PASSWORD_ALPHABET.charAt(byte % PASSWORD_ALPHABET.length)
             }
         }
     }
@@ -651,34 +662,37 @@ export function ReviewStep({
                 </InlineAlert>
             ) : null}
             <ol className="border-border divide-border divide-y border-y">
-                {plan.map((item, index) => (
-                    <li key={item.text} className="flex items-start gap-4 py-3.5">
-                        <span
-                            aria-hidden
-                            className="font-display text-muted-foreground w-5 shrink-0 pt-px text-xl leading-6 font-semibold"
-                        >
-                            {index + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                            <p className="text-base leading-6 font-medium">{item.text}</p>
-                            {item.detail ? (
-                                <p className="text-muted-foreground">{item.detail}</p>
-                            ) : null}
-                        </div>
-                        {item.step ? (
-                            <Button
-                                variant="quiet"
-                                size="sm"
-                                aria-label={`Change: ${item.text}`}
-                                onClick={() => {
-                                    onEdit(item.step as StepId)
-                                }}
+                {plan.map((item, index) => {
+                    const step = item.step
+                    return (
+                        <li key={item.text} className="flex items-start gap-4 py-3.5">
+                            <span
+                                aria-hidden
+                                className="font-display text-muted-foreground w-5 shrink-0 pt-px text-xl leading-6 font-semibold"
                             >
-                                Change
-                            </Button>
-                        ) : null}
-                    </li>
-                ))}
+                                {index + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-base leading-6 font-medium">{item.text}</p>
+                                {item.detail ? (
+                                    <p className="text-muted-foreground">{item.detail}</p>
+                                ) : null}
+                            </div>
+                            {step ? (
+                                <Button
+                                    variant="quiet"
+                                    size="sm"
+                                    aria-label={`Change: ${item.text}`}
+                                    onClick={() => {
+                                        onEdit(step)
+                                    }}
+                                >
+                                    Change
+                                </Button>
+                            ) : null}
+                        </li>
+                    )
+                })}
             </ol>
             <p className="text-muted-foreground">
                 Progress is shown live. You can safely reload this page.

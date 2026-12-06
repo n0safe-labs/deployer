@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual as nodeTimingSafeEqual } from 'node:crypto'
 
-import { CLAIM_TOKEN_MIN } from '../env'
 import { SETUP_CLAIM_COOKIE, SETUP_CLAIM_HEADER } from '../claim-constants'
+import { CLAIM_TOKEN_MIN } from '../env'
 
 export { SETUP_CLAIM_COOKIE, SETUP_CLAIM_HEADER }
 

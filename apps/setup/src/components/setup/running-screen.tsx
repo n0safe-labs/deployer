@@ -3,6 +3,7 @@
 import { RefreshCw } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
+import type { SetupStreamEvent } from '@deployer/contracts-entities'
 import {
     Button,
     CodeBlock,
@@ -18,8 +19,6 @@ import {
     detectLevel,
     type LogLine,
 } from '@deployer/ui/dashboard'
-
-import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
 import { signInWithEmail } from '@/lib/setup/auth'
 import { markSetupComplete } from '@/lib/setup/complete'
