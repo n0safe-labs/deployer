@@ -13,7 +13,7 @@
 | `@deployer` package subpath exports | **fixed** for Gitea/Bitbucket/log-drain; script passes |
 | Table ownership for provider webhook tables | **fixed** (`gitea_*`, `bitbucket_*`, `gitlab_webhook_events`) |
 | Contract implementation guard | **fixed** — parses nested/aliased routers; 1,007 procedures covered; 6 external/deferred warnings |
-| Workspace lint coverage | **partial** — contracts-common, provider-schema, entities, capabilities and config/env enabled; dashboard/setup still in progress |
+| Workspace lint coverage | **partial** — contracts-common, provider-schema, entities, capabilities, config/env and `apps/setup` enabled; `apps/dashboard` is blocked on its uncommitted rewrite |
 | Hard service-implementation rule | **debt** — pre-existing `make*` / `Ports` / `Effect.context` |
 | Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
 | Docs/AGENTS accuracy | **drift** — many pages still describe `apps/web` / the monolith |
@@ -41,10 +41,18 @@ or the checker must be corrected before the branch can pass CI.
 ### 2. Lint coverage is incomplete
 
 `packages/contracts/common`, `packages/utils/provider-schema`,
-`packages/contracts/entities`, `packages/capabilities` and `packages/config/env`
-now have the standard scripts/config and pass lint. Dashboard/setup coverage is
-in progress. Measured pre-existing violations were capabilities 38, config/env
-24 and contracts/entities 161 (149 zod-v4 deprecations); all are now zero.
+`packages/contracts/entities`, `packages/capabilities`, `packages/config/env` and
+`apps/setup` now have the standard scripts/config and pass lint. Measured
+pre-existing violations were capabilities 38, config/env 24 and
+contracts/entities 161 (149 zod-v4 deprecations); all are now zero.
+
+`apps/dashboard` is the remaining gap, and it is **deliberately uncommitted**:
+the working tree contains an in-progress rewrite of the whole app (hundreds of
+modified and untracked files), so a lint-only commit cannot be separated from
+that work without taking ownership of it. The lint config/scripts are prepared
+in that working tree and the app passes once the rewrite lands; until then
+`turbo lint` skips it, so CI stays green. `apps/setup/ui` is likewise entirely
+untracked WIP.
 
 The orchestrator also omits the Nest/Effect lint presets; `bff`, `runtime` and
 `node-agent` omit `effectConventions`.
@@ -59,9 +67,7 @@ secret-inventory. The remaining pre-existing debt uses banned service shapes:
   `makeDeploymentService` / `Ports` (`runtime/.../deployment.service.ts`),
   `makeDeploymentExecutionWorkflow`;
 - 20 forwarding methods in `analytics.service.ts`;
-- `Effect.context<XPorts>()` in docker/cluster/analytics/setup controllers;
-- multi-class files: `wireguard.service.ts`, `deployment.ports.ts`,
-  `service-health.ts`, `secret-inventory.service.ts`.
+- `Effect.context<XPorts>()` in docker/cluster/analytics/setup controllers.
 
 The rule says a file touched by a change that still has the pattern must be
 converted in the same change. The current WIP touches several of these files.

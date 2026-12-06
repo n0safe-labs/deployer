@@ -24,7 +24,10 @@ void bootstrapApiServer({
     rootModule,
     port: PORT,
     name: NAME,
-    dependencies: [],
+    // No dependencies to wait for, but `PreflightModule` IS imported: omitting
+    // the key runs its (empty) check suite and binds readiness. Passing `[]`
+    // would skip that lookup, leaving `/health/ready` on "checks have not run"
+    // forever and the platform tier permanently degraded.
 })
     .then(async (app) => {
         // Listening first: the poller only has work once the orchestrator serves.
