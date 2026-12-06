@@ -2,12 +2,13 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { OnCallSettings } from '../on-call.access'
 import { OnCallService } from '../services/on-call.service'
 
 const READ_ROLES = ['superAdmin', 'admin', 'operator'] as const
@@ -27,6 +28,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.overview)
             .use(requireAuth())
             .use(requirePlatformRole([...READ_ROLES]))
+            .use(accessRequired(OnCallSettings.can('read')))
             .effect(function* () {
                 const onCall = yield* OnCallService
                 return yield* onCall.overview()
@@ -38,6 +40,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.createSchedule)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.createSchedule(input)
@@ -49,6 +52,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.updateSchedule)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.updateSchedule(
@@ -63,6 +67,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.deleteSchedule)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.deleteSchedule(input.params.id)
@@ -74,6 +79,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.createOverride)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.createOverride(input)
@@ -85,6 +91,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.deleteOverride)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.deleteOverride(input.params.id)
@@ -96,6 +103,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.createPolicy)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.createPolicy(input)
@@ -107,6 +115,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.updatePolicy)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.updatePolicy(
@@ -121,6 +130,7 @@ export class OnCallController {
         return procedure(bffContract.onCall.deletePolicy)
             .use(requireAuth())
             .use(requirePlatformRole([...WRITE_ROLES]))
+            .use(accessRequired(OnCallSettings.can('manage')))
             .effect(function* ({ input }) {
                 const onCall = yield* OnCallService
                 return yield* onCall.deletePolicy(input.params.id)

@@ -2,12 +2,13 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { EmailSettings } from '../email.access'
 import { EmailSettingsService } from '../services/email-settings.service'
 
 const ADMIN_ROLES = ['superAdmin', 'admin'] as const
@@ -26,6 +27,7 @@ export class EmailController {
         return procedure(bffContract.email.status)
             .use(requireAuth())
             .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(EmailSettings.can('read')))
             .effect(function* () {
                 const email = yield* EmailSettingsService
                 return yield* email.status()
@@ -37,6 +39,7 @@ export class EmailController {
         return procedure(bffContract.email.update)
             .use(requireAuth())
             .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(EmailSettings.can('manage')))
             .effect(function* ({ input }) {
                 const email = yield* EmailSettingsService
                 return yield* email.update(input)
@@ -48,6 +51,7 @@ export class EmailController {
         return procedure(bffContract.email.test)
             .use(requireAuth())
             .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(EmailSettings.can('manage')))
             .effect(function* ({ input }) {
                 const email = yield* EmailSettingsService
                 return yield* email.test(input)
