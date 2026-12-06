@@ -3,7 +3,7 @@
     "version": "1.0.0",
     "description": "The node's boot authority: decides setup vs tier from persisted state, owns the phase, and gates every other app's readiness.",
     "private": true,
-    "main": "dist/main.js",
+    "main": "src/main.ts",
     "scripts": {
         "format": "bun fmt .",
         "format:check": "bun fmt --check .",
@@ -12,8 +12,8 @@
         "start": "bun --bun src/main.ts",
         "dev": "bun --bun --watch src/main.ts",
         "test": "bun --bun vitest run",
-        "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",
-        "prod": "bun --bun dist/main.js"
+        "build": "bun --bun run type-check",
+        "prod": "bun --bun src/main.ts"
     },
     "dependencies": {
         "@nestjs/common": "catalog:api:nest",

@@ -15,7 +15,7 @@
 | Contract implementation guard | **red** — 181 disagreements on the WIP contract surface |
 | Workspace lint coverage | **partial** — contracts-common and provider-schema enabled; 6 workspaces still gap |
 | Hard service-implementation rule | **debt** — pre-existing `make*` / `Ports` / `Effect.context` |
-| Build path | **contradiction** — tier apps bundle `dist` while Docker runs source |
+| Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
 | Docs/AGENTS accuracy | **drift** — many pages still describe `apps/web` / the monolith |
 
 ## Critical findings
@@ -70,12 +70,11 @@ Pre-existing code still uses banned forms:
 The rule says a file touched by a change that still has the pattern must be
 converted in the same change. The current WIP touches several of these files.
 
-### 4. Build path contradiction
+### 4. Build path (fixed)
 
-Tier apps expose `build` (bundle), `main: dist/main.js`, `prod: bun dist/main.js`
-while `apps/api/shared/AGENTS.md` says “run from source, do not bundle” because
-bundling breaks Nest DI. Production Docker runs `bun run start` on source. Pick
-one path and update the docs/scripts together.
+Tier apps now expose `main: src/main.ts`, `prod: bun src/main.ts` and
+`build: bun run type-check`; production Docker already runs source. The normative
+service-anatomy doc was updated to match. No bundled tier artifact remains.
 
 ### 5. Docs/AGENTS drift
 

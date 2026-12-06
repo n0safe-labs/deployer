@@ -3,7 +3,7 @@
     "version": "1.0.0",
     "description": "The node-agent service: one per swarm node. Owns the service directory, the pooled RPC links between services and nodes, locality-first routing, redirect handling and direct leases.",
     "private": true,
-    "main": "dist/main.js",
+    "main": "src/main.ts",
     "scripts": {
         "format": "bun fmt .",
         "format:check": "bun fmt --check .",
@@ -16,8 +16,8 @@
         "test:nat-e2e": "bash scripts/nat-e2e.sh",
         "start": "bun --bun src/main.ts",
         "dev": "bun --bun --watch src/main.ts",
-        "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",
-        "prod": "bun --bun dist/main.js"
+        "build": "bun --bun run type-check",
+        "prod": "bun --bun src/main.ts"
     },
     "dependencies": {
         "@deployer/env": "*",

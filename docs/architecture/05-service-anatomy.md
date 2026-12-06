@@ -1,7 +1,7 @@
 # 05 — Service Anatomy
 
 > **Status:** canonical, **normative**
-> **Applies to:** `apps/api/bff` and every `apps/api/services/*`
+> **Applies to:** `apps/api/tier/*` (BFF, services, node-agent, orchestrator)
 > **Answers:** the mandatory file structure and layering for every NestJS app in
 > this repo.
 
@@ -16,7 +16,6 @@ and `docs/model-defined-api/04-backend-execution-model.md`.
   src/
     main.ts                       process entry (listen)
     <app>.module.ts               root module
-    app.config.ts                 the ONE place NestFactory options are decided
     modules/
       <domain>/                   ONE directory per domain
         <domain>.module.ts        domain module
@@ -29,7 +28,6 @@ and `docs/model-defined-api/04-backend-execution-model.md`.
         dto/                      input/output shapes where they differ from the entity
         <subset>/                 sub-domains, recursively the same shape
   test/
-  scripts/build.ts                per-app build (transpile 1:1 — see §5.6)
   package.json  tsconfig.json  eslint.config.ts
 ```
 
@@ -178,26 +176,28 @@ Rules specific to the BFF:
 
 ## 5.6 Build & run
 
-Each app is a workspace package under `apps/api/`, matched by the root glob
-`apps/**`. Standard scripts:
+Each app is a workspace package under `apps/api/tier/*`. Standard scripts:
 
 ```jsonc
 {
-  "build":     "bun --bun scripts/build.ts",   // transpile 1:1, never bundle
+  "build":     "bun --bun run type-check",          // validation, no dist
   "dev":       "bun --bun --watch src/main.ts",
   "start":     "bun --bun src/main.ts",
-  "type-check":"tsc --noEmit",
-  "lint":      "bun lint --fix",
+  "prod":      "bun --bun src/main.ts",
+  "type-check":"bun check --no-script",
+  "lint":      "bun lint --no-script --type-aware",
   "test":      "bun --bun vitest run"
 }
 ```
 
-**Transpile 1:1, never bundle.** Bun's bundler emits some classes through the
-TC39 decorator path, which writes no `design:paramtypes`, so Nest resolves every
-plain typed constructor parameter to `undefined`. The build rewrites `@/`
-specifiers to relative paths (per-file output makes `@/x` and `./x` two module
-instances) and fails if zero decorator metadata was emitted. Every app reuses
-`apps/api/shared/server` for the bootstrap, so this is configured once.
+**Run from source, never bundle.** Bun transpiles TypeScript at runtime and the
+app's tsconfig `paths` resolve `@/`. A bundled `dist/main.js` inlines shared code
+and needs every dependency of shared declared on every app; worse, Bun's bundler
+can emit classes through the TC39 decorator path, which writes no
+`design:paramtypes` and makes Nest resolve typed constructor parameters to
+`undefined`. Production images run `bun run start` on source; `build` is the
+type-check/validation gate, not an artifact step. Use `bun check --no-script` and
+`bun lint` — never raw `tsc` or `eslint`.
 
 ## 5.7 The tsconfig alias contract
 

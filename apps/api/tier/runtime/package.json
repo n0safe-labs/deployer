@@ -3,7 +3,7 @@
     "version": "1.0.0",
     "description": "Deployments, containers, images, volumes, networks and build/runtime runners. Owns everything that runs.",
     "private": true,
-    "main": "dist/main.js",
+    "main": "src/main.ts",
     "scripts": {
         "format": "bun fmt .",
         "format:check": "bun fmt --check .",
@@ -16,8 +16,8 @@
         "test": "bun --bun vitest run",
         "test:watch": "bun --bun vitest",
         "test:e2e": "VITEST_E2E=1 bun --bun vitest run --project '*e2e*'",
-        "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",
-        "prod": "bun --bun dist/main.js"
+        "build": "bun --bun run type-check",
+        "prod": "bun --bun src/main.ts"
     },
     "dependencies": {
         "@deployer/auth": "*",
