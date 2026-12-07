@@ -20,8 +20,10 @@ import {
     buildManagedDatabaseSpec,
     databaseConnectionString,
     managedDatabaseServiceName,
+    managedDatabaseTargetServiceName,
     managedDatabaseVolumeName,
 } from '../managed-database.rules'
+import { HaStore } from '../repositories/ha.repository'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 
 export type ManagedDatabaseServiceShape = ManagedDatabaseServiceImpl
@@ -208,21 +210,35 @@ export class ManagedDatabaseServiceImpl {
                     })
                 )
             const port = activePublicPort(row)
-            const name = managedDatabaseServiceName(row.projectId, row.name)
-            yield* docker.swarmServices.scale(name, replicas).pipe(
-                Effect.mapError(
-                    (cause) =>
-                        new RuntimeInvalid({
-                            reason: `The database service could not be ${
-                                replicas === 0 ? 'stopped' : 'started'
-                            }: ${
-                                cause instanceof Error
-                                    ? cause.message
-                                    : String(cause)
-                            }`,
-                        })
+            const name = managedDatabaseTargetServiceName(row)
+            const ha = yield* HaStore
+            const bundle = yield* ha.findReplicaSet(id)
+            const targets =
+                bundle !== null &&
+                bundle.set.topology === 'replica-set' &&
+                bundle.set.status !== 'disabled' &&
+                bundle.members.length > 0
+                    ? bundle.members
+                          .filter((member) => member.status !== 'fenced')
+                          .map((member) => member.serviceName)
+                    : [name]
+            const uniqueTargets = [...new Set(targets)]
+            for (const target of uniqueTargets) {
+                yield* docker.swarmServices.scale(target, replicas).pipe(
+                    Effect.mapError(
+                        (cause) =>
+                            new RuntimeInvalid({
+                                reason: `The database service could not be ${
+                                    replicas === 0 ? 'stopped' : 'started'
+                                }: ${
+                                    cause instanceof Error
+                                        ? cause.message
+                                        : String(cause)
+                                }`,
+                            })
+                    )
                 )
-            )
+            }
             const updated = yield* store.updateStatus(id, status, {
                 port,
                 expiresAt: port === null ? null : row.publicPortExpiresAt,
@@ -291,7 +307,17 @@ export class ManagedDatabaseServiceImpl {
                         reason: `Managed database "${id}" was not found`,
                     })
                 )
-            const name = managedDatabaseServiceName(row.projectId, row.name)
+            const name = managedDatabaseTargetServiceName(row)
+            const ha = yield* HaStore
+            const bundle = yield* ha.findReplicaSet(id)
+            if (bundle !== null) {
+                for (const member of bundle.members) {
+                    if (member.serviceName === name) continue
+                    yield* docker.swarmServices
+                        .remove(member.serviceName)
+                        .pipe(Effect.catch(() => Effect.void))
+                }
+            }
             yield* store.updateStatus(id, 'removing')
             yield* docker.swarmServices
                 .remove(name)
@@ -318,7 +344,7 @@ export class ManagedDatabaseServiceImpl {
                         reason: `Managed database "${id}" was not found`,
                     })
                 )
-            const name = managedDatabaseServiceName(row.projectId, row.name)
+            const name = managedDatabaseTargetServiceName(row)
             const tasks = yield* docker.swarmServices
                 .listTasks(name)
                 .pipe(Effect.catch(() => Effect.succeed([])))

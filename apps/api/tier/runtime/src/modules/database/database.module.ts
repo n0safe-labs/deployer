@@ -15,16 +15,20 @@ import { BackupEncryptionModule } from '../../core/backup/backup-encryption.modu
 import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { DatabaseController } from './controllers/database.controller'
+import { HaController } from './controllers/ha.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
 import { PlatformDbBackupConfig } from './platform-db-backup.config'
 import { PlatformDbBackupConfigPort } from './platform-db-backup.ports'
+import { HaStore } from './repositories/ha.repository'
 import { ManagedDatabaseStore } from './repositories/managed-database.repository'
 import { PitrStore } from './repositories/pitr.repository'
 import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
+import { HaReconciler } from './services/ha-reconciler.service'
+import { HaService } from './services/ha.service'
 import { ManagedDatabaseService } from './services/managed-database.service'
 import { PitrScheduler } from './services/pitr-scheduler.service'
 import { PitrService } from './services/pitr.service'
@@ -53,6 +57,7 @@ export class DatabaseDomainModule extends createModuleContext({
     controllers: [
         DatabaseController,
         PitrController,
+        HaController,
         PlatformDbBackupController,
     ],
     providers: [
@@ -67,9 +72,22 @@ export class DatabaseDomainModule extends createModuleContext({
             useValue: PitrStore.live,
         },
         {
+            provide: HaStore,
+            useValue: HaStore.live,
+        },
+        {
             provide: ManagedDatabaseService,
             useValue: ManagedDatabaseService.live,
         },
+        {
+            provide: HaService,
+            useClass: HaService.live,
+        },
+        {
+            provide: HaReconciler,
+            useClass: HaReconciler.live,
+        },
+        serviceLifecycle(HaReconciler),
         {
             provide: PitrService,
             useClass: PitrService.live,

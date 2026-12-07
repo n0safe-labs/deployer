@@ -17,6 +17,12 @@ import {
 } from '@deployer/orpc-utils'
 
 import {
+    databaseHaEnableInputSchema,
+    databaseHaFailoverInputSchema,
+    databaseHaFailoverResultSchema,
+    databaseHaStatusResponseSchema,
+} from './ha'
+import {
     databasePitrBaseBackupResponseSchema,
     databasePitrEnableInputSchema,
     databasePitrRestoreInputSchema,
@@ -27,6 +33,7 @@ import {
     databasePitrWalStatusResponseSchema,
 } from './pitr'
 
+export * from './ha'
 export * from './pitr'
 
 const databaseOps = standard.zod(managedDatabaseSchema, 'managedDatabase')
@@ -57,6 +64,14 @@ const pitrRestoreOps = standard.zod(
 const pitrWalOps = standard.zod(
     databasePitrWalStatusResponseSchema,
     'databasePitrWal'
+)
+const haStatusOps = standard.zod(
+    databaseHaStatusResponseSchema,
+    'databaseHaStatus'
+)
+const haFailoverOps = standard.zod(
+    databaseHaFailoverResultSchema,
+    'databaseHaFailover'
 )
 
 export const databaseListConfigSchemas = createFilterConfig(databaseOps)
@@ -124,21 +139,33 @@ export const databaseDeleteContract = databaseOps
 
 export const databaseStartContract = databaseOps
     .create()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/start`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/start`)
+            .body(z.object({}))
+    )
     .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const databaseStopContract = databaseOps
     .create()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/stop`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/stop`)
+            .body(z.object({}))
+    )
     .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const databaseRestartContract = databaseOps
     .create()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/restart`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/restart`)
+            .body(z.object({}))
+    )
     .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -149,7 +176,11 @@ export const databaseRestartContract = databaseOps
  */
 export const databaseConnectionStringContract = databaseOps
     .create()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/connection-string`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/connection-string`)
+            .body(z.object({}))
+    )
     .output(
         z.object({
             url: z.string(),
@@ -248,7 +279,11 @@ export const databasePitrEnableContract = pitrStatusOps
 /** POST /databases/:id/pitr/disable — stop archiving; the archive is kept. */
 export const databasePitrDisableContract = pitrStatusOps
     .create()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/pitr/disable`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/disable`)
+            .body(z.object({}))
+    )
     .output(databasePitrStatusResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -256,7 +291,11 @@ export const databasePitrDisableContract = pitrStatusOps
 /** POST /databases/:id/pitr/base — run `pg_basebackup` into the archive volume. */
 export const databasePitrBaseBackupContract = pitrBaseBackupOps
     .create()
-    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/pitr/base`))
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/base`)
+            .body(z.object({}))
+    )
     .output(databasePitrBaseBackupResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -296,6 +335,60 @@ export const databasePitrWalStatusContract = pitrWalOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Streaming replication HA (design 44, phase 4) ──────────────────────────
+
+/** GET /databases/:id/ha — topology, roles, lag, lease and the last audit event. */
+export const databaseHaStatusContract = haStatusOps
+    .read()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/ha`))
+    .output(databaseHaStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/ha/enable — converge a primary plus N streaming standbys.
+ * Refused for a non-Postgres engine or a deployment that cannot place a second
+ * member; such a database reports `single-node` instead.
+ */
+export const databaseHaEnableContract = haStatusOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/ha/enable`)
+            .body(databaseHaEnableInputSchema)
+    )
+    .output(databaseHaStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/:id/ha/disable — stop the standbys; the primary keeps running. */
+export const databaseHaDisableContract = haStatusOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/ha/disable`)
+            .body(z.object({}))
+    )
+    .output(databaseHaStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/ha/failover — manual promotion of the most advanced
+ * healthy standby. `confirm: true` is mandatory; the old primary is fenced
+ * before the standby is promoted and the new primary must accept writes.
+ */
+export const databaseHaFailoverContract = haFailoverOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/ha/failover`)
+            .body(databaseHaFailoverInputSchema)
+    )
+    .output(databaseHaFailoverResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const databaseContract = oc
     .meta(openapi({ tags: ['Databases'], prefix: '/databases' }))
     .router({
@@ -319,4 +412,8 @@ export const databaseContract = oc
         pitrRestorePlan: databasePitrRestorePlanContract,
         pitrRestore: databasePitrRestoreContract,
         pitrWal: databasePitrWalStatusContract,
+        haStatus: databaseHaStatusContract,
+        haEnable: databaseHaEnableContract,
+        haDisable: databaseHaDisableContract,
+        haFailover: databaseHaFailoverContract,
     })

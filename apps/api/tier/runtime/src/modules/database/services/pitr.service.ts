@@ -25,7 +25,7 @@ import {
     DATABASE_DATA_PATHS,
     MANAGED_DATABASE_OVERLAY,
     buildManagedDatabaseSpec,
-    managedDatabaseServiceName,
+    managedDatabaseTargetServiceName,
 } from '../managed-database.rules'
 import {
     PITR_EXTRACT_SCRIPT,
@@ -735,10 +735,7 @@ export class PitrServiceImpl {
         database: PitrDatabaseRecord
     ) {
         return Effect.gen(function* () {
-            const serviceName = managedDatabaseServiceName(
-                database.projectId,
-                database.name
-            )
+            const serviceName = managedDatabaseTargetServiceName(database)
             const inspected = yield* docker.swarmServices
                 .inspect(serviceName)
                 .pipe(Effect.catch(() => Effect.succeed(null)))
@@ -761,10 +758,7 @@ export class PitrServiceImpl {
                 : { archiveVolume: input.archiveVolume }
         return buildManagedDatabaseSpec({
             engine: database.engine,
-            serviceName: managedDatabaseServiceName(
-                database.projectId,
-                database.name
-            ),
+            serviceName: managedDatabaseTargetServiceName(database),
             image: database.image,
             port: database.port,
             volumeName: input.dataVolume,
@@ -1015,10 +1009,7 @@ export class PitrServiceImpl {
         | { readonly ok: false; readonly error: string }
     > {
         return Effect.gen({ self: this }, function* () {
-            const serviceName = managedDatabaseServiceName(
-                database.projectId,
-                database.name
-            )
+            const serviceName = managedDatabaseTargetServiceName(database)
             const destination = `${PITR_WAL_ARCHIVE_PATH}/${storageKey}`
             const result = yield* this.runOneShot(docker, {
                 Image: database.image,
@@ -1527,10 +1518,7 @@ export class PitrServiceImpl {
         scratchVolume: string
     ) {
         return Effect.gen({ self: this }, function* () {
-            const serviceName = managedDatabaseServiceName(
-                database.projectId,
-                database.name
-            )
+            const serviceName = managedDatabaseTargetServiceName(database)
             const store = yield* PitrStore
             const oldVolume = database.volumeName
             yield* docker.swarmServices.scale(serviceName, 0)

@@ -319,3 +319,196 @@ export const databaseRestorePoints = pgTable('database_restore_points', {
         .notNull()
         .defaultNow(),
 })
+
+// ─── Streaming replication HA (design 44, phase 4) ──────────────────────────
+//
+// A replica set is ONE row per managed database, plus one row per member. The
+// stable service endpoint is not a separate load balancer: whichever member is
+// primary answers the database's existing DNS name, and the old primary is
+// stopped before a standby is promoted.
+//
+// No credential is stored here. The replication role reuses the database's
+// existing encrypted password; the HBA file is a non-secret Swarm config.
+//
+// `lease_epoch` is a fencing token: a promotion must present the epoch it
+// acquired, so two supervisors cannot both decide they own the writable role.
+
+export const databaseReplicaSets = pgTable(
+    'database_replica_sets',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        /** disabled | single-node | enabling | active | degraded | failed */
+        status: text('status')
+            .$type<
+                | 'disabled'
+                | 'single-node'
+                | 'enabling'
+                | 'active'
+                | 'degraded'
+                | 'failed'
+            >()
+            .notNull()
+            .default('disabled'),
+        /** single-node | replica-set */
+        topology: text('topology')
+            .$type<'single-node' | 'replica-set'>()
+            .notNull()
+            .default('single-node'),
+        /** The stable DNS name applications use; it follows the writable primary. */
+        endpoint: text('endpoint').notNull(),
+        /** The desired number of streaming standbys; reconcile converges to it. */
+        standbyCount: integer('standby_count').notNull().default(1),
+        /** Automatic failover is opt-in; a manual failover always needs confirmation. */
+        autoFailover: boolean('auto_failover').notNull().default(false),
+        /** The member that may write. A promotion requires this owner and epoch. */
+        leaseOwnerMemberId: text('lease_owner_member_id'),
+        leaseEpoch: integer('lease_epoch').notNull().default(0),
+        leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+        primaryMemberId: uuid('primary_member_id'),
+        lastFailoverAt: timestamp('last_failover_at', { withTimezone: true }),
+        /** A safe sentence naming the last convergence failure. */
+        lastError: text('last_error'),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('database_replica_sets_database_uidx').on(table.databaseId),
+        index('database_replica_sets_status_idx').on(table.status),
+    ]
+)
+
+export const databaseReplicaMembers = pgTable(
+    'database_replica_members',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        replicaSetId: uuid('replica_set_id')
+            .notNull()
+            .references(() => databaseReplicaSets.id, { onDelete: 'cascade' }),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        /** primary | standby */
+        role: text('role')
+            .$type<'primary' | 'standby'>()
+            .notNull()
+            .default('standby'),
+        /**
+         * provisioning | cloning | streaming | lagging | degraded | stopped |
+         * promoting | fenced | failed
+         */
+        status: text('status')
+            .$type<
+                | 'provisioning'
+                | 'cloning'
+                | 'streaming'
+                | 'lagging'
+                | 'degraded'
+                | 'stopped'
+                | 'promoting'
+                | 'fenced'
+                | 'failed'
+            >()
+            .notNull()
+            .default('provisioning'),
+        /** The Swarm service that runs this member. */
+        serviceName: text('service_name').notNull(),
+        /** This member's own data volume; members never share a volume. */
+        volumeName: text('volume_name').notNull(),
+        /** The stable DNS name this member answers to on the database overlay. */
+        endpoint: text('endpoint').notNull(),
+        /** Pinned Swarm node, so primary and standbys cannot share a host. */
+        nodeId: text('node_id'),
+        /** The primary's WAL insert position when this member was last observed. */
+        lastLsn: text('last_lsn'),
+        /** The last WAL position this member has replayed. */
+        replayLsn: text('replay_lsn'),
+        lagBytes: bigint('lag_bytes', { mode: 'number' }).notNull().default(0),
+        lagSeconds: integer('lag_seconds').notNull().default(0),
+        /** When the standby's base backup finished; null = not cloned yet. */
+        clonedAt: timestamp('cloned_at', { withTimezone: true }),
+        leaseEpoch: integer('lease_epoch').notNull().default(0),
+        lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('database_replica_members_service_uidx').on(
+            table.replicaSetId,
+            table.serviceName
+        ),
+        uniqueIndex('database_replica_members_volume_uidx').on(
+            table.replicaSetId,
+            table.volumeName
+        ),
+        index('database_replica_members_database_idx').on(table.databaseId),
+    ]
+)
+
+/**
+ * The local audit trail for an HA lifecycle transition. This is deliberately
+ * NOT `platform_audit_events` (that chain is owned by the BFF): an HA event is a
+ * row the database domain writes inside the same operation that changed the
+ * topology, so a failover cannot succeed without its audit entry being attempted.
+ */
+export const databaseReplicaSetEvents = pgTable(
+    'database_replica_set_events',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        replicaSetId: uuid('replica_set_id')
+            .notNull()
+            .references(() => databaseReplicaSets.id, { onDelete: 'cascade' }),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        /** enable | disable | reconcile | failover | promotion | fence | lease_refused | reclone */
+        kind: text('kind')
+            .$type<
+                | 'enable'
+                | 'disable'
+                | 'reconcile'
+                | 'failover'
+                | 'promotion'
+                | 'fence'
+                | 'lease_refused'
+                | 'reclone'
+            >()
+            .notNull(),
+        /** succeeded | refused | failed */
+        outcome: text('outcome')
+            .$type<'succeeded' | 'refused' | 'failed'>()
+            .notNull(),
+        actor: text('actor'),
+        epoch: integer('epoch').notNull().default(0),
+        /** The Postgres timeline the promoted primary started, when readable. */
+        timeline: integer('timeline'),
+        fromPrimaryMemberId: uuid('from_primary_member_id'),
+        toPrimaryMemberId: uuid('to_primary_member_id'),
+        dataLossBytes: bigint('data_loss_bytes', { mode: 'number' }),
+        /** A safe sentence; never a password, secret or WAL contents. */
+        message: text('message').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        index('database_replica_set_events_database_created_idx').on(
+            table.databaseId,
+            table.createdAt
+        ),
+        index('database_replica_set_events_set_created_idx').on(
+            table.replicaSetId,
+            table.createdAt
+        ),
+    ]
+)

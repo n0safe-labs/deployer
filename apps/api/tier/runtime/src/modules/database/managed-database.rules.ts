@@ -1,4 +1,5 @@
 import type {
+    ManagedDatabase,
     ManagedDatabaseEngine,
     SwarmServiceSpecInput,
 } from '@deployer/contracts-entities'
@@ -42,6 +43,27 @@ export function managedDatabaseServiceName(
         .toLowerCase()
         .replace(/[^a-z0-9-]/g, '-')
         .slice(0, 63)
+}
+
+/**
+ * The metadata key an HA failover writes when the writable primary lives on a
+ * member service whose Swarm name is not the database's original name.
+ *
+ * A service name is immutable in Swarm, so a promoted standby keeps its own
+ * service name and carries the database's stable DNS alias. Every path that
+ * needs the writable member (start/stop/restart, PITR base backups, a running
+ * task) must follow this pointer instead of recomputing the pre-HA name.
+ */
+export const HA_PRIMARY_SERVICE_METADATA_KEY = 'deployer.ha.primary_service'
+
+/** The Swarm service that currently holds the writable data, HA-aware. */
+export function managedDatabaseTargetServiceName(
+    row: Pick<ManagedDatabase, 'projectId' | 'name' | 'metadata'>
+): string {
+    const override = row.metadata?.[HA_PRIMARY_SERVICE_METADATA_KEY]
+    return typeof override === 'string' && override.length > 0
+        ? override
+        : managedDatabaseServiceName(row.projectId, row.name)
 }
 
 /**
@@ -100,7 +122,7 @@ function databaseArgs(
         : []
 }
 
-function databaseHealthcheck(
+export function databaseHealthcheck(
     engine: ManagedDatabaseEngine,
     input: { readonly databaseName: string; readonly username: string }
 ): {

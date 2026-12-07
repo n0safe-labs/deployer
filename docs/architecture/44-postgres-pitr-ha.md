@@ -203,6 +203,45 @@ Phase 1 is the first shippable increment; phases 1–3 are the PITR feature.
 Phase 4–5 are the HA data tier and should not be advertised as complete until the
 failure-mode tests in 44.7 pass.
 
+### Phase 4 implementation status
+
+The HA core is in `apps/api/tier/runtime/src/modules/database` and is deliberately
+still marked **not shipped**:
+
+- `database_replica_sets`, `database_replica_members` and
+  `database_replica_set_events` record one primary, N standbys, a lease/epoch,
+  placements, LSN/lag and the local audit trail. No credential is stored there;
+  replication reuses the existing encrypted database password and a Swarm HBA
+  config, never a label.
+- A primary keeps the database's existing service and volume. A standby gets its
+  own service and volume, is cloned with a one-shot `pg_basebackup -R`, and
+  streams with a password-free `primary_conninfo`; libpq reads the existing
+  password from the task environment.
+- The reconciler observes `pg_stat_replication` / `pg_last_wal_replay_lsn`,
+  classifies `streaming`/`lagging`/`degraded`, and converges one primary plus N
+  standbys idempotently, one run per database.
+- A manual failover requires `confirm: true`, acquires or transfers the lease,
+  fences the old primary (stopped, or read-only as a fallback), promotes the most
+  advanced healthy standby, verifies a write probe, re-points the writable
+  service/volume, and records an audit event. Automatic failover is implemented
+  but OFF until `autoFailover` is enabled; it never steals an unexpired lease.
+- A deployment with one eligible node answers `single-node` instead of claiming
+  a replica set.
+- The core is covered by unit tests with fake Docker/DB (`ha.rules.spec.ts`,
+  `ha.service.spec.ts`, `ha-reconciler.service.spec.ts`). No live Swarm cluster
+  was exercised, so the phase exit criteria in 44.7 still require a real
+  two-node drill (including a network partition and a returning old primary).
+- Not in this phase: the read-only endpoint, BFF/console wiring, HA-aware
+  removal of member services/volumes, automatic re-cloning of the fenced old
+  primary, PITR coordination while a replica set is active, and a transactional
+  failover record. Until that coordination lands, PITR enable/disable/restore
+  should be treated as requiring the replica set to be disabled first; a restore
+  in particular would replace the primary's data volume beneath its standbys.
+- After a failover the fenced old primary's volume is deliberately kept for a
+  possible re-clone, but the cleanup module does not yet know it is a retained
+  HA volume. Wire that protection before enabling cleanup to collect unused
+  database volumes in production.
+
 ## 44.9 Open questions
 
 - Whether managed project databases reuse the platform's S3 destinations or get
