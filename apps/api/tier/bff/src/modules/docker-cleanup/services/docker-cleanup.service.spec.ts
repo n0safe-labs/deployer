@@ -10,7 +10,7 @@ import { DockerCleanupService } from './docker-cleanup.service'
 const RUN_ID = '33333333-3333-4333-8333-333333333333'
 
 function makeService(runtime: Record<string, unknown>) {
-    const effectFor = vi.fn(() => runtime)
+    const effectFor = vi.fn(() => ({ cleanup: runtime }))
     const service = provideTo(new DockerCleanupService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DockerCleanupClientsPort, {

@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import {
-    dockerCleanupContract,
+    dockerContract,
     type DockerCleanupPolicy,
 } from '@deployer/runtime-contracts'
 
@@ -9,7 +9,7 @@ import { DockerCleanupClientsPort } from '../docker-cleanup.ports'
 
 import type { ContractRouterClient } from '@orpc/contract'
 
-type DockerCleanupClient = ContractRouterClient<typeof dockerCleanupContract>
+type DockerCleanupClient = ContractRouterClient<typeof dockerContract>['cleanup']
 type CleanupInput<K extends keyof DockerCleanupClient> = Parameters<
     DockerCleanupClient[K]
 >[0]
@@ -17,7 +17,7 @@ type CleanupInput<K extends keyof DockerCleanupClient> = Parameters<
 function runtime() {
     return Effect.gen(function* () {
         const clients = yield* DockerCleanupClientsPort
-        return clients.effectFor('runtime', dockerCleanupContract)
+        return clients.effectFor('runtime', dockerContract).cleanup
     })
 }
 

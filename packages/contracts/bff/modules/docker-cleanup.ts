@@ -1,4 +1,5 @@
 import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
@@ -41,7 +42,7 @@ const runListOps = standard.zod(dockerCleanupRunListSchema, 'dockerCleanupRun')
 
 export const bffDockerCleanupPolicyContract = policyOps
     .read()
-    .path('/cleanup/policy')
+    .path('/policy')
     .input(z.object({}))
     .output(dockerCleanupPolicyObjectSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -51,7 +52,7 @@ export const bffDockerCleanupPolicyContract = policyOps
 export const bffDockerCleanupPolicyUpdateContract = policyOps
     .create()
     .method('PATCH')
-    .path('/cleanup/policy')
+    .path('/policy')
     .input((b) => b.body(dockerCleanupPolicySchema))
     .output(dockerCleanupPolicyObjectSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -59,7 +60,7 @@ export const bffDockerCleanupPolicyUpdateContract = policyOps
 
 export const bffDockerCleanupStatusContract = statusOps
     .read()
-    .path('/cleanup/status')
+    .path('/status')
     .input(z.object({}))
     .output(dockerCleanupStatusSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -68,7 +69,7 @@ export const bffDockerCleanupStatusContract = statusOps
 /** Manual trigger. It bypasses the disk threshold, never the enabled/dry-run policy. */
 export const bffDockerCleanupRunContract = triggerOps
     .create()
-    .path('/cleanup/run')
+    .path('/run')
     .input((b) => b.body(dockerCleanupRunBodySchema))
     .output(dockerCleanupTriggerResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -76,7 +77,7 @@ export const bffDockerCleanupRunContract = triggerOps
 
 export const bffDockerCleanupRunsContract = runListOps
     .list()
-    .path('/cleanup/runs')
+    .path('/runs')
     .input((b) => b.query(dockerCleanupRunQuerySchema))
     .output(dockerCleanupRunListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -84,17 +85,19 @@ export const bffDockerCleanupRunsContract = runListOps
 
 export const bffDockerCleanupRunDetailContract = runOps
     .read()
-    .path('/cleanup/runs/{id}')
+    .path('/runs/{id}')
     .input((b) => b.params(dockerCleanupRunDetailQuerySchema))
     .output(dockerCleanupRunSchema.nullable())
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const dockerCleanupBffContract = oc.router({
-    policy: bffDockerCleanupPolicyContract,
-    updatePolicy: bffDockerCleanupPolicyUpdateContract,
-    status: bffDockerCleanupStatusContract,
-    run: bffDockerCleanupRunContract,
-    runs: bffDockerCleanupRunsContract,
-    runDetail: bffDockerCleanupRunDetailContract,
-})
+export const dockerCleanupBffContract = oc
+    .meta(openapi({ tags: ['Docker Cleanup'], prefix: '/cleanup' }))
+    .router({
+        policy: bffDockerCleanupPolicyContract,
+        updatePolicy: bffDockerCleanupPolicyUpdateContract,
+        status: bffDockerCleanupStatusContract,
+        run: bffDockerCleanupRunContract,
+        runs: bffDockerCleanupRunsContract,
+        runDetail: bffDockerCleanupRunDetailContract,
+    })
