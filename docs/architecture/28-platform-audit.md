@@ -86,11 +86,44 @@ event per line. The endpoint caps the export at 10,000 rows; `truncated: true` s
 the whole filtered window. The console's "Export NDJSON" button uses the filters currently in the
 URL and downloads the file; no export mutates the log.
 
+## Retention and checkpoints
+
+Retention is opt-in through `PLATFORM_AUDIT_RETENTION_DAYS` (unset = disabled;
+valid range 7–3650 days). The value is read per request, so an operator sees a
+change without restarting, and an invalid value is reported as a
+`configurationError` rather than stopping the recorder.
+
+`audit.retention` returns the policy, the current cutoff, the event count, the
+oldest/newest retained boundary and the checkpoint count/latest checkpoint.
+It requires `audit:read`.
+
+`audit.prune` deletes an id-ordered **prefix** of events strictly older than the
+cutoff. It keeps only a prefix because deleting a later id before an earlier
+retained row would leave that row pointing at a missing predecessor. One call is
+capped at 10,000 rows; `truncated: true` means another call can continue.
+
+- `dryRun` defaults to `true`; a real prune requires `confirm: true`.
+- The select/delete/checkpoint write runs in one transaction under the same
+  advisory lock as an append, so no event can be inserted between reading the
+  last pruned hash and committing to it.
+- A checkpoint records the cutoff, the last pruned id/hash, the count, the
+  previous checkpoint hash and a SHA-256 over the canonical fields. The
+  checkpoint chain is append-only; checkpoints are never updated.
+- A real prune with no eligible rows writes no checkpoint (there is no
+  `lastPrunedId` to commit to).
+- Prune requires a platform admin (`superAdmin`/`admin`) **and** `audit:read`.
+
+`audit.verify` now validates the checkpoint chain first, then the event window.
+It accepts a retained first event whose `prev_hash` matches the newest
+checkpoint's `last_pruned_hash` (or the genesis `null`), and reports
+`checkpoint-hash-mismatch`, `checkpoint-chain-mismatch`, `checkpoint-missing` or
+`checkpoint-gap` instead of a false `missing-chain-start`. Verification remains
+bounded by the requested window and checkpoint limit.
+
 ## Known gaps
 
-- Retention/pruning with checkpoints is **not implemented yet**. The log currently grows without a
-  deletion policy; any future prune must write a durable checkpoint before removing rows and teach
-  `audit.verify` to start from that checkpoints' hash, or verification will report a false gap.
+- Pruning is manual; there is no cron/scheduler that applies the retention window automatically.
+  The console action is the only caller today.
 - A failed environment-variable change or release trigger is not audited: those paths are owned by
   their controller's success path, and the central interceptor skips them entirely.
 - Service create gets its id and service id from the response, but its project id is not available
