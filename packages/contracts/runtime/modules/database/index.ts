@@ -120,6 +120,7 @@ export const databaseCreateContract = databaseOps
     .create()
     .path('/')
     .input((b) => b.body(managedDatabaseCreateInputSchema))
+    .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

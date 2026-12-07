@@ -137,8 +137,7 @@ export class DatabaseController {
                     ...MANAGE_ROLES,
                 ])
                 const databases = yield* ManagedDatabaseService
-                const created = yield* databases.create(input)
-                return { status: 201 as const, headers: {}, body: created }
+                return yield* databases.create(input)
             })
     }
 
