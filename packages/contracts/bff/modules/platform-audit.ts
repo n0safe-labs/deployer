@@ -340,7 +340,7 @@ const pruneOps = standard.zod(
 export const platformAuditRetentionContract = retentionOps
     .list()
     .path('/audit/retention')
-    .input((b) => b.query(z.object({})))
+    .input(z.object({}))
     .output(platformAuditRetentionSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
