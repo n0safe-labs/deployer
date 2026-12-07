@@ -14,7 +14,7 @@
 | Table ownership for provider webhook tables | **fixed** (`gitea_*`, `bitbucket_*`, `gitlab_webhook_events`) |
 | Contract implementation guard | **fixed** — parses nested/aliased routers; 1,007 procedures covered; 6 external/deferred warnings |
 | Workspace lint coverage | **fixed** — every workspace (including dashboard, setup and setup/ui) has the standard gate; the missing Nest/Effect presets remain |
-| Hard service-implementation rule | **in progress** — the `make*` / `Ports` / `Effect.context` debt is being converted package by package |
+| Hard service-implementation rule | **fixed** — `make*`, forwarding layers and `Effect.context<Ports>` are gone; one-class-per-file holds in the audit targets |
 | Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
 | Docs/AGENTS accuracy | **partial** — root, service anatomy, 16-web-data and doc AGENTS fixed; `apps/api`/`shared` and 17 are user WIP |
 | Live acceptance | **green for the core** — see [`live-acceptance-2026-12-06.md`](live-acceptance-2026-12-06.md) |
@@ -49,20 +49,29 @@ The orchestrator still omits the Nest/Effect lint presets; `bff`, `runtime` and
 `node-agent` omit `effectConventions`. Those presets stay as the remaining
 lint-policy work, not a coverage gap.
 
-### 3. Hard service rule debt
+### 3. Service implementation rule (fixed)
 
 **One-class-per-file:** fixed in wireguard, deployment ports, service-health and
-secret-inventory. The remaining pre-existing debt uses banned service shapes:
+secret-inventory.
 
-- `makeUserService` (`identity/.../user.service.ts`),
-  `makeApprovalService` (`identity/.../approval.service.ts`),
-  `makeDeploymentService` / `Ports` (`runtime/.../deployment.service.ts`),
-  `makeDeploymentExecutionWorkflow`;
-- 20 forwarding methods in `analytics.service.ts`;
-- `Effect.context<XPorts>()` in docker/cluster/analytics/setup controllers.
+**Factories/forwarding/context records:** converted in this pass.
 
-The rule says a file touched by a change that still has the pattern must be
-converted in the same change. The current WIP touches several of these files.
+- `makeUserService` and `makeApprovalService` are gone; each identity service
+  implements its shape directly and yields `UserRepository`, `GrantsService` or
+  `ApprovalRepository` per operation (`a48a90641`).
+- `makeDeploymentService` / `DeploymentServicePorts` and
+  `makeDeploymentExecutionWorkflow` / `DeploymentExecutionWorkflowPorts` are gone;
+  the classes own the bodies and yield collaborators per operation (`4e2e1075f`).
+- The analytics `AnalyticsServicePorts` / `implOverPorts` forwarding layer is gone
+  (`7ef40ae85`).
+- `Effect.context<XPorts>()` is gone from the docker controller/entity domain,
+  cluster controller/service, platform managed-web service and setup
+  verification stream (`32ece1f13`, `5d63c487b`). `rg "Effect\.context<" apps/api`
+  is empty.
+
+The remaining `*Ports`/`*Requirements` aliases are requirement-channel unions for
+an operation or a small shared operation set (the form the rule explicitly
+allows), not context-pull records; no `portsOf`/`implOver`/`this.shape` remains.
 
 ### 4. Build path (fixed)
 
@@ -106,7 +115,7 @@ Reference-quality / no blocking findings:
 1. **Done.** Make the contract guard green (missing procedures or checker).
 2. **Done.** Lint configs/scripts are in every package and app, including the
    dashboard and setup/ui. The missing Nest/Effect presets remain.
-3. **In progress.** Convert the service-rule debt (`make*`, `Ports`,
+3. **Done.** Convert the service-rule debt (`make*`, `Ports`,
    `Effect.context`, analytics forwarding) package by package.
 4. **Done.** Decide the single build path and align scripts + docs.
 5. **Done for the clean pages.** Update the stale AGENTS/docs pages (the
