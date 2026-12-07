@@ -13,8 +13,8 @@
 | `@deployer` package subpath exports | **fixed** for Gitea/Bitbucket/log-drain; script passes |
 | Table ownership for provider webhook tables | **fixed** (`gitea_*`, `bitbucket_*`, `gitlab_webhook_events`) |
 | Contract implementation guard | **fixed** — parses nested/aliased routers; 1,007 procedures covered; 6 external/deferred warnings |
-| Workspace lint coverage | **partial** — contracts-common, provider-schema, entities, capabilities, config/env and `apps/setup` enabled; `apps/dashboard` is blocked on its uncommitted rewrite |
-| Hard service-implementation rule | **debt** — pre-existing `make*` / `Ports` / `Effect.context` |
+| Workspace lint coverage | **fixed** — every workspace (including dashboard, setup and setup/ui) has the standard gate; the missing Nest/Effect presets remain |
+| Hard service-implementation rule | **in progress** — the `make*` / `Ports` / `Effect.context` debt is being converted package by package |
 | Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
 | Docs/AGENTS accuracy | **partial** — root, service anatomy, 16-web-data and doc AGENTS fixed; `apps/api`/`shared` and 17 are user WIP |
 | Live acceptance | **green for the core** — see [`live-acceptance-2026-12-06.md`](live-acceptance-2026-12-06.md) |
@@ -38,24 +38,16 @@ Historical examples of the drift it caught:
 The parser gap is closed: the six remaining entries are deliberate
 external/deferred surfaces in the script's allowlist, not CI failures.
 
-### 2. Lint coverage is partial (dashboard blocked)
+### 2. Lint coverage (fixed)
 
-`packages/contracts/common`, `packages/utils/provider-schema`,
-`packages/contracts/entities`, `packages/capabilities`, `packages/config/env` and
-`apps/setup` now have the standard scripts/config and pass lint. Measured
-pre-existing violations were capabilities 38, config/env 24 and
-contracts/entities 161 (149 zod-v4 deprecations); all are now zero.
+Every workspace now has the standard `lint` scripts/config and the dashboard
+rewrite is committed and lint/type-check clean (807 files, 884 type-checked).
+Measured pre-existing violations were capabilities 38, config/env 24 and
+contracts/entities 161 (149 zod-v4 deprecations); all are zero.
 
-`apps/dashboard` is the remaining gap, and it is **deliberately uncommitted**:
-the working tree contains an in-progress rewrite of the whole app (hundreds of
-modified and untracked files), so a lint-only commit cannot be separated from
-that work without taking ownership of it. The lint config/scripts are prepared
-in that working tree and the app passes once the rewrite lands; until then
-`turbo lint` skips it, so CI stays green. `apps/setup/ui` is likewise entirely
-untracked WIP.
-
-The orchestrator also omits the Nest/Effect lint presets; `bff`, `runtime` and
-`node-agent` omit `effectConventions`.
+The orchestrator still omits the Nest/Effect lint presets; `bff`, `runtime` and
+`node-agent` omit `effectConventions`. Those presets stay as the remaining
+lint-policy work, not a coverage gap.
 
 ### 3. Hard service rule debt
 
@@ -112,10 +104,10 @@ Reference-quality / no blocking findings:
 ## Remediation order
 
 1. **Done.** Make the contract guard green (missing procedures or checker).
-2. **Done except the dashboard.** Lint configs/scripts are in every package and
-   `apps/setup`; the dashboard's config rides with its uncommitted rewrite.
-   The missing Nest/Effect presets remain.
-3. **Open.** Convert service-rule debt in files the current work already touches.
+2. **Done.** Lint configs/scripts are in every package and app, including the
+   dashboard and setup/ui. The missing Nest/Effect presets remain.
+3. **In progress.** Convert the service-rule debt (`make*`, `Ports`,
+   `Effect.context`, analytics forwarding) package by package.
 4. **Done.** Decide the single build path and align scripts + docs.
 5. **Done for the clean pages.** Update the stale AGENTS/docs pages (the
    user-WIP ones remain).
