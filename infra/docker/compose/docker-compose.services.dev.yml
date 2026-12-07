@@ -184,6 +184,12 @@ services:
       # MANAGED mode: compose owns the agent here (swarm is the default everywhere else).
       NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
       NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
+      # WHERE THE AGENT'S SOCKET IS. The orchestrator supervises the host agent and reads its door; without
+      # these it dials the mesh client's default (`/var/lib/deployer/node-agent/run/agent.sock`), which is not
+      # mounted here, so every supervision pass reports `(unset NODE_AGENT_SOCKET)` and restarts a healthy agent
+      # every two minutes. The admin door is the same deployment fact on its own volume.
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
       # ── THE INSTALL AS A ONE-SHOT JOB (docs/architecture/setup-proposal.md, phase B) ──
       # ON, written here and not in a script or an env file, so no way of starting the stack can lose it. The
       # orchestrator starts a container from the identity image, runs `bun run provision` in it (migrations + the
