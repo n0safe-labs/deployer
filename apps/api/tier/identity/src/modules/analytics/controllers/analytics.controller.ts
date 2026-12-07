@@ -12,14 +12,37 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
+import { DatabasePort } from '@identity/core/database/database.port'
+
 import { Analytics } from '../access/analytics.resource'
 import { csvOfReportContent } from '../domain/analytics.csv'
 import { AnalyticsFieldRequired } from '../domain/analytics.errors'
+import { AnalyticsRepository } from '../repositories/analytics.repository'
 import {
     AnalyticsService,
-    type AnalyticsServicePorts,
     type DeploymentMetricsQuery,
 } from '../services/analytics.service'
+
+/**
+ * The collaborators a database-backed analytics use case yields, captured while the request
+ * fiber is still alive.
+ *
+ * ── WHY THIS READS TAGS AND NOT THE WHOLE MODULE CONTEXT ───────────────────
+ * `AnalyticsService` names the collaborators each operation yields; the controller's stream
+ * handlers have to provide exactly that set to a timer tick. Reading the module's whole
+ * context with `Effect.context()` erased the requirement (the cast was the bug): a use case
+ * that started yielding another service would keep compiling and fail at runtime with
+ * `Service not found`. Yielding the tags by name makes that a compile error here, where the
+ * capture happens.
+ */
+const analyticsPorts = () =>
+    Effect.gen(function* () {
+        const repository = yield* AnalyticsRepository
+        const database = yield* DatabasePort
+        return Context.make(AnalyticsRepository, repository).pipe(
+            Context.add(DatabasePort, database)
+        )
+    })
 
 /**
  * Builds the "run one snapshot" callback for a streaming procedure.
@@ -33,23 +56,20 @@ import {
  *   Service not found: identity/AnalyticsRepository
  *
  * — a defect, so `liveSnapshot` swallowed it and the stream silently emitted
- * nothing. This used to be hidden behind a cast that claimed the requirement did
- * not exist; the cast was the bug, not the workaround.
- *
- * So the caller captures the module's context while the request fiber is still
- * alive (`yield* Effect.context<AnalyticsServicePorts>()`), and each tick
- * re-provides it. Same shape as `streamSwarmConfig` in the fleet service.
+ * nothing. The caller captures the repository and database tags while the request
+ * fiber is alive, and each tick re-provides them. Same shape as `streamSwarmConfig`
+ * in the fleet service.
  */
 const snapshotOf =
     (
-        ports: Context.Context<AnalyticsServicePorts>,
+        ports: Context.Context<AnalyticsRepository | DatabasePort>,
         context: RequestContextInput
     ) =>
     <A, E>(
-        effect: Effect.Effect<A, E, AnalyticsServicePorts>
+        effect: Effect.Effect<A, E, AnalyticsRepository | DatabasePort>
     ): Effect.Effect<A, E> =>
-        // The ports are re-provided per tick; `inBoundary` re-enters the request boundary
-        // (actor, correlation) because a timer runs outside the request fiber.
+        // The collaborators are re-provided per tick; `inBoundary` re-enters the
+        // request boundary (actor, correlation) because a timer runs outside the request fiber.
         inBoundary(
             context,
             effect.pipe(Effect.provideContext(ports))
@@ -118,14 +138,13 @@ export class AnalyticsController {
             .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
-                // The module's context is captured HERE, while the request fiber is alive; the
-                // timer cannot reach it afterwards. See `snapshotOf`.
-                const ports = yield* Effect.context<AnalyticsServicePorts>()
+                // A host reading yields no collaborator, so a tick only re-enters the request
+                // boundary — there is nothing to capture.
                 return liveSnapshot(
-                    snapshotOf(
-                        ports,
-                        context
-                    )(analytics.resourceMetrics(readMetricsQuery(input))),
+                    inBoundary(
+                        context,
+                        analytics.resourceMetrics(readMetricsQuery(input))
+                    ),
                     {
                         intervalMs: STREAM_INTERVAL.resourceMetrics,
                     }
@@ -177,7 +196,7 @@ export class AnalyticsController {
             .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
-                const ports = yield* Effect.context<AnalyticsServicePorts>()
+                const ports = yield* analyticsPorts()
                 return liveSnapshot(
                     snapshotOf(
                         ports,
@@ -208,7 +227,7 @@ export class AnalyticsController {
             .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
-                const ports = yield* Effect.context<AnalyticsServicePorts>()
+                const ports = yield* analyticsPorts()
                 return liveSnapshot(
                     snapshotOf(
                         ports,
@@ -239,7 +258,7 @@ export class AnalyticsController {
             .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
-                const ports = yield* Effect.context<AnalyticsServicePorts>()
+                const ports = yield* analyticsPorts()
                 return liveSnapshot(
                     snapshotOf(
                         ports,
@@ -276,12 +295,11 @@ export class AnalyticsController {
             .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
-                const ports = yield* Effect.context<AnalyticsServicePorts>()
+                // A host reading yields no collaborator, so a tick only re-enters the request
+                // boundary — there is nothing to capture.
                 return liveSnapshot(
-                    snapshotOf(
-                        ports,
-                        context
-                    )(
+                    inBoundary(
+                        context,
                         analytics.resourceUsage({
                             timeRange: readString(input, 'timeRange', '1d'),
                             resource: readString(input, 'resource', 'all'),
@@ -376,7 +394,7 @@ export class AnalyticsController {
             .use(accessRequired(Analytics.can('read')))
             .effect(function* ({ input, context }) {
                 const analytics = yield* AnalyticsService
-                const ports = yield* Effect.context<AnalyticsServicePorts>()
+                const ports = yield* analyticsPorts()
                 return liveSnapshot(
                     snapshotOf(
                         ports,
