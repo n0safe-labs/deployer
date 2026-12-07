@@ -210,6 +210,21 @@ function makeRuntimeService(options: {
                 supported: boolean
                 sourceImage: string | null
             }
+            scheduling: {
+                placement: {
+                    constraints: string[]
+                    strategy: 'spread' | 'none' | null
+                }
+                updateConfig: {
+                    parallelism: number | null
+                    delayMs: number | null
+                    monitorMs: number | null
+                    order: 'stop-first' | 'start-first' | null
+                    failureAction: 'pause' | 'continue' | 'rollback' | null
+                    maxFailureRatio: number | null
+                }
+                stopGraceSeconds: number | null
+            }
         }>
         save: (
             serviceId: string,
@@ -422,6 +437,345 @@ describe('auto-sleep schedule', () => {
                 },
             },
         })
+    })
+})
+
+function makePlacementService(options: {
+    builderConfig?: Record<string, unknown>
+    nodes?: Record<string, unknown>[]
+}) {
+    const listNodes = vi.fn(() => Effect.succeed(options.nodes ?? []))
+    const reads = {
+        findService: vi.fn(() =>
+            Effect.succeed({
+                id: SERVICE_ID,
+                name: 'api',
+                type: 'application',
+                port: 3000,
+                replicas: 1,
+                builderConfig: options.builderConfig ?? {},
+            })
+        ),
+    } as unknown as ScreenReadServiceShape
+    const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(ScreenReadService, reads),
+            Effect.provideService(ServiceRuntimeClientsPort, {
+                effectFor: () => ({ listNodes }),
+            } as unknown as ServiceRuntimeClientsPort['Service'])
+        )
+    ) as unknown as {
+        placement: (serviceId: string) => Effect.Effect<{
+            nodes: {
+                id: string
+                name: string
+                schedulable: boolean
+                eligible: boolean | null
+            }[]
+            constraints: string[]
+            strategy: 'spread' | 'none' | null
+            constraintsServed: boolean
+        }>
+    }
+    return { service, listNodes }
+}
+
+function fleetNode(
+    nodeId: string,
+    labels: Record<string, string>,
+    overrides: Record<string, unknown> = {}
+) {
+    return {
+        nodeId,
+        hostname: `${nodeId}.local`,
+        swarmRole: 'worker' as const,
+        availability: 'active' as const,
+        state: 'active' as const,
+        labels,
+        ...overrides,
+    }
+}
+
+describe('advanced scheduling save mapping (FEAT-045)', () => {
+    it('writes placement, updateConfig and stop grace where the runtime reads them', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                placement: {
+                    constraints: [
+                        'node.labels.zone == eu-west',
+                        'node.role != manager',
+                    ],
+                    strategy: 'spread',
+                },
+                updateConfig: {
+                    parallelism: 2,
+                    delayMs: 1000,
+                    monitorMs: 500,
+                    order: 'stop-first',
+                    failureAction: 'pause',
+                    maxFailureRatio: 0.25,
+                },
+                stopGraceSeconds: 45,
+            })
+        )
+
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                placement: {
+                    constraints: [
+                        'node.labels.zone == eu-west',
+                        'node.role != manager',
+                    ],
+                    strategy: 'spread',
+                },
+                updateConfig: {
+                    parallelism: 2,
+                    delayMs: 1000,
+                    monitorMs: 500,
+                    order: 'stop-first',
+                    failureAction: 'pause',
+                    maxFailureRatio: 0.25,
+                },
+                // The runner's option is `stopGraceSeconds`; the saved key is
+                // `gracefulShutdownSeconds`, the one the resolver reads.
+                gracefulShutdownSeconds: 45,
+            },
+        })
+    })
+
+    it('preserves builderConfig keys the caller did not send', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                builderConfig: { startCommand: 'bun start' },
+                placement: { constraints: ['node.labels.zone == eu-west'] },
+            })
+        )
+
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                startCommand: 'bun start',
+                placement: {
+                    constraints: ['node.labels.zone == eu-west'],
+                },
+            },
+        })
+    })
+
+    it('does not write a scheduler key that was omitted', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, { updateConfig: { parallelism: 3 } })
+        )
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: { updateConfig: { parallelism: 3 } },
+        })
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, { stopGraceSeconds: 10 })
+        )
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: { gracefulShutdownSeconds: 10 },
+        })
+
+        await Effect.runPromise(service.save(SERVICE_ID, { replicas: 2 }))
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            replicas: 2,
+        })
+    })
+})
+
+describe('advanced scheduling read (FEAT-045)', () => {
+    it('reads the stored placement, update config and stop grace into the overview', async () => {
+        const { service } = makeRuntimeService({
+            service: {
+                id: SERVICE_ID,
+                name: 'api',
+                type: 'application',
+                port: 3000,
+                replicas: 1,
+                builderConfig: {
+                    placement: {
+                        constraints: [
+                            'node.labels.zone == eu-west',
+                            'node.role != manager',
+                        ],
+                        strategy: 'spread',
+                    },
+                    updateConfig: {
+                        parallelism: 2,
+                        delayMs: 1000,
+                        monitorMs: 500,
+                        order: 'stop-first',
+                        failureAction: 'pause',
+                        maxFailureRatio: 0.25,
+                    },
+                    gracefulShutdownSeconds: 45,
+                },
+            },
+        })
+
+        const answer = await Effect.runPromise(service.overview(SERVICE_ID))
+
+        expect(answer.scheduling).toEqual({
+            placement: {
+                constraints: [
+                    'node.labels.zone == eu-west',
+                    'node.role != manager',
+                ],
+                strategy: 'spread',
+            },
+            updateConfig: {
+                parallelism: 2,
+                delayMs: 1000,
+                monitorMs: 500,
+                order: 'stop-first',
+                failureAction: 'pause',
+                maxFailureRatio: 0.25,
+            },
+            stopGraceSeconds: 45,
+        })
+    })
+
+    it('reads the disabled defaults and refuses out-of-range stored values', async () => {
+        const defaults = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    builderConfig: {},
+                },
+            }).service.overview(SERVICE_ID)
+        )
+        expect(defaults.scheduling).toEqual({
+            placement: { constraints: [], strategy: null },
+            updateConfig: {
+                parallelism: null,
+                delayMs: null,
+                monitorMs: null,
+                order: null,
+                failureAction: null,
+                maxFailureRatio: null,
+            },
+            stopGraceSeconds: null,
+        })
+
+        const invalid = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    builderConfig: {
+                        placement: {
+                            constraints: ['', 42],
+                            strategy: 'packed',
+                        },
+                        updateConfig: {
+                            parallelism: 0,
+                            delayMs: -1,
+                            monitorMs: 'soon',
+                            order: 'sideways',
+                            failureAction: 'explode',
+                            maxFailureRatio: 2,
+                        },
+                        gracefulShutdownSeconds: 900,
+                    },
+                },
+            }).service.overview(SERVICE_ID)
+        )
+        expect(invalid.scheduling).toEqual({
+            placement: { constraints: [], strategy: null },
+            updateConfig: {
+                parallelism: null,
+                delayMs: null,
+                monitorMs: null,
+                order: null,
+                failureAction: null,
+                maxFailureRatio: null,
+            },
+            stopGraceSeconds: null,
+        })
+    })
+
+    it('returns the stored constraints and computes eligibility from node labels', async () => {
+        const { service } = makePlacementService({
+            builderConfig: {
+                placement: {
+                    constraints: ['node.labels.zone == eu-west'],
+                    strategy: 'spread',
+                },
+            },
+            nodes: [
+                fleetNode('node-a', { zone: 'eu-west' }),
+                fleetNode('node-b', { zone: 'us-east' }),
+                fleetNode(
+                    'node-c',
+                    { zone: 'eu-west' },
+                    {
+                        availability: 'drain',
+                    }
+                ),
+            ],
+        })
+
+        const answer = await Effect.runPromise(service.placement(SERVICE_ID))
+
+        expect(answer.constraints).toEqual(['node.labels.zone == eu-west'])
+        expect(answer.strategy).toBe('spread')
+        expect(answer.constraintsServed).toBe(true)
+        expect(
+            answer.nodes.map((node) => ({
+                id: node.id,
+                schedulable: node.schedulable,
+                eligible: node.eligible,
+            }))
+        ).toEqual([
+            { id: 'node-a', schedulable: true, eligible: true },
+            { id: 'node-b', schedulable: true, eligible: false },
+            // Drained nodes take no new tasks, even when the label matches.
+            { id: 'node-c', schedulable: false, eligible: false },
+        ])
+    })
+
+    it('reports no verdict when a constraint cannot be evaluated', async () => {
+        const { service } = makePlacementService({
+            builderConfig: {
+                placement: {
+                    constraints: ['engine.labels.os == linux'],
+                },
+            },
+            nodes: [fleetNode('node-a', { zone: 'eu-west' })],
+        })
+
+        const answer = await Effect.runPromise(service.placement(SERVICE_ID))
+
+        expect(answer.constraints).toEqual(['engine.labels.os == linux'])
+        expect(answer.strategy).toBeNull()
+        expect(answer.nodes[0]?.eligible).toBeNull()
+    })
+
+    it('treats no constraints as "every schedulable node is eligible"', async () => {
+        const { service } = makePlacementService({
+            nodes: [
+                fleetNode('node-a', {}),
+                fleetNode('node-b', {}, { state: 'down' }),
+            ],
+        })
+
+        const answer = await Effect.runPromise(service.placement(SERVICE_ID))
+
+        expect(answer.constraints).toEqual([])
+        expect(answer.nodes.map((node) => node.eligible)).toEqual([true, false])
     })
 })
 

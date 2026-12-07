@@ -16,6 +16,8 @@ import {
     type ServiceRuntimeSaveBody,
     type ServiceRuntimeScaleResult,
     type ServiceRuntimeSecurityScan,
+    type ServiceRuntimeStoredPlacement,
+    type ServiceRuntimeStoredUpdateConfig,
     type ServiceRuntimeVolume,
     type ServiceRuntimeVolumeBackup,
     type ServiceRuntimeVolumeBackups,
@@ -313,22 +315,182 @@ function resourcesOf(
     }
 }
 
-function toPlacementNode(node: {
+type FleetNode = {
     readonly nodeId: string
     readonly hostname: string
     readonly swarmRole: 'manager' | 'worker' | 'none'
     readonly availability: 'active' | 'pause' | 'drain'
     readonly state: 'active' | 'down'
     readonly labels: Record<string, string>
-}): ServiceRuntimePlacementNode {
+}
+
+type PlacementTarget =
+    | { readonly scope: 'label'; readonly key: string }
+    | { readonly scope: 'id' }
+    | { readonly scope: 'hostname' }
+    | { readonly scope: 'role' }
+
+interface PlacementConstraint {
+    readonly target: PlacementTarget
+    readonly operator: '==' | '!='
+    readonly value: string
+}
+
+const PLACEMENT_CONSTRAINT =
+    /^(node\.labels\.[^\s=!]+|node\.id|node\.hostname|node\.role)\s*(==|!=)\s*(.+)$/
+
+/**
+ * Parse the subset of swarm constraint syntax the fleet's node read can evaluate.
+ * Anything else (`engine.labels.*`, `node.platform.*`) returns null: the screen
+ * then reports eligibility as unknown instead of guessing.
+ */
+function parsePlacementConstraint(text: string): PlacementConstraint | null {
+    const match = PLACEMENT_CONSTRAINT.exec(text.trim())
+    if (match === null) return null
+    const key = match[1] ?? ''
+    const operator = match[2] === '!=' ? '!=' : '=='
+    const value = (match[3] ?? '').trim()
+    if (value === '') return null
+    const target: PlacementTarget =
+        key === 'node.id'
+            ? { scope: 'id' }
+            : key === 'node.hostname'
+              ? { scope: 'hostname' }
+              : key === 'node.role'
+                ? { scope: 'role' }
+                : { scope: 'label', key: key.slice('node.labels.'.length) }
+    return { target, operator, value }
+}
+
+function matchesPlacementConstraint(
+    constraint: PlacementConstraint,
+    node: FleetNode
+): boolean {
+    const actual =
+        constraint.target.scope === 'label'
+            ? node.labels[constraint.target.key]
+            : constraint.target.scope === 'id'
+              ? node.nodeId
+              : constraint.target.scope === 'hostname'
+                ? node.hostname
+                : node.swarmRole
+    return constraint.operator === '=='
+        ? actual === constraint.value
+        : actual !== constraint.value
+}
+
+/**
+ * The honest eligibility answer for one node: `null` as soon as one stored
+ * constraint cannot be evaluated, otherwise "schedulable and every constraint
+ * matches". No constraints means every schedulable node is eligible, which is
+ * what "no filter" means.
+ */
+function placementEligible(
+    node: FleetNode,
+    constraints: readonly (PlacementConstraint | null)[]
+): boolean | null {
+    if (constraints.some((constraint) => constraint === null)) return null
+    if (node.state !== 'active' || node.availability !== 'active') return false
+    return constraints.every(
+        (constraint) =>
+            constraint === null || matchesPlacementConstraint(constraint, node)
+    )
+}
+
+/**
+ * The stored placement. A legacy/hand-edited row is normalized the same way the
+ * runtime's `parsePlacement` does: only non-empty strings count, and an unknown
+ * strategy is "no preference" rather than an invalid value shown in the form.
+ */
+function storedPlacement(
+    runner: Record<string, unknown>
+): ServiceRuntimeStoredPlacement {
+    const raw = runner.placement
+    if (!isRecord(raw)) return { constraints: [], strategy: null }
+    return {
+        constraints: Array.isArray(raw.constraints)
+            ? raw.constraints.filter(
+                  (entry): entry is string =>
+                      typeof entry === 'string' && entry.trim() !== ''
+              )
+            : [],
+        strategy:
+            raw.strategy === 'spread' || raw.strategy === 'none'
+                ? raw.strategy
+                : null,
+    }
+}
+
+function integerInRange(
+    value: unknown,
+    min: number,
+    max: number
+): number | null {
+    return typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= min &&
+        value <= max
+        ? value
+        : null
+}
+
+/**
+ * The stored `updateConfig` normalized for the form. An out-of-range value reads
+ * as "runner default" (null) instead of letting the screen submit a number the
+ * write contract would refuse.
+ */
+function storedUpdateConfig(value: unknown): ServiceRuntimeStoredUpdateConfig {
+    if (!isRecord(value)) {
+        return {
+            parallelism: null,
+            delayMs: null,
+            monitorMs: null,
+            order: null,
+            failureAction: null,
+            maxFailureRatio: null,
+        }
+    }
+    const ratio = value.maxFailureRatio
+    return {
+        parallelism: integerInRange(value.parallelism, 1, 100),
+        delayMs: integerInRange(value.delayMs, 0, 3_600_000),
+        monitorMs: integerInRange(value.monitorMs, 0, 3_600_000),
+        order:
+            value.order === 'stop-first' || value.order === 'start-first'
+                ? value.order
+                : null,
+        failureAction:
+            value.failureAction === 'pause' ||
+            value.failureAction === 'continue' ||
+            value.failureAction === 'rollback'
+                ? value.failureAction
+                : null,
+        maxFailureRatio:
+            typeof ratio === 'number' &&
+            Number.isFinite(ratio) &&
+            ratio >= 0 &&
+            ratio <= 1
+                ? ratio
+                : null,
+    }
+}
+
+/** The stop grace is the stored `gracefulShutdownSeconds`, bounded like the write. */
+function stopGraceSecondsOf(value: unknown): number | null {
+    return integerInRange(value, 0, 600)
+}
+
+function toPlacementNode(
+    node: FleetNode,
+    eligible: boolean | null
+): ServiceRuntimePlacementNode {
     return {
         id: node.nodeId,
         name: node.hostname.trim() === '' ? node.nodeId : node.hostname,
         role: node.swarmRole,
         labels: node.labels,
         schedulable: node.state === 'active' && node.availability === 'active',
-        // Null by contract: placement constraints are not stored by the owner.
-        eligible: null,
+        eligible,
     }
 }
 
@@ -591,6 +753,57 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                   }),
         }
     }
+    // FEAT-045: the scheduler keys live in `builderConfig` because that is what
+    // `resolveDeploymentRequest` reads. They are written exactly as stored (no
+    // reshaping), and only when the caller sent them: the owner merges this patch
+    // over the stored object, so an untouched key keeps its value.
+    if (body.placement !== undefined) {
+        patch.builderConfig = {
+            ...(patch.builderConfig ?? {}),
+            placement: {
+                constraints: body.placement.constraints,
+                ...(body.placement.strategy === undefined
+                    ? {}
+                    : { strategy: body.placement.strategy }),
+            },
+        }
+    }
+    if (body.updateConfig !== undefined) {
+        patch.builderConfig = {
+            ...(patch.builderConfig ?? {}),
+            updateConfig: {
+                ...(body.updateConfig.parallelism === undefined
+                    ? {}
+                    : { parallelism: body.updateConfig.parallelism }),
+                ...(body.updateConfig.delayMs === undefined
+                    ? {}
+                    : { delayMs: body.updateConfig.delayMs }),
+                ...(body.updateConfig.monitorMs === undefined
+                    ? {}
+                    : { monitorMs: body.updateConfig.monitorMs }),
+                ...(body.updateConfig.order === undefined
+                    ? {}
+                    : { order: body.updateConfig.order }),
+                ...(body.updateConfig.failureAction === undefined
+                    ? {}
+                    : { failureAction: body.updateConfig.failureAction }),
+                ...(body.updateConfig.maxFailureRatio === undefined
+                    ? {}
+                    : {
+                          maxFailureRatio: body.updateConfig.maxFailureRatio,
+                      }),
+            },
+        }
+    }
+    if (body.stopGraceSeconds !== undefined) {
+        // The runner option is named `stopGraceSeconds`; the saved service
+        // stores it as `builderConfig.gracefulShutdownSeconds`, the key the
+        // deployment resolver reads into that option.
+        patch.builderConfig = {
+            ...(patch.builderConfig ?? {}),
+            gracefulShutdownSeconds: body.stopGraceSeconds,
+        }
+    }
     return patch
 }
 
@@ -657,6 +870,13 @@ class ServiceRuntimeServiceImpl {
                       )
                   )
                 : {}
+            const scheduling = {
+                placement: storedPlacement(runner),
+                updateConfig: storedUpdateConfig(runner.updateConfig),
+                stopGraceSeconds: stopGraceSecondsOf(
+                    runner.gracefulShutdownSeconds
+                ),
+            }
 
             return {
                 service: {
@@ -734,6 +954,7 @@ class ServiceRuntimeServiceImpl {
                         )
                     ),
                 },
+                scheduling,
                 process: {
                     startCommand:
                         typeof runner.startCommand === 'string' &&
@@ -836,11 +1057,23 @@ class ServiceRuntimeServiceImpl {
                 })
             )
 
+            const runner = isRecord(service.builderConfig)
+                ? service.builderConfig
+                : {}
+            const placement = storedPlacement(runner)
+            const constraints = placement.constraints.map(
+                parsePlacementConstraint
+            )
+
             return {
                 serviceId,
-                nodes: (nodes ?? []).map(toPlacementNode),
-                constraints: [] as string[],
-                constraintsServed: false,
+                nodes: (nodes ?? []).map((node) =>
+                    toPlacementNode(node, placementEligible(node, constraints))
+                ),
+                constraints: placement.constraints,
+                strategy: placement.strategy,
+                // The save contract stores these in builderConfig.placement.
+                constraintsServed: true,
                 notChecked: outcomes.notChecked,
                 denied: outcomes.denied,
                 generatedAt: new Date().toISOString(),

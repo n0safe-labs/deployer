@@ -752,6 +752,65 @@ describe('service replicas, reservations and restart policy (PROJ-042/043)', () 
     })
 })
 
+describe('advanced scheduling from the saved service (FEAT-045)', () => {
+    it('carries placement, update config and stop grace into the runner options', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    gracefulShutdownSeconds: 45,
+                    placement: {
+                        constraints: [
+                            'node.labels.zone == eu-west',
+                            'node.role != manager',
+                        ],
+                        strategy: 'spread',
+                    },
+                    updateConfig: {
+                        parallelism: 2,
+                        delayMs: 1000,
+                        monitorMs: 500,
+                        order: 'stop-first',
+                        failureAction: 'pause',
+                        maxFailureRatio: 0.25,
+                    },
+                },
+            },
+        })
+
+        expect(settings.runtimeRunnerOptions).toMatchObject({
+            stopGraceSeconds: 45,
+            updateParallelism: 2,
+            updateDelayMs: 1000,
+            updateMonitorMs: 500,
+            updateOrder: 'stop-first',
+            updateFailureAction: 'pause',
+            updateMaxFailureRatio: 0.25,
+            placement: {
+                constraints: [
+                    'node.labels.zone == eu-west',
+                    'node.role != manager',
+                ],
+                strategy: 'spread',
+            },
+        })
+    })
+
+    it('omits the scheduler options when the service configures none', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+        const options = settings.runtimeRunnerOptions
+
+        expect(options).not.toHaveProperty('placement')
+        expect(options).not.toHaveProperty('updateParallelism')
+        expect(options).not.toHaveProperty('updateDelayMs')
+        expect(options).not.toHaveProperty('updateMonitorMs')
+        expect(options).not.toHaveProperty('updateOrder')
+        expect(options).not.toHaveProperty('updateFailureAction')
+        expect(options).not.toHaveProperty('updateMaxFailureRatio')
+    })
+})
+
 describe('resolveDeploymentRequest auto-sleep policy', () => {
     it('carries the service default into the sealed plan', () => {
         const settings = resolveDeploymentRequest({

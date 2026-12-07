@@ -35,12 +35,18 @@ import { serviceIdSchema } from './services'
  * `healthCheck*` probe definition, `deploymentRetention`, `processes` and `portMappings`.
  * `overview` reads those from the project service; nothing here is synthesised.
  *
- * ── WHAT IS DELIBERATELY ABSENT ─────────────────────────────────────────────
- * The project contract stores no placement constraints, so `placement` returns the
- * real fleet nodes with `constraints: []` and `constraintsServed: false` rather than
- * pretending a filter exists. The update strategy IS stored
- * (`builderConfig.strategy`, `strategyOptions`, `environmentStrategies`) and is
- * exposed by `overview`/`save`. Persistent volumes are the runtime's business: the
+ * ── ADVANCED SCHEDULING ─────────────────────────────────────────────────────
+ * FEAT-045 stores the scheduler's own knobs in `builderConfig`, exactly where the
+ * runtime already reads them: `placement` (swarm constraint strings + spread
+ * strategy), `updateConfig` (swarm updateConfig) and `gracefulShutdownSeconds`
+ * (the runner's `stopGraceSeconds`). The save body exposes them as first-class
+ * fields so a form never hand-writes `builderConfig`.
+ *
+ * ── PLACEMENT: STORED FILTERS, HONEST ELIGIBILITY ───────────────────────────
+ * `placement` returns real fleet nodes plus the stored constraints. Eligibility is
+ * computed only when every stored constraint can be evaluated against the labels
+ * the fleet reports; an unreadable constraint leaves it `null` rather than
+ * inventing a verdict. Persistent volumes are the runtime's business: the
  * `volumes`/`backups` procedures below forward the runtime's named-volume store,
  * never the fleet's node-wide volume list.
  *
@@ -68,6 +74,95 @@ export type ServiceRuntimeOverviewSource = z.output<
 export const serviceRuntimePlacementSourceSchema = z.enum(['nodes'])
 export type ServiceRuntimePlacementSource = z.output<
     typeof serviceRuntimePlacementSourceSchema
+>
+
+// ─── Advanced scheduling ────────────────────────────────────────────────────
+
+/**
+ * A scheduler constraint is the runner's own filter string, e.g.
+ * `node.labels.zone == eu-west` or `node.role != manager`. The screen edits one
+ * per line; the bounds are the same ones the saved-config schema enforces.
+ */
+export const serviceRuntimePlacementConstraintSchema = z
+    .string()
+    .min(1)
+    .max(300)
+
+/**
+ * Where the scheduler may place this service's tasks.
+ *
+ * `constraints` may be empty (no filter). `strategy: 'spread'` balances tasks
+ * across the matching nodes; `'none'` keeps the scheduler's default packing.
+ * Omitting the whole object from a save keeps the stored placement.
+ */
+export const serviceRuntimePlacementConfigSchema = z.object({
+    /** At most 20 filters: enough for a real placement policy, bounded. */
+    constraints: z.array(serviceRuntimePlacementConstraintSchema).max(20),
+    strategy: z.enum(['spread', 'none']).optional(),
+})
+export type ServiceRuntimePlacementConfig = z.output<
+    typeof serviceRuntimePlacementConfigSchema
+>
+
+/**
+ * How a scheduler-backed runner replaces running tasks (`swarm updateConfig`).
+ * Every key is optional; an omitted key falls back to the engine's default.
+ * Sending the object replaces the stored update config, so clearing a field
+ * clears the override.
+ *
+ * `delayMs` and `monitorMs` are milliseconds, as the runner schema stores them.
+ * `maxFailureRatio` is a fraction: 0.25 cancels after a quarter of the tasks fail.
+ */
+export const serviceRuntimeUpdateConfigSchema = z.object({
+    /** Tasks replaced at once; never more than the service's replica ceiling. */
+    parallelism: z.number().int().min(1).max(100).optional(),
+    /** Wait between replacing two tasks (0-3,600,000 ms, i.e. up to one hour). */
+    delayMs: z.number().int().min(0).max(3_600_000).optional(),
+    /** How long a replaced task must stay up before the next one moves. */
+    monitorMs: z.number().int().min(0).max(3_600_000).optional(),
+    order: z.enum(['stop-first', 'start-first']).optional(),
+    failureAction: z.enum(['pause', 'continue', 'rollback']).optional(),
+    /** Fraction of tasks that may fail before `failureAction` fires (0-1). */
+    maxFailureRatio: z.number().min(0).max(1).optional(),
+})
+export type ServiceRuntimeUpdateConfig = z.output<
+    typeof serviceRuntimeUpdateConfigSchema
+>
+
+/** The stored placement as the screen shows it; `null` strategy means "default". */
+export const serviceRuntimeStoredPlacementSchema = z.object({
+    constraints: z.array(z.string()),
+    strategy: z.enum(['spread', 'none']).nullable(),
+})
+export type ServiceRuntimeStoredPlacement = z.output<
+    typeof serviceRuntimeStoredPlacementSchema
+>
+
+/** The stored update config, with `null` for every key the runner defaults. */
+export const serviceRuntimeStoredUpdateConfigSchema = z.object({
+    parallelism: z.number().int().nullable(),
+    delayMs: z.number().int().nullable(),
+    monitorMs: z.number().int().nullable(),
+    order: z.enum(['stop-first', 'start-first']).nullable(),
+    failureAction: z.enum(['pause', 'continue', 'rollback']).nullable(),
+    maxFailureRatio: z.number().nullable(),
+})
+export type ServiceRuntimeStoredUpdateConfig = z.output<
+    typeof serviceRuntimeStoredUpdateConfigSchema
+>
+
+/**
+ * The advanced-scheduling block the Runtime tab edits. `stopGraceSeconds` is the
+ * runner's stop grace, stored as `builderConfig.gracefulShutdownSeconds` (the key
+ * the deployment resolver reads); it is `null` when the row sets none.
+ */
+export const serviceRuntimeSchedulingSchema = z.object({
+    placement: serviceRuntimeStoredPlacementSchema,
+    updateConfig: serviceRuntimeStoredUpdateConfigSchema,
+    stopGraceSeconds: z.number().int().nullable(),
+})
+export type ServiceRuntimeScheduling = z.output<
+    typeof serviceRuntimeSchedulingSchema
 >
 
 // ─── Overview ───────────────────────────────────────────────────────────────
@@ -361,6 +456,8 @@ export const serviceRuntimeOverviewSchema = z.object({
     restartPolicy: serviceRuntimeRestartSchema,
     /** The rollout sequence the next release uses (environment overrides applied later). */
     deploymentStrategy: serviceRuntimeStrategySchema,
+    /** FEAT-045: the stored placement, swarm update config and stop grace. */
+    scheduling: serviceRuntimeSchedulingSchema,
     /** The scale-to-zero policy the next release uses. */
     autoSleep: serviceRuntimeAutoSleepSchema,
     /** The service-level horizontal autoscaling policy. */
@@ -410,8 +507,9 @@ export const serviceRuntimePlacementNodeSchema = z.object({
     /** Drained, paused and down nodes take no new tasks. */
     schedulable: z.boolean(),
     /**
-     * Null by design: the project contract stores no per-service placement
-     * constraints, so this read cannot decide eligibility. The screen renders
+     * Whether this node satisfies the service's stored placement constraints.
+     * `null` when a stored constraint cannot be evaluated against the labels the
+     * fleet reports (engine labels, platform facts); the screen renders
      * "not reported" instead of inventing a verdict.
      */
     eligible: z.boolean().nullable(),
@@ -423,9 +521,14 @@ export type ServiceRuntimePlacementNode = z.output<
 export const serviceRuntimePlacementSchema = z.object({
     serviceId: z.string(),
     nodes: z.array(serviceRuntimePlacementNodeSchema),
-    /** Always empty until the project contract stores constraints. */
+    /** The constraints stored in `builderConfig.placement` (empty = no filter). */
     constraints: z.array(z.string()),
-    /** False: the project contract exposes no placement constraints. */
+    /** `strategy: 'spread'` balances across nodes; null keeps the default packing. */
+    strategy: z.enum(['spread', 'none']).nullable(),
+    /**
+     * True: the save contract stores placement in `builderConfig.placement`, so
+     * this read is a real filter rather than an annotation.
+     */
     constraintsServed: z.boolean(),
     notChecked: z.array(serviceRuntimePlacementSourceSchema),
     denied: z.array(serviceRuntimePlacementSourceSchema),
@@ -469,6 +572,23 @@ export const serviceRuntimeSaveBodySchema = z.object({
      * clear it and fall back to the image's single implicit process.
      */
     processes: z.array(serviceRuntimeDeclaredProcessSchema).optional(),
+    /**
+     * FEAT-045: scheduler placement. Omit to keep the stored placement; send
+     * `{ constraints: [], strategy: 'none' }` to clear it.
+     */
+    placement: serviceRuntimePlacementConfigSchema.optional(),
+    /**
+     * FEAT-045: swarm update config. Omit to keep the stored object; the object
+     * you send replaces it, so an omitted key clears that override.
+     */
+    updateConfig: serviceRuntimeUpdateConfigSchema.optional(),
+    /**
+     * FEAT-045: seconds a stopping task gets before the engine kills it. Stored as
+     * `builderConfig.gracefulShutdownSeconds`, which is the key the deployment
+     * resolver reads into the runner's `stopGraceSeconds`. Omit to keep it; when
+     * both this and `builderConfig.gracefulShutdownSeconds` are sent, this wins.
+     */
+    stopGraceSeconds: z.number().int().min(0).max(600).optional(),
     builderConfig: z
         .object({
             startCommand: z.string().optional(),

@@ -9,10 +9,12 @@
  * new release from the service's last successful one instead of rebuilding it.
  *
  * The update strategy is served through the same overview/save procedures
- * (`deploymentStrategy` + `builderConfig.strategy*`). Persistent volumes and their
- * backups come from the runtime's per-service volume procedures (never the fleet's
- * node-wide volume list). Placement constraints are not stored, which is why
- * `eligible` is null in the payload.
+ * (`deploymentStrategy` + `builderConfig.strategy*`). FEAT-045's advanced
+ * scheduling (placement constraints and spread, swarm update config, stop grace)
+ * is read from `overview.scheduling` and saved as first-class body fields that the
+ * BFF writes back into `builderConfig`, where the runtime already reads them.
+ * Persistent volumes and their backups come from the runtime's per-service volume
+ * procedures (never the fleet's node-wide volume list).
  */
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
@@ -30,7 +32,7 @@ import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { validateLimits } from './model'
+import { toYaml, validateLimits, type YamlValue } from './model'
 
 const runtimeKey = (serviceId: string) =>
     [['service-runtime', serviceId]] as const
@@ -48,13 +50,18 @@ export function useRuntimeOverview(
     })
 }
 
+/**
+ * The fleet's node inventory plus this service's stored placement. It changes
+ * only when a save changes the placement or the fleet changes its nodes, so the
+ * save's invalidation is the refresh path; no timer polls it.
+ */
 export function useRuntimePlacement(serviceId: string) {
     return useQuery({
         ...orpc.serviceRuntime.placement.queryOptions({
             input: { params: { serviceId } },
         }),
-        refetchInterval: 15_000,
         placeholderData: keepPreviousData,
+        enabled: serviceId !== '',
     })
 }
 
@@ -427,6 +434,20 @@ export interface RuntimeDraft {
     maxAttempts: number
     startCommand: string
     gracefulShutdownSeconds: number
+    /** FEAT-045: one scheduler constraint per line; empty means no filter. */
+    placementConstraints: string
+    /** `spread` balances across nodes; `none` keeps the default packing; `''` leaves it unset. */
+    placementStrategy: 'spread' | 'none' | ''
+    /** All null means the runner's update default. */
+    updateParallelism: number | null
+    updateDelayMs: number | null
+    updateMonitorMs: number | null
+    /** `''` keeps the runner default. */
+    updateOrder: 'stop-first' | 'start-first' | ''
+    /** `''` keeps the runner default. */
+    updateFailureAction: 'pause' | 'continue' | 'rollback' | ''
+    /** Fraction 0-1 of failed tasks before the failure action fires. */
+    updateMaxFailureRatio: number | null
     /** Rollout sequence the next release uses. */
     strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
     progressDeadlineSeconds: number
@@ -481,6 +502,8 @@ export interface RuntimeDraftErrors {
     memory?: string
     maxRetries?: string
     gracefulShutdown?: string
+    placement?: string
+    update?: string
     progressDeadline?: string
     drain?: string
     canaryPause?: string
@@ -494,6 +517,42 @@ export interface RuntimeDraftErrors {
 }
 
 const PROCESS_NAME = /^[a-z][a-z0-9_-]*$/
+
+/** The contract's placement bounds, mirrored so the form refuses them first. */
+const PLACEMENT_MAX_CONSTRAINTS = 20
+const PLACEMENT_MAX_CONSTRAINT_LENGTH = 300
+const UPDATE_MAX_DELAY_MS = 3_600_000
+
+/**
+ * One scheduler constraint per non-blank line. Lines are trimmed; an empty
+ * editor sends no filter. The caller's contract bounds are checked here so the
+ * operator sees the problem next to the field, not after a round-trip.
+ */
+export function parsePlacementConstraintText(text: string): {
+    constraints: string[]
+    error: string | null
+} {
+    const constraints = text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+    if (constraints.length > PLACEMENT_MAX_CONSTRAINTS) {
+        return {
+            constraints,
+            error: `Use at most ${String(PLACEMENT_MAX_CONSTRAINTS)} constraints.`,
+        }
+    }
+    const tooLong = constraints.findIndex(
+        (constraint) => constraint.length > PLACEMENT_MAX_CONSTRAINT_LENGTH
+    )
+    if (tooLong >= 0) {
+        return {
+            constraints,
+            error: `Constraint ${String(tooLong + 1)} is longer than ${String(PLACEMENT_MAX_CONSTRAINT_LENGTH)} characters.`,
+        }
+    }
+    return { constraints, error: null }
+}
 
 /**
  * The contract owns the schedule rules (IANA zone, `HH:MM`, ISO weekdays), so
@@ -636,7 +695,20 @@ export function draftFromOverview(
         restartCondition: overview.restartPolicy.condition,
         maxAttempts: overview.restartPolicy.maxAttempts ?? 0,
         startCommand: overview.process.startCommand ?? '',
-        gracefulShutdownSeconds: overview.process.gracefulShutdownSeconds ?? 30,
+        gracefulShutdownSeconds:
+            overview.scheduling.stopGraceSeconds ??
+            overview.process.gracefulShutdownSeconds ??
+            30,
+        placementConstraints:
+            overview.scheduling.placement.constraints.join('\n'),
+        placementStrategy: overview.scheduling.placement.strategy ?? '',
+        updateParallelism: overview.scheduling.updateConfig.parallelism,
+        updateDelayMs: overview.scheduling.updateConfig.delayMs,
+        updateMonitorMs: overview.scheduling.updateConfig.monitorMs,
+        updateOrder: overview.scheduling.updateConfig.order ?? '',
+        updateFailureAction:
+            overview.scheduling.updateConfig.failureAction ?? '',
+        updateMaxFailureRatio: overview.scheduling.updateConfig.maxFailureRatio,
         strategy: overview.deploymentStrategy.mode,
         progressDeadlineSeconds:
             overview.deploymentStrategy.options.progressDeadlineSeconds ?? 900,
@@ -746,7 +818,30 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
         draft.gracefulShutdownSeconds < 0 ||
         draft.gracefulShutdownSeconds > 600
     ) {
-        errors.gracefulShutdown = 'Enter a delay between 0 and 600 seconds'
+        errors.gracefulShutdown = 'Enter a stop grace between 0 and 600 seconds'
+    }
+    const placement = parsePlacementConstraintText(draft.placementConstraints)
+    if (placement.error !== null) errors.placement = placement.error
+    if (
+        draft.updateParallelism !== null &&
+        (draft.updateParallelism < 1 || draft.updateParallelism > 100)
+    ) {
+        errors.update = 'Enter parallelism between 1 and 100 tasks'
+    } else if (
+        (draft.updateDelayMs !== null &&
+            (draft.updateDelayMs < 0 ||
+                draft.updateDelayMs > UPDATE_MAX_DELAY_MS)) ||
+        (draft.updateMonitorMs !== null &&
+            (draft.updateMonitorMs < 0 ||
+                draft.updateMonitorMs > UPDATE_MAX_DELAY_MS))
+    ) {
+        errors.update =
+            'Enter a delay and monitor window between 0 and 3600000 ms'
+    } else if (
+        draft.updateMaxFailureRatio !== null &&
+        (draft.updateMaxFailureRatio < 0 || draft.updateMaxFailureRatio > 1)
+    ) {
+        errors.update = 'Enter a failure ratio between 0 and 1'
     }
     if (draft.progressDeadlineSeconds < 1) {
         errors.progressDeadline = 'Enter at least 1 second'
@@ -894,6 +989,35 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                           },
             }
         }),
+        // FEAT-045: the BFF writes these into `builderConfig`, where the runtime
+        // already reads `placement`, `updateConfig` and the stop grace.
+        placement: {
+            constraints: parsePlacementConstraintText(
+                draft.placementConstraints
+            ).constraints,
+            ...(draft.placementStrategy === ''
+                ? {}
+                : { strategy: draft.placementStrategy }),
+        },
+        updateConfig: {
+            ...(draft.updateParallelism === null
+                ? {}
+                : { parallelism: draft.updateParallelism }),
+            ...(draft.updateDelayMs === null
+                ? {}
+                : { delayMs: draft.updateDelayMs }),
+            ...(draft.updateMonitorMs === null
+                ? {}
+                : { monitorMs: draft.updateMonitorMs }),
+            ...(draft.updateOrder === '' ? {} : { order: draft.updateOrder }),
+            ...(draft.updateFailureAction === ''
+                ? {}
+                : { failureAction: draft.updateFailureAction }),
+            ...(draft.updateMaxFailureRatio === null
+                ? {}
+                : { maxFailureRatio: draft.updateMaxFailureRatio }),
+        },
+        stopGraceSeconds: draft.gracefulShutdownSeconds,
         builderConfig: {
             startCommand: draft.startCommand,
             gracefulShutdownSeconds: draft.gracefulShutdownSeconds,
@@ -995,4 +1119,34 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
             },
         },
     }
+}
+
+/**
+ * The exact `builderConfig` the BFF stores for this draft: the form's
+ * `builderConfig` plus the scheduler fields the save body carries at the top
+ * level (the BFF maps them into `builderConfig` before the PATCH).
+ */
+export function draftToBuilderConfigPayload(
+    draft: RuntimeDraft
+): Record<string, unknown> {
+    const body = draftToSaveBody(draft)
+    return {
+        ...(body.builderConfig ?? {}),
+        ...(body.placement === undefined ? {} : { placement: body.placement }),
+        ...(body.updateConfig === undefined
+            ? {}
+            : { updateConfig: body.updateConfig }),
+        ...(body.stopGraceSeconds === undefined
+            ? {}
+            : { gracefulShutdownSeconds: body.stopGraceSeconds }),
+    }
+}
+
+/**
+ * The exact `builderConfig` a save stores, rendered as YAML for review. It is
+ * read-only on purpose: the typed controls are the editor, so a YAML edit can
+ * never send a partial PATCH.
+ */
+export function draftToBuilderConfigYaml(draft: RuntimeDraft): string {
+    return toYaml(draftToBuilderConfigPayload(draft) as unknown as YamlValue)
 }

@@ -54,6 +54,7 @@ import {
 import {
     countRuntimeDraftErrors,
     draftFromOverview,
+    draftToBuilderConfigYaml,
     draftToSaveBody,
     useCopyVolumeBackup,
     useCreateVolumeBackup,
@@ -228,6 +229,69 @@ const RESTART_OPTIONS = [
         value: 'none',
         label: 'Never',
         description: 'Leave a stopped instance stopped.',
+    },
+]
+
+/** FEAT-045: the scheduler placement preference. `''` stores no strategy. */
+const PLACEMENT_STRATEGY_OPTIONS = [
+    {
+        value: '',
+        label: 'Runner default',
+        description: "Keep the scheduler's own packing.",
+    },
+    {
+        value: 'spread',
+        label: 'Spread across nodes',
+        description:
+            'Balance tasks across the nodes that match the constraints.',
+    },
+    {
+        value: 'none',
+        label: 'No preference',
+        description: 'Do not ask the scheduler to spread tasks.',
+    },
+]
+
+const UPDATE_ORDER_OPTIONS = [
+    {
+        value: '',
+        label: 'Runner default',
+        description: "Keep the scheduler's replacement order.",
+    },
+    {
+        value: 'start-first',
+        label: 'Start the new task first',
+        description:
+            'Start and verify the replacement before stopping the old task.',
+    },
+    {
+        value: 'stop-first',
+        label: 'Stop the old task first',
+        description:
+            'Accept downtime for the slot; the default for a recreate.',
+    },
+]
+
+const UPDATE_FAILURE_ACTION_OPTIONS = [
+    {
+        value: '',
+        label: 'Runner default',
+        description: "Keep the scheduler's failure action.",
+    },
+    {
+        value: 'rollback',
+        label: 'Roll back automatically',
+        description: 'Return to the previous task spec when the update fails.',
+    },
+    {
+        value: 'pause',
+        label: 'Pause and wait',
+        description: 'Stop replacing tasks until a person resumes the update.',
+    },
+    {
+        value: 'continue',
+        label: 'Continue with the rest',
+        description: 'Keep replacing the remaining tasks after a failure.',
     },
 ]
 
@@ -511,19 +575,6 @@ function RuntimeEditor({
                                 />
                             </Field>
                         ) : null}
-                        <Field
-                            label="Graceful shutdown"
-                            hint="Seconds an instance gets to finish requests after a stop signal, before it is killed."
-                            error={errors.gracefulShutdown}
-                        >
-                            <NumberField
-                                integer
-                                value={runtime.gracefulShutdownSeconds}
-                                onValueChange={(next) => {
-                                    set('gracefulShutdownSeconds', next)
-                                }}
-                            />
-                        </Field>
                     </div>
                 </div>
             </Panel>
@@ -1096,6 +1147,177 @@ function RuntimeEditor({
                             </Field>
                         ))}
                     </div>
+                </div>
+            </Panel>
+
+            <Panel
+                title="Advanced scheduling"
+                description="Placement, update and stop controls the scheduler applies on the next rollout. A runner without a scheduler stores them and ignores them."
+                padded
+            >
+                <div className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field
+                            label="Placement constraints"
+                            hint="One per line, like node.labels.zone == eu-west. Empty means no filter; at most 20."
+                            error={errors.placement}
+                        >
+                            <Textarea
+                                mono
+                                rows={4}
+                                spellCheck={false}
+                                placeholder={
+                                    'node.labels.zone == eu-west\nnode.role != manager'
+                                }
+                                value={runtime.placementConstraints}
+                                onChange={(event) => {
+                                    set(
+                                        'placementConstraints',
+                                        event.target.value
+                                    )
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Spread strategy"
+                            hint="Spread balances tasks across the matching nodes. Runner default keeps the engine's own packing."
+                        >
+                            <Select
+                                value={runtime.placementStrategy}
+                                options={PLACEMENT_STRATEGY_OPTIONS}
+                                onValueChange={(next) => {
+                                    set(
+                                        'placementStrategy',
+                                        next as RuntimeDraft['placementStrategy']
+                                    )
+                                }}
+                            />
+                        </Field>
+                    </div>
+
+                    {errors.update ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="Fix the update config"
+                        >
+                            {errors.update}
+                        </InlineAlert>
+                    ) : null}
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field
+                            label="Update parallelism"
+                            hint="Tasks replaced at once. Empty uses the runner default."
+                            optional
+                        >
+                            <NumberField
+                                allowEmpty
+                                integer
+                                value={runtime.updateParallelism}
+                                onValueChange={(next) => {
+                                    set('updateParallelism', next)
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Delay between tasks (ms)"
+                            hint="Milliseconds to wait after replacing a task. Empty uses the runner default."
+                            optional
+                        >
+                            <NumberField
+                                allowEmpty
+                                integer
+                                value={runtime.updateDelayMs}
+                                onValueChange={(next) => {
+                                    set('updateDelayMs', next)
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Monitor a new task (ms)"
+                            hint="How long a replaced task must keep running before the next one moves. Empty uses the runner default."
+                            optional
+                        >
+                            <NumberField
+                                allowEmpty
+                                integer
+                                value={runtime.updateMonitorMs}
+                                onValueChange={(next) => {
+                                    set('updateMonitorMs', next)
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Replace order"
+                            hint="Whether the replacement starts before or after the old task stops."
+                        >
+                            <Select
+                                value={runtime.updateOrder}
+                                options={UPDATE_ORDER_OPTIONS}
+                                onValueChange={(next) => {
+                                    set(
+                                        'updateOrder',
+                                        next as RuntimeDraft['updateOrder']
+                                    )
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="When an update fails"
+                            hint="What the scheduler does after a task fails the update."
+                        >
+                            <Select
+                                value={runtime.updateFailureAction}
+                                options={UPDATE_FAILURE_ACTION_OPTIONS}
+                                onValueChange={(next) => {
+                                    set(
+                                        'updateFailureAction',
+                                        next as RuntimeDraft['updateFailureAction']
+                                    )
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Max failure ratio"
+                            hint="Fraction of tasks that may fail before the action fires, from 0 to 1. Empty uses the runner default."
+                            optional
+                        >
+                            <NumberField
+                                allowEmpty
+                                value={runtime.updateMaxFailureRatio}
+                                onValueChange={(next) => {
+                                    set('updateMaxFailureRatio', next)
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Stop grace"
+                            hint="Seconds a stopping task gets to finish requests after a stop signal, before it is killed."
+                            error={errors.gracefulShutdown}
+                        >
+                            <NumberField
+                                integer
+                                value={runtime.gracefulShutdownSeconds}
+                                onValueChange={(next) => {
+                                    set('gracefulShutdownSeconds', next)
+                                }}
+                            />
+                        </Field>
+                    </div>
+
+                    <Disclosure
+                        title="YAML preview"
+                        meta="builderConfig"
+                        className="bg-background"
+                    >
+                        <p className="text-muted-foreground mb-2 text-sm">
+                            The exact builderConfig this save sends. Read-only:
+                            edit the fields above, not this preview.
+                        </p>
+                        <pre className="bg-muted overflow-x-auto rounded-md p-3 font-mono text-xs leading-relaxed">
+                            {draftToBuilderConfigYaml(runtime)}
+                        </pre>
+                    </Disclosure>
                 </div>
             </Panel>
 
@@ -2503,10 +2725,22 @@ function PlacementPanel({
         >
             <div className="space-y-4 p-4">
                 <p className="text-muted-foreground text-sm">
-                    The project service does not store placement constraints
-                    yet, so no node is filtered and eligibility is not reported.
-                    The list is the fleet&apos;s own node inventory.
+                    {placement.constraints.length === 0
+                        ? 'No placement constraints are saved, so every schedulable node is a candidate.'
+                        : `Tasks may run only on nodes matching ${String(placement.constraints.length)} saved ${placement.constraints.length === 1 ? 'constraint' : 'constraints'}.`}{' '}
+                    Eligibility is computed from the labels the fleet reports; a
+                    constraint the fleet cannot evaluate is shown as not
+                    reported instead of guessing.
                 </p>
+                {placement.constraints.length > 0 ? (
+                    <ul className="space-y-1 font-mono text-xs">
+                        {placement.constraints.map((constraint, index) => (
+                            <li key={`${String(index)}:${constraint}`}>
+                                {constraint}
+                            </li>
+                        ))}
+                    </ul>
+                ) : null}
                 {placement.notChecked.includes('nodes') ? (
                     <InlineAlert
                         tone="danger"

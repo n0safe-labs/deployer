@@ -16,6 +16,38 @@ import { imageAutoUpdatePolicySchema } from './image-auto-update.schema'
 import { mockServiceConfigSchema } from './mock-config.schema'
 
 /**
+ * FEAT-045: the scheduler knobs the runtime already reads from `builderConfig`
+ * (`parsePlacement`/`updateConfig` in `deployment-request-resolution.ts`).
+ *
+ * They are validated here because this schema is the write gate for a saved
+ * `builderConfig`; without them the strict runner objects below would refuse a
+ * row the BFF can produce. The bounds match the save contract in
+ * `packages/contracts/bff/modules/service-runtime.ts`.
+ *
+ * Declared before the runner objects: a `const` used in their initializers
+ * would throw a temporal-dead-zone error, not a validation error.
+ */
+const advancedPlacementSchema = z
+    .object({
+        /** Swarm constraint strings, e.g. `node.labels.zone == eu-west`. */
+        constraints: z.array(z.string().min(1).max(300)).max(20),
+        strategy: z.enum(['spread', 'none']).optional(),
+    })
+    .strict()
+
+/** `swarm updateConfig`: every key falls back to the engine default when absent. */
+const advancedUpdateConfigSchema = z
+    .object({
+        parallelism: z.int().min(1).max(100).optional(),
+        delayMs: z.int().min(0).max(3_600_000).optional(),
+        monitorMs: z.int().min(0).max(3_600_000).optional(),
+        order: z.enum(['stop-first', 'start-first']).optional(),
+        failureAction: z.enum(['pause', 'continue', 'rollback']).optional(),
+        maxFailureRatio: z.number().min(0).max(1).optional(),
+    })
+    .strict()
+
+/**
  * COMPOSE STACK — one service that manages a docker-compose stack as a
  * SINGLE unit. `docker compose up/down/logs` run against the whole stack;
  * there is no per-service lifecycle control (that's the `sub-services`
@@ -50,6 +82,10 @@ export const composeStackRunnerConfigSchema = z
         autoUpdate: imageAutoUpdatePolicySchema.optional(),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
+        /** FEAT-045: where the scheduler may place the stack's tasks. */
+        placement: advancedPlacementSchema.optional(),
+        /** FEAT-045: how the swarm replaces the stack's tasks. */
+        updateConfig: advancedUpdateConfigSchema.optional(),
         /**
          * Service-level horizontal autoscaling. The runtime only enforces it on
          * an active swarm; this runner keeps the saved policy and reports it
@@ -163,6 +199,10 @@ const executionShape = {
     secretRefs: z.array(z.string()).default([]),
     networkMode: runnerNetworkModeSchema,
     gracefulShutdownSeconds: z.int().min(0),
+    /** FEAT-045: where the scheduler may place tasks, and how it spreads them. */
+    placement: advancedPlacementSchema.optional(),
+    /** FEAT-045: how a scheduler-backed runner replaces tasks. */
+    updateConfig: advancedUpdateConfigSchema.optional(),
     /**
      * DEPLOY-054 release phase: a command run ONCE in a one-shot container from the
      * deployment image BEFORE the new version is started or routed (migrations). A
@@ -303,6 +343,10 @@ export const orchestratorRunnerConfigSchema = z
         strategy: serviceRunnerStrategySchema,
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
+        /** FEAT-045: where the scheduler may place the stack's tasks. */
+        placement: advancedPlacementSchema.optional(),
+        /** FEAT-045: how the swarm replaces the stack's tasks. */
+        updateConfig: advancedUpdateConfigSchema.optional(),
         /**
          * Service-level horizontal autoscaling. The runtime only enforces it on
          * an active swarm; this runner keeps the saved policy and reports it
@@ -382,6 +426,10 @@ export const staticRunnerConfigSchema = z
         secretRefs: z.array(z.string()).default([]),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
+        /** FEAT-045: stored for parity; static sites run no scheduler tasks. */
+        placement: advancedPlacementSchema.optional(),
+        /** FEAT-045: stored for parity; static sites run no scheduler tasks. */
+        updateConfig: advancedUpdateConfigSchema.optional(),
         /**
          * Service-level horizontal autoscaling. A static site has no replicas;
          * the runtime reports it unsupported and never scales it.

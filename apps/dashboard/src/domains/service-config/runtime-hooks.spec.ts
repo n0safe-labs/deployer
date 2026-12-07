@@ -6,11 +6,16 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/orpc', () => ({ orpc: {}, orpcClient: {} }))
 vi.mock('@/lib/use-mutation-toast', () => ({ useMutationToast: vi.fn() }))
 
-import type { ServiceRuntimeOverview } from '@deployer/bff-contracts'
+import {
+    serviceRuntimeSaveBodySchema,
+    type ServiceRuntimeOverview,
+} from '@deployer/bff-contracts'
 
 import {
     draftFromOverview,
+    draftToBuilderConfigYaml,
     draftToSaveBody,
+    parsePlacementConstraintText,
     validateRuntimeDraft,
 } from './runtime-hooks'
 
@@ -45,6 +50,18 @@ function overview(): ServiceRuntimeOverview {
                 maxSurge: null,
             },
             perEnvironment: {},
+        },
+        scheduling: {
+            placement: { constraints: [], strategy: null },
+            updateConfig: {
+                parallelism: null,
+                delayMs: null,
+                monitorMs: null,
+                order: null,
+                failureAction: null,
+                maxFailureRatio: null,
+            },
+            stopGraceSeconds: null,
         },
         autoSleep: {
             policy: {
@@ -353,5 +370,241 @@ describe('image auto-update draft (FEAT-069)', () => {
             enabled: true,
             intervalSeconds: 1800,
         })
+    })
+})
+
+describe('advanced scheduling draft (FEAT-045)', () => {
+    it('seeds placement, update config and stop grace from the service read', () => {
+        const saved = overview()
+        saved.scheduling = {
+            placement: {
+                constraints: [
+                    'node.labels.zone == eu-west',
+                    'node.role != manager',
+                ],
+                strategy: 'none',
+            },
+            updateConfig: {
+                parallelism: 2,
+                delayMs: 1000,
+                monitorMs: 500,
+                order: 'stop-first',
+                failureAction: 'pause',
+                maxFailureRatio: 0.25,
+            },
+            stopGraceSeconds: 45,
+        }
+
+        const draft = draftFromOverview(saved)
+
+        expect(draft.placementConstraints).toBe(
+            'node.labels.zone == eu-west\nnode.role != manager'
+        )
+        expect(draft.placementStrategy).toBe('none')
+        expect(draft.updateParallelism).toBe(2)
+        expect(draft.updateDelayMs).toBe(1000)
+        expect(draft.updateMonitorMs).toBe(500)
+        expect(draft.updateOrder).toBe('stop-first')
+        expect(draft.updateFailureAction).toBe('pause')
+        expect(draft.updateMaxFailureRatio).toBe(0.25)
+        expect(draft.gracefulShutdownSeconds).toBe(45)
+    })
+
+    it('parses one constraint per line and ignores blank lines', () => {
+        expect(
+            parsePlacementConstraintText(
+                '\n  node.labels.zone == eu-west  \n\nnode.role == worker\n'
+            )
+        ).toEqual({
+            constraints: ['node.labels.zone == eu-west', 'node.role == worker'],
+            error: null,
+        })
+    })
+
+    it('refuses more than 20 constraints or one over 300 characters', () => {
+        const many = Array.from(
+            { length: 21 },
+            (_, index) => `node.labels.x${String(index)} == y`
+        ).join('\n')
+        expect(parsePlacementConstraintText(many).error).toContain('20')
+
+        const long = parsePlacementConstraintText(
+            `node.labels.zone == ${'a'.repeat(300)}`
+        )
+        expect(long.error).toContain('300')
+
+        const draft = draftFromOverview(overview())
+        draft.placementConstraints = many
+        expect(validateRuntimeDraft(draft).placement).toContain('20')
+    })
+
+    it('refuses impossible update values and an out-of-range stop grace', () => {
+        const draft = draftFromOverview(overview())
+        draft.updateParallelism = 0
+        expect(validateRuntimeDraft(draft).update).toContain('1 and 100')
+
+        draft.updateParallelism = 1
+        draft.updateMaxFailureRatio = 1.5
+        expect(validateRuntimeDraft(draft).update).toContain('0 and 1')
+
+        draft.updateMaxFailureRatio = 0
+        draft.updateMonitorMs = 4_000_000
+        expect(validateRuntimeDraft(draft).update).toContain('3600000')
+
+        draft.updateMonitorMs = null
+        draft.gracefulShutdownSeconds = 601
+        expect(validateRuntimeDraft(draft).gracefulShutdown).toContain('600')
+    })
+
+    it('saves the scheduler fields and passes the save contract', () => {
+        const draft = draftFromOverview(overview())
+        draft.placementConstraints =
+            'node.labels.zone == eu-west\nnode.role != manager'
+        draft.placementStrategy = 'spread'
+        draft.updateParallelism = 3
+        draft.updateDelayMs = 1000
+        draft.updateMonitorMs = 5000
+        draft.updateOrder = 'start-first'
+        draft.updateFailureAction = 'rollback'
+        draft.updateMaxFailureRatio = 0.1
+        draft.gracefulShutdownSeconds = 45
+
+        const body = draftToSaveBody(draft)
+
+        expect(body.placement).toEqual({
+            constraints: [
+                'node.labels.zone == eu-west',
+                'node.role != manager',
+            ],
+            strategy: 'spread',
+        })
+        expect(body.updateConfig).toEqual({
+            parallelism: 3,
+            delayMs: 1000,
+            monitorMs: 5000,
+            order: 'start-first',
+            failureAction: 'rollback',
+            maxFailureRatio: 0.1,
+        })
+        expect(body.stopGraceSeconds).toBe(45)
+        expect(body.builderConfig?.gracefulShutdownSeconds).toBe(45)
+        expect(serviceRuntimeSaveBodySchema.safeParse(body).success).toBe(true)
+    })
+
+    it('clears a stored override by omitting it from the sent objects', () => {
+        const draft = draftFromOverview(overview())
+        draft.placementConstraints = ''
+        draft.placementStrategy = ''
+        draft.updateParallelism = null
+        draft.updateOrder = ''
+        draft.updateFailureAction = ''
+        draft.updateMaxFailureRatio = null
+        draft.updateDelayMs = null
+        draft.updateMonitorMs = null
+
+        const body = draftToSaveBody(draft)
+
+        expect(body.placement).toEqual({ constraints: [] })
+        expect(body.updateConfig).toEqual({})
+        expect(serviceRuntimeSaveBodySchema.safeParse(body).success).toBe(true)
+    })
+
+    it('renders the exact builderConfig payload as YAML', () => {
+        const draft = draftFromOverview(overview())
+        draft.placementConstraints = 'node.labels.zone == eu-west'
+        draft.placementStrategy = 'none'
+        draft.updateParallelism = 2
+        draft.updateDelayMs = 250
+        draft.updateMonitorMs = 1000
+        draft.updateOrder = 'stop-first'
+        draft.updateFailureAction = 'pause'
+        draft.updateMaxFailureRatio = 0.2
+        draft.gracefulShutdownSeconds = 45
+
+        const yaml = draftToBuilderConfigYaml(draft)
+
+        expect(yaml).toContain('placement:')
+        expect(yaml).toContain('"node.labels.zone == eu-west"')
+        expect(yaml).toContain('strategy: none')
+        expect(yaml).toContain('updateConfig:')
+        expect(yaml).toContain('parallelism: 2')
+        expect(yaml).toContain('delayMs: 250')
+        expect(yaml).toContain('monitorMs: 1000')
+        expect(yaml).toContain('order: stop-first')
+        expect(yaml).toContain('failureAction: pause')
+        expect(yaml).toContain('maxFailureRatio: 0.2')
+        expect(yaml).toContain('gracefulShutdownSeconds: 45')
+    })
+})
+
+describe('advanced scheduling save contract bounds', () => {
+    it('accepts the bounded shape and rejects each out-of-range value', () => {
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                placement: { constraints: [], strategy: 'spread' },
+                updateConfig: {
+                    parallelism: 1,
+                    delayMs: 0,
+                    monitorMs: 0,
+                    order: 'start-first',
+                    failureAction: 'continue',
+                    maxFailureRatio: 1,
+                },
+                stopGraceSeconds: 0,
+            }).success
+        ).toBe(true)
+
+        const tooMany = Array.from(
+            { length: 21 },
+            (_, index) => `node.labels.x${String(index)} == y`
+        )
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                placement: { constraints: tooMany },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                placement: { constraints: [''] },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                placement: { constraints: ['a'.repeat(301)] },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                updateConfig: { parallelism: 0 },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                updateConfig: { delayMs: -1 },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                updateConfig: { order: 'sideways' },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                updateConfig: { failureAction: 'explode' },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({
+                updateConfig: { maxFailureRatio: 1.1 },
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({ stopGraceSeconds: 601 })
+                .success
+        ).toBe(false)
+        expect(
+            serviceRuntimeSaveBodySchema.safeParse({ stopGraceSeconds: -1 })
+                .success
+        ).toBe(false)
     })
 })
