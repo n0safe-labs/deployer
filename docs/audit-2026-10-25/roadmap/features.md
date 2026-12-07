@@ -1,5 +1,7 @@
 # COMPETITIVE FEATURE GAPS roadmap
-> Owner prefix: FEAT · Sources: parity.md, bench-coolify.md, bench-dokploy-dockhand.md, bench-market.md, ideas-dx-ai.md · Last verified: 2026-10-26
+> Owner prefix: FEAT · Sources: parity.md, bench-coolify.md, bench-dokploy-dockhand.md, bench-market.md, ideas-dx-ai.md · Last verified: 2026-12-07
+>
+> Live acceptance for this pass: `docs/qa/live-acceptance-2026-12-07.md` — Docker cleanup, node-evacuation status/trigger, embedded-registry status, static-site + patches and the new consoles were exercised on the dev stack. Swarm-gated execution (managed databases, PITR restore, HA failover, registry enable, actual evacuations) remains blocked on a Swarm cluster.
 
 ## Summary
 This area covers features that do not yet exist as a real, working feature (or exist only as a mounted contract / inert setting): templates and managed databases, backups, cron, static sites, registry credentials, cleanup enforcement, extra git providers and rules, CLI/tokens/hooks/audit/SSO, notification channels, status page, MCP, deployer.yaml, upgrade UX, Traefik viewer, command palette.
@@ -43,6 +45,7 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: DB service kind on swarm runner with persistent volume + placement constraint, generated credentials stored encrypted, optional public-port toggle with timeout, init scripts, custom image, restart tracking, connection-string reveal (shown once).
   - Done when: create a PG/MySQL/Redis from UI, get connection string, data survives redeploy; start/stop/restart work; credentials never appear in plaintext in DB rows.
   - Status: partial 2026-11-17 — `svc-runtime` owns `modules/database`: `managed_databases` (engine enum, image, port, names, `password` through the `encryptedText` codec, volume name, status, expiring public port) plus `database.*` contracts (`/databases`) mounted in the public service surface and delegated by the BFF. `create` builds a real `SwarmServiceSpecInput` (`buildManagedDatabaseSpec`: one replica, named volume at the engine's data path, healthcheck, `dnsrr`, `stop-first`, no host publish unless asked), ensures the overlay + volume and reconciles the swarm service; `connectionString` is the only read that returns plaintext and is a one-time reveal; start/stop/restart scale the task; delete removes the service and KEEPS the volume; an expired `publicPort` is unset on read. Specs: `managed-database.rules.spec.ts` (per-engine env/path/healthcheck, publish, URI encoding, dump commands). STILL OPEN: a live swarm e2e, placement constraints/node pinning, init scripts, and ClickHouse (P3-ish engine not in the typed enum). · Verified-in-code: yes (partial) · Source: parity.md#1.2 #3; bench-coolify.md#1 row Databases; bench-dokploy-dockhand.md#1; bench-market.md#D
+  - Console 2026-12-07 — `/databases` list/create and a detail page with overview, one-shot connection reveal, backup schedules/executions, PITR plan+restore, and HA status/failover; the BFF forwards the runtime contract verbatim. The real service row must exist first, so the create sheet also creates the project listing service. Live list/read verified; create/PITR/HA execution need Swarm. The publish-window input is accepted but this build still keeps the database internal.
 - [ ] `FEAT-007` **Database import dump / TLS via internal CA / DB connection helpers** · NEW · P3 · M · Deps: `FEAT-006`
   - Why/Problem: Coolify offers import dump form and internal CA for DB/service TLS (`RegenerateSslCertJob`).
   - Do: dump upload + restore into a managed DB; optional TLS using platform CA with rotation; expiry notification.
@@ -52,7 +55,7 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Why/Problem: Coolify's single entry (`NewResourceTypes.php`); ours has project/service CRUD with no type picker for DBs/templates.
   - Do: one-screen picker grouped by type feeding the right wizard.
   - Done when: all five paths reachable from one screen with typed routes.
-  - Status: todo · Verified-in-code: no · Source: bench-coolify.md#1,#4
+  - Status: partial 2026-12-07 — `Databases` is in the nav/palette and the Services page exposes a `Managed database` action that opens the real create sheet; Git/image/Compose/Template still enter through the existing topology/service flows rather than one picker. · Verified-in-code: partial · Source: bench-coolify.md#1,#4
 - [ ] `FEAT-009` **Per-preview database branching (empty or seeded DB per preview)** · NEW · P3 · M · Deps: `FEAT-006`,`DEPLOY-103`
   - Why/Problem: Render previews copy datastores; market P3.
   - Do: create ephemeral DB per preview with TTL teardown.
@@ -96,7 +99,7 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Why/Problem: Coolify has no PITR; potential differentiator.
   - Do: optional WAL archive to destination + point-in-time restore.
   - Done when: restore to a chosen timestamp validated in test.
-  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: bench-coolify.md#1 row 25
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration; live restore needs a Swarm-managed database) · Source: bench-coolify.md#1 row 25
 
 ### Scheduled jobs and cron
 - [ ] `FEAT-030` **Scheduler service (durable cron with timezone) and schedules monitor** · NEW · P1 · M · Deps: `IDEA-003`
@@ -136,15 +139,16 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Why/Problem: Fly machine migration; natural fit for swarm.
   - Do: on node unreachable beyond threshold, reschedule stateless services (placement-aware).
   - Done when: killing a node moves stateless replicas with an event emitted.
-  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: bench-market.md#C
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration; status/trigger live, move needs Swarm) · Source: bench-market.md#C
 
 ### Static sites, registries, Docker-image sources
-- [ ] `FEAT-040` **Static site / SPA hosting runner (no Dockerfile)** · NEW · P1 · M · Deps: `DEPLOY-045` · See also: `DEPLOY-039`
+- [x] `FEAT-040` **Static site / SPA hosting runner (no Dockerfile)** · NEW · P1 · M · Deps: `DEPLOY-045` · See also: `DEPLOY-039`
+  - Done 2026-12-07 — live: a git-backed service with builder `static`, a generated `dist/index.html` and a patch deployed through the real builder/runner; release `c0dc56d2…` succeeded and the running nginx container served the generated page. The builder adds nginx SPA / clean-URL / cache-header configuration and refuses traversal. STILL OPEN: a verified project domain was not configured in this pass, so the final domain/TLS leg uses the existing ingress path rather than a new static-specific test.
   - Progress (2026-11-16) — a static-site builder (Dockerfile + nginx SPA config, traversal-safe) and a static runner exist with specs; activation waits on the provider/builder/runner state machine and deployment wiring outside the change.
   - Why/Problem: v1 `static-file` module explicitly in the v1 brief; v3 GitHub controller comments "A static site has no builder in the deploy path"; no static runner.
   - Do: nginx/Caddy static runner with SPA fallback, build command + publish dir, cache headers.
   - Done when: a Vite/Next-export repo deploys as static with domain and TLS.
-  - Status: in progress · Verified-in-code: partial · Source: parity.md#1.3 #10; bench-coolify.md#1 row Build packs
+  - Status: done 2026-12-07 (build/run live; domain/TLS via existing ingress) · Verified-in-code: yes · Source: parity.md#1.3 #10; bench-coolify.md#1 row Build packs
 - [ ] `FEAT-041` **Registry credentials manager (encrypted) and pull secrets** · NEW · P1 · M · Deps: `PROJ-020`,`IDEA-001` · See also: `CLUSTER-050`,`DEPLOY-037`
   - Why/Problem: registries contract is `list` only; UI admin page says "no place to store credentials"; private images undeployable.
   - Do: encrypted credential table (pattern: dns/github providers), registries CRUD contract, pass `authconfig`/`--with-registry-auth` on pull, replace "unavailable" `admin/providers/code/docker-hub` page.
@@ -160,7 +164,7 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Why/Problem: multi-node swarm cannot pull locally built images; Dokploy Registry, Kamal registry.
   - Do: optional per-mesh registry service with auth; digest-pinned pulls (SUB-B).
   - Done when: image built on node A deploys on node B without external registry.
-  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: bench-market.md#3 #18; bench-coolify.md#1 row Docker registry push
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration; unsupported status live, enable needs Swarm) · Source: bench-market.md#3 #18; bench-coolify.md#1 row Docker registry push
 - [ ] `FEAT-044` **Dedicated/remote build servers and build cache** · NEW · P2 · L · Deps: `DEPLOY-045`,`FEAT-043` · See also: `CLUSTER-077`,`DEPLOY-053`
   - Why/Problem: Dokploy Build Server, Coolify `is_build_server`/`concurrent_builds`, Komodo spot builders; no build cache.
   - Do: designate mesh node(s) as builders, build there and push to registry; BuildKit cache mounts; concurrency limits.
@@ -171,11 +175,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: expose editable swarm spec with validation and diff preview.
   - Done when: operator edits update-config and placement from UI and deploy honours it.
   - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1 row Swarm service tuning
-- [ ] `FEAT-046` **Patches: file overlays applied at build time** · NEW · P3 · S · Deps: `DEPLOY-045` · See also: `DEPLOY-042`
+- [x] `FEAT-046` **Patches: file overlays applied at build time** · NEW · P3 · S · Deps: `DEPLOY-045` · See also: `DEPLOY-042`
+  - Done 2026-12-07 — `service_patches` (migration 0090) stores path + content with 50 / 256 KiB / 1 MiB bounds and path/symlink-escape validation. The artifact builder applies them after checkout and before builder detection; a patch-added Dockerfile can select the dockerfile builder, an external image has no context to patch, and a failed apply fails the build. Patch hashes enter the commit image tag; the sealed release manifest records paths/sizes/sha256 without content. Live: `site-note.txt` was applied to the static checkout and the manifest carried its checksum.
   - Why/Problem: Dokploy `patch.ts`; cheap, loved.
   - Do: patch records (path + content) applied to checkout before build.
   - Done when: patch changes built artifact; shown in deployment manifest.
-  - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1; bench-market.md#E
+  - Status: done 2026-12-07 · Verified-in-code: yes · Source: bench-dokploy-dockhand.md#1; bench-market.md#E
 
 ### Cleanup and retention enforcement
 - [x] `FEAT-050` **Enforce `deploymentRetention` and prune old deployments/artifacts** · FIX · P1 · S · Deps: none · See also: `DEPLOY-078`,`PROJ-084`
@@ -189,7 +194,7 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Why/Problem: no image/container prune; disks fill on a VPS; Coolify `DockerCleanupJob`/`DockerCleanupExecution`, Dokploy `settings.clean*`.
   - Do: per-node policy (disk threshold, frequency, exclude app repos, optional volume/network prune), swarm-aware; executions history; notifications.
   - Done when: crossing threshold triggers prune, history row written, notification emitted.
-  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: parity.md#3 #7; bench-coolify.md#1 row Cleanup; bench-dokploy-dockhand.md#3 #9
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration; cleanup live in compose) · Source: parity.md#3 #7; bench-coolify.md#1 row Cleanup; bench-dokploy-dockhand.md#3 #9
 - [x] `FEAT-052` **Zombie container / orphan preview reconciler (v2 cleanup module)** · NEW · P1 · M · Deps: `FEAT-050` · See also: `DEPLOY-104`
   - Done 2026-11-16 — a 6-hour sweep plus manual dry-run-first `POST /deployments/reconcile-orphans` removes only `deployment_execution` resources whose deployment row is gone; DNS routes remain fleet-owned.
   - Why/Problem: v2 `cleanup` module and zombie reconciler not ported; Coolify daily `CleanupOrphanedPreviewContainersJob`.
