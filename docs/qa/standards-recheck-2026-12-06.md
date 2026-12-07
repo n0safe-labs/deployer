@@ -65,7 +65,7 @@
 
 - **Abort-signal C6:** 189 pre-existing `Effect.tryPromise` blocks without an
   `AbortSignal`; the baseline records them and CI fails on new ones.
-- **Hard service rule:** 18 `Ports`-union / `make*` factory sites remain in the
+- **Hard service rule:** 15 `Ports`-union / `make*` factory sites remain in the
   setup, reachability, mesh, local-database, supervision, BFF setup, fleet
   reachability and runtime docker modules. The rule (`docs/architecture/service-implementation-rule.md`)
   requires converting a file when it is next edited.
