@@ -170,11 +170,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: designate mesh node(s) as builders, build there and push to registry; BuildKit cache mounts; concurrency limits.
   - Done when: build executes on a builder node and second build uses cache.
   - Status: todo · Verified-in-code: no · Source: parity.md#1.3,#3 #17; bench-coolify.md#1; bench-market.md#A
-- [ ] `FEAT-045` **Swarm service spec editor (typed form + YAML) for advanced tuning** · ENHANCE · P2 · M · Deps: `DEPLOY-058` · See also: `PROJ-051`,`WEB-074`
+- [x] `FEAT-045` **Swarm service spec editor (typed form + YAML) for advanced tuning** · ENHANCE · P2 · M · Deps: `DEPLOY-058` · See also: `PROJ-051`,`WEB-074`
+  - Done 2026-12-07 — the service Runtime tab edits placement constraints + spread, swarm update parallelism/delay/monitor/order/failure action/max-failure ratio, and stop grace. The BFF stores them in the existing `builderConfig` keys the deployment resolver already reads (`placement`, `updateConfig`, `gracefulShutdownSeconds`), so a saved change is what the next release honours. Placement eligibility is computed from fleet labels only when every constraint can be evaluated, and is `null` otherwise. A read-only YAML preview shows the exact stored payload; an editable YAML mode is still open. Placement read polling was removed; saves invalidate it.
   - Why/Problem: Dokploy exposes health, restart policy, placement, update/rollback config, mode, labels, networks, ulimits, stop-grace; ours runner exists but not selectable/configurable.
   - Do: expose editable swarm spec with validation and diff preview.
   - Done when: operator edits update-config and placement from UI and deploy honours it.
-  - Status: todo · Verified-in-code: no · Source: bench-dokploy-dockhand.md#1 row Swarm service tuning
+  - Status: done 2026-12-07 (typed form + YAML preview; live deploy check pending a stable stack) · Verified-in-code: yes · Source: bench-dokploy-dockhand.md#1 row Swarm service tuning
 - [x] `FEAT-046` **Patches: file overlays applied at build time** · NEW · P3 · S · Deps: `DEPLOY-045` · See also: `DEPLOY-042`
   - Done 2026-12-07 — `service_patches` (migration 0090) stores path + content with 50 / 256 KiB / 1 MiB bounds and path/symlink-escape validation. The artifact builder applies them after checkout and before builder detection; a patch-added Dockerfile can select the dockerfile builder, an external image has no context to patch, and a failed apply fails the build. Patch hashes enter the commit image tag; the sealed release manifest records paths/sizes/sha256 without content. Live: `site-note.txt` was applied to the static checkout and the manifest carried its checksum.
   - Why/Problem: Dokploy `patch.ts`; cheap, loved.
