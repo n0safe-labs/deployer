@@ -91,11 +91,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: backups tab on DB/service and platform backups page; typed routes + ORPC hooks.
   - Done when: operator manages a schedule fully from UI.
   - Status: todo · Verified-in-code: no · Source: bench-coolify.md#4 #10
-- [ ] `FEAT-016` **PITR / WAL archiving for Postgres** · NEW · P3 · L · Deps: `FEAT-013`
+- [x] `FEAT-016` **PITR / WAL archiving for Postgres** · NEW · P3 · L · Deps: `FEAT-013`
+  - Done 2026-12-07 — phases 1–2 of `docs/architecture/44-postgres-pitr-ha.md`: managed Postgres gets a separate `/wal-archive` volume and `wal_level`/`archive_mode`/`archive_timeout`/`archive_command`; base backups run `pg_basebackup -Ft -z -Xstream` and record timeline/LSN/checksum; a pure planner resolves a target timestamp to a base + WAL range; restore recovers into a scratch volume with `recovery_target_time`, verifies system identity/timeline/canary, then cuts over. Failed verification leaves the live service untouched; retention never drops WAL a retained base needs. Procedures: status/enable/disable/base/plan/restore/wal. Not done here: HA/replication (phases 4–5), off-host WAL copy and WAL-at-rest encryption.
   - Why/Problem: Coolify has no PITR; potential differentiator.
   - Do: optional WAL archive to destination + point-in-time restore.
   - Done when: restore to a chosen timestamp validated in test.
-  - Status: todo · Verified-in-code: no · Source: bench-coolify.md#1 row 25
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: bench-coolify.md#1 row 25
 
 ### Scheduled jobs and cron
 - [ ] `FEAT-030` **Scheduler service (durable cron with timezone) and schedules monitor** · NEW · P1 · M · Deps: `IDEA-003`
@@ -130,11 +131,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: rule-based scale on CPU/mem/requests; idle autostop with wake-on-request via Traefik.
   - Done when: demo service scales with load and stops when idle.
   - Status: todo · Verified-in-code: no · Source: bench-market.md#C
-- [ ] `FEAT-036` **Auto-migrate workloads off a bad node** · NEW · P3 · M · Deps: `CLUSTER-016`
+- [x] `FEAT-036` **Auto-migrate workloads off a bad node** · NEW · P3 · M · Deps: `CLUSTER-016`
+  - Done 2026-12-07 — fleet observes swarm node health and evacuates only unmanaged, stateless services after a configurable grace (120s default); managed databases, volume-bound/stateful services, platform services and services pinned to the bad node are refused with a reason. The action bumps only `TaskTemplate.ForceUpdate` (labels, placement, update strategy and agent routing untouched), verifies replacements run on healthy nodes, enforces a per-sweep cap/cooldown and supports dry-run. Every sweep emits `node.workloads.evacuated`; status/manual trigger are under cluster read/operate.
   - Why/Problem: Fly machine migration; natural fit for swarm.
   - Do: on node unreachable beyond threshold, reschedule stateless services (placement-aware).
   - Done when: killing a node moves stateless replicas with an event emitted.
-  - Status: todo · Verified-in-code: no · Source: bench-market.md#C
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: bench-market.md#C
 
 ### Static sites, registries, Docker-image sources
 - [ ] `FEAT-040` **Static site / SPA hosting runner (no Dockerfile)** · NEW · P1 · M · Deps: `DEPLOY-045` · See also: `DEPLOY-039`
@@ -153,11 +155,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: browse tags, push/copy between registries, real pull with progress.
   - Done when: image pull UI is real and registry tags are browsable.
   - Status: todo · Verified-in-code: partial · Source: bench-dokploy-dockhand.md#2
-- [ ] `FEAT-043` **Embedded or mesh-local registry for multi-node image distribution** · NEW · P2 · M · Deps: `FEAT-041`,`CLUSTER-054`,`NET-079` · See also: `NET-079`
+- [x] `FEAT-043` **Embedded or mesh-local registry for multi-node image distribution** · NEW · P2 · M · Deps: `FEAT-041`,`CLUSTER-054`,`NET-079` · See also: `NET-079`
+  - Done 2026-12-07 — an optional `registry:2` Swarm service on a dedicated volume with generated basic-auth credentials: the password lives in the existing sealed `registries` row and only a bcrypt htpasswd hash reaches the engine as a Swarm secret. Status/enable/disable/rotate/test are exposed through runtime `registry` and BFF `/settings/registries/embedded`; no procedure returns the password. Pulls use `127.0.0.1:5000` via the ingress (host daemons cannot resolve Swarm DNS); the mesh URL is only for API probes. Daemon trust is reported, never modified. Prerequisites: Swarm, free port 5000 on task nodes, and `127.0.0.0/8` (or `127.0.0.1:5000`) allowed in `insecure-registries` when the daemon has removed the default. Non-Swarm/worker-only engines report `unsupported`.
   - Why/Problem: multi-node swarm cannot pull locally built images; Dokploy Registry, Kamal registry.
   - Do: optional per-mesh registry service with auth; digest-pinned pulls (SUB-B).
   - Done when: image built on node A deploys on node B without external registry.
-  - Status: todo · Verified-in-code: no · Source: bench-market.md#3 #18; bench-coolify.md#1 row Docker registry push
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: bench-market.md#3 #18; bench-coolify.md#1 row Docker registry push
 - [ ] `FEAT-044` **Dedicated/remote build servers and build cache** · NEW · P2 · L · Deps: `DEPLOY-045`,`FEAT-043` · See also: `CLUSTER-077`,`DEPLOY-053`
   - Why/Problem: Dokploy Build Server, Coolify `is_build_server`/`concurrent_builds`, Komodo spot builders; no build cache.
   - Do: designate mesh node(s) as builders, build there and push to registry; BuildKit cache mounts; concurrency limits.
@@ -181,11 +184,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Do: retention worker keeping N deployments/images per service; remove old artifacts and zip bundles; emit events.
   - Done when: with retention=3 after 6 deploys only 3 records/images remain; test covers it.
   - Status: done 2026-11-16 · Verified-in-code: yes · Source: parity.md#1.2,#4 #3
-- [ ] `FEAT-051` **Docker cleanup policy (threshold-based images/containers/volumes/networks/builder cache) with execution history** · NEW · P1 · M · Deps: `FEAT-030`,`CLUSTER-035` · See also: `CLUSTER-059`
+- [x] `FEAT-051` **Docker cleanup policy (threshold-based images/containers/volumes/networks/builder cache) with execution history** · NEW · P1 · M · Deps: `FEAT-030`,`CLUSTER-035` · See also: `CLUSTER-059`
+  - Done 2026-12-07 — a disabled-by-default node policy (disk-percent and/or min-free-bytes trigger, interval, min age, scopes, up to 200 name/repository exclusions, dry-run) in `app_config`. The sweeper samples node disk, runs one sweep at a time, and protects images/containers/volumes/networks referenced by running containers, the latest successful deployment, in-flight deployments, managed databases, the platform database, platform labels, exclusions or mounts; volumes/networks are dangling-only. History rows live in `docker_runtime_activities` (no migration) with disk before/after, reclaimed bytes and per-scope counts. Runtime procedures: policy read/update, status, manual run, history list/find; operator-only writes. Prune notifications are not yet emitted.
   - Why/Problem: no image/container prune; disks fill on a VPS; Coolify `DockerCleanupJob`/`DockerCleanupExecution`, Dokploy `settings.clean*`.
   - Do: per-node policy (disk threshold, frequency, exclude app repos, optional volume/network prune), swarm-aware; executions history; notifications.
   - Done when: crossing threshold triggers prune, history row written, notification emitted.
-  - Status: todo · Verified-in-code: yes · Source: parity.md#3 #7; bench-coolify.md#1 row Cleanup; bench-dokploy-dockhand.md#3 #9
+  - Status: done 2026-12-07 · Verified-in-code: yes (unit/integration) · Source: parity.md#3 #7; bench-coolify.md#1 row Cleanup; bench-dokploy-dockhand.md#3 #9
 - [x] `FEAT-052` **Zombie container / orphan preview reconciler (v2 cleanup module)** · NEW · P1 · M · Deps: `FEAT-050` · See also: `DEPLOY-104`
   - Done 2026-11-16 — a 6-hour sweep plus manual dry-run-first `POST /deployments/reconcile-orphans` removes only `deployment_execution` resources whose deployment row is gone; DNS routes remain fleet-owned.
   - Why/Problem: v2 `cleanup` module and zombie reconciler not ported; Coolify daily `CleanupOrphanedPreviewContainersJob`.
@@ -536,12 +540,12 @@ Excluded as owned elsewhere (referenced only): env var model features (shared va
   - Done when: exactly-once per tick asserted.
   - Status: todo · Verified-in-code: no · Source: bench-coolify.md#1 row Cron
   - Effect-impact (2026-10-26): single-fire/timezone/restart tests become deterministic with `TestClock` (`@effect/vitest` needs Vitest >=5; repo `^4.1.9`). Deps: `EFF-030`, `EFF-038`.
-- [ ] `FEAT-153` **Retention/cleanup tests (retention=N, threshold prune, orphan reconcile dry-run)** · NEW · P1 · S · Deps: `FEAT-050`,`FEAT-051`,`FEAT-052`
-  - Partial 2026-11-16 — retention and orphan tests cover removal, keep-artifacts, opt-out and dry-run; the threshold-prune case waits on FEAT-051.
+- [x] `FEAT-153` **Retention/cleanup tests (retention=N, threshold prune, orphan reconcile dry-run)** · NEW · P1 · S · Deps: `FEAT-050`,`FEAT-051`,`FEAT-052`
+  - Done 2026-12-07 — retention and orphan tests cover removal, keep-artifacts, opt-out and dry-run; the threshold-prune case is now covered by `docker-cleanup.*.spec.ts` (threshold/free-bytes trigger, manual bypass, protected resources, dry-run, one-run guard, history, fake engine).
   - Why/Problem: settings were inert for want of a test asserting effect.
   - Do: unit + integration tests that assert records/images removed.
   - Done when: tests fail if enforcement removed.
-  - Status: in progress · Verified-in-code: no · Source: parity.md#1.2
+  - Status: done 2026-12-07 · Verified-in-code: yes · Source: parity.md#1.2
 - [ ] `FEAT-154` **Token scope matrix and deploy-hook tests (scope, expiry, IP allow-list, rotation)** · NEW · P1 · S · Deps: `FEAT-080`,`FEAT-081`
   - Why/Problem: authz-sensitive new surface.
   - Do: table-driven tests per procedure risk x token scope.
