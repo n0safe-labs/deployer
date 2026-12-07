@@ -338,7 +338,7 @@ const pruneOps = standard.zod(
 
 /** The retention/checkpoint panel: configuration, the current window and the newest checkpoint. */
 export const platformAuditRetentionContract = retentionOps
-    .read()
+    .list()
     .path('/audit/retention')
     .input((b) => b.query(z.object({})))
     .output(platformAuditRetentionSchema)
