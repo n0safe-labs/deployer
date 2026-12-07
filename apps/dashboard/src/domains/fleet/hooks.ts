@@ -3,6 +3,7 @@
 import { keepPreviousData } from '@tanstack/react-query'
 
 import type {
+    ClusterTriggerNodeEvacuationInput,
     FleetContainerAction,
     FleetNodeAction,
 } from '@deployer/bff-contracts'
@@ -11,12 +12,14 @@ import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
+import { evacuationReason, evacuationSummarySentence } from './evacuation-model'
 import { CONTAINER_ACTION_COPY, NODE_ACTION_COPY } from './labels'
 
 /**
  * Data hooks for the Fleet section. Every list keeps its rows on screen while it refetches
- * (`keepPreviousData`), and every mutation refetches the whole section (`orpc.fleet.key()`):
- * a node action changes the overview, the node page and the admissions count at once.
+ * (`keepPreviousData`). Node and container actions refetch the whole section (`orpc.fleet.key()`);
+ * the evacuation sweep refreshes only its own status, because its decisions come from the fleet
+ * service rather than the node inventory.
  */
 
 const FLEET = [orpc.fleet.key()] as const
@@ -184,6 +187,17 @@ export function useFleetActivity(args: {
             },
         }),
         refetchInterval: 10_000,
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The evacuation reconciler's configuration and last sweep. No interval: the reconciler records
+ * a pass on its own schedule, and the panel reads it when the page opens or after a manual run.
+ */
+export function useNodeEvacuation() {
+    return useQuery({
+        ...orpc.fleet.nodeEvacuation.queryOptions(),
         placeholderData: keepPreviousData,
     })
 }
@@ -362,5 +376,19 @@ export function usePruneImages() {
             `Removed ${String(data.deleted)} ${data.deleted === 1 ? 'image' : 'images'}`,
         mutationFn: (all: boolean) => orpcClient.fleet.pruneImages({ all }),
         invalidate: FLEET,
+    })
+}
+
+/** One manual reconciliation pass; the fleet service applies the same policy and audit. */
+export function useTriggerNodeEvacuation() {
+    return useMutationToast({
+        label: 'Run evacuation sweep',
+        success: (sweep) =>
+            sweep.skippedReason === null
+                ? `${sweep.dryRun ? 'Dry run finished' : 'Sweep finished'}: ${evacuationSummarySentence(sweep.summary)}`
+                : `Sweep skipped: ${evacuationReason(sweep.skippedReason) ?? sweep.skippedReason}`,
+        mutationFn: (input: ClusterTriggerNodeEvacuationInput) =>
+            orpcClient.fleet.triggerNodeEvacuation(input),
+        invalidate: [orpc.fleet.nodeEvacuation.key()],
     })
 }

@@ -18,7 +18,8 @@ const REGISTRIES_SCOPE = [orpc.registries.key()] as const
 
 /**
  * Data hooks for Settings → Registries. Reads keep their rows while they refetch, and every
- * mutation refreshes the one registries scope: the list is the only read on the screen.
+ * mutation refreshes the one registries scope: the saved credentials and the embedded registry's
+ * status answer from the same screen.
  */
 
 /** The saved credentials, as fleet holds them. */
@@ -113,6 +114,59 @@ export function useDeleteRegistry() {
         label: 'Delete registry',
         success: 'Registry deleted',
         invalidate: REGISTRIES_SCOPE,
+    })
+}
+
+// ── the platform's own embedded registry (FEAT-043) ─────────────────────────
+
+/**
+ * The embedded registry is a runtime platform service, not a fleet credential row. Its status is
+ * a live read of the engine and the sealed credential, so it is never polled here: the panel reads
+ * it when the page opens and refreshes after an action.
+ */
+export function useEmbeddedRegistry() {
+    return useQuery({
+        ...orpc.registries.embeddedStatus.queryOptions({ input: {} }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useEnableEmbeddedRegistry() {
+    return useMutationToast({
+        label: 'Enable embedded registry',
+        success: 'Embedded registry enabled',
+        mutationFn: () => orpcClient.registries.embeddedEnable({}),
+        invalidate: REGISTRIES_SCOPE,
+    })
+}
+
+export function useDisableEmbeddedRegistry() {
+    return useMutationToast({
+        label: 'Disable embedded registry',
+        success: 'Embedded registry disabled',
+        mutationFn: () => orpcClient.registries.embeddedDisable({}),
+        invalidate: REGISTRIES_SCOPE,
+    })
+}
+
+/** The answer carries the username and time only; the generated password is sealed. */
+export function useRotateEmbeddedRegistry() {
+    return useMutationToast({
+        label: 'Rotate embedded registry credential',
+        success: (result) => `Credential rotated for ${result.username}`,
+        mutationFn: () => orpcClient.registries.embeddedRotate({}),
+        invalidate: REGISTRIES_SCOPE,
+    })
+}
+
+export function useTestEmbeddedRegistry() {
+    return useMutationToast({
+        label: 'Test embedded registry',
+        success: (result) =>
+            result.reachable
+                ? 'The embedded registry answered'
+                : 'The embedded registry did not answer',
+        mutationFn: () => orpcClient.registries.embeddedTest({}),
     })
 }
 

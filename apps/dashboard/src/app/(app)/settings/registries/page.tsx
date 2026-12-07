@@ -21,6 +21,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { RegistryIntegrationPanel } from '@/domains/integrations/components/integration-overview'
+import { EmbeddedRegistryPanel } from '@/domains/registries/components/embedded-registry-panel'
 import { RegistryBrowserSheet } from '@/domains/registries/components/registry-browser-sheet'
 import {
     useDeleteRegistry,
@@ -319,6 +320,8 @@ export default function RegistriesPage() {
                 ]}
                 rowActionsLabel={(registry) => `Actions for ${registry.name}`}
             />
+
+            <EmbeddedRegistryPanel />
 
             {details === null ? null : (
                 <Sheet

@@ -12,6 +12,7 @@ import {
     NotChecked,
     PageFrame,
     PageHeader,
+    Panel,
     ProgressBar,
     ReadError,
     SearchInput,
@@ -45,6 +46,7 @@ import { useUrlState } from '@/lib/use-url-state'
 import { FleetTabs } from './_components/fleet-tabs'
 import { IssueTokenButton } from './_components/issue-token-button'
 import { NodeActionDialog } from './_components/node-action-dialog'
+import { NodeEvacuationPanel } from './_components/node-evacuation-panel'
 
 const LIST = {
     q: param.string(),
@@ -326,6 +328,27 @@ export default function FleetPage() {
                 unread={(query.isError && !data) || registryAndEngineUnread}
                 onRetry={retry}
             />
+
+            <NodeEvacuationPanel nodes={nodes} />
+
+            <Panel
+                title="Docker cleanup"
+                description="The policy that reclaims disk on this node's engine, and every recorded run."
+                actions={
+                    <Button asChild variant="secondary">
+                        <AppLink href="/fleet/cleanup">
+                            Open Docker cleanup
+                        </AppLink>
+                    </Button>
+                }
+                padded
+            >
+                <p className="text-muted-foreground">
+                    Set a disk threshold, choose what may be removed, and run a
+                    one-off cleanup or a dry run. Every run records what it
+                    planned and what it removed.
+                </p>
+            </Panel>
 
             {pending ? (
                 <NodeActionDialog

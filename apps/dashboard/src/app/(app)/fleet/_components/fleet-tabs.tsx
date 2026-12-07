@@ -16,6 +16,7 @@ const ITEMS = [
     { href: '/fleet/networks', label: 'Networks' },
     { href: '/fleet/images', label: 'Images' },
     { href: '/fleet/volumes', label: 'Volumes' },
+    { href: '/fleet/cleanup', label: 'Cleanup' },
     { href: '/fleet/events', label: 'Events' },
     { href: '/fleet/activity', label: 'Activity' },
 ]

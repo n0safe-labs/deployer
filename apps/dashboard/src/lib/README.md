@@ -62,7 +62,8 @@ Conventions for non-oRPC queries (oRPC procedures already give you `.queryOption
 
 ## nav.ts
 
-`WORK` and `ADMIN` are the seven sections (Board, Projects, Releases, Fleet, Network, Access, Settings) in the rail.
+`WORK` and `ADMIN` are the rail sections (Board, Groups, Infrastructure, Shared services, Databases,
+Releases, Fleet, Network; then Access, Audit, Metrics, Backups, Upgrade, Settings) plus the inbox.
 `INBOX` is reached from the Board's "Needs you" panel and the header bell; it is not a rail entry. `isActive(pathname, href)`.
 
 ## Shell (components/shell)

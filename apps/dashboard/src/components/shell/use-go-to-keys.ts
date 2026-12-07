@@ -22,8 +22,8 @@ const WINDOW_MS = 1200
 
 /**
  * "g" then a letter goes to a section: g b Board, g g Groups, g m Infrastructure, g h Shared
- * services, g r Releases, g f Fleet, g n Network, g a Access, g o Metrics, g s Settings, g i
- * Inbox. `?` opens the keyboard shortcuts dialog (when a handler is given).
+ * services, g t Databases, g r Releases, g f Fleet, g n Network, g a Access, g o Metrics, g s
+ * Settings, g i Inbox. `?` opens the keyboard shortcuts dialog (when a handler is given).
  *
  * Registered with TanStack Hotkeys: typed text is ignored (the manager's `auto` input policy),
  * the sequence window is the old 1.2 s, and the hotkeys panel in devtools lists every binding.

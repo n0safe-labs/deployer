@@ -1,5 +1,6 @@
 'use client'
 
+import { Database } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
@@ -700,14 +701,22 @@ export default function ServicesPage() {
                 title="Services"
                 description="Every service of every group in one place. Add one here, or open a group to add it there."
                 actions={
-                    <Button
-                        variant="primary"
-                        onClick={() => {
-                            setAddOpen(true)
-                        }}
-                    >
-                        Add service
-                    </Button>
+                    <>
+                        <Button variant="secondary" asChild>
+                            <AppLink href="/databases?create=1">
+                                <Database aria-hidden />
+                                Managed database
+                            </AppLink>
+                        </Button>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setAddOpen(true)
+                            }}
+                        >
+                            Add service
+                        </Button>
+                    </>
                 }
             />
 
