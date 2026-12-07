@@ -87,9 +87,6 @@ export type DockerEntityShape = {
     >
 }
 
-/** Everything a caller must be able to see for these calls to run. */
-export type DockerEntityPorts = EntityReadRequirements | DockerEntityDomainPorts
-
 export class DockerEntity extends Context.Service<
     DockerEntity,
     DockerEntityShape

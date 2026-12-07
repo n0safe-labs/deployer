@@ -149,26 +149,25 @@ export class DockerEntityDomainService extends Context.Service<
 >()('runtime/DockerEntityDomainService') {
     static readonly live = class DockerEntityDomainServiceImpl implements DockerEntityDomainShape {
         /**
-         * A cached list: the fetch runs only on a miss, then the flat rows are wrapped as entities. The cache is a
-         * port, so the fetch Effect runs against the context this operation already has.
+         * A cached list: the fetch runs only on a miss, then the flat rows are wrapped as entities.
+         *
+         * `fetch` arrives closed over the collaborators it reads: the cache takes it into a Promise, where there is no
+         * Effect context left to yield from.
          */
         private fetchList<TFlat, TEntity>(
             kind: DockerEntityKind,
-            fetch: Effect.Effect<TFlat[], unknown, DockerEntityDomainPorts>
+            fetch: Effect.Effect<TFlat[], unknown>
         ): Effect.Effect<
             DockerEntityListResult<TFlat, TEntity>,
             unknown,
-            DockerEntityDomainPorts
+            DockerEntityCachePort
         > {
             return Effect.gen(function* () {
                 const cache = yield* DockerEntityCachePort
-                const context = yield* Effect.context<DockerEntityDomainPorts>()
                 const { payload, etag, hit } = yield* Effect.tryPromise({
                     try: () =>
                         cache.getOrCompute(kind, async () => ({
-                            payload: await Effect.runPromise(
-                                Effect.provideContext(fetch, context)
-                            ),
+                            payload: await Effect.runPromise(fetch),
                             ttlMs: LIST_TTL_MS,
                         })),
                     catch: (error) => error,
@@ -184,16 +183,8 @@ export class DockerEntityDomainService extends Context.Service<
         private inspectEntity<TEntity>(
             kind: DockerEntityKind,
             input: DockerEntityInspectInput,
-            fetch: Effect.Effect<
-                TEntity | null,
-                unknown,
-                DockerEntityDomainPorts
-            >
-        ): Effect.Effect<
-            DockerEntityInspectResult<TEntity>,
-            unknown,
-            DockerEntityDomainPorts
-        > {
+            fetch: Effect.Effect<TEntity | null, unknown>
+        ): Effect.Effect<DockerEntityInspectResult<TEntity>, unknown> {
             return Effect.map(
                 fetch.pipe(Effect.catch(() => Effect.succeed(null))),
                 (entity) => ({
@@ -205,77 +196,167 @@ export class DockerEntityDomainService extends Context.Service<
             )
         }
 
+        /** The container page, with the resolution's mesh/local ports closed over. */
+        private readContainerPage(
+            resolution: DockerContainerResolution['Service'],
+            mesh: ContainersMeshPort['Service'],
+            local: ContainersLocalPort['Service'],
+            limit: number,
+            offset: number
+        ): Effect.Effect<DockerContainer[], unknown> {
+            return resolution.listContainers({ limit, offset }).pipe(
+                Effect.map((result) => result.data),
+                Effect.provideService(ContainersMeshPort, mesh),
+                Effect.provideService(ContainersLocalPort, local)
+            )
+        }
+
+        /** The image page, with the catalog port closed over. */
+        private readImagePage(
+            images: DockerImages['Service'],
+            catalog: DockerImageCatalogPort['Service'],
+            limit: number,
+            offset: number
+        ): Effect.Effect<DockerImage[], unknown> {
+            return images.list({ limit, offset }).pipe(
+                Effect.map((result) => result.data),
+                Effect.provideService(DockerImageCatalogPort, catalog)
+            )
+        }
+
+        /** The network page, with the catalog's mesh/local ports closed over. */
+        private readNetworkPage(
+            catalog: DockerCatalog['Service'],
+            mesh: CatalogMeshPort['Service'],
+            local: CatalogLocalPort['Service'],
+            limit: number,
+            offset: number
+        ): Effect.Effect<DockerNetwork[], unknown> {
+            return catalog.listNetworks({ limit, offset }).pipe(
+                Effect.map((result) => result.data),
+                Effect.provideService(CatalogMeshPort, mesh),
+                Effect.provideService(CatalogLocalPort, local)
+            )
+        }
+
+        /** The volume page, with the catalog's mesh/local ports closed over. */
+        private readVolumePage(
+            catalog: DockerCatalog['Service'],
+            mesh: CatalogMeshPort['Service'],
+            local: CatalogLocalPort['Service'],
+            limit: number,
+            offset: number
+        ): Effect.Effect<DockerVolume[], unknown> {
+            return catalog.listVolumes({ limit, offset }).pipe(
+                Effect.map((result) => result.data),
+                Effect.provideService(CatalogMeshPort, mesh),
+                Effect.provideService(CatalogLocalPort, local)
+            )
+        }
+
         listContainerEntity(
             input: DockerEntityListInput
         ): ReturnType<DockerEntityDomainShape['listContainerEntity']> {
-            return this.fetchList<DockerContainer, DockerContainerEntity>(
-                'container',
-                Effect.flatMap(DockerContainerResolution, (resolution) =>
-                    resolution
-                        .listContainers({
-                            limit: input.limit,
-                            offset: input.offset,
-                        })
-                        .pipe(Effect.map((result) => result.data))
+            return Effect.gen({ self: this }, function* () {
+                const resolution = yield* DockerContainerResolution
+                const mesh = yield* ContainersMeshPort
+                const local = yield* ContainersLocalPort
+                return yield* this.fetchList<
+                    DockerContainer,
+                    DockerContainerEntity
+                >(
+                    'container',
+                    this.readContainerPage(
+                        resolution,
+                        mesh,
+                        local,
+                        input.limit,
+                        input.offset
+                    )
                 )
-            )
+            })
         }
 
         listImageEntity(
             input: DockerEntityListInput
         ): ReturnType<DockerEntityDomainShape['listImageEntity']> {
-            return this.fetchList<DockerImage, DockerImageEntity>(
-                'image',
-                Effect.flatMap(DockerImages, (images) =>
-                    images
-                        .list({ limit: input.limit, offset: input.offset })
-                        .pipe(Effect.map((result) => result.data))
+            return Effect.gen({ self: this }, function* () {
+                const images = yield* DockerImages
+                const catalog = yield* DockerImageCatalogPort
+                return yield* this.fetchList<DockerImage, DockerImageEntity>(
+                    'image',
+                    this.readImagePage(
+                        images,
+                        catalog,
+                        input.limit,
+                        input.offset
+                    )
                 )
-            )
+            })
         }
 
         listNetworkEntity(
             input: DockerEntityListInput
         ): ReturnType<DockerEntityDomainShape['listNetworkEntity']> {
-            return this.fetchList<DockerNetwork, DockerNetworkEntity>(
-                'network',
-                Effect.flatMap(DockerCatalog, (catalog) =>
-                    catalog
-                        .listNetworks({
-                            limit: input.limit,
-                            offset: input.offset,
-                        })
-                        .pipe(Effect.map((result) => result.data))
+            return Effect.gen({ self: this }, function* () {
+                const catalog = yield* DockerCatalog
+                const mesh = yield* CatalogMeshPort
+                const local = yield* CatalogLocalPort
+                return yield* this.fetchList<
+                    DockerNetwork,
+                    DockerNetworkEntity
+                >(
+                    'network',
+                    this.readNetworkPage(
+                        catalog,
+                        mesh,
+                        local,
+                        input.limit,
+                        input.offset
+                    )
                 )
-            )
+            })
         }
 
         listVolumeEntity(
             input: DockerEntityListInput
         ): ReturnType<DockerEntityDomainShape['listVolumeEntity']> {
-            return this.fetchList<DockerVolume, DockerVolumeEntity>(
-                'volume',
-                Effect.flatMap(DockerCatalog, (catalog) =>
-                    catalog
-                        .listVolumes({
-                            limit: input.limit,
-                            offset: input.offset,
-                        })
-                        .pipe(Effect.map((result) => result.data))
+            return Effect.gen({ self: this }, function* () {
+                const catalog = yield* DockerCatalog
+                const mesh = yield* CatalogMeshPort
+                const local = yield* CatalogLocalPort
+                return yield* this.fetchList<DockerVolume, DockerVolumeEntity>(
+                    'volume',
+                    this.readVolumePage(
+                        catalog,
+                        mesh,
+                        local,
+                        input.limit,
+                        input.offset
+                    )
                 )
-            )
+            })
         }
 
         inspectContainerEntity(
             input: DockerEntityInspectInput
         ): ReturnType<DockerEntityDomainShape['inspectContainerEntity']> {
-            return this.inspectEntity<DockerContainerEntity>(
-                'container',
-                input,
-                Effect.flatMap(DockerContainerResolution, (resolution) =>
-                    resolution.listContainers({ limit: 500, offset: 0 }).pipe(
+            return Effect.gen({ self: this }, function* () {
+                const resolution = yield* DockerContainerResolution
+                const mesh = yield* ContainersMeshPort
+                const local = yield* ContainersLocalPort
+                return yield* this.inspectEntity<DockerContainerEntity>(
+                    'container',
+                    input,
+                    this.readContainerPage(
+                        resolution,
+                        mesh,
+                        local,
+                        500,
+                        0
+                    ).pipe(
                         Effect.map((list): DockerContainerEntity | null => {
-                            const found = list.data.find(
+                            const found = list.find(
                                 (container) => container.id === input.id
                             )
                             return found
@@ -284,19 +365,21 @@ export class DockerEntityDomainService extends Context.Service<
                         })
                     )
                 )
-            )
+            })
         }
 
         inspectImageEntity(
             input: DockerEntityInspectInput
         ): ReturnType<DockerEntityDomainShape['inspectImageEntity']> {
-            return this.inspectEntity<DockerImageEntity>(
-                'image',
-                input,
-                Effect.flatMap(DockerImages, (images) =>
-                    images.list({ limit: 500, offset: 0 }).pipe(
+            return Effect.gen({ self: this }, function* () {
+                const images = yield* DockerImages
+                const catalog = yield* DockerImageCatalogPort
+                return yield* this.inspectEntity<DockerImageEntity>(
+                    'image',
+                    input,
+                    this.readImagePage(images, catalog, 500, 0).pipe(
                         Effect.map((list): DockerImageEntity | null => {
-                            const found = list.data.find(
+                            const found = list.find(
                                 (image) => image.id === input.id
                             )
                             return found
@@ -305,19 +388,22 @@ export class DockerEntityDomainService extends Context.Service<
                         })
                     )
                 )
-            )
+            })
         }
 
         inspectNetworkEntity(
             input: DockerEntityInspectInput
         ): ReturnType<DockerEntityDomainShape['inspectNetworkEntity']> {
-            return this.inspectEntity<DockerNetworkEntity>(
-                'network',
-                input,
-                Effect.flatMap(DockerCatalog, (catalog) =>
-                    catalog.listNetworks({ limit: 500, offset: 0 }).pipe(
+            return Effect.gen({ self: this }, function* () {
+                const catalog = yield* DockerCatalog
+                const mesh = yield* CatalogMeshPort
+                const local = yield* CatalogLocalPort
+                return yield* this.inspectEntity<DockerNetworkEntity>(
+                    'network',
+                    input,
+                    this.readNetworkPage(catalog, mesh, local, 500, 0).pipe(
                         Effect.map((list): DockerNetworkEntity | null => {
-                            const found = list.data.find(
+                            const found = list.find(
                                 (network) => network.id === input.id
                             )
                             return found
@@ -326,19 +412,22 @@ export class DockerEntityDomainService extends Context.Service<
                         })
                     )
                 )
-            )
+            })
         }
 
         inspectVolumeEntity(
             input: DockerEntityInspectInput
         ): ReturnType<DockerEntityDomainShape['inspectVolumeEntity']> {
-            return this.inspectEntity<DockerVolumeEntity>(
-                'volume',
-                input,
-                Effect.flatMap(DockerCatalog, (catalog) =>
-                    catalog.listVolumes({ limit: 500, offset: 0 }).pipe(
+            return Effect.gen({ self: this }, function* () {
+                const catalog = yield* DockerCatalog
+                const mesh = yield* CatalogMeshPort
+                const local = yield* CatalogLocalPort
+                return yield* this.inspectEntity<DockerVolumeEntity>(
+                    'volume',
+                    input,
+                    this.readVolumePage(catalog, mesh, local, 500, 0).pipe(
                         Effect.map((list): DockerVolumeEntity | null => {
-                            const found = list.data.find(
+                            const found = list.find(
                                 (volume) => volume.name === input.id
                             )
                             return found
@@ -347,7 +436,7 @@ export class DockerEntityDomainService extends Context.Service<
                         })
                     )
                 )
-            )
+            })
         }
 
         enrichEvent(

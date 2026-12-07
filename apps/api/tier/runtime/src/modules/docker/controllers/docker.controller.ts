@@ -12,35 +12,18 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DockerCatalog } from '../catalog/docker-catalog'
-import {
-    DockerContainerResolution,
-    type DockerContainerResolutionPorts,
-} from '../domains/containers/orchestration/docker-container-resolution'
+import { DockerContainerResolution } from '../domains/containers/orchestration/docker-container-resolution'
 import { DockerContainersOrchestratorService } from '../domains/containers/orchestration/docker-containers-orchestrator.service'
-import {
-    DockerContainers,
-    type DockerContainersPorts,
-} from '../domains/containers/orchestration/docker-containers.service'
+import { DockerContainers } from '../domains/containers/orchestration/docker-containers.service'
 import { ContainerTenancy } from '../domains/containers/runtime/container-tenancy'
 import { DockerEntityOrchestratorService } from '../domains/entity/orchestration/docker-entity-orchestrator.service'
-import {
-    DockerEntity,
-    type DockerEntityPorts,
-} from '../domains/entity/orchestration/docker-entity.service'
-import {
-    DockerImages,
-    type DockerImagesPorts,
-} from '../domains/images/orchestration/docker-images.service'
+import { DockerEntity } from '../domains/entity/orchestration/docker-entity.service'
+import { DockerImages } from '../domains/images/orchestration/docker-images.service'
 import { DockerImageSecurityScanService } from '../domains/images/security/docker-image-security-scan.service'
-import {
-    DockerRuntimeActivity,
-    type DockerRuntimeActivityPorts,
-} from '../domains/runtime/orchestration/docker-runtime-activity.service'
+import { DockerRuntimeActivity } from '../domains/runtime/orchestration/docker-runtime-activity.service'
 import { DockerRuntimeOrchestratorService } from '../domains/runtime/orchestration/docker-runtime-orchestrator.service'
 
 import { Container } from './docker.resources'
-
-import type { DockerCatalogPorts } from '../catalog/docker-catalog'
 
 /** The contracts carry dates as strings; the handlers answer with `Date`, as oRPC expects. */
 const timestampOf = (value: string | Date): Date =>
@@ -58,11 +41,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const resolution = yield* DockerContainerResolution
-                const ports =
-                    yield* Effect.context<DockerContainerResolutionPorts>()
-                return yield* resolution
-                    .listContainers(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* resolution.listContainers(input.query)
             })
     }
 
@@ -73,11 +52,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const resolution = yield* DockerContainerResolution
-                const ports =
-                    yield* Effect.context<DockerContainerResolutionPorts>()
-                return yield* resolution
-                    .listContainersGrouped(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* resolution.listContainersGrouped(input.query)
             })
     }
 
@@ -88,10 +63,10 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input, context }) {
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                return yield* containers
-                    .listLinked(input.query, context.auth.user.role ?? null)
-                    .pipe(Effect.provideContext(ports))
+                return yield* containers.listLinked(
+                    input.query,
+                    context.auth.user.role ?? null
+                )
             })
     }
 
@@ -108,11 +83,9 @@ export class DockerController {
                     level: 'read',
                 })
                 const resolution = yield* DockerContainerResolution
-                const ports =
-                    yield* Effect.context<DockerContainerResolutionPorts>()
-                return yield* resolution
-                    .inspectContainer(input.query.containerId)
-                    .pipe(Effect.provideContext(ports))
+                return yield* resolution.inspectContainer(
+                    input.query.containerId
+                )
             })
     }
 
@@ -130,10 +103,7 @@ export class DockerController {
                     level: 'write',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .runAction(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.runAction(input)
                 return {
                     status: 201,
                     body: {
@@ -151,10 +121,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const images = yield* DockerImages
-                const ports = yield* Effect.context<DockerImagesPorts>()
-                return yield* images
-                    .inspect(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* images.inspect(input.query)
             })
     }
 
@@ -187,10 +154,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const snapshot = yield* containers
-                    .listLogs(input.query)
-                    .pipe(Effect.provideContext(ports))
+                const snapshot = yield* containers.listLogs(input.query)
                 return {
                     ...snapshot,
                     generatedAt: timestampOf(snapshot.generatedAt),
@@ -205,10 +169,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const snapshot = yield* containers
-                    .listProcesses(input.query)
-                    .pipe(Effect.provideContext(ports))
+                const snapshot = yield* containers.listProcesses(input.query)
                 return {
                     ...snapshot,
                     generatedAt: timestampOf(snapshot.generatedAt),
@@ -258,10 +219,7 @@ export class DockerController {
                     level: 'read',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const listing = yield* containers
-                    .listFiles(input.query)
-                    .pipe(Effect.provideContext(ports))
+                const listing = yield* containers.listFiles(input.query)
                 return {
                     ...listing,
                     generatedAt: timestampOf(listing.generatedAt),
@@ -282,10 +240,7 @@ export class DockerController {
                     level: 'read',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const file = yield* containers
-                    .readFile(input.query)
-                    .pipe(Effect.provideContext(ports))
+                const file = yield* containers.readFile(input.query)
                 return {
                     ...file,
                     generatedAt: timestampOf(file.generatedAt),
@@ -307,10 +262,7 @@ export class DockerController {
                     level: 'write',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .writeFile(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.writeFile(input)
                 return {
                     status: 201,
                     body: {
@@ -335,10 +287,7 @@ export class DockerController {
                     level: 'write',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .deletePath(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.deletePath(input)
                 return {
                     status: 201,
                     body: {
@@ -363,10 +312,7 @@ export class DockerController {
                     level: 'write',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .renamePath(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.renamePath(input)
                 return {
                     status: 201,
                     body: {
@@ -391,10 +337,7 @@ export class DockerController {
                     level: 'write',
                 })
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .createDirectory(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.createDirectory(input)
                 return {
                     status: 201,
                     body: {
@@ -430,10 +373,7 @@ export class DockerController {
                 })
 
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const session = yield* containers
-                    .openTerminal(input)
-                    .pipe(Effect.provideContext(ports))
+                const session = yield* containers.openTerminal(input)
                 return {
                     status: 201,
                     body: {
@@ -463,10 +403,7 @@ export class DockerController {
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .sendTerminalInput(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.sendTerminalInput(input)
                 return {
                     status: 201,
                     body: {
@@ -485,10 +422,7 @@ export class DockerController {
             .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const containers = yield* DockerContainers
-                const ports = yield* Effect.context<DockerContainersPorts>()
-                const ack = yield* containers
-                    .closeTerminal(input)
-                    .pipe(Effect.provideContext(ports))
+                const ack = yield* containers.closeTerminal(input)
                 return {
                     status: 201,
                     body: {
@@ -506,10 +440,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const images = yield* DockerImages
-                const ports = yield* Effect.context<DockerImagesPorts>()
-                return yield* images
-                    .streamInspect(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* images.streamInspect(input.query)
             })
     }
 
@@ -543,10 +474,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const images = yield* DockerImages
-                const ports = yield* Effect.context<DockerImagesPorts>()
-                return yield* images
-                    .list(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* images.list(input.query)
             })
     }
 
@@ -557,10 +485,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const catalog = yield* DockerCatalog
-                const ports = yield* Effect.context<DockerCatalogPorts>()
-                return yield* catalog
-                    .listNetworks(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* catalog.listNetworks(input.query)
             })
     }
 
@@ -571,10 +496,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const catalog = yield* DockerCatalog
-                const ports = yield* Effect.context<DockerCatalogPorts>()
-                return yield* catalog
-                    .listVolumes(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* catalog.listVolumes(input.query)
             })
     }
 
@@ -585,11 +507,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* () {
                 const activity = yield* DockerRuntimeActivity
-                const ports =
-                    yield* Effect.context<DockerRuntimeActivityPorts>()
-                return yield* activity
-                    .snapshot()
-                    .pipe(Effect.provideContext(ports))
+                return yield* activity.snapshot()
             })
     }
 
@@ -611,11 +529,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const activity = yield* DockerRuntimeActivity
-                const ports =
-                    yield* Effect.context<DockerRuntimeActivityPorts>()
-                return yield* activity
-                    .list(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* activity.list(input.query)
             })
     }
 
@@ -626,11 +540,7 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input }) {
                 const activity = yield* DockerRuntimeActivity
-                const ports =
-                    yield* Effect.context<DockerRuntimeActivityPorts>()
-                return yield* activity
-                    .getById(input.query)
-                    .pipe(Effect.provideContext(ports))
+                return yield* activity.getById(input.query)
             })
     }
 
@@ -656,24 +566,15 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input, errors }) {
                 const entities = yield* DockerEntity
-                const ports = yield* Effect.context<DockerEntityPorts>()
                 switch (input.kind) {
                     case 'container':
-                        return yield* entities
-                            .listContainers(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.listContainers(input)
                     case 'image':
-                        return yield* entities
-                            .listImages(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.listImages(input)
                     case 'network':
-                        return yield* entities
-                            .listNetworks(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.listNetworks(input)
                     case 'volume':
-                        return yield* entities
-                            .listVolumes(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.listVolumes(input)
                     default:
                         return yield* Effect.fail(
                             errors.BAD_REQUEST(
@@ -694,24 +595,15 @@ export class DockerController {
             .use(accessRequired(Container.can('read')))
             .effect(function* ({ input, errors }) {
                 const entities = yield* DockerEntity
-                const ports = yield* Effect.context<DockerEntityPorts>()
                 switch (input.kind) {
                     case 'container':
-                        return yield* entities
-                            .inspectContainer(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.inspectContainer(input)
                     case 'image':
-                        return yield* entities
-                            .inspectImage(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.inspectImage(input)
                     case 'network':
-                        return yield* entities
-                            .inspectNetwork(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.inspectNetwork(input)
                     case 'volume':
-                        return yield* entities
-                            .inspectVolume(input)
-                            .pipe(Effect.provideContext(ports))
+                        return yield* entities.inspectVolume(input)
                     default:
                         return yield* Effect.fail(
                             errors.BAD_REQUEST(

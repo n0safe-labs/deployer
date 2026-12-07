@@ -154,15 +154,6 @@ export type DockerContainersShape = {
     ) => Effect.Effect<DockerContainerRuntimeActionAck, unknown, DockerEngine>
 } & AccessOperations
 
-/** Everything a caller must be able to see for these calls to run, read off the operations themselves. */
-export type DockerContainersPorts = {
-    [K in keyof DockerContainersShape]: DockerContainersShape[K] extends (
-        ...args: never[]
-    ) => Effect.Effect<unknown, unknown, infer R>
-        ? R
-        : never
-}[keyof DockerContainersShape]
-
 export class DockerContainers extends Context.Service<
     DockerContainers,
     DockerContainersShape

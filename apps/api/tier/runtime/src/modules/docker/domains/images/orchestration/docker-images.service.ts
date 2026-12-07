@@ -48,9 +48,6 @@ export type DockerImagesShape = {
     >
 }
 
-/** Everything a caller must be able to see for these reads to run. */
-export type DockerImagesPorts = DockerImageCatalogPort
-
 export class DockerImages extends Context.Service<
     DockerImages,
     DockerImagesShape

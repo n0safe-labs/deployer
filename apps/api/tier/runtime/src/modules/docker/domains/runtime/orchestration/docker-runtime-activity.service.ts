@@ -45,16 +45,7 @@ type DockerRuntimeActivityReads = {
     >
 }
 
-type DockerRuntimeActivityCollaborators =
-    DockerCatalog | DockerRuntimeActivities
-
 export type DockerRuntimeActivityShape = DockerRuntimeActivityReads
-
-/** Everything a caller must be able to see for these reads to run. */
-export type DockerRuntimeActivityPorts =
-    | DockerCatalogPorts
-    | DockerRuntimeActivitiesRequirements
-    | DockerRuntimeActivityCollaborators
 
 /**
  * The runtime's own reads: the mesh catalog snapshot and the persisted activity rows.
