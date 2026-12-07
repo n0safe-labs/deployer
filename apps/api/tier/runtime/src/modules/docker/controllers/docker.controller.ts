@@ -12,6 +12,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DockerCatalog } from '../catalog/docker-catalog'
+import { DockerCleanup } from '../domains/cleanup/docker-cleanup.service'
 import { DockerContainerResolution } from '../domains/containers/orchestration/docker-container-resolution'
 import { DockerContainersOrchestratorService } from '../domains/containers/orchestration/docker-containers-orchestrator.service'
 import { DockerContainers } from '../domains/containers/orchestration/docker-containers.service'
@@ -625,6 +626,87 @@ export class DockerController {
             .effect(function* ({ input }) {
                 const entities = yield* DockerEntityOrchestratorService
                 return entities.streamEntities(input.query ?? {})
+            })
+    }
+
+    // ---------------------------------------------------------------------------
+    // docker.cleanup — policy, manual trigger and execution history (FEAT-051)
+    // ---------------------------------------------------------------------------
+
+    @Implement(dockerContract.cleanup.policy)
+    cleanupPolicy() {
+        return procedure(dockerContract.cleanup.policy)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* () {
+                const cleanup = yield* DockerCleanup
+                return yield* cleanup.getPolicy()
+            })
+    }
+
+    @Implement(dockerContract.cleanup.updatePolicy)
+    updateCleanupPolicy() {
+        return procedure(dockerContract.cleanup.updatePolicy)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('write')))
+            .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
+            .effect(function* ({ input, context }) {
+                const cleanup = yield* DockerCleanup
+                return yield* cleanup.updatePolicy(
+                    input.body,
+                    context.auth.user.id
+                )
+            })
+    }
+
+    @Implement(dockerContract.cleanup.status)
+    cleanupStatus() {
+        return procedure(dockerContract.cleanup.status)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* () {
+                const cleanup = yield* DockerCleanup
+                return yield* cleanup.status()
+            })
+    }
+
+    @Implement(dockerContract.cleanup.run)
+    runCleanup() {
+        return procedure(dockerContract.cleanup.run)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('write')))
+            .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
+            .effect(function* ({ input, context }) {
+                const cleanup = yield* DockerCleanup
+                return yield* cleanup.run('manual', {
+                    dryRun: input.dryRun,
+                    actorId: context.auth.user.id,
+                })
+            })
+    }
+
+    @Implement(dockerContract.cleanup.runs)
+    cleanupRuns() {
+        return procedure(dockerContract.cleanup.runs)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* ({ input }) {
+                const cleanup = yield* DockerCleanup
+                return {
+                    items: yield* cleanup.listRuns(input.query.limit),
+                    nextCursor: null,
+                }
+            })
+    }
+
+    @Implement(dockerContract.cleanup.runDetail)
+    cleanupRunDetail() {
+        return procedure(dockerContract.cleanup.runDetail)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* ({ input }) {
+                const cleanup = yield* DockerCleanup
+                return yield* cleanup.getRun(input.params.id)
             })
     }
 }

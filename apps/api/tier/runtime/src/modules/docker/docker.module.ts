@@ -12,6 +12,7 @@ import { DockerCatalogModule } from './catalog/docker-catalog.module'
 import { DockerCommonModule } from './common/docker-common.module'
 import { DockerSwarmDataController } from './controllers/docker-swarm-data.controller'
 import { DockerController } from './controllers/docker.controller'
+import { DockerCleanupModule } from './domains/cleanup/docker-cleanup.module'
 import { DockerContainersModule } from './domains/containers/docker-containers.module'
 import { ContainerTenancy } from './domains/containers/runtime/container-tenancy'
 import { DockerEntityModule } from './domains/entity/docker-entity.module'
@@ -29,6 +30,7 @@ export class DockerDomainModule extends createModuleContext(
             DockerCommonModule,
             DockerRepositoriesModule,
             DockerContainersModule,
+            DockerCleanupModule,
             DockerRuntimeModule,
             DockerImagesModule,
             DockerCatalogModule,
@@ -52,6 +54,7 @@ export class DockerDomainModule extends createModuleContext(
             DockerCommonModule,
             DockerRepositoriesModule,
             DockerContainersModule,
+            DockerCleanupModule,
             DockerRuntimeModule,
             DockerImagesModule,
             DockerCatalogModule,

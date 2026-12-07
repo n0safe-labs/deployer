@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import { dockerCleanupContract } from './cleanup'
 import {
     dockerContainersContract,
     dockerContainerCreateDirectoryContract,
@@ -53,6 +54,7 @@ import { dockerVolumesContract, dockerListVolumesContract } from './volumes'
 export const dockerContract = oc
     .meta(openapi({ tags: ['Core Docker'], prefix: '/docker' }))
     .router({
+        cleanup: dockerCleanupContract,
         containers: dockerContainersContract,
         images: dockerImagesContract,
         networks: dockerNetworksContract,
@@ -62,6 +64,7 @@ export const dockerContract = oc
         swarmData: dockerSwarmDataContract,
     })
 
+export * from './cleanup'
 export * from './swarm'
 
 export type DockerContract = typeof dockerContract

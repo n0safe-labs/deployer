@@ -24,7 +24,7 @@ describe('docker authz declarations', () => {
     })
 
     it('keeps the converted surface whole: a dropped method fails here first', () => {
-        expect(audit.declared).toHaveLength(36)
+        expect(audit.declared).toHaveLength(42)
         expect(swarmDataAudit.declared).toHaveLength(6)
     })
 

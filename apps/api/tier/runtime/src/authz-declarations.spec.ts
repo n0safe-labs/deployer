@@ -8,6 +8,7 @@ import { VolumeBackupController } from './modules/deployment/controllers/volume-
 import { DockerSwarmDataController } from './modules/docker/controllers/docker-swarm-data.controller'
 import { DockerController } from './modules/docker/controllers/docker.controller'
 import { MeteringController } from './modules/metering/controllers/metering.controller'
+import { RegistryController } from './modules/registry/controllers/registry.controller'
 
 /**
  * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
@@ -25,6 +26,7 @@ const audited = new Map<string, ReturnType<typeof auditController>>([
     ],
     ['docker', auditController(new DockerController(), 'docker')],
     ['metering', auditController(new MeteringController(), 'metering')],
+    ['registry', auditController(new RegistryController(), 'registry')],
     [
         'dockerSwarmData',
         auditController(new DockerSwarmDataController(), 'dockerSwarmData'),
@@ -45,8 +47,9 @@ describe('runtime authz declarations', () => {
             ['database', 13],
             ['deployment', 69],
             ['volumeBackup', 8],
-            ['docker', 36],
+            ['docker', 42],
             ['metering', 1],
+            ['registry', 5],
             ['dockerSwarmData', 6],
         ])
     })
