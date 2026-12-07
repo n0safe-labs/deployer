@@ -26,6 +26,7 @@ import { DeploymentDomainModule } from './modules/deployment/deployment.module'
 import { DockerDomainModule } from './modules/docker/docker.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { ObservabilityModule } from './modules/observability/observability.module'
+import { RegistryDomainModule } from './modules/registry/registry.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
@@ -111,6 +112,7 @@ export class RuntimeServiceModule extends createModuleContext({
         MeteringModule,
         DatabaseDomainModule,
         ObservabilityModule,
+        RegistryDomainModule,
         SchedulesModule,
     ],
 }) {}

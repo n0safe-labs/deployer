@@ -14,6 +14,7 @@ export * from './modules/backup-destination'
 export * from './modules/observability'
 export * from './modules/schedule'
 export * from './modules/preview'
+export * from './modules/registry'
 
 import { oc } from '@orpc/contract'
 
@@ -27,6 +28,7 @@ import { dockerContract } from './modules/docker'
 import { logDrainContract } from './modules/log-drains'
 import { meteringContract } from './modules/metering'
 import { observabilityContract } from './modules/observability'
+import { embeddedRegistryContract } from './modules/registry'
 import { scheduleContract } from './modules/schedule'
 
 /**
@@ -53,6 +55,7 @@ export const runtimeContract: {
     docker: typeof dockerContract
     observability: typeof observabilityContract
     schedules: typeof scheduleContract
+    registry: typeof embeddedRegistryContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -62,6 +65,7 @@ export const runtimeContract: {
     docker: dockerContract,
     observability: observabilityContract,
     schedules: scheduleContract,
+    registry: embeddedRegistryContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

@@ -2,6 +2,11 @@ import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    embeddedRegistryConnectionResultSchema,
+    embeddedRegistryRotationResultSchema,
+    embeddedRegistryStatusSchema,
+} from '@deployer/runtime-contracts'
 
 /**
  * Registries — screen-shaped procedures for the dashboard's `/settings/registries` screen.
@@ -143,6 +148,18 @@ export const registryManifestSchema = z.object({
 export type RegistryManifestResult = z.output<typeof registryManifestSchema>
 
 const registryEntityOps = standard.zod(registryRowSchema, 'registry')
+const embeddedRegistryOps = standard.zod(
+    embeddedRegistryStatusSchema,
+    'embeddedRegistry'
+)
+const embeddedRegistryRotationOps = standard.zod(
+    embeddedRegistryRotationResultSchema,
+    'embeddedRegistryRotation'
+)
+const embeddedRegistryConnectionOps = standard.zod(
+    embeddedRegistryConnectionResultSchema,
+    'embeddedRegistryConnection'
+)
 const registryIdOps = standard.zod(
     z.object({ id: z.string().min(1) }),
     'registryRow'
@@ -227,6 +244,54 @@ export const registryCheckContract = registryCheckOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * FEAT-043 — the optional embedded OCI registry.
+ *
+ * These are the screen's view of runtime's `registry` namespace; the shapes are runtime's (no
+ * screen-only fields are invented), so the phase, URL, volume and daemon-trust facts cannot drift
+ * from the service that owns them. `rotate` answers identity and time only: the generated password
+ * is sealed and never readable through this API.
+ */
+export const embeddedRegistryStatusContract = embeddedRegistryOps
+    .read()
+    .path('/settings/registries/embedded')
+    .input(z.object({}))
+    .output(embeddedRegistryStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const embeddedRegistryEnableContract = embeddedRegistryOps
+    .create()
+    .path('/settings/registries/embedded/enable')
+    .input(z.object({}))
+    .output(embeddedRegistryStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const embeddedRegistryDisableContract = embeddedRegistryOps
+    .create()
+    .path('/settings/registries/embedded/disable')
+    .input(z.object({}))
+    .output(embeddedRegistryStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const embeddedRegistryRotateContract = embeddedRegistryRotationOps
+    .create()
+    .path('/settings/registries/embedded/rotate')
+    .input(z.object({}))
+    .output(embeddedRegistryRotationResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const embeddedRegistryTestContract = embeddedRegistryConnectionOps
+    .create()
+    .path('/settings/registries/embedded/test')
+    .input(z.object({}))
+    .output(embeddedRegistryConnectionResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** List repositories; `supported: false` carries the registry's reason rather than an empty page. */
 export const registryRepositoriesContract = registryRepositoriesOps
     .list()
@@ -260,6 +325,11 @@ export const registriesContract = oc.router({
     update: registryUpdateContract,
     remove: registryRemoveContract,
     check: registryCheckContract,
+    embeddedStatus: embeddedRegistryStatusContract,
+    embeddedEnable: embeddedRegistryEnableContract,
+    embeddedDisable: embeddedRegistryDisableContract,
+    embeddedRotate: embeddedRegistryRotateContract,
+    embeddedTest: embeddedRegistryTestContract,
     repositories: registryRepositoriesContract,
     tags: registryTagsContract,
     manifest: registryManifestContract,

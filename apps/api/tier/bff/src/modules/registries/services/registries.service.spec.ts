@@ -11,6 +11,7 @@ const registry = {
     repositories: vi.fn(),
     tags: vi.fn(),
     manifest: vi.fn(),
+    status: vi.fn(),
 }
 
 function makeService() {
@@ -160,6 +161,45 @@ describe('the registry browser mapping', () => {
             image: 'registry.example.com/team/api:v2',
             digest: `sha256:${'b'.repeat(64)}`,
         })
+    })
+
+    it('delegates the embedded registry status to runtime unchanged', async () => {
+        const status = {
+            phase: 'running',
+            supported: true,
+            configured: true,
+            enabled: true,
+            running: true,
+            healthy: true,
+            url: 'http://deployer-registry:5000',
+            pullUrl: '127.0.0.1:5000',
+            volumeName: 'deployer_registry_data',
+            image: 'registry:2',
+            username: 'deployer',
+            service: {
+                name: 'deployer-registry',
+                id: 'svc-1',
+                runningTasks: 1,
+                desiredTasks: 1,
+            },
+            storage: { usedBytes: 1024, reason: null },
+            daemonTrust: {
+                trusted: true,
+                host: '127.0.0.1:5000',
+                reason: null,
+            },
+            reason: null,
+            warnings: [],
+            checkedAt: '2026-12-07T00:00:00.000Z',
+        }
+        registry.status.mockReturnValue(Effect.succeed(status))
+        const { service, effectFor } = makeService()
+
+        const result = await Effect.runPromise(service.embeddedStatus())
+
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(result).toBe(status)
+        expect(JSON.stringify(result)).not.toContain('password')
     })
 
     it('never puts a credential in a browser answer', async () => {

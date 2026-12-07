@@ -8,6 +8,7 @@ import type {
     RegistryUpdateBody,
 } from '@deployer/bff-contracts'
 import { providersContract } from '@deployer/fleet-contracts'
+import { runtimeContract } from '@deployer/runtime-contracts'
 
 import { kindOfHost, toRegistryRow } from '../mappers'
 import { RegistriesClientsPort } from '../registries.ports'
@@ -98,6 +99,68 @@ class RegistriesServiceImpl {
                 detail: probe.detail,
                 checkedAt: new Date().toISOString(),
             }
+        })
+    }
+
+    /**
+     * FEAT-043 — the embedded registry is RUNTIME's platform service, not a fleet credential row.
+     *
+     * The screen calls these through the same named namespace as the credential procedures so it
+     * does not learn the service topology, but the answer is runtime's own status shape — no
+     * screen-side re-mapping that could disagree with the service that owns the engine facts.
+     */
+    embeddedStatus() {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'runtime',
+                runtimeContract
+            ).registry
+            return yield* registry.status({})
+        })
+    }
+
+    embeddedEnable() {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'runtime',
+                runtimeContract
+            ).registry
+            return yield* registry.enable({})
+        })
+    }
+
+    embeddedDisable() {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'runtime',
+                runtimeContract
+            ).registry
+            return yield* registry.disable({})
+        })
+    }
+
+    embeddedRotate() {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'runtime',
+                runtimeContract
+            ).registry
+            return yield* registry.rotate({})
+        })
+    }
+
+    embeddedTest() {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'runtime',
+                runtimeContract
+            ).registry
+            return yield* registry.test({})
         })
     }
 

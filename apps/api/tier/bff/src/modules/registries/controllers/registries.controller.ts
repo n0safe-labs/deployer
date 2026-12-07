@@ -10,6 +10,8 @@ import { RegistriesService } from '../services/registries.service'
 
 const DELEGATED =
     'fleet decides who may read or change a registry credential; the BFF forwards the credentials'
+const EMBEDDED_DELEGATED =
+    'runtime decides who may inspect or change the embedded registry; the BFF forwards the caller credentials'
 
 /**
  * Registry credentials for `/settings/registries`.
@@ -75,6 +77,61 @@ export class RegistriesController {
             .effect(function* ({ input }) {
                 const registries = yield* RegistriesService
                 return yield* registries.check(input.params.id)
+            })
+    }
+
+    @Implement(bffContract.registries.embeddedStatus)
+    embeddedStatus() {
+        return procedure(bffContract.registries.embeddedStatus)
+            .use(requireAuth())
+            .use(accessDelegated(EMBEDDED_DELEGATED))
+            .effect(function* () {
+                const registries = yield* RegistriesService
+                return yield* registries.embeddedStatus()
+            })
+    }
+
+    @Implement(bffContract.registries.embeddedEnable)
+    embeddedEnable() {
+        return procedure(bffContract.registries.embeddedEnable)
+            .use(requireAuth())
+            .use(accessDelegated(EMBEDDED_DELEGATED))
+            .effect(function* () {
+                const registries = yield* RegistriesService
+                return yield* registries.embeddedEnable()
+            })
+    }
+
+    @Implement(bffContract.registries.embeddedDisable)
+    embeddedDisable() {
+        return procedure(bffContract.registries.embeddedDisable)
+            .use(requireAuth())
+            .use(accessDelegated(EMBEDDED_DELEGATED))
+            .effect(function* () {
+                const registries = yield* RegistriesService
+                return yield* registries.embeddedDisable()
+            })
+    }
+
+    @Implement(bffContract.registries.embeddedRotate)
+    embeddedRotate() {
+        return procedure(bffContract.registries.embeddedRotate)
+            .use(requireAuth())
+            .use(accessDelegated(EMBEDDED_DELEGATED))
+            .effect(function* () {
+                const registries = yield* RegistriesService
+                return yield* registries.embeddedRotate()
+            })
+    }
+
+    @Implement(bffContract.registries.embeddedTest)
+    embeddedTest() {
+        return procedure(bffContract.registries.embeddedTest)
+            .use(requireAuth())
+            .use(accessDelegated(EMBEDDED_DELEGATED))
+            .effect(function* () {
+                const registries = yield* RegistriesService
+                return yield* registries.embeddedTest()
             })
     }
 
