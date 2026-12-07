@@ -45,7 +45,6 @@ import {
 } from '@deployer/node-state'
 import {
     checkNodeOperationQuorum,
-    SwarmCluster,
     SwarmInvalid,
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
@@ -91,32 +90,17 @@ const applyLabelPatch = (
 }
 
 /**
-
-/**
  * Every call goes to a swarm service or a node repository, so a use case fails with whatever that
  * collaborator refused with (left as thrown; the `.effect()` boundary lets it through for the host to translate).
  *
  * Each member names the ports it yields; there is no combined record.
  */
-/**
- * What a swarm operation needs beyond its port.
- *
- * The ports expose the packages' own shapes, and those shapes resolve the engine and their siblings
- * PER CALL, so their `R` is inherited by whoever calls them. Propagating it is the point: `Effect` is
- * contravariant in `R`, so a facade that hid these would be claiming its body needs nothing while the
- * body needs four services. They all live in this module's context (`CoreDockerModule` is imported,
- * `SwarmCoreModule` exports the config, the repositories are global), which is why nothing has to be
- * provided by hand — the runtime already has them.
- */
-export type SwarmPortNeeds =
-    DockerEngine | SwarmCluster | SwarmParticipationPorts
-
 export type ClusterServiceShape = {
     /** Swarm participation read-model (mode/policy/engine state). */
     readonly getSwarmConfig: () => Effect.Effect<
         SwarmConfigView,
         unknown,
-        SwarmParticipationPort | SwarmPortNeeds
+        SwarmParticipationPort | SwarmParticipationPorts
     >
     /** Persist + converge the participation config; returns the fresh view. */
     readonly setSwarmConfig: (
@@ -124,13 +108,13 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         SwarmConfigView,
         unknown,
-        SwarmParticipationPort | SwarmPortNeeds
+        SwarmParticipationPort | SwarmParticipationPorts
     >
     /** Local engine's current Swarm snapshot (typed). */
     readonly getSnapshot: () => Effect.Effect<
         ClusterSnapshot,
         unknown,
-        SwarmClusterPort | SwarmPortNeeds
+        SwarmClusterPort | DockerEngine
     >
     /** Observable stream of node resources at 10s intervals. */
     /**
@@ -143,9 +127,9 @@ export type ClusterServiceShape = {
     readonly nodeResourcesStream: (
         nodeId: string
     ) => Effect.Effect<
-        Stream.Stream<SwarmNodeResources, unknown, SwarmPortNeeds>,
+        Stream.Stream<SwarmNodeResources, unknown, DockerEngine>,
         never,
-        SwarmFleetPort | SwarmPortNeeds
+        SwarmFleetPort | DockerEngine
     >
     /**
      * Fleet inventory from the persisted `cluster_nodes` table (fast, no live engine call). Falls
@@ -156,7 +140,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         NodeInventoryRow[],
         unknown,
-        NodeInventoryPort | SwarmClusterPort | SwarmPortNeeds
+        NodeInventoryPort | SwarmClusterPort | DockerEngine
     >
     /**
      * The cluster's leader, as the ENGINE reports it: Docker Swarm's Raft leader.
@@ -168,7 +152,7 @@ export type ClusterServiceShape = {
     readonly getMaster: () => Effect.Effect<
         ClusterMasterView,
         unknown,
-        SwarmClusterPort | SwarmPortNeeds
+        SwarmClusterPort | DockerEngine
     >
     /**
      * Update a node's platform role / ingress labels via the SDK (node.update Spec.Labels — SW-031)
@@ -186,7 +170,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterNode,
         unknown,
-        SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
+        SwarmClusterPort | NodeInventoryPort | DockerEngine
     >
     /** Sets a node's engine scheduling availability (`active`/`pause`/`drain`). */
     readonly setNodeAvailability: (
@@ -195,7 +179,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterNode,
         unknown,
-        SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
+        SwarmClusterPort | NodeInventoryPort | DockerEngine
     >
     /** Promotes/demotes a node, refusing a demotion that breaks the manager quorum. */
     readonly setNodeRole: (
@@ -204,7 +188,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterNode,
         unknown,
-        SwarmClusterPort | NodeInventoryPort | SwarmPortNeeds
+        SwarmClusterPort | NodeInventoryPort | DockerEngine
     >
     /**
      * Ordered removal saga (CLUSTER-018 + NET-062): drain → demote → `node rm` → mesh revoke → row cleanup →
@@ -226,7 +210,7 @@ export type ClusterServiceShape = {
         | NodeNetworkConfigPort
         | IngressDnsPort
         | NodeEventPort
-        | SwarmPortNeeds
+        | DockerEngine
     >
     /** Makes this engine leave the swarm. */
     readonly leaveSwarm: (
@@ -234,7 +218,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterLeaveSwarmResult,
         unknown,
-        SwarmClusterPort | SwarmPortNeeds
+        SwarmClusterPort | DockerEngine
     >
     /** Scale a swarm service. */
     readonly scaleService: (
@@ -243,7 +227,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterServiceScaleResult,
         unknown,
-        SwarmClusterPort | SwarmPortNeeds
+        SwarmClusterPort | DockerEngine
     >
     /** Remove a swarm service. */
     readonly removeService: (
@@ -251,7 +235,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterServiceRemoveResult,
         unknown,
-        SwarmClusterPort | SwarmPortNeeds
+        SwarmClusterPort | DockerEngine
     >
     /** Re-apply a service's previous good spec. */
     readonly rollbackService: (
@@ -259,29 +243,29 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         ClusterServiceRollbackResult,
         unknown,
-        SwarmClusterPort | SwarmPortNeeds
+        SwarmClusterPort | DockerEngine
     >
     /** Prune unused images on this engine and report what was freed. */
     readonly pruneImages: (
         all: boolean
-    ) => Effect.Effect<ClusterImagePruneResult, unknown, SwarmPortNeeds>
+    ) => Effect.Effect<ClusterImagePruneResult, unknown, DockerEngine>
     /** Remove one volume from this engine; one already gone counts as removed. */
     readonly removeVolume: (
         name: string
-    ) => Effect.Effect<void, unknown, SwarmPortNeeds>
+    ) => Effect.Effect<void, unknown, DockerEngine>
     /** Pull an image onto this engine and report the id it landed as. */
     readonly pullImage: (
         reference: string
     ) => Effect.Effect<
         { readonly reference: string; readonly id: string | null },
         unknown,
-        SwarmPortNeeds
+        DockerEngine
     >
     /** Mesh-wide swarm services with mode + desired/running task counts. */
     readonly listServices: () => Effect.Effect<
         SwarmServiceRuntime[],
         unknown,
-        SwarmFleetPort | SwarmPortNeeds
+        SwarmFleetPort | DockerEngine
     >
     /** Swarm tasks filtered by service and/or node. */
     readonly listTasks: (filter: {
@@ -290,7 +274,7 @@ export type ClusterServiceShape = {
     }) => Effect.Effect<
         SwarmTaskRuntime[],
         unknown,
-        SwarmFleetPort | SwarmPortNeeds
+        SwarmFleetPort | DockerEngine
     >
     /** Per-node aggregation (swarm services/tasks + local engine artifacts). */
     readonly getNodeResources: (
@@ -298,7 +282,7 @@ export type ClusterServiceShape = {
     ) => Effect.Effect<
         SwarmNodeResources,
         unknown,
-        SwarmFleetPort | SwarmPortNeeds
+        SwarmFleetPort | DockerEngine
     >
 }
 
@@ -379,10 +363,8 @@ export class ClusterService extends Context.Service<
                     // permanent warning to every read and could never fill the cache. It cannot see the
                     // fleet, and an empty answer says exactly that.
                     const cluster = yield* SwarmClusterPort
-                    const context = yield* Effect.context<SwarmPortNeeds>()
-                    const snapshot = yield* cluster
-                        .getLocalClusterSnapshot()
-                        .pipe(Effect.provideContext(context))
+                    const engine = yield* DockerEngine
+                    const snapshot = yield* cluster.getLocalClusterSnapshot()
                     if (snapshot.controlAvailable) {
                         const inventory = yield* NodeInventoryPort
                         yield* attempt(async () => {
@@ -392,7 +374,10 @@ export class ClusterService extends Context.Service<
                                         cluster
                                             .listSwarmNodes()
                                             .pipe(
-                                                Effect.provideContext(context)
+                                                Effect.provideService(
+                                                    DockerEngine,
+                                                    engine
+                                                )
                                             )
                                     )
                                 )
@@ -436,10 +421,7 @@ export class ClusterService extends Context.Service<
         getMaster(): ReturnType<ClusterServiceShape['getMaster']> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                const snapshot = yield* cluster
-                    .getLocalClusterSnapshot()
-                    .pipe(Effect.provideContext(context))
+                const snapshot = yield* cluster.getLocalClusterSnapshot()
                 const leader = snapshot.master
                 if (!leader) return null
                 return { ...leader, state: 'healthy' as const }
@@ -456,10 +438,8 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['updateNodeLabels']> {
             return Effect.gen({ self: this }, function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                const before = yield* cluster
-                    .inspectSwarmNode(nodeId)
-                    .pipe(Effect.provideContext(context))
+                const engine = yield* DockerEngine
+                const before = yield* cluster.inspectSwarmNode(nodeId)
 
                 // Role/ingress first (they own their reserved keys), then the free-form
                 // PATCH on top: the two are separate inputs so a label edit can never
@@ -484,7 +464,7 @@ export class ClusterService extends Context.Service<
                                 before.Version.Index,
                                 labels
                             )
-                            .pipe(Effect.provideContext(context))
+                            .pipe(Effect.provideService(DockerEngine, engine))
                     )
                 )
 
@@ -493,9 +473,7 @@ export class ClusterService extends Context.Service<
                 // the engine had not applied (and poisoned the inventory cache with it until the next
                 // sweep). The cache is rebuilt from the same source the sweep uses, so a partial write
                 // is visible immediately instead of being masked.
-                const node = yield* cluster
-                    .inspectSwarmNode(nodeId)
-                    .pipe(Effect.provideContext(context))
+                const node = yield* cluster.inspectSwarmNode(nodeId)
                 return yield* this.persistNode(nodeId, node)
             })
         }
@@ -573,13 +551,10 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['setNodeAvailability']> {
             return Effect.gen({ self: this }, function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
                 yield* this.updateNodeSpec(nodeId, 'availability', {
                     availability,
                 })
-                const node = yield* cluster
-                    .inspectSwarmNode(nodeId)
-                    .pipe(Effect.provideContext(context))
+                const node = yield* cluster.inspectSwarmNode(nodeId)
                 return yield* this.persistNode(nodeId, node)
             })
         }
@@ -590,15 +565,12 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['setNodeRole']> {
             return Effect.gen({ self: this }, function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
                 yield* this.updateNodeSpec(
                     nodeId,
                     role === 'worker' ? 'demote' : 'promote',
                     { role }
                 )
-                const node = yield* cluster
-                    .inspectSwarmNode(nodeId)
-                    .pipe(Effect.provideContext(context))
+                const node = yield* cluster.inspectSwarmNode(nodeId)
                 return yield* this.persistNode(nodeId, node)
             })
         }
@@ -609,7 +581,6 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['removeNode']> {
             return Effect.gen({ self: this }, function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
                 const stages: ClusterNodeRemoveStage[] = []
                 const record = (
                     step: ClusterNodeRemoveStage['step'],
@@ -646,9 +617,7 @@ export class ClusterService extends Context.Service<
                         })
                     )
 
-                const snapshot = yield* cluster
-                    .getLocalClusterSnapshot()
-                    .pipe(Effect.provideContext(context))
+                const snapshot = yield* cluster.getLocalClusterSnapshot()
                 if (!snapshot.controlAvailable) {
                     return yield* Effect.fail(
                         new SwarmInvalid({
@@ -656,9 +625,7 @@ export class ClusterService extends Context.Service<
                         })
                     )
                 }
-                const nodes = yield* cluster
-                    .listSwarmNodes()
-                    .pipe(Effect.provideContext(context))
+                const nodes = yield* cluster.listSwarmNodes()
                 const target = nodes.find((node) => node.ID === nodeId)
 
                 // Refuse before touching anything when the operation would break the control plane.
@@ -677,9 +644,7 @@ export class ClusterService extends Context.Service<
                 } else if (target.Spec.Availability === 'drain') {
                     record('drain', 'skipped', 'already drained')
                 } else {
-                    yield* cluster
-                        .updateSwarmNodeAvailability(nodeId, 'drain')
-                        .pipe(Effect.provideContext(context))
+                    yield* cluster.updateSwarmNodeAvailability(nodeId, 'drain')
                     record('drain', 'done')
                 }
 
@@ -689,9 +654,7 @@ export class ClusterService extends Context.Service<
                 } else if (resolveSwarmNodeRole(target) !== 'manager') {
                     record('demote', 'skipped', 'not a manager')
                 } else {
-                    yield* cluster
-                        .updateSwarmNodeRole(nodeId, 'worker')
-                        .pipe(Effect.provideContext(context))
+                    yield* cluster.updateSwarmNodeRole(nodeId, 'worker')
                     record('demote', 'done')
                 }
 
@@ -699,9 +662,7 @@ export class ClusterService extends Context.Service<
                 if (target === undefined) {
                     record('node-remove', 'skipped', 'already absent')
                 } else {
-                    yield* cluster
-                        .removeSwarmNode(nodeId, force)
-                        .pipe(Effect.provideContext(context))
+                    yield* cluster.removeSwarmNode(nodeId, force)
                     record('node-remove', 'done')
                 }
 
@@ -824,16 +785,11 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['leaveSwarm']> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                const snapshot = yield* cluster
-                    .getLocalClusterSnapshot()
-                    .pipe(Effect.provideContext(context))
+                const snapshot = yield* cluster.getLocalClusterSnapshot()
                 // `pending` is a join in flight: it still owns engine state, so leaving must run.
                 if (snapshot.localNodeState === 'inactive')
                     return { left: true }
-                yield* cluster
-                    .leaveSwarm(force)
-                    .pipe(Effect.provideContext(context))
+                yield* cluster.leaveSwarm(force)
                 return { left: true }
             })
         }
@@ -844,10 +800,7 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['scaleService']> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                const before = yield* cluster
-                    .inspectSwarmService(serviceId)
-                    .pipe(Effect.provideContext(context))
+                const before = yield* cluster.inspectSwarmService(serviceId)
                 // A GLOBAL service has one task per node, and Docker's `scale` rewrites the mode to
                 // Replicated. Refusing is the only non-destructive answer.
                 if (
@@ -860,13 +813,9 @@ export class ClusterService extends Context.Service<
                         })
                     )
                 }
-                yield* cluster
-                    .scaleSwarmService(serviceId, replicas)
-                    .pipe(Effect.provideContext(context))
+                yield* cluster.scaleSwarmService(serviceId, replicas)
                 // Answer from the engine: the write is the request, the inspect is the outcome.
-                const after = yield* cluster
-                    .inspectSwarmService(serviceId)
-                    .pipe(Effect.provideContext(context))
+                const after = yield* cluster.inspectSwarmService(serviceId)
                 return {
                     serviceId,
                     replicas: after.Spec.Mode?.Replicated?.Replicas ?? 0,
@@ -879,10 +828,7 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['removeService']> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                yield* cluster
-                    .removeSwarmService(serviceId)
-                    .pipe(Effect.provideContext(context))
+                yield* cluster.removeSwarmService(serviceId)
                 return { serviceId, removed: true }
             })
         }
@@ -892,18 +838,11 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['rollbackService']> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                const before = yield* cluster
-                    .inspectSwarmService(serviceId)
-                    .pipe(Effect.provideContext(context))
-                yield* cluster
-                    .rollbackSwarmService(serviceId)
-                    .pipe(Effect.provideContext(context))
+                const before = yield* cluster.inspectSwarmService(serviceId)
+                yield* cluster.rollbackSwarmService(serviceId)
                 // Docker applies a rollback as an update: the spec's version advances. Report the
                 // engine's own evidence instead of assuming the write landed.
-                const after = yield* cluster
-                    .inspectSwarmService(serviceId)
-                    .pipe(Effect.provideContext(context))
+                const after = yield* cluster.inspectSwarmService(serviceId)
                 return {
                     serviceId,
                     rolledBack: after.Version.Index > before.Version.Index,
@@ -961,13 +900,10 @@ export class ClusterService extends Context.Service<
                 availability?: ClusterNodeAvailability
                 role?: ClusterNodeRole
             }
-        ): Effect.Effect<void, unknown, SwarmClusterPort | SwarmPortNeeds> {
+        ): Effect.Effect<void, unknown, SwarmClusterPort | DockerEngine> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
-                const context = yield* Effect.context<SwarmPortNeeds>()
-                const snapshot = yield* cluster
-                    .getLocalClusterSnapshot()
-                    .pipe(Effect.provideContext(context))
+                const snapshot = yield* cluster.getLocalClusterSnapshot()
                 if (!snapshot.controlAvailable) {
                     return yield* Effect.fail(
                         new SwarmInvalid({
@@ -975,9 +911,7 @@ export class ClusterService extends Context.Service<
                         })
                     )
                 }
-                const nodes = yield* cluster
-                    .listSwarmNodes()
-                    .pipe(Effect.provideContext(context))
+                const nodes = yield* cluster.listSwarmNodes()
                 const quorumOperation =
                     operation === 'availability'
                         ? change.availability === 'drain'
@@ -997,17 +931,13 @@ export class ClusterService extends Context.Service<
                     if (refusal !== null) return yield* Effect.fail(refusal)
                 }
                 if (change.availability !== undefined) {
-                    yield* cluster
-                        .updateSwarmNodeAvailability(
-                            nodeId,
-                            change.availability
-                        )
-                        .pipe(Effect.provideContext(context))
+                    yield* cluster.updateSwarmNodeAvailability(
+                        nodeId,
+                        change.availability
+                    )
                 }
                 if (change.role !== undefined) {
-                    yield* cluster
-                        .updateSwarmNodeRole(nodeId, change.role)
-                        .pipe(Effect.provideContext(context))
+                    yield* cluster.updateSwarmNodeRole(nodeId, change.role)
                 }
             })
         }

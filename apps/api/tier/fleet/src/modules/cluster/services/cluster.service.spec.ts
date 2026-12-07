@@ -2,6 +2,7 @@ import { Cause, Context, Effect, Exit } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
@@ -26,11 +27,24 @@ import {
     SwarmParticipationPort,
 } from '../cluster.ports'
 
-import {
-    ClusterService,
-    type ClusterServiceShape,
-    type SwarmPortNeeds,
-} from './cluster.service'
+import { ClusterService, type ClusterServiceShape } from './cluster.service'
+
+/**
+ * The collaborators the cluster ports leak — the engine behind the swarm shapes and the participation
+ * service's own collaborators. `ClusterServiceShape` names them per method; this is what remains once
+ * the ports themselves are provided.
+ */
+type ClusterCollaboratorRequirements = Exclude<
+    RequirementsOf<ClusterServiceShape>,
+    | SwarmClusterPort
+    | SwarmFleetPort
+    | SwarmParticipationPort
+    | NodeInventoryPort
+    | MeshMemberRevokePort
+    | NodeNetworkConfigPort
+    | IngressDnsPort
+    | NodeEventPort
+>
 
 /**
  * The one engine collaborator some tests reach. The context holds this object, so a test can give it
@@ -44,26 +58,24 @@ const engineStub: Record<string, unknown> = {}
  * `SwarmCluster`/`SwarmParticipation` are reached only through the substituted PORTS, so a bare
  * object is enough; the engine is never touched by any behaviour under test.
  */
-const stubContext: Context.Context<SwarmPortNeeds> = Context.make(
-    DockerEngine,
-    engineStub as never
-).pipe(
-    Context.add(SwarmCluster, {} as never),
-    Context.add(SwarmParticipation, {} as never),
-    Context.add(SwarmParticipationDefaultsService, {} as never),
-    Context.add(ClusterNodeRepository, {} as never),
-    Context.add(NodeConfigRepository, {} as never)
-)
+const stubContext: Context.Context<ClusterCollaboratorRequirements> =
+    Context.make(DockerEngine, engineStub as never).pipe(
+        Context.add(SwarmCluster, {} as never),
+        Context.add(SwarmParticipation, {} as never),
+        Context.add(SwarmParticipationDefaultsService, {} as never),
+        Context.add(ClusterNodeRepository, {} as never),
+        Context.add(NodeConfigRepository, {} as never)
+    )
 
 /**
  * Run an Effect and reject with the ORIGINAL failure, so `rejects` assertions read the real error.
  *
- * The service's methods propagate the swarm shapes' collaborators (`SwarmPortNeeds`), because the
- * ports expose the packages' own shapes. The behaviour under test never reaches them — the ports are
- * substituted above — so inert stubs are supplied here rather than in every assertion.
+ * The service's methods propagate the swarm shapes' collaborators (`ClusterCollaboratorRequirements`),
+ * because the ports expose the packages' own shapes. The behaviour under test never reaches them — the
+ * ports are substituted above — so inert stubs are supplied here rather than in every assertion.
  */
 async function run<A, E>(
-    effect: Effect.Effect<A, E, SwarmPortNeeds>
+    effect: Effect.Effect<A, E, ClusterCollaboratorRequirements>
 ): Promise<A> {
     const exit = await Effect.runPromiseExit(
         Effect.provideContext(effect, stubContext)
@@ -123,7 +135,7 @@ const inventoryRow = {
 
 describe('ClusterService', () => {
     let service: ReturnType<
-        typeof provideTo<ClusterServiceShape, SwarmPortNeeds>
+        typeof provideTo<ClusterServiceShape, ClusterCollaboratorRequirements>
     >
     let swarm: {
         getLocalClusterSnapshot: ReturnType<typeof vi.fn>
@@ -294,28 +306,29 @@ describe('ClusterService', () => {
         dns = {
             reconcileDns: vi.fn().mockReturnValue(Effect.succeed([])),
         }
-        service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
-            new ClusterService.live(),
-            (effect) =>
-                effect.pipe(
-                    Effect.provideService(SwarmClusterPort, swarm as never),
-                    Effect.provideService(SwarmFleetPort, fleet as never),
-                    Effect.provideService(
-                        SwarmParticipationPort,
-                        participation as never
-                    ),
-                    Effect.provideService(
-                        NodeInventoryPort,
-                        inventoryRepo as never
-                    ),
-                    Effect.provideService(MeshMemberRevokePort, mesh as never),
-                    Effect.provideService(
-                        NodeNetworkConfigPort,
-                        networkConfig as never
-                    ),
-                    Effect.provideService(IngressDnsPort, dns as never),
-                    Effect.provideService(NodeEventPort, nodeEvents as never)
-                )
+        service = provideTo<
+            ClusterServiceShape,
+            ClusterCollaboratorRequirements
+        >(new ClusterService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(SwarmClusterPort, swarm as never),
+                Effect.provideService(SwarmFleetPort, fleet as never),
+                Effect.provideService(
+                    SwarmParticipationPort,
+                    participation as never
+                ),
+                Effect.provideService(
+                    NodeInventoryPort,
+                    inventoryRepo as never
+                ),
+                Effect.provideService(MeshMemberRevokePort, mesh as never),
+                Effect.provideService(
+                    NodeNetworkConfigPort,
+                    networkConfig as never
+                ),
+                Effect.provideService(IngressDnsPort, dns as never),
+                Effect.provideService(NodeEventPort, nodeEvents as never)
+            )
         )
     })
 

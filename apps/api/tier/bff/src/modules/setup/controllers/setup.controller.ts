@@ -13,10 +13,13 @@ import { InitializationService } from '@/core/modules/setup/services/initializat
 import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
 
 import { PostSetupDestinationService } from '../services/post-setup-destination.service'
+import { PostSetupVerificationService } from '../services/post-setup-verification.service'
 import {
-    PostSetupVerificationService,
-    type PostSetupVerificationPorts,
-} from '../services/post-setup-verification.service'
+    SetupEnvPort,
+    SetupHostnamePort,
+    SetupPlatformConfigPort,
+    SetupTransportPort,
+} from '../setup.ports'
 
 /**
  * Re-evaluation cadence for `getPostSetupVerificationStream` — the interval the
@@ -252,12 +255,20 @@ export class SetupController {
             )
             .effect(function* ({ context }) {
                 const verification = yield* PostSetupVerificationService
+                const env = yield* SetupEnvPort
+                const hostnames = yield* SetupHostnamePort
+                const platformConfig = yield* SetupPlatformConfigPort
+                const transport = yield* SetupTransportPort
                 // The ports are captured once; each tick re-enters the request boundary for the timer-driven probe.
-                const ports =
-                    yield* Effect.context<PostSetupVerificationPorts>()
                 return liveSnapshot(
                     inBoundary(context, verification.verify()).pipe(
-                        Effect.provide(ports)
+                        Effect.provideService(SetupEnvPort, env),
+                        Effect.provideService(SetupHostnamePort, hostnames),
+                        Effect.provideService(
+                            SetupPlatformConfigPort,
+                            platformConfig
+                        ),
+                        Effect.provideService(SetupTransportPort, transport)
                     ),
                     { intervalMs: POST_SETUP_VERIFICATION_STREAM_INTERVAL_MS }
                 )

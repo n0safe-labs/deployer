@@ -2,21 +2,28 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
+import { DockerEngine } from '@deployer/docker'
 import { clusterContract } from '@deployer/fleet-contracts'
 import { accessRequired, inBoundary, procedure } from '@deployer/nest-effect'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+import {
+    SwarmCluster,
+    SwarmParticipationDefaultsService,
+} from '@deployer/swarm'
 
 import { Cluster, Node } from '../../../core/access/fleet.resources'
 import { attemptSync } from '../../../core/effects'
 import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
 import { ClusterService } from '../services/cluster.service'
-
-import type { SwarmPortNeeds } from '../services/cluster.service'
 
 /**
  * Re-evaluation cadence for `streamSwarmConfig` — the interval the dashboard used
@@ -110,16 +117,42 @@ export class ClusterController {
             .use(accessRequired(Cluster.can('read')))
             .effect(function* ({ context }) {
                 const cluster = yield* ClusterService
-                const ports = yield* Effect.context<
-                    SwarmPortNeeds | SwarmParticipationPort
-                >()
+                const participation = yield* SwarmParticipationPort
+                const engine = yield* DockerEngine
+                const swarmCluster = yield* SwarmCluster
+                const participationDefaults =
+                    yield* SwarmParticipationDefaultsService
+                const nodeConfig = yield* NodeConfigRepository
+                const clusterNode = yield* ClusterNodeRepository
                 // A poll runs on a timer, outside the request fiber: it re-enters the request boundary so it has the actor like any request.
                 return liveSnapshot(
                     inBoundary(
                         context,
                         cluster
                             .getSwarmConfig()
-                            .pipe(Effect.provideContext(ports))
+                            .pipe(
+                                Effect.provideService(
+                                    SwarmParticipationPort,
+                                    participation
+                                ),
+                                Effect.provideService(DockerEngine, engine),
+                                Effect.provideService(
+                                    SwarmCluster,
+                                    swarmCluster
+                                ),
+                                Effect.provideService(
+                                    SwarmParticipationDefaultsService,
+                                    participationDefaults
+                                ),
+                                Effect.provideService(
+                                    NodeConfigRepository,
+                                    nodeConfig
+                                ),
+                                Effect.provideService(
+                                    ClusterNodeRepository,
+                                    clusterNode
+                                )
+                            )
                     ),
                     {
                         intervalMs: SWARM_CONFIG_STREAM_INTERVAL_MS,

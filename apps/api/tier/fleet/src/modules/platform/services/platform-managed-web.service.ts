@@ -1,10 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import {
-    bindServices,
-    type Bound,
-    type RequirementsOf,
-} from '@n0safe-labs/effect-core'
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { ServiceUnavailableError } from '@n0safe-labs/errors'
 
 import { type ManagedWebState } from '@deployer/fleet-contracts'
@@ -88,16 +84,6 @@ export type PlatformManagedWebServiceShape = {
     >
 }
 
-/** What the Cloudflare services leave open in the Effect context; settled once, when they are handed over. */
-type CloudflareRequirements =
-    | RequirementsOf<CloudflareTunnelServiceShape>
-    | RequirementsOf<CloudflareAppServiceShape>
-type SettledTunnels = Bound<
-    CloudflareTunnelServiceShape,
-    CloudflareRequirements
->
-type SettledApps = Bound<CloudflareAppServiceShape, CloudflareRequirements>
-
 /** Everything a use case reads from the Effect context while it runs. */
 type PlatformManagedWebRequirements =
     | PlatformEnvPort
@@ -106,7 +92,8 @@ type PlatformManagedWebRequirements =
     | ManagedWebSupervisorPort
     | CloudflareTunnelService
     | CloudflareAppService
-    | CloudflareRequirements
+    | RequirementsOf<CloudflareTunnelServiceShape>
+    | RequirementsOf<CloudflareAppServiceShape>
     | PlatformRefresherPort
 
 const describe = (error: unknown) =>
@@ -118,33 +105,6 @@ export class PlatformManagedWebService extends Context.Service<
     PlatformManagedWebServiceShape
 >()('fleet/PlatformManagedWebService') {
     static readonly live = class PlatformManagedWebServiceImpl implements PlatformManagedWebServiceShape {
-        /**
-         * The Cloudflare services read their own collaborators from the
-         * context; hand them over with that settled so an operation sees a
-         * service whose channel is closed.
-         */
-        private tunnels(): Effect.Effect<
-            SettledTunnels,
-            never,
-            PlatformManagedWebRequirements
-        > {
-            return Effect.gen(function* () {
-                const settled = yield* Effect.context<CloudflareRequirements>()
-                return bindServices(yield* CloudflareTunnelService, settled)
-            })
-        }
-
-        private apps(): Effect.Effect<
-            SettledApps,
-            never,
-            PlatformManagedWebRequirements
-        > {
-            return Effect.gen(function* () {
-                const settled = yield* Effect.context<CloudflareRequirements>()
-                return bindServices(yield* CloudflareAppService, settled)
-            })
-        }
-
         /** Converge after a config change: refresh live Traefik routes + ask the orchestrator to reconcile. */
         private converge(): Effect.Effect<
             void,
@@ -170,7 +130,7 @@ export class PlatformManagedWebService extends Context.Service<
             PlatformManagedWebRequirements
         > {
             return Effect.gen({ self: this }, function* () {
-                const cloudflareApps = yield* this.apps()
+                const cloudflareApps = yield* CloudflareAppService
                 const apps = yield* cloudflareApps.listTunnelCapableApps()
                 const first = apps[0]
                 if (first === undefined) {
@@ -189,7 +149,7 @@ export class PlatformManagedWebService extends Context.Service<
             options?: { hostname: string }
         ): Effect.Effect<void, never, PlatformManagedWebRequirements> {
             return Effect.gen({ self: this }, function* () {
-                const tunnelService = yield* this.tunnels()
+                const tunnelService = yield* CloudflareTunnelService
                 yield* tunnelService
                     .deleteTunnel(providerId, tunnelId, options)
                     .pipe(Effect.ignore)
@@ -284,7 +244,7 @@ export class PlatformManagedWebService extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const platformConfig = yield* PlatformConfigPort
-                const tunnelService = yield* this.tunnels()
+                const tunnelService = yield* CloudflareTunnelService
                 const provider = yield* this.resolveTunnelProvider()
                 const name = `deployer-web-${hostname
                     .replace(/[^a-z0-9]+/gi, '-')
@@ -355,7 +315,7 @@ export class PlatformManagedWebService extends Context.Service<
                 const platformConfig = yield* PlatformConfigPort
                 const tunnel = yield* platformConfig.getManagedWebTunnel()
                 if (tunnel !== null) {
-                    const tunnelService = yield* this.tunnels()
+                    const tunnelService = yield* CloudflareTunnelService
                     yield* tunnelService
                         .deleteTunnel(tunnel.providerId, tunnel.tunnelId, {
                             hostname: tunnel.hostname,
