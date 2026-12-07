@@ -37,13 +37,13 @@ import {
 } from '../domain/analytics.errors'
 import {
     AnalyticsRepository,
+    type AnalyticsRepositoryShape,
     type DeploymentRow,
     type ReportConfigRow,
     type ReportRow,
     type ReportSchedule,
     type ReportStatus,
     type RollbackRow,
-    type AnalyticsRepositoryShape,
 } from '../repositories/analytics.repository'
 
 /** A live reading of the host, or the fact that there is none. */

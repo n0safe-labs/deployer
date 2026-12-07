@@ -432,138 +432,6 @@ export class DeploymentServiceImpl {
             this.registerEventNamespace()
         })
     }
-    getDeploymentById(id: string) {
-        return attempt(() => this.getDeploymentByIdRun(id))
-    }
-
-    assertReadAccess(
-        scope: {
-            deploymentId?: string
-            serviceId?: string
-            serviceIds?: readonly string[]
-            projectId?: string
-            runId?: string
-            jobId?: string
-            deadLetterJobId?: string
-            streamId?: string
-            snapshotId?: string
-        },
-        requesterId: string,
-        requesterPlatformRole: PlatformRole | null
-    ) {
-        return attempt(() =>
-            this.assertReadAccessRun(scope, requesterId, requesterPlatformRole)
-        )
-    }
-
-    cancelDeployment(
-        id: string,
-        requesterId: string,
-        reason?: string,
-        actorPlatformRole: PlatformRole | null = null
-    ) {
-        return attempt(() =>
-            this.cancelDeploymentRun(id, requesterId, reason, actorPlatformRole)
-        )
-    }
-
-    listPendingApprovals(
-        input: { projectId?: string; serviceId?: string },
-        requesterId: string,
-        actorPlatformRole: PlatformRole | null
-    ) {
-        return attempt(() =>
-            this.listPendingApprovalsRun(input, requesterId, actorPlatformRole)
-        )
-    }
-
-    getDeploymentReplayEvents(deploymentId: string, replayLimit: number) {
-        return attempt(() =>
-            this.getDeploymentReplayEventsRun(deploymentId, replayLimit)
-        )
-    }
-
-    getServiceReplayEvents(serviceId: string, replayLimit: number) {
-        return attempt(() =>
-            this.getServiceReplayEventsRun(serviceId, replayLimit)
-        )
-    }
-
-    getFilteredReplayEvents(
-        filters: {
-            deploymentId?: string
-            serviceId?: string
-            projectId?: string
-            aggregateId?: string
-            eventType?: DeploymentStreamEventType
-            since?: string
-        },
-        replayLimit: number
-    ) {
-        return attempt(() =>
-            this.getFilteredReplayEventsRun(filters, replayLimit)
-        )
-    }
-
-    getProjectServiceIds(projectId: string) {
-        return attempt(() => this.getProjectServiceIdsRun(projectId))
-    }
-
-    enqueueQueueJob(input: DeploymentQueueEnqueueInput) {
-        return attempt(() => this.enqueueQueueJobRun(input))
-    }
-
-    claimQueueJobs(input: DeploymentQueueClaimInput) {
-        return attempt(() => this.claimQueueJobsRun(input))
-    }
-
-    claimQueueJobByIdempotencyKey(
-        idempotencyKey: string,
-        input: DeploymentQueueClaimInput
-    ) {
-        return attempt(() =>
-            this.claimQueueJobByIdempotencyKeyRun(idempotencyKey, input)
-        )
-    }
-
-    heartbeatQueueJob(jobId: string, input: DeploymentQueueHeartbeatInput) {
-        return attempt(() => this.heartbeatQueueJobRun(jobId, input))
-    }
-
-    completeQueueJob(jobId: string, input: DeploymentQueueCompleteInput) {
-        return attempt(() => this.completeQueueJobRun(jobId, input))
-    }
-
-    failQueueJob(jobId: string, input: DeploymentQueueFailInput) {
-        return attempt(() => this.failQueueJobRun(jobId, input))
-    }
-
-    findQueueJobById(jobId: string) {
-        return attempt(() => this.findQueueJobByIdRun(jobId))
-    }
-
-    listQueueJobs(input: DeploymentQueueListInput) {
-        return attempt(() => this.listQueueJobsRun(input))
-    }
-
-    listDeadLetterJobs(input: DeploymentDeadLetterListInput) {
-        return attempt(() => this.listDeadLetterJobsRun(input))
-    }
-
-    findDeadLetterJobById(deadLetterJobId: string) {
-        return attempt(() => this.findDeadLetterJobByIdRun(deadLetterJobId))
-    }
-
-    replayDeadLetterJob(input: DeploymentDeadLetterReplayInput) {
-        return attempt(() => this.replayDeadLetterJobRun(input))
-    }
-
-    validatePhaseTransition(input: DeploymentPhaseTransitionValidationInput) {
-        return Effect.try({
-            try: () => this.validatePhaseTransitionRun(input),
-            catch: (cause) => cause,
-        })
-    }
 
     uploadBundle(
         input: { file: File; fileName?: string; serviceId?: string },
@@ -679,6 +547,10 @@ export class DeploymentServiceImpl {
                 })),
             }
         })
+    }
+
+    getDeploymentById(id: string) {
+        return attempt(() => this.getDeploymentByIdRun(id))
     }
 
     private async getDeploymentByIdRun(id: string) {
@@ -864,6 +736,26 @@ export class DeploymentServiceImpl {
      * plan endpoint. One resolution ladder because callers know the resource by
      * different ids; a missing scope is refused rather than answered globally.
      */
+    assertReadAccess(
+        scope: {
+            deploymentId?: string
+            serviceId?: string
+            serviceIds?: readonly string[]
+            projectId?: string
+            runId?: string
+            jobId?: string
+            deadLetterJobId?: string
+            streamId?: string
+            snapshotId?: string
+        },
+        requesterId: string,
+        requesterPlatformRole: PlatformRole | null
+    ) {
+        return attempt(() =>
+            this.assertReadAccessRun(scope, requesterId, requesterPlatformRole)
+        )
+    }
+
     private async assertReadAccessRun(
         scope: {
             deploymentId?: string
@@ -1569,6 +1461,16 @@ export class DeploymentServiceImpl {
     }
 
     /** The approval inbox: pending requests for one project or one service. */
+    listPendingApprovals(
+        input: { projectId?: string; serviceId?: string },
+        requesterId: string,
+        actorPlatformRole: PlatformRole | null
+    ) {
+        return attempt(() =>
+            this.listPendingApprovalsRun(input, requesterId, actorPlatformRole)
+        )
+    }
+
     private async listPendingApprovalsRun(
         input: { projectId?: string; serviceId?: string },
         requesterId: string,
@@ -3326,6 +3228,17 @@ export class DeploymentServiceImpl {
         })
     }
 
+    cancelDeployment(
+        id: string,
+        requesterId: string,
+        reason?: string,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        return attempt(() =>
+            this.cancelDeploymentRun(id, requesterId, reason, actorPlatformRole)
+        )
+    }
+
     private async cancelDeploymentRun(
         id: string,
         requesterId: string,
@@ -4237,6 +4150,12 @@ export class DeploymentServiceImpl {
         })
     }
 
+    getDeploymentReplayEvents(deploymentId: string, replayLimit: number) {
+        return attempt(() =>
+            this.getDeploymentReplayEventsRun(deploymentId, replayLimit)
+        )
+    }
+
     private async getDeploymentReplayEventsRun(
         deploymentId: string,
         replayLimit: number
@@ -4273,6 +4192,12 @@ export class DeploymentServiceImpl {
         ]
 
         return events
+    }
+
+    getServiceReplayEvents(serviceId: string, replayLimit: number) {
+        return attempt(() =>
+            this.getServiceReplayEventsRun(serviceId, replayLimit)
+        )
     }
 
     private async getServiceReplayEventsRun(
@@ -4321,6 +4246,22 @@ export class DeploymentServiceImpl {
         }
 
         return events
+    }
+
+    getFilteredReplayEvents(
+        filters: {
+            deploymentId?: string
+            serviceId?: string
+            projectId?: string
+            aggregateId?: string
+            eventType?: DeploymentStreamEventType
+            since?: string
+        },
+        replayLimit: number
+    ) {
+        return attempt(() =>
+            this.getFilteredReplayEventsRun(filters, replayLimit)
+        )
     }
 
     private async getFilteredReplayEventsRun(
@@ -4403,6 +4344,10 @@ export class DeploymentServiceImpl {
         return events.filter((event) =>
             this.matchesStreamQueryFilters(event, filters)
         )
+    }
+
+    getProjectServiceIds(projectId: string) {
+        return attempt(() => this.getProjectServiceIdsRun(projectId))
     }
 
     private async getProjectServiceIdsRun(projectId: string) {
@@ -4789,6 +4734,10 @@ export class DeploymentServiceImpl {
      * The job is a row in `deployment_queue_jobs`; the lifecycle service announces it on the typed channel
      * (`onJobQueued`) once it is stored, and the worker claims and executes it. It survives a restart.
      */
+    enqueueQueueJob(input: DeploymentQueueEnqueueInput) {
+        return attempt(() => this.enqueueQueueJobRun(input))
+    }
+
     private enqueueQueueJobRun(
         input: DeploymentQueueEnqueueInput
     ): Promise<DeploymentQueueEnqueueResult> {
@@ -4800,6 +4749,10 @@ export class DeploymentServiceImpl {
                 }))
             )
         )
+    }
+
+    claimQueueJobs(input: DeploymentQueueClaimInput) {
+        return attempt(() => this.claimQueueJobsRun(input))
     }
 
     private async claimQueueJobsRun(
@@ -4817,6 +4770,15 @@ export class DeploymentServiceImpl {
         return { claimed: claimResult.claimed.map(maskQueueJobForRead) }
     }
 
+    claimQueueJobByIdempotencyKey(
+        idempotencyKey: string,
+        input: DeploymentQueueClaimInput
+    ) {
+        return attempt(() =>
+            this.claimQueueJobByIdempotencyKeyRun(idempotencyKey, input)
+        )
+    }
+
     private async claimQueueJobByIdempotencyKeyRun(
         idempotencyKey: string,
         input: DeploymentQueueClaimInput
@@ -4832,6 +4794,10 @@ export class DeploymentServiceImpl {
 
         await this.handleClaimedQueueJob(claimed, now)
         return maskQueueJobForRead(claimed)
+    }
+
+    heartbeatQueueJob(jobId: string, input: DeploymentQueueHeartbeatInput) {
+        return attempt(() => this.heartbeatQueueJobRun(jobId, input))
     }
 
     private async heartbeatQueueJobRun(
@@ -4998,6 +4964,10 @@ export class DeploymentServiceImpl {
         return Object.keys(resolvedEnvironment).length > 0
             ? resolvedEnvironment
             : null
+    }
+
+    completeQueueJob(jobId: string, input: DeploymentQueueCompleteInput) {
+        return attempt(() => this.completeQueueJobRun(jobId, input))
     }
 
     private async completeQueueJobRun(
@@ -5188,6 +5158,10 @@ export class DeploymentServiceImpl {
         )
     }
 
+    failQueueJob(jobId: string, input: DeploymentQueueFailInput) {
+        return attempt(() => this.failQueueJobRun(jobId, input))
+    }
+
     private async failQueueJobRun(
         jobId: string,
         input: DeploymentQueueFailInput
@@ -5279,6 +5253,10 @@ export class DeploymentServiceImpl {
         }
     }
 
+    findQueueJobById(jobId: string) {
+        return attempt(() => this.findQueueJobByIdRun(jobId))
+    }
+
     private findQueueJobByIdRun(
         jobId: string
     ): Promise<DeploymentQueueJob | null> {
@@ -5291,6 +5269,10 @@ export class DeploymentServiceImpl {
                     )
                 )
         )
+    }
+
+    listQueueJobs(input: DeploymentQueueListInput) {
+        return attempt(() => this.listQueueJobsRun(input))
     }
 
     private listQueueJobsRun(
@@ -5306,6 +5288,10 @@ export class DeploymentServiceImpl {
         )
     }
 
+    listDeadLetterJobs(input: DeploymentDeadLetterListInput) {
+        return attempt(() => this.listDeadLetterJobsRun(input))
+    }
+
     private listDeadLetterJobsRun(
         input: DeploymentDeadLetterListInput
     ): Promise<DeploymentDeadLetterListResult> {
@@ -5317,6 +5303,10 @@ export class DeploymentServiceImpl {
                 }))
             )
         )
+    }
+
+    findDeadLetterJobById(deadLetterJobId: string) {
+        return attempt(() => this.findDeadLetterJobByIdRun(deadLetterJobId))
     }
 
     private findDeadLetterJobByIdRun(
@@ -5331,6 +5321,10 @@ export class DeploymentServiceImpl {
                     )
                 )
         )
+    }
+
+    replayDeadLetterJob(input: DeploymentDeadLetterReplayInput) {
+        return attempt(() => this.replayDeadLetterJobRun(input))
     }
 
     private replayDeadLetterJobRun(
@@ -5695,6 +5689,13 @@ export class DeploymentServiceImpl {
                     ),
                 }
             },
+            catch: (cause) => cause,
+        })
+    }
+
+    validatePhaseTransition(input: DeploymentPhaseTransitionValidationInput) {
+        return Effect.try({
+            try: () => this.validatePhaseTransitionRun(input),
             catch: (cause) => cause,
         })
     }
