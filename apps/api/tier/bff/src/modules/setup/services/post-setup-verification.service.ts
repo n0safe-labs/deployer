@@ -125,7 +125,10 @@ export class PostSetupVerificationService extends Context.Service<
         verify(): Effect.Effect<
             SetupPostSetupVerification,
             ManagedWebFlagUnreadable,
-            PostSetupVerificationPorts
+            | SetupEnvPort
+            | SetupHostnamePort
+            | SetupPlatformConfigPort
+            | SetupTransportPort
         > {
             return Effect.gen(function* () {
                 const hostnames = yield* SetupHostnamePort
@@ -177,19 +180,15 @@ export class PostSetupVerificationService extends Context.Service<
     }
 }
 
-/** What the verification reads from the Effect context while it runs. */
-export type PostSetupVerificationPorts =
-    | SetupEnvPort
-    | SetupHostnamePort
-    | SetupPlatformConfigPort
-    | SetupTransportPort
-
 export type PostSetupVerificationServiceShape = {
     /** Fails only with `ManagedWebFlagUnreadable`: a failed probe is the answer, not an error. */
     readonly verify: () => Effect.Effect<
         SetupPostSetupVerification,
         ManagedWebFlagUnreadable,
-        PostSetupVerificationPorts
+        | SetupEnvPort
+        | SetupHostnamePort
+        | SetupPlatformConfigPort
+        | SetupTransportPort
     >
 }
 

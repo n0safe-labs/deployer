@@ -6,16 +6,12 @@ import type { PlatformConfigServiceShape } from '@/core/modules/platform-ingress
 
 import { SetupHostnamePort, SetupPlatformConfigPort } from '../setup.ports'
 
-/** What the destination reads from the Effect context while it runs. */
-export type PostSetupDestinationPorts =
-    SetupHostnamePort | SetupPlatformConfigPort
-
 export type PostSetupDestinationServiceShape = {
     /** Where the final click lands. Never fails: an unreadable flag means "no dashboard". */
     readonly resolve: () => Effect.Effect<
         SetupPostSetupDestination,
         never,
-        PostSetupDestinationPorts
+        SetupHostnamePort | SetupPlatformConfigPort
     >
 }
 
@@ -57,7 +53,7 @@ export class PostSetupDestinationService extends Context.Service<
         resolve(): Effect.Effect<
             SetupPostSetupDestination,
             never,
-            PostSetupDestinationPorts
+            SetupHostnamePort | SetupPlatformConfigPort
         > {
             return Effect.gen(function* () {
                 const hostnameService = yield* SetupHostnamePort

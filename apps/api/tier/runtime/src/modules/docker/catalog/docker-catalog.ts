@@ -24,28 +24,26 @@ export class CatalogLocalPort extends Context.Service<
     Pick<DockerRepository, 'getRuntimeCatalogSnapshot'>
 >()('runtime/CatalogLocalPort') {}
 
-export type DockerCatalogPorts = CatalogMeshPort | CatalogLocalPort
-
 export type DockerCatalogShape = {
     /** The runtime catalog of the whole mesh, or this node's own when no peer answers or the fan-out fails. */
     readonly resolve: () => Effect.Effect<
         DockerRuntimeCatalog,
         unknown,
-        DockerCatalogPorts
+        CatalogMeshPort | CatalogLocalPort
     >
     readonly listNetworks: (
         input: DockerNetworkListInput
     ) => Effect.Effect<
         ReturnType<typeof listNetworksOf>,
         unknown,
-        DockerCatalogPorts
+        CatalogMeshPort | CatalogLocalPort
     >
     readonly listVolumes: (
         input: DockerVolumeListInput
     ) => Effect.Effect<
         ReturnType<typeof listVolumesOf>,
         unknown,
-        DockerCatalogPorts
+        CatalogMeshPort | CatalogLocalPort
     >
 }
 

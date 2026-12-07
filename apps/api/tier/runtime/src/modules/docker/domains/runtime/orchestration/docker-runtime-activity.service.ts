@@ -7,8 +7,9 @@ import type {
 } from '@deployer/runtime-contracts/modules/docker/runtime/activity'
 
 import {
+    CatalogLocalPort,
+    CatalogMeshPort,
     DockerCatalog,
-    type DockerCatalogPorts,
 } from '../../../catalog/docker-catalog'
 import {
     DockerRuntimeActivities,
@@ -16,7 +17,7 @@ import {
 } from '../../../repositories/runtime/docker-runtime-activities'
 
 /** The catalog, plus the ports behind it. */
-type SnapshotRequirements = DockerCatalog | DockerCatalogPorts
+type SnapshotRequirements = DockerCatalog | CatalogMeshPort | CatalogLocalPort
 
 /** The activity store, plus the database behind it. */
 type ActivityRequirements =
