@@ -216,6 +216,7 @@ describe('ServiceService', () => {
                         constraints: {
                             providerAllowed: true,
                             runnerAllowed: true,
+                            resourcesWithinProjectLimits: true,
                         },
                     },
                 })

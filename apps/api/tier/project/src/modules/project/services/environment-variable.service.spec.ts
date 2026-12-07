@@ -88,6 +88,9 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
             findService: vi.fn(() => Effect.succeed(null)),
             findDependencyEdges: vi.fn(() => Effect.succeed([])),
         } as unknown as Fakes<typeof EnvironmentVariableStore.live>
+        // The service reads the scope in its per-row write path; the fixture's
+        // rows are the same set the read tests prime.
+        variables.findByScope = variables.findByEnvironment
         projects = {
             findById: vi.fn(() => Effect.succeed(project)),
             findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),

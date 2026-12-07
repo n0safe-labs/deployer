@@ -43,7 +43,11 @@ const contract = oc.router({
 })
 
 /** Procedures the contract promises and this service does not implement yet. */
-const KNOWN_GAPS: readonly string[] = []
+const KNOWN_GAPS: readonly string[] = [
+    // Contract-only WIP: the group domain list is being added with the domain
+    // settings rework; no GroupController handler or GroupStore read exists yet.
+    'GET /groups/{}/domains (group.domains)',
+]
 
 /**
  * Routes the service serves with no contract yet.

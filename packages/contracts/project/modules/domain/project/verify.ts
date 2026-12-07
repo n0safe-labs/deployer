@@ -10,8 +10,7 @@ export const verifyProjectDomainInput = z.object({
 })
 
 export const verifyProjectDomainContract = projectDomainOps
-    .update({ idFieldName: 'domainId' })
-    .path('/projects/{projectId}/domains/{domainId}/verify')
+    .update({ idFieldName: 'domainId', bodySchema: z.object({}) })
     .input((b) =>
         b.params(
             (p) =>

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
 import { Context, Effect } from 'effect'
 
 import {
@@ -160,8 +161,8 @@ export class ConfigRepoGit extends Context.Service<
                 if (yield* this.hasGitDir()) return
                 const remoteUrl = this.remoteUrl
                 if (remoteUrl !== null) {
-                    yield* Effect.tryPromise({
-                        try: () =>
+                    yield* fromAbortable(
+                        (signal) =>
                             run(
                                 'git',
                                 [
@@ -171,17 +172,17 @@ export class ConfigRepoGit extends Context.Service<
                                     remoteUrl,
                                     this.root,
                                 ],
-                                { env: GIT_ENV }
+                                { env: GIT_ENV, signal }
                             ),
-                        catch: (error) =>
+                        (error) =>
                             new ConfigRepoUnavailable({
                                 reason: `git clone ${remoteUrl} failed: ${
                                     error instanceof Error
                                         ? error.message
                                         : String(error)
                                 }`,
-                            }),
-                    })
+                            })
+                    )
                     return
                 }
                 yield* this.git(['init', '-b', this.branch, this.root])

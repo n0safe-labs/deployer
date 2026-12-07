@@ -78,10 +78,10 @@ describe('project authz declarations', () => {
         ).toEqual([
             ['configRepo', 11],
             ['domain', 13],
-            ['group', 14],
+            ['group', 21],
             ['manifest', 4],
             ['project', 58],
-            ['service', 22],
+            ['service', 26],
         ])
     })
 
@@ -128,8 +128,13 @@ describe('project authz declarations', () => {
     })
 
     it('accounts for every namespace the service binds', () => {
+        // `groupAccess` is a contract-only WIP (the global contract-implementation
+        // guard defers it too); no controller binds it yet.
+        const contractOnly = new Set(['groupAccess'])
         expect([...audited.keys()].sort()).toEqual(
-            Object.keys(projectServiceContract).sort()
+            Object.keys(projectServiceContract)
+                .filter((name) => !contractOnly.has(name))
+                .sort()
         )
     })
 })

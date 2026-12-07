@@ -1,3 +1,4 @@
+import { fromAbortable } from '@n0safe-labs/effect-core'
 import { Context, Effect } from 'effect'
 
 import {
@@ -164,14 +165,17 @@ export class DockerEntityDomainService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const cache = yield* DockerEntityCachePort
-                const { payload, etag, hit } = yield* Effect.tryPromise({
-                    try: () =>
-                        cache.getOrCompute(kind, async () => ({
-                            payload: await Effect.runPromise(fetch),
-                            ttlMs: LIST_TTL_MS,
-                        })),
-                    catch: (error) => error,
-                })
+                const { payload, etag, hit } = yield* fromAbortable(
+                    (signal) =>
+                        cache.getOrCompute(kind, async () => {
+                            signal.throwIfAborted()
+                            return {
+                                payload: await Effect.runPromise(fetch),
+                                ttlMs: LIST_TTL_MS,
+                            }
+                        }),
+                    (error) => error
+                )
                 const entities = payload.map((flat) =>
                     wrapAsEntity<TEntity>(flat)
                 )

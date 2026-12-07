@@ -160,7 +160,10 @@ const projectRoutes: readonly Route[] = [
     {
         name: 'verifyProjectDomain',
         build: () => projectController.verifyProjectDomain(),
-        input: { params: { projectId: PROJECT_ID, domainId: DOMAIN_ID } },
+        input: {
+            params: { projectId: PROJECT_ID, domainId: DOMAIN_ID },
+            body: {},
+        },
         write: true,
     },
 ]
@@ -207,13 +210,19 @@ const serviceRoutes: readonly Route[] = [
     {
         name: 'setPrimaryServiceDomain',
         build: () => serviceController.setPrimaryServiceDomain(),
-        input: { params: { serviceId: SERVICE_ID, mappingId: MAPPING_ID } },
+        input: {
+            params: { serviceId: SERVICE_ID, mappingId: MAPPING_ID },
+            body: {},
+        },
         write: true,
     },
     {
         name: 'removeServiceDomain',
         build: () => serviceController.removeServiceDomain(),
-        input: { params: { serviceId: SERVICE_ID, mappingId: MAPPING_ID } },
+        input: {
+            params: { serviceId: SERVICE_ID, mappingId: MAPPING_ID },
+            body: {},
+        },
         write: true,
     },
 ]

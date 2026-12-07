@@ -8,7 +8,11 @@ export const setPrimaryServiceDomainInput = z.object({
 })
 
 export const setPrimaryServiceDomainContract = serviceDomainOps
-    .update({ idFieldName: 'mappingId', idSchema: z.uuid() })
+    .update({
+        idFieldName: 'mappingId',
+        idSchema: z.uuid(),
+        bodySchema: z.object({}),
+    })
     .input((b) =>
         b.params(
             (p) =>
