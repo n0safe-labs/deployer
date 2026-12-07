@@ -3,6 +3,13 @@ import type {
     SwarmServiceSpecInput,
 } from '@deployer/contracts-entities'
 
+import {
+    PITR_WAL_ARCHIVE_PATH,
+    assertPitrArchiveVolume,
+    assertPitrEngine,
+    pitrPostgresArgs,
+} from './pitr.rules'
+
 /** Where each engine keeps its data inside the container. */
 export const DATABASE_DATA_PATHS = Object.freeze({
     postgres: '/var/lib/postgresql/data',
@@ -132,6 +139,10 @@ function databaseHealthcheck(
  * A managed database as a swarm service: one replica, a named data volume, a
  * healthcheck, and NO host publish unless the caller asked for one (which the
  * platform expires). Pure data; the provisioner is what makes the engine match.
+ *
+ * `pitr` turns on WAL archiving for Postgres. The archive volume is ALWAYS a
+ * different volume from the data volume: a caller cannot pass the data volume
+ * name and silently put the timeline inside the directory it recovers.
  */
 export function buildManagedDatabaseSpec(input: {
     readonly engine: ManagedDatabaseEngine
@@ -144,7 +155,33 @@ export function buildManagedDatabaseSpec(input: {
     readonly password: string
     readonly publicPort?: number | null
     readonly labels?: Record<string, string>
+    readonly pitr?: {
+        readonly archiveVolume: string
+    }
 }): SwarmServiceSpecInput {
+    const args = databaseArgs(input.engine, input.password)
+    const mounts: SwarmServiceSpecInput['mounts'] = [
+        {
+            type: 'volume',
+            source: input.volumeName,
+            target: DATABASE_DATA_PATHS[input.engine],
+            readOnly: false,
+        },
+    ]
+    if (input.pitr !== undefined) {
+        // The builder refuses a non-Postgres engine and a layout whose
+        // archive is the data volume. Enabling PITR goes through the same
+        // function, so there is one definition of a supported layout.
+        assertPitrEngine(input.engine)
+        assertPitrArchiveVolume(input.volumeName, input.pitr.archiveVolume)
+        args.push(...pitrPostgresArgs())
+        mounts.push({
+            type: 'volume',
+            source: input.pitr.archiveVolume,
+            target: PITR_WAL_ARCHIVE_PATH,
+            readOnly: false,
+        })
+    }
     return {
         name: input.serviceName,
         image: input.image,
@@ -152,22 +189,21 @@ export function buildManagedDatabaseSpec(input: {
         replicas: 1,
         env: databaseEnvironment(input.engine, input),
         command: [],
-        args: databaseArgs(input.engine, input.password),
+        args,
         labels: {
             'deployer.managed': 'true',
             'deployer.managed_kind': 'database',
             'deployer.database_engine': input.engine,
+            ...(input.pitr === undefined
+                ? {}
+                : {
+                      'deployer.pitr_enabled': 'true',
+                      'deployer.pitr_archive_volume': input.pitr.archiveVolume,
+                  }),
             ...(input.labels ?? {}),
         },
         containerLabels: {},
-        mounts: [
-            {
-                type: 'volume',
-                source: input.volumeName,
-                target: DATABASE_DATA_PATHS[input.engine],
-                readOnly: false,
-            },
-        ],
+        mounts,
         placementPreferences: [],
         placementConstraints: [],
         resourcesLimits: {},

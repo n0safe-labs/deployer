@@ -15,15 +15,19 @@ import { BackupEncryptionModule } from '../../core/backup/backup-encryption.modu
 import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { DatabaseController } from './controllers/database.controller'
+import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
 import { PlatformDbBackupConfig } from './platform-db-backup.config'
 import { PlatformDbBackupConfigPort } from './platform-db-backup.ports'
 import { ManagedDatabaseStore } from './repositories/managed-database.repository'
+import { PitrStore } from './repositories/pitr.repository'
 import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
 import { ManagedDatabaseService } from './services/managed-database.service'
+import { PitrScheduler } from './services/pitr-scheduler.service'
+import { PitrService } from './services/pitr.service'
 import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler.service'
 import { PlatformDbBackupService } from './services/platform-db-backup.service'
 
@@ -46,7 +50,11 @@ export class DatabaseDomainModule extends createModuleContext({
         BackupDestinationModule,
         BackupEncryptionModule,
     ],
-    controllers: [DatabaseController, PlatformDbBackupController],
+    controllers: [
+        DatabaseController,
+        PitrController,
+        PlatformDbBackupController,
+    ],
     providers: [
         effectHostProvider(),
         { provide: RuntimeDb, useValue: RuntimeDb.live },
@@ -55,9 +63,22 @@ export class DatabaseDomainModule extends createModuleContext({
             useValue: ManagedDatabaseStore.live,
         },
         {
+            provide: PitrStore,
+            useValue: PitrStore.live,
+        },
+        {
             provide: ManagedDatabaseService,
             useValue: ManagedDatabaseService.live,
         },
+        {
+            provide: PitrService,
+            useClass: PitrService.live,
+        },
+        {
+            provide: PitrScheduler,
+            useClass: PitrScheduler.live,
+        },
+        serviceLifecycle(PitrScheduler),
         {
             provide: DatabaseBackupService,
             useValue: DatabaseBackupService.live,

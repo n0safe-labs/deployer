@@ -16,6 +16,19 @@ import {
     type ComputeInputSchema,
 } from '@deployer/orpc-utils'
 
+import {
+    databasePitrBaseBackupResponseSchema,
+    databasePitrEnableInputSchema,
+    databasePitrRestoreInputSchema,
+    databasePitrRestorePlanSchema,
+    databasePitrRestoreResultSchema,
+    databasePitrRestoreTargetSchema,
+    databasePitrStatusResponseSchema,
+    databasePitrWalStatusResponseSchema,
+} from './pitr'
+
+export * from './pitr'
+
 const databaseOps = standard.zod(managedDatabaseSchema, 'managedDatabase')
 const backupScheduleOps = standard.zod(
     databaseBackupScheduleSchema,
@@ -24,6 +37,26 @@ const backupScheduleOps = standard.zod(
 const backupExecutionOps = standard.zod(
     databaseBackupExecutionSchema,
     'databaseBackupExecution'
+)
+const pitrStatusOps = standard.zod(
+    databasePitrStatusResponseSchema,
+    'databasePitrStatus'
+)
+const pitrBaseBackupOps = standard.zod(
+    databasePitrBaseBackupResponseSchema,
+    'databasePitrBaseBackup'
+)
+const pitrRestorePlanOps = standard.zod(
+    databasePitrRestorePlanSchema,
+    'databasePitrRestorePlan'
+)
+const pitrRestoreOps = standard.zod(
+    databasePitrRestoreResultSchema,
+    'databasePitrRestore'
+)
+const pitrWalOps = standard.zod(
+    databasePitrWalStatusResponseSchema,
+    'databasePitrWal'
 )
 
 export const databaseListConfigSchemas = createFilterConfig(databaseOps)
@@ -186,6 +219,83 @@ export const databaseBackupRunContract = backupExecutionOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Point-in-time recovery (design 44, phases 1–2) ─────────────────────────
+
+/** GET /databases/:id/pitr — config, recoverable window, bases and WAL health. */
+export const databasePitrStatusContract = pitrStatusOps
+    .read()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/pitr`))
+    .output(databasePitrStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/pitr/enable — mount the separate WAL volume and restart
+ * Postgres with `wal_level=replica` and an archive_command. Refused for a
+ * non-Postgres engine or a layout whose data directory is not one named volume.
+ */
+export const databasePitrEnableContract = pitrStatusOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/enable`)
+            .body(databasePitrEnableInputSchema)
+    )
+    .output(databasePitrStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/:id/pitr/disable — stop archiving; the archive is kept. */
+export const databasePitrDisableContract = pitrStatusOps
+    .create()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/pitr/disable`))
+    .output(databasePitrStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/:id/pitr/base — run `pg_basebackup` into the archive volume. */
+export const databasePitrBaseBackupContract = pitrBaseBackupOps
+    .create()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/pitr/base`))
+    .output(databasePitrBaseBackupResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/:id/pitr/restore/plan — resolve a timestamp without changing anything. */
+export const databasePitrRestorePlanContract = pitrRestorePlanOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/restore/plan`)
+            .body(databasePitrRestoreTargetSchema)
+    )
+    .output(databasePitrRestorePlanSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/pitr/restore — recover into a scratch volume, verify it,
+ * and only then cut the live service over. `confirm: true` is mandatory.
+ */
+export const databasePitrRestoreContract = pitrRestoreOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/restore`)
+            .body(databasePitrRestoreInputSchema)
+    )
+    .output(databasePitrRestoreResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** GET /databases/:id/pitr/wal — scan the archive volume and report every segment. */
+export const databasePitrWalStatusContract = pitrWalOps
+    .read()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/pitr/wal`))
+    .output(databasePitrWalStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const databaseContract = oc
     .meta(openapi({ tags: ['Databases'], prefix: '/databases' }))
     .router({
@@ -202,4 +312,11 @@ export const databaseContract = oc
         backupScheduleDelete: databaseBackupScheduleDeleteContract,
         backupExecutionList: databaseBackupExecutionListContract,
         backupRun: databaseBackupRunContract,
+        pitrStatus: databasePitrStatusContract,
+        pitrEnable: databasePitrEnableContract,
+        pitrDisable: databasePitrDisableContract,
+        pitrBaseBackup: databasePitrBaseBackupContract,
+        pitrRestorePlan: databasePitrRestorePlanContract,
+        pitrRestore: databasePitrRestoreContract,
+        pitrWal: databasePitrWalStatusContract,
     })

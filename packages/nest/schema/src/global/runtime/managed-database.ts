@@ -1,6 +1,7 @@
 import {
     bigint,
     boolean,
+    index,
     integer,
     jsonb,
     pgEnum,
@@ -143,3 +144,178 @@ export const databaseBackupExecutions = pgTable(
         ),
     ]
 )
+
+// ─── Point-in-time recovery (design 44, phases 1–2) ─────────────────────────
+//
+// PITR is DELIBERATELY SEPARATE from the snapshot tables above. A snapshot is a
+// logical dump; a base backup plus a WAL range is a timeline. Mixing them would
+// let a restore treat a dump as a base and silently restore an unrelated point.
+//
+// None of these tables stores a database credential. The archive destination is
+// a LABEL (`local-volume`), and a WAL segment's name is its own archive
+// reference: `/wal-archive/<segment>`.
+
+export const databasePitrConfig = pgTable(
+    'database_pitr_config',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        enabled: boolean('enabled').notNull().default(false),
+        /** disabled | active | degraded | failed */
+        status: text('status')
+            .$type<'disabled' | 'active' | 'degraded' | 'failed'>()
+            .notNull()
+            .default('disabled'),
+        /** The named volume mounted at /wal-archive; never the data volume. */
+        archiveVolume: text('archive_volume').notNull(),
+        /** A label for the copy target. Never a URL with credentials. */
+        archiveDestination: text('archive_destination')
+            .notNull()
+            .default('local-volume'),
+        baseIntervalSeconds: integer('base_interval_seconds')
+            .notNull()
+            .default(86_400),
+        baseRetentionDays: integer('base_retention_days').notNull().default(7),
+        /** The minimum WAL window; required segments are always kept longer. */
+        walRetentionDays: integer('wal_retention_days').notNull().default(7),
+        lastArchiveAt: timestamp('last_archive_at', { withTimezone: true }),
+        /** A safe sentence naming the last archive_command failure. */
+        lastArchiveFailure: text('last_archive_failure'),
+        lastBaseBackupAt: timestamp('last_base_backup_at', {
+            withTimezone: true,
+        }),
+        lastRestoreAt: timestamp('last_restore_at', { withTimezone: true }),
+        oldestRecoverableAt: timestamp('oldest_recoverable_at', {
+            withTimezone: true,
+        }),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('database_pitr_config_database_uidx').on(table.databaseId),
+    ]
+)
+
+export const databaseBaseBackups = pgTable(
+    'database_base_backups',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        /** running | completed | failed | pruned */
+        status: text('status')
+            .$type<'running' | 'completed' | 'failed' | 'pruned'>()
+            .notNull()
+            .default('running'),
+        timeline: integer('timeline'),
+        systemIdentifier: text('system_identifier'),
+        postgresVersion: text('postgres_version'),
+        startLsn: text('start_lsn'),
+        stopLsn: text('stop_lsn'),
+        startedAt: timestamp('started_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+        stoppedAt: timestamp('stopped_at', { withTimezone: true }),
+        /** Path relative to the archive root: `base/<uuid>`. */
+        storageKey: text('storage_key').notNull(),
+        archiveVolume: text('archive_volume').notNull(),
+        /** SHA-256 (hex) of the base.tar.gz archive. */
+        checksum: text('checksum'),
+        sizeBytes: bigint('size_bytes', { mode: 'number' })
+            .notNull()
+            .default(0),
+        /** The first/last WAL segment the manifest says this base needs. */
+        firstWalSegment: text('first_wal_segment'),
+        lastWalSegment: text('last_wal_segment'),
+        /** A safe sentence; the database password never appears here. */
+        error: text('error'),
+        prunedAt: timestamp('pruned_at', { withTimezone: true }),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('database_base_backups_storage_uidx').on(
+            table.databaseId,
+            table.storageKey
+        ),
+        index('database_base_backups_database_started_idx').on(
+            table.databaseId,
+            table.startedAt
+        ),
+    ]
+)
+
+export const databaseWalSegments = pgTable(
+    'database_wal_segments',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        timeline: integer('timeline').notNull(),
+        /** The 24-hex PostgreSQL WAL file name; also its archive reference. */
+        segment: text('segment').notNull(),
+        startLsn: text('start_lsn').notNull(),
+        endLsn: text('end_lsn').notNull(),
+        /** archived | missing | pruned */
+        status: text('status')
+            .$type<'archived' | 'missing' | 'pruned'>()
+            .notNull()
+            .default('archived'),
+        sizeBytes: bigint('size_bytes', { mode: 'number' })
+            .notNull()
+            .default(0),
+        archivedAt: timestamp('archived_at', { withTimezone: true }),
+        prunedAt: timestamp('pruned_at', { withTimezone: true }),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('database_wal_segments_timeline_segment_uidx').on(
+            table.databaseId,
+            table.timeline,
+            table.segment
+        ),
+        index('database_wal_segments_database_archived_idx').on(
+            table.databaseId,
+            table.archivedAt
+        ),
+    ]
+)
+
+export const databaseRestorePoints = pgTable('database_restore_points', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    databaseId: uuid('database_id')
+        .notNull()
+        .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+    /** planned | running | completed | failed */
+    status: text('status')
+        .$type<'planned' | 'running' | 'completed' | 'failed'>()
+        .notNull()
+        .default('planned'),
+    targetTime: timestamp('target_time', { withTimezone: true }).notNull(),
+    baseBackupId: uuid('base_backup_id').references(
+        () => databaseBaseBackups.id,
+        { onDelete: 'set null' }
+    ),
+    /** The resolved plan, verification result and safe error, as JSON/data. */
+    plan: jsonb('plan').$type<Record<string, unknown> | null>(),
+    verification: jsonb('verification').$type<Record<string, unknown> | null>(),
+    error: text('error'),
+    requestedAt: timestamp('requested_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+})
