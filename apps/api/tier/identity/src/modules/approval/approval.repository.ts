@@ -184,7 +184,9 @@ export class ApprovalRepository extends Context.Service<
     ApprovalRepositoryShape
 >()('identity/ApprovalRepository') {
     static readonly live = class ApprovalRepositoryImpl implements ApprovalRepositoryShape {
-        create(request): ReturnType<ApprovalRepositoryShape['create']> {
+        create(
+            request: NewAccessRequest
+        ): ReturnType<ApprovalRepositoryShape['create']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -202,7 +204,9 @@ export class ApprovalRepository extends Context.Service<
             })
         }
 
-        expireStale(now): ReturnType<ApprovalRepositoryShape['expireStale']> {
+        expireStale(
+            now: Date
+        ): ReturnType<ApprovalRepositoryShape['expireStale']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -220,7 +224,7 @@ export class ApprovalRepository extends Context.Service<
         }
 
         countApprovers(
-            roleNames
+            roleNames: readonly string[]
         ): ReturnType<ApprovalRepositoryShape['countApprovers']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
@@ -235,7 +239,7 @@ export class ApprovalRepository extends Context.Service<
             })
         }
 
-        roleOf(userId): ReturnType<ApprovalRepositoryShape['roleOf']> {
+        roleOf(userId: string): ReturnType<ApprovalRepositoryShape['roleOf']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -249,14 +253,16 @@ export class ApprovalRepository extends Context.Service<
             })
         }
 
-        findById(id): ReturnType<ApprovalRepositoryShape['findById']> {
+        findById(id: string): ReturnType<ApprovalRepositoryShape['findById']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(() => readById(db, id))
             })
         }
 
-        list(filter): ReturnType<ApprovalRepositoryShape['list']> {
+        list(
+            filter: AccessRequestFilter
+        ): ReturnType<ApprovalRepositoryShape['list']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
@@ -353,9 +359,9 @@ export class ApprovalRepository extends Context.Service<
         }
 
         consume(
-            requesterId,
-            actionHash,
-            now
+            requesterId: string,
+            actionHash: string,
+            now: Date
         ): ReturnType<ApprovalRepositoryShape['consume']> {
             return Effect.gen({ self: this }, function* () {
                 const { db } = yield* DatabasePort

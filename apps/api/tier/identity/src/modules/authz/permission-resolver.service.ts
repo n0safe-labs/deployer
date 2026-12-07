@@ -161,7 +161,7 @@ export function permissionSnapshotReader(
             // a revoke stick.
             if (grantRows.length === 0) {
                 const role = account?.role
-                if (role !== null && role !== undefined) {
+                if (role !== undefined) {
                     grants.push({
                         id: `platform-role:${subjectId}`,
                         subjectId,

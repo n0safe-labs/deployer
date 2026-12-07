@@ -114,6 +114,22 @@ export type InstallResult =
       }
 
 /**
+ * The text of a caught value. A driver may throw a plain object (`pg`'s errors carry a `code`),
+ * so JSON is used before the base `Object#toString`, which would print `[object Object]`.
+ */
+function causeText(value: unknown): string {
+    if (typeof value === 'string') return value
+    try {
+        // `JSON.stringify` returns `undefined` at runtime for a function or a symbol even though
+        // its declaration says `string`, so it is read as `unknown`.
+        const json: unknown = JSON.stringify(value)
+        return typeof json === 'string' ? json : `[${typeof value}]`
+    } catch {
+        return `[unserialisable ${typeof value}]`
+    }
+}
+
+/**
  * An error with the database's own message attached. A driver wraps the real cause ("relation
  * \"account\" already exists") inside a message that is only the failed SQL, so the cause chain is
  * walked (a few levels, de-duplicated) and appended: the person reading the failure needs the reason,
@@ -128,7 +144,7 @@ export function describeError(error: unknown): string {
         depth += 1
     ) {
         const text =
-            current instanceof Error ? current.message : String(current)
+            current instanceof Error ? current.message : causeText(current)
         if (text !== '' && !parts.includes(text)) parts.push(text)
         current =
             current instanceof Error

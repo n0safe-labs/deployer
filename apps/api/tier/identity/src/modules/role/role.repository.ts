@@ -203,7 +203,7 @@ export class RoleRepository extends Context.Service<
 >()('identity/RoleRepository') {
     static readonly live = class RoleRepositoryImpl implements RoleRepositoryShape {
         isKnownPlatformRole(
-            name
+            name: string
         ): ReturnType<RoleRepositoryShape['isKnownPlatformRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
@@ -223,7 +223,7 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        list(scope): ReturnType<RoleRepositoryShape['list']> {
+        list(scope?: ScopeKind): ReturnType<RoleRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
@@ -259,7 +259,9 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        seed(rows): ReturnType<RoleRepositoryShape['seed']> {
+        seed(
+            rows: readonly RoleSeedRow[]
+        ): ReturnType<RoleRepositoryShape['seed']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(() =>
@@ -268,7 +270,7 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        findById(id): ReturnType<RoleRepositoryShape['findById']> {
+        findById(id: string): ReturnType<RoleRepositoryShape['findById']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
@@ -283,7 +285,7 @@ export class RoleRepository extends Context.Service<
         }
 
         findPlatformByName(
-            name
+            name: string
         ): ReturnType<RoleRepositoryShape['findPlatformByName']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
@@ -303,7 +305,7 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        create(row): ReturnType<RoleRepositoryShape['create']> {
+        create(row: RoleSeedRow): ReturnType<RoleRepositoryShape['create']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(() =>
@@ -325,7 +327,10 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        update(id, patch): ReturnType<RoleRepositoryShape['update']> {
+        update(
+            id: string,
+            patch: RolePatch
+        ): ReturnType<RoleRepositoryShape['update']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(() =>
@@ -370,7 +375,7 @@ export class RoleRepository extends Context.Service<
          * leave `user.role` naming a role that no longer exists (every capability check for that
          * account would then silently deny).
          */
-        delete(id): ReturnType<RoleRepositoryShape['delete']> {
+        delete(id: string): ReturnType<RoleRepositoryShape['delete']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(() =>

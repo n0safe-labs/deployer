@@ -69,12 +69,10 @@ const approvalSchema = z.object({
 describe('Identity routes e2e: an authenticated admin', () => {
     let context: SharedApiRuntimeContext
     let admin: AuthenticatedSession
-    let viewer: AuthenticatedSession
 
     beforeAll(async () => {
         context = await getSharedApiRuntimeContext()
         admin = await createAuthenticatedSession(context, { role: 'admin' })
-        viewer = await createAuthenticatedSession(context, { role: 'viewer' })
     }, 120_000)
 
     it("lists users with NO query and gets the contract's default pagination", async () => {
