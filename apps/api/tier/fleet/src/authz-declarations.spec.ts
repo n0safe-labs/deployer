@@ -136,7 +136,7 @@ describe('fleet authz declarations', () => {
         expect(
             [...converted].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['cluster', 29],
+            ['cluster', 31],
             ['cloud', 13],
             ['nodes', 12],
             ['previews', 3],

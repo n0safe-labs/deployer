@@ -24,6 +24,7 @@ import { attemptSync } from '../../../core/effects'
 import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
 import { ClusterService } from '../services/cluster.service'
+import { NodeEvacuationService } from '../services/node-evacuation.service'
 
 /**
  * Re-evaluation cadence for `streamSwarmConfig` — the interval the dashboard used
@@ -284,6 +285,29 @@ export class ClusterController {
                     input.params.nodeId,
                     input.body.force
                 )
+            })
+    }
+
+    @Implement(clusterContract.getNodeEvacuationStatus)
+    getNodeEvacuationStatus() {
+        return procedure(clusterContract.getNodeEvacuationStatus)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
+            .effect(function* () {
+                const evacuation = yield* NodeEvacuationService
+                return yield* evacuation.status()
+            })
+    }
+
+    @Implement(clusterContract.triggerNodeEvacuation)
+    triggerNodeEvacuation() {
+        return procedure(clusterContract.triggerNodeEvacuation)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const evacuation = yield* NodeEvacuationService
+                return yield* evacuation.trigger(input)
             })
     }
 

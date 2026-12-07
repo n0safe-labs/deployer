@@ -142,6 +142,136 @@ export type ClusterNodeRemoveResult = z.infer<
     typeof clusterNodeRemoveResultSchema
 >
 
+// ─── Automatic stateless-workload evacuation (FEAT-036) ─────────────────────
+// A node that is down or unreachable past a grace period is a placement fact: its stateless
+// workloads can be force-updated so the scheduler creates replacements elsewhere. The shapes
+// below are the operator's read/trigger surface AND the audit record of what happened.
+
+export const clusterEvacuationNodeHealthSchema = z.enum([
+    'healthy',
+    'unhealthy',
+    'draining',
+    'paused',
+])
+export type ClusterEvacuationNodeHealth = z.infer<
+    typeof clusterEvacuationNodeHealthSchema
+>
+
+export const clusterEvacuationNodeSchema = z.object({
+    nodeId: z.string().min(1),
+    hostname: z.string().default(''),
+    health: clusterEvacuationNodeHealthSchema,
+    state: z.string().default(''),
+    availability: clusterNodeAvailabilitySchema,
+    /** When this reconciler first saw the node unhealthy, across sweeps. */
+    firstUnhealthyAt: z.string().nullable().default(null),
+    unhealthyForMs: z.number().nonnegative().nullable().default(null),
+    /** True only when the node is unhealthy past the grace period and has a target node. */
+    eligible: z.boolean().default(false),
+    /** Why the node was (or was not) acted on: `grace-period`, `no-target-node`, `selected`, … */
+    reason: z.string().nullable().default(null),
+})
+export type ClusterEvacuationNode = z.infer<typeof clusterEvacuationNodeSchema>
+
+export const clusterEvacuationStatusSchema = z.enum([
+    'evacuated',
+    'planned',
+    'pending',
+    'failed',
+    'not-evacuated',
+])
+export type ClusterEvacuationStatus = z.infer<
+    typeof clusterEvacuationStatusSchema
+>
+
+export const clusterEvacuationActionSchema = z.object({
+    serviceId: z.string().min(1),
+    serviceName: z.string().default(''),
+    nodeId: z.string().min(1),
+    status: clusterEvacuationStatusSchema,
+    /** Machine-readable explanation (`stateful-volume`, `cooldown`, `dry-run`, …). */
+    reason: z.string().nullable().default(null),
+    /** Human-readable detail for an operator, when the reason needs one. */
+    detail: z.string().nullable().default(null),
+    action: z.enum(['force-update', 'none']).default('none'),
+    /** Tasks the engine still reports on the bad node. */
+    tasksOnNode: z.number().int().nonnegative().default(0),
+    /** Running tasks for the same service outside the bad node. */
+    runningElsewhere: z.number().int().nonnegative().default(0),
+    /** Running replacements required before the evacuation counts as verified. */
+    replacementTarget: z.number().int().nonnegative().default(0),
+    /** The `ForceUpdate` counter written to the service, when one was. */
+    forceUpdate: z.number().int().nonnegative().nullable().default(null),
+    startedAt: z.string(),
+    finishedAt: z.string().nullable().default(null),
+})
+export type ClusterEvacuationAction = z.infer<
+    typeof clusterEvacuationActionSchema
+>
+
+export const clusterEvacuationSummarySchema = z.object({
+    evacuated: z.number().int().nonnegative().default(0),
+    planned: z.number().int().nonnegative().default(0),
+    pending: z.number().int().nonnegative().default(0),
+    failed: z.number().int().nonnegative().default(0),
+    notEvacuated: z.number().int().nonnegative().default(0),
+})
+export type ClusterEvacuationSummary = z.infer<
+    typeof clusterEvacuationSummarySchema
+>
+
+export const clusterNodeEvacuationSweepSchema = z.object({
+    sweepId: z.string().min(1),
+    trigger: z.enum(['automatic', 'manual']),
+    dryRun: z.boolean(),
+    startedAt: z.string(),
+    finishedAt: z.string().nullable().default(null),
+    /** Set when the sweep did nothing for a whole-cluster reason (`not-a-swarm-manager`, …). */
+    skippedReason: z.string().nullable().default(null),
+    nodes: z.array(clusterEvacuationNodeSchema).default([]),
+    actions: z.array(clusterEvacuationActionSchema).default([]),
+    summary: clusterEvacuationSummarySchema,
+})
+export type ClusterNodeEvacuationSweep = z.infer<
+    typeof clusterNodeEvacuationSweepSchema
+>
+
+export const clusterNodeEvacuationConfigSchema = z.object({
+    enabled: z.boolean(),
+    dryRun: z.boolean(),
+    gracePeriodMs: z.number().int().nonnegative(),
+    cooldownMs: z.number().int().nonnegative(),
+    maxServicesPerSweep: z.number().int().min(1),
+    verificationTimeoutMs: z.number().int().nonnegative(),
+    sweepIntervalMs: z.number().int().min(1),
+})
+export type ClusterNodeEvacuationConfig = z.infer<
+    typeof clusterNodeEvacuationConfigSchema
+>
+
+export const clusterNodeEvacuationStatusSchema = z.object({
+    config: clusterNodeEvacuationConfigSchema,
+    /** The last sweep's decisions, or `null` before the first pass. */
+    lastSweep: clusterNodeEvacuationSweepSchema.nullable().default(null),
+})
+export type ClusterNodeEvacuationStatus = z.infer<
+    typeof clusterNodeEvacuationStatusSchema
+>
+
+export const clusterTriggerNodeEvacuationInputSchema = z.object({
+    /** Limit this manual pass to one swarm node (empty = every unhealthy node). */
+    nodeId: z.string().min(1).optional(),
+    /** Overrides the reconciler's mode for this pass. */
+    dryRun: z.boolean().optional(),
+    /** Overrides the grace period for this pass (0 evacuates immediately). */
+    gracePeriodMs: z.number().int().nonnegative().optional(),
+    /** Overrides the per-sweep action cap for this pass. */
+    maxServicesPerSweep: z.number().int().min(1).max(50).optional(),
+})
+export type ClusterTriggerNodeEvacuationInput = z.infer<
+    typeof clusterTriggerNodeEvacuationInputSchema
+>
+
 export const clusterLeaveSwarmInputSchema = z.object({
     force: z.boolean().optional().default(false),
 })
@@ -431,6 +561,33 @@ export const clusterRemoveNodeContract = nodeRemoveOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const nodeEvacuationStatusOps = standard.zod(
+    clusterNodeEvacuationStatusSchema,
+    'clusterNodeEvacuationStatus'
+)
+const nodeEvacuationSweepOps = standard.zod(
+    clusterNodeEvacuationSweepSchema,
+    'clusterNodeEvacuationSweep'
+)
+
+/** The reconciler's configuration and its last sweep's decisions. */
+export const clusterGetNodeEvacuationStatusContract = nodeEvacuationStatusOps
+    .list()
+    .path('/nodes/evacuation')
+    .input(z.object({}))
+    .output(clusterNodeEvacuationStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Run one evacuation sweep now, optionally scoped to a node and overridden. */
+export const clusterTriggerNodeEvacuationContract = nodeEvacuationSweepOps
+    .create()
+    .path('/nodes/evacuation/trigger')
+    .input((b) => b.body(clusterTriggerNodeEvacuationInputSchema))
+    .output(clusterNodeEvacuationSweepSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** Make this engine leave the swarm. */
 export const clusterLeaveSwarmContract = swarmLeaveOps
     .create()
@@ -637,6 +794,8 @@ export const clusterContract = oc
         promoteNode: clusterPromoteNodeContract,
         demoteNode: clusterDemoteNodeContract,
         removeNode: clusterRemoveNodeContract,
+        getNodeEvacuationStatus: clusterGetNodeEvacuationStatusContract,
+        triggerNodeEvacuation: clusterTriggerNodeEvacuationContract,
         leaveSwarm: clusterLeaveSwarmContract,
         listServices: clusterListServicesContract,
         streamServices: clusterStreamServicesContract,

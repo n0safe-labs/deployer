@@ -38,11 +38,15 @@ import { ClusterController } from './controllers/cluster.controller'
 import { ClusterEvents } from './events/cluster-events'
 import { NodeTransitionSubscriber } from './events/node-transition-subscriber'
 import { ClusterService } from './services/cluster.service'
+import { NodeEvacuationService } from './services/node-evacuation.service'
 
 /**
  * `ClusterService` is a constant over the swarm ports. `ClusterEvents` is the live-state hub: stateful, so built once by a
  * factory from its collaborators, with its lifetime (first load, the Docker event subscription) declared in its shape and run
  * by `serviceLifecycle`. Its streams are RxJS, which stays the streaming surface.
+ *
+ * `NodeEvacuationService` is the other stateful provider: its grace timers, cooldowns and last sweep live in the
+ * instance, and `serviceLifecycle` forks its automatic pass. The manual trigger and the status read share that state.
  */
 export class ClusterModule extends createModuleContext({
     // `SwarmCoreModule` exports the config tags the swarm services now yield too, which is what the
@@ -122,5 +126,13 @@ export class ClusterModule extends createModuleContext({
         },
         serviceLifecycle(NodeTransitionSubscriber),
         { provide: ClusterService, useClass: ClusterService.live },
+        // FEAT-036: observes unhealthy nodes on a cadence and force-updates their stateless
+        // workloads. The state (grace timers, cooldowns, last sweep) is the service's constructor
+        // state, so the module wires nothing beyond the tag and its lifecycle.
+        {
+            provide: NodeEvacuationService,
+            useClass: NodeEvacuationService.live,
+        },
+        serviceLifecycle(NodeEvacuationService),
     ],
 }) {}
