@@ -31,13 +31,13 @@ import {
     DoorsTick,
 } from '../../network/doors/doors-tick.service'
 import { DoorImage } from '../../network/doors/doors.setting'
+import { HostCommands } from '../../network/host-commands.port'
 import { RelayForwarder } from '../../network/relay-forwarder'
+import { WireguardPaths } from '../../network/wireguard-paths.port'
 import {
     OverlaySettings,
     WireguardTick,
 } from '../../network/wireguard-tick.service'
-import { HostCommands } from '../../network/host-commands.port'
-import { WireguardPaths } from '../../network/wireguard-paths.port'
 import { WireguardDriver } from '../../network/wireguard.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
 import { NodeAgentObservabilityModule } from '../../observability/observability.module'
@@ -55,11 +55,6 @@ import { RelayController } from './controllers/relay.controller'
 import { RosterController } from './controllers/roster.controller'
 import { MeshDirectoryRepository } from './repositories/directory.repository'
 import { AccessChecks } from './services/access-checks.service'
-import {
-    AgentLinkFactory,
-    agentLinkFactoryOver,
-} from './services/agent-link-factory.service'
-import { AgentLoad } from './services/agent-load.service'
 import { AuditTrail } from './services/audit-trail.service'
 import { MeshBroker } from './services/broker.service'
 import { CredentialRotation } from './services/credential-rotation.service'
@@ -70,12 +65,10 @@ import { KeyHints } from './services/key-hints.service'
 import { LeaseSigner, leaseSignerOver } from './services/lease-signer.service'
 import { MeshClock } from './services/mesh-clock.service'
 import { MeshDns } from './services/mesh-dns.service'
-import { NodeAgents } from './services/node-agents.service'
 import { NodeLogs } from './services/node-logs.service'
 import { PendingSeeds } from './services/pending-seeds.service'
 import { PlatformSecretOps } from './services/platform-secret-ops.service'
 import { PlatformSecretSync } from './services/platform-secret-sync.service'
-import { RelayMetrics } from './services/relay-metrics.service'
 import { RelaySettings } from './services/relay-settings.service'
 import { MeshRelay } from './services/relay.service'
 import {
@@ -92,8 +85,6 @@ import {
 import { RosterQuorum } from './services/roster-quorum.service'
 import { SettingSigner } from './services/setting-signer.service'
 
-import type { NodeAgentsShape } from './services/node-agents.service'
-
 /** How long a direct grant lives: long enough to open a link, short enough that a dead replica's grant dies with it. */
 const LEASE_TTL_MS = 30_000
 
@@ -102,9 +93,7 @@ const LEASE_TTL_MS = 30_000
  * make one agent's link to another fail while the rest of the mesh stays real (a partial partition cannot be built from
  * environment variables, and gossip makes every address symmetric by design).
  */
-export const meshBootOverrides: {
-    nodeAgents?: (base: NodeAgentsShape) => NodeAgentsShape
-} = {}
+export { meshBootOverrides } from './mesh.boot-overrides'
 
 /**
  * The mesh domain: the directory, the broker, the relay, the roster and what they run on.
@@ -137,7 +126,6 @@ export class MeshDomainModule extends createModuleContext({
         { provide: MeshDirectory, useClass: MeshDirectory.live },
         { provide: MeshBroker, useClass: MeshBroker.live },
         { provide: MeshRelay, useClass: MeshRelay.live },
-        { provide: RelayMetrics, useClass: RelayMetrics.live },
         {
             provide: RelaySettings,
             inject: [ConfigService],
@@ -163,13 +151,6 @@ export class MeshDomainModule extends createModuleContext({
                 }),
             }),
         },
-        {
-            provide: NodeAgents,
-            useFactory: () =>
-                meshBootOverrides.nodeAgents?.(new NodeAgents.live()) ??
-                new NodeAgents.live(),
-        },
-        { provide: AgentLoad, useClass: AgentLoad.live },
         { provide: NodeLogs, useClass: NodeLogs.live },
         { provide: AuditTrail, useClass: AuditTrail.live },
         { provide: RosterGossip, useClass: RosterGossip.live },
@@ -289,17 +270,6 @@ export class MeshDomainModule extends createModuleContext({
             }),
         },
         {
-            provide: AgentLinkFactory,
-            inject: [SwarmCredential],
-            useFactory: (credential: SwarmCredential['Service']) =>
-                agentLinkFactoryOver((address) =>
-                    openWebSocketConnection({
-                        url: address,
-                        credential: credential.current(),
-                    })
-                ),
-        },
-        {
             provide: ReplicaLinks,
             inject: [SwarmCredential, ConfigService],
             useFactory: (
@@ -331,11 +301,5 @@ export class MeshDomainModule extends createModuleContext({
                 }),
         },
     ],
-    exports: [
-        // Visible to this module's controllers through the requirement gate and to the
-        // transport module that mounts them.
-        AgentLoad,
-        NodeAgents,
-        RelayMetrics,
-    ],
+    exports: [],
 }) {}

@@ -75,7 +75,7 @@ describe('service clients over the mesh', () => {
     let registry: ServiceClientRegistry
 
     beforeAll(async () => {
-        agent = await bootAgent()
+        agent = await bootAgent({ env: { MESH_SWARM_CIDR: '127.0.0.0/8' } })
 
         const handler = new OpenAPIHandler(router)
         http = createServer((request, response) => {

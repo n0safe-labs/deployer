@@ -61,7 +61,11 @@ const refused = (
  * of paying the connect timeout again; a successful open, or an address that changed, clears the entry.
  */
 export function replicaLinksOver(
-    connect: (replica: ReplicaRecord) => PooledConnection<ClientContext>,
+    connect: (
+        replica: ReplicaRecord
+    ) =>
+        | PooledConnection<ClientContext>
+        | Promise<PooledConnection<ClientContext>>,
     options: ReplicaLinksOptions = {}
 ): ReplicaLinksShape {
     const swarmCidr = options.swarmCidr ?? SWARM_CIDR
@@ -115,11 +119,11 @@ export function replicaLinksOver(
             const link = pooledLink<ClientContext>({
                 target: replica.replicaId,
                 ...POOL,
-                open: () => {
+                open: async () => {
                     try {
-                        const connection = connect(replica)
+                        const connection = await connect(replica)
                         blocked.delete(replica.replicaId)
-                        return Promise.resolve(connection)
+                        return connection
                     } catch (error) {
                         block(replica.replicaId, 'link-failed')
                         throw error

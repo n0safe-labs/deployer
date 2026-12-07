@@ -47,9 +47,10 @@ const chainOf = (
 
 describe('audit chain verification', () => {
     it('accepts a signed chain and reports each actor head', () => {
+        const actorB = generateAuditKeyPair()
         const events = [
             ...chainOf('A', 3),
-            ...chainOf('B', 2, generateAuditKeyPair().privateKey),
+            ...chainOf('B', 2, actorB.privateKey, actorB.publicKey),
         ]
 
         const report = verifyAuditTrail(events)
@@ -95,6 +96,8 @@ describe('audit chain verification', () => {
         const forged = signAuditEntry(stranger.privateKey, {
             ...events[1]!,
             subject: 'edge.tunnel',
+            // The stranger's own key, so the signature holds and the change of key is what the verifier reports.
+            publicKey: stranger.publicKey,
         })
 
         const report = verifyAuditTrail([

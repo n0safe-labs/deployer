@@ -189,8 +189,12 @@ describe("node creation through the agent's local database", () => {
             },
             // A fresh node has no overlay yet; the interface is absent, not broken.
             interfaceUp: false,
+            overlayState: 'unconfigured',
             meshAddress: null,
-            listenPort: 51_820,
+            listenPort: null,
+            endpoint: null,
+            declaredAddresses: [],
+            declaredAddressInUse: false,
             // NET-059: the address the first admission settles on, with the one salt it took to get there.
             overlayAdmission: {
                 salt: 0,
@@ -199,6 +203,7 @@ describe("node creation through the agent's local database", () => {
                 admitted: true,
             },
             peers: [],
+            blocked: [],
         })
         expect(await Effect.runPromise(client.node.settings({}))).toEqual({
             settings: [],

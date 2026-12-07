@@ -693,7 +693,17 @@ export function agentStoreOver(
                         rejection.expiresAt,
                         now()
                     ) as { readonly changes?: number } | undefined
-                return (result?.changes ?? 0) > 0
+                if ((result?.changes ?? 0) > 0) return true
+                // A token that was already redeemed keeps its `used` row; an explicit revocation is
+                // stronger and must still take effect, or the operator's revoke would be a silent no-op.
+                if (rejection.kind === 'revoked') {
+                    handle
+                        .prepare(
+                            "UPDATE join_token_rejections SET kind = 'revoked' WHERE jti = ? AND kind != 'revoked'"
+                        )
+                        .run(rejection.jti)
+                }
+                return false
             }),
 
         joinTokenRejection: (jti, at) =>

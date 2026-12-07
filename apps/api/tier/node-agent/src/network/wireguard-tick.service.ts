@@ -35,10 +35,11 @@ import {
     renderWireguardConfig,
     type PlannedPeer,
 } from './wireguard'
+import { WireguardDriver } from './wireguard.service'
+
 import type { HostCommands } from './host-commands.port'
 import type { WireguardPaths } from './wireguard-paths.port'
 import type { WireguardCommandError } from './wireguard.errors'
-import { WireguardDriver } from './wireguard.service'
 
 /** Where this node's WireGuard listener answers: deployment configuration, not node state. */
 export class OverlaySettings extends Context.Service<
@@ -91,7 +92,7 @@ const chooseSelfEndpoint = Effect.fn('WireguardTick.chooseSelfEndpoint')(
             }) === null
         const wanted = unconfirmed.length > 0 || needsReflexive
 
-        let reflexive = cachedReflexive
+        let reflexive = settings.stunServers.length > 0 ? cachedReflexive : null
         if (
             wanted &&
             settings.stunServers.length > 0 &&

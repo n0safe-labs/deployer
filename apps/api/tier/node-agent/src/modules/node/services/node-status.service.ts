@@ -10,6 +10,7 @@ import type {
 
 import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import { SwarmCredential } from '../../../local/swarm-credential'
+import { HostCommands } from '../../../network/host-commands.port'
 import {
     OVERLAY_SALT_SECRET,
     OVERLAY_SELF_SECRET,
@@ -17,9 +18,8 @@ import {
     parseOverlaySelf,
 } from '../../../network/overlay'
 import { chooseRelay } from '../../../network/relay-plan'
-import { OverlaySettings } from '../../../network/wireguard-tick.service'
-import { HostCommands } from '../../../network/host-commands.port'
 import { WireguardPaths } from '../../../network/wireguard-paths.port'
+import { OverlaySettings } from '../../../network/wireguard-tick.service'
 import { WireguardDriver } from '../../../network/wireguard.service'
 import { AgentLoad } from '../../mesh/services/agent-load.service'
 import { NodeAgents } from '../../mesh/services/node-agents.service'

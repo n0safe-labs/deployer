@@ -22,8 +22,7 @@ export class FleetModule extends createModuleContext({
         },
         {
             provide: ScanClientsPort,
-            useFactory: () =>
-                new ServiceClientRegistry({ timeoutMs: 300_000 }),
+            useFactory: () => new ServiceClientRegistry({ timeoutMs: 300_000 }),
         },
         { provide: FleetService, useClass: FleetService.live },
     ],

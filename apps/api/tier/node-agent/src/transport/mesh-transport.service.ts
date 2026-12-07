@@ -8,6 +8,7 @@ import {
     Logger,
     type OnApplicationBootstrap,
     type OnModuleDestroy,
+    type OnModuleInit,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AbstractHttpAdapter, HttpAdapterHost } from '@nestjs/core'
@@ -86,7 +87,11 @@ type Loop = { readonly stop: () => void }
  */
 @Injectable()
 export class MeshTransportService
-    implements OnApplicationBootstrap, OnModuleDestroy, ServiceDrainPort
+    implements
+        OnModuleInit,
+        OnApplicationBootstrap,
+        OnModuleDestroy,
+        ServiceDrainPort
 {
     private path: string | null = null
     private adminPath: string | null = null
@@ -143,6 +148,18 @@ export class MeshTransportService
         return this.adminPath
     }
 
+    /**
+     * The one unauthenticated route (F-10): a node that holds only a join token exchanges it here for the credential,
+     * because it cannot present one at the websocket upgrade yet. It is mounted at module init, before Nest installs
+     * its own not-found handler at the end of the router stack — a later mount would be shadowed by that handler.
+     */
+    onModuleInit(): void {
+        mountJoinAdmission(
+            this.adapterHost.httpAdapter.getInstance(),
+            this.host
+        )
+    }
+
     async onApplicationBootstrap(): Promise<void> {
         const { peer, node, admin } = this.resolver.resolve()
         // The lease policy's bytes-per-second input: counted on the socket, never by parsing a payload.
@@ -178,13 +195,6 @@ export class MeshTransportService
         // The mesh, for other agents: on the service's own port, behind the swarm's credential. Nest builds the HTTP server
         // before the bootstrap hook and listens after it, so the upgrade listener is in place before the port opens.
         this.peer = serve(this.getHttpServer(), this.verify, peer, false)
-
-        // The one unauthenticated route (F-10): a node that holds only a join token exchanges it here for the credential,
-        // because it cannot present one at the websocket upgrade yet. Everything else stays behind the credential.
-        mountJoinAdmission(
-            this.adapterHost.httpAdapter.getInstance(),
-            this.host
-        )
 
         // The node, for its own services: a unix socket, behind nothing but the file's permissions. A service on the node
         // reaches its agent here and never holds the swarm's credential, so there is nothing in it to leak or to rotate.

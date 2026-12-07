@@ -17,6 +17,7 @@ import {
 } from '@deployer/node-agent-contracts'
 import { createApiServerApp } from '@deployer/shared/server'
 
+import type { AgentLoadShape } from '@/modules/mesh/services/agent-load.service'
 import type { NodeAgentsShape } from '@/modules/mesh/services/node-agents.service'
 import type { MeshTransportService } from '@/transport/mesh-transport.service'
 
@@ -86,6 +87,8 @@ export type BootOptions = {
      * partition (A cannot dial C, B can), which is what multi-hop relay exists for.
      */
     readonly nodeAgents?: (base: NodeAgentsShape) => NodeAgentsShape
+    /** Replace the agent's pressure reader: a busy test host must not turn every first call into a direct grant. */
+    readonly agentLoad?: AgentLoadShape
 }
 
 export async function freePort(): Promise<number> {
@@ -170,6 +173,7 @@ export async function bootAgent(
     // The seam lives in the mesh module, so it must be set on the instance this graph will import.
     const { meshBootOverrides } = await import('@/modules/mesh/mesh.module')
     meshBootOverrides.nodeAgents = options.nodeAgents
+    meshBootOverrides.agentLoad = options.agentLoad
     const { NodeAgentServiceModule } = await import('@/app.module')
     const { MeshTransportService } =
         await import('@/transport/mesh-transport.service')

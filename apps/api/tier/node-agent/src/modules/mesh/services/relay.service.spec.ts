@@ -73,7 +73,7 @@ describe('MeshRelay', () => {
             expect(local.call).toHaveBeenCalledWith(
                 ['logs', 'list'],
                 { id: 1 },
-                { context: { headers: {} } }
+                { context: { headers: { traceparent: expect.any(String) } } }
             )
             expect(remote.call).not.toHaveBeenCalled()
         })
@@ -196,6 +196,7 @@ describe('MeshRelay', () => {
                         headers: {
                             cookie: 'session=alice',
                             authorization: 'Bearer t',
+                            traceparent: expect.any(String),
                         },
                     },
                 }
@@ -219,7 +220,14 @@ describe('MeshRelay', () => {
                 expect.objectContaining({
                     headers: { cookie: 'session=alice' },
                 }),
-                { context: { headers: { cookie: 'session=alice' } } }
+                {
+                    context: {
+                        headers: {
+                            cookie: 'session=alice',
+                            traceparent: expect.any(String),
+                        },
+                    },
+                }
             )
         })
     })
@@ -241,7 +249,7 @@ describe('MeshRelay', () => {
             expect(remoteAgent.call).toHaveBeenCalledWith(
                 ['relay', 'call'],
                 expect.objectContaining({ node: 'B', service: 'runtime' }),
-                { context: { headers: {} } }
+                { context: { headers: { traceparent: expect.any(String) } } }
             )
             expect(await collect(relayEvents(outcome))).toEqual([
                 { kind: 'value', value: 'from node B' },
@@ -425,7 +433,7 @@ describe('MeshRelay', () => {
             expect(target.call).toHaveBeenCalledWith(
                 ['relay', 'call'],
                 expect.not.objectContaining({ via: expect.anything() }),
-                { context: { headers: {} } }
+                { context: { headers: { traceparent: expect.any(String) } } }
             )
             expect(await Effect.runPromise(mesh.metrics.snapshot())).toEqual({
                 forwarded: 0,
@@ -458,7 +466,14 @@ describe('MeshRelay', () => {
                     via: { visited: ['A'], ttl: 1 },
                     headers: { cookie: 'session=alice' },
                 }),
-                { context: { headers: { cookie: 'session=alice' } } }
+                {
+                    context: {
+                        headers: {
+                            cookie: 'session=alice',
+                            traceparent: expect.any(String),
+                        },
+                    },
+                }
             )
             expect(await collect(relayEvents(outcome))).toEqual([
                 { kind: 'value', value: 'from C through B' },

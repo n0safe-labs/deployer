@@ -66,9 +66,11 @@ describe('settleOverlayAddress', () => {
 
         const settled = settleOverlayAddress(self, 0, taken)
 
+        // zzz is higher, so salt 0 is ours; aaa's salt-1 address never wins a
+        // contest against a free salt 0.
         expect(settled).toEqual({
-            salt: 2,
-            address: overlayAddressFor(self, 2),
+            salt: 0,
+            address: overlayAddressFor(self, 0),
         })
     })
 

@@ -249,13 +249,14 @@ describe('RosterController block (NET-007, NET-010)', () => {
         )
 
         expect(await blocked(b)).toEqual(['target'])
+        // The blocked member is forgotten; the sender of the block stays known (only A answered).
         expect(
             (
                 await b.run(
                     Effect.flatMap(NodeAgents, (agents) => agents.known())
                 )
             ).map((agent) => agent.nodeId)
-        ).toEqual([])
+        ).toEqual(['A'])
 
         await b.run(
             new RosterGossip.live().exchange(

@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentOverlay } from '@deployer/node-agent-contracts'
 
@@ -11,6 +11,7 @@ import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
 
+import { HostCommands } from './host-commands.port'
 import {
     MESH_REVOKED_SECRET,
     OVERLAY_PREFIX_LENGTH,
@@ -47,13 +48,12 @@ vi.mock('./endpoint-discovery', async (importOriginal) => ({
     discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
 }))
 
+import { WireguardPaths } from './wireguard-paths.port'
 import {
     OverlaySettings,
     WireguardTick,
     type WireguardConvergence,
 } from './wireguard-tick.service'
-import { HostCommands } from './host-commands.port'
-import { WireguardPaths } from './wireguard-paths.port'
 import { WireguardDriver, type WireguardDriverShape } from './wireguard.service'
 
 const PEER: AgentOverlay = {
@@ -189,6 +189,11 @@ function harness(
 }
 
 describe('WireguardTick', () => {
+    afterEach(() => {
+        lan.addresses = []
+        stun.answer = null
+    })
+
     it("generates its keys once, advertises itself and applies the peers' plan", async () => {
         const tick = harness({ agents: [agent('peer-1', PEER)] })
         const settled = settleOverlayAddress(

@@ -186,6 +186,7 @@ export function verifyAuditTrail(
     )) {
         chain.sort((left, right) => left.seq - right.seq)
         let previous: MeshRosterEvent | undefined
+        let previousHash: string | undefined
         let publicKey: string | undefined
         const seen = new Set<number>()
 
@@ -244,7 +245,7 @@ export function verifyAuditTrail(
                         detail: `sequence ${String(previous.seq)} is followed by ${String(event.seq)}`,
                     })
                 }
-                if (event.prev !== previous.hash) {
+                if (event.prev !== previousHash) {
                     violations.push({
                         actor,
                         seq: event.seq,
@@ -270,7 +271,8 @@ export function verifyAuditTrail(
                     detail: 'the signing key differs from the one that started this chain',
                 })
             }
-            if (auditEventHash(event) !== event.hash) {
+            const computedHash = auditEventHash(event)
+            if (computedHash !== event.hash) {
                 violations.push({
                     actor,
                     seq: event.seq,
@@ -285,6 +287,9 @@ export function verifyAuditTrail(
                     detail: "the signature is not valid under the entry's public key",
                 })
             }
+            // A tampered entry's stored hash is not trusted for the next link: the
+            // chain continues from the hash its fields actually produce.
+            previousHash = computedHash
             previous = event
         }
 

@@ -560,16 +560,19 @@ describe('RosterGossip', () => {
                 address: 'ws://a',
                 overlay,
                 labels: {},
-                signingKey: '',
+                signingKey: expect.stringContaining('BEGIN PUBLIC KEY'),
                 freshLinks: [],
+                admission: undefined,
             })
             expect(advertised.agents).toContainEqual({
                 nodeId: 'A',
                 address: 'ws://a',
                 overlay,
                 labels: {},
-                signingKey: '',
+                signingKey: expect.stringContaining('BEGIN PUBLIC KEY'),
                 freshLinks: [],
+                admission: undefined,
+                lastSeenAt: 1_000,
             })
             expect(advertised.agents).toContainEqual({
                 nodeId: 'B',
@@ -578,6 +581,7 @@ describe('RosterGossip', () => {
                 labels: {},
                 signingKey: '',
                 freshLinks: [],
+                admission: undefined,
             })
         })
 
@@ -1380,12 +1384,14 @@ describe('RosterGossip hybrid clocks and checkpoints (NET-076)', () => {
         await a.run(new RosterGossip.live().seed('ws://b'))
 
         const checkpoint = await latestCheckpoint(b)
-        expect(checkpoint?.signer).toBe('A')
+        // B absorbed A's view, then signed the state it converged on: the joiner's own checkpoint attests
+        // the setting it took from A.
+        expect(checkpoint?.signer).toBe('B')
         expect(checkpoint?.settings.map((setting) => setting.key)).toEqual([
             'node.doors',
         ])
-        // The joiner holds A's key from the exchange, and the signature covers the whole body.
-        expect(verifyCheckpoint(checkpoint, await publicKeyOf(a))).toEqual({
+        // The signature covers the whole body, and B's key is the one it publishes.
+        expect(verifyCheckpoint(checkpoint, await publicKeyOf(b))).toEqual({
             ok: true,
         })
     })

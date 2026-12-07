@@ -8,11 +8,14 @@ import {
     SwarmCredential,
     swarmCredentialFrom,
 } from '../../../local/swarm-credential'
-import { OVERLAY_SELF_SECRET } from '../../../network/overlay'
-import { type WireguardDump } from '../../../network/wireguard'
-import { OverlaySettings } from '../../../network/wireguard-tick.service'
 import { HostCommands } from '../../../network/host-commands.port'
+import {
+    OVERLAY_SELF_SECRET,
+    admitOverlayAddress,
+} from '../../../network/overlay'
+import { type WireguardDump } from '../../../network/wireguard'
 import { WireguardPaths } from '../../../network/wireguard-paths.port'
+import { OverlaySettings } from '../../../network/wireguard-tick.service'
 import { WireguardDriver } from '../../../network/wireguard.service'
 import { AgentLoad } from '../../mesh/services/agent-load.service'
 import {
@@ -172,6 +175,13 @@ describe('NodeStatus', () => {
             endpoint: null,
             declaredAddresses: [],
             declaredAddressInUse: false,
+            // NET-059: the settlement the overlay pass would make from the empty roster.
+            overlayAdmission: admitOverlayAddress(
+                'node-a',
+                0,
+                new Map([['node-b', '10.88.0.2']])
+            ),
+            blocked: [],
             peers: [
                 {
                     nodeId: 'node-b',

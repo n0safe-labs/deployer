@@ -33,6 +33,8 @@ describe('NodeSettings', () => {
                     key: 'node.doors',
                     value: '{"web":80}',
                     updatedAt: 1_700_000_000_000,
+                    revision: 0,
+                    writer: '',
                 },
             ],
         })

@@ -12,6 +12,7 @@ import {
 import { type NodeAgentEnv, wireguardEnabled } from '../config/node-agent.env'
 import { AgentLocalModule } from '../local/agent-local.module'
 import { SwarmCredential } from '../local/swarm-credential'
+import { meshBootOverrides } from '../modules/mesh/mesh.boot-overrides'
 import {
     AgentLinkFactory,
     agentLinkFactoryOver,
@@ -53,8 +54,17 @@ export class NodeAgentObservabilityModule extends createModuleContext({
     controllers: [],
     providers: [
         { provide: AgentMetrics, useClass: AgentMetrics.live },
-        { provide: AgentLoad, useClass: AgentLoad.live },
-        { provide: NodeAgents, useClass: NodeAgents.live },
+        {
+            provide: AgentLoad,
+            useFactory: () =>
+                meshBootOverrides.agentLoad ?? new AgentLoad.live(),
+        },
+        {
+            provide: NodeAgents,
+            useFactory: () =>
+                meshBootOverrides.nodeAgents?.(new NodeAgents.live()) ??
+                new NodeAgents.live(),
+        },
         {
             provide: AgentLinkFactory,
             inject: [SwarmCredential],
@@ -113,6 +123,10 @@ export class NodeAgentObservabilityModule extends createModuleContext({
     ],
     exports: [
         AgentMetrics,
+        AgentLoad,
+        NodeAgents,
+        RelayMetrics,
+        AgentLinkFactory,
         NodeReadiness,
         NodeMetrics,
         HostCommands,

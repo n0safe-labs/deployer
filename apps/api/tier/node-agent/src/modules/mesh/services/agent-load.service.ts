@@ -106,6 +106,9 @@ export class AgentLoad extends Context.Service<AgentLoad, AgentLoadShape>()(
 function liveEventLoopLag(): () => number {
     const histogram = monitorEventLoopDelay({ resolution: 10 })
     histogram.enable()
+    // The histogram counts the delay before `enable()` too (process start, module loading), which
+    // would make a freshly booted agent look overloaded on its first relay call. Measure from here.
+    histogram.reset()
     return () => {
         const lag = histogram.mean / 1e6
         histogram.reset()

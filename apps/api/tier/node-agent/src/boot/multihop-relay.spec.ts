@@ -15,6 +15,7 @@ import {
 import { attachMeshWebSocket, type MeshWebSocket } from '@deployer/mesh-server'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
+import type { AgentLoadShape } from '@/modules/mesh/services/agent-load.service'
 import type { NodeAgentsShape } from '@/modules/mesh/services/node-agents.service'
 
 import {
@@ -28,6 +29,19 @@ import type { ClientContext, ClientLink } from '@orpc/client'
 import type { AddressInfo } from 'node:net'
 
 const SECRET = 'mesh-multihop-spec-secret-of-at-least-32-chars'
+
+/** A host under a test runner spikes above the lease threshold; the relay routing is what this spec tests. */
+const IDLE_LOAD: AgentLoadShape = {
+    sample: () => ({
+        eventLoopLagMs: 0,
+        bytesPerSecond: 0,
+        openStreams: 0,
+    }),
+    callStarted: () => 0,
+    streamOpened: () => undefined,
+    streamClosed: () => undefined,
+    bytesMoved: () => undefined,
+}
 
 type Agent = BootedAgent
 
@@ -89,11 +103,17 @@ describe('multi-hop relay over real sockets', () => {
         seeds: readonly string[],
         extra: {
             readonly nodeAgents?: (base: NodeAgentsShape) => NodeAgentsShape
+            readonly agentLoad?: AgentLoadShape
         } = {}
     ) =>
         bootAgent({
             pin: { nodeId, secret: SECRET, seeds: [...seeds] },
-            env: { MESH_SWARM_CIDR: '127.0.0.0/8' },
+            // A is partitioned from C at every layer: the agent link is replaced below, and its replica
+            // prefix excludes C's loopback address, so it must forward through B.
+            env: {
+                MESH_SWARM_CIDR:
+                    nodeId === 'node-a' ? '10.88.0.0/16' : '127.0.0.0/8',
+            },
             socketPath: join(
                 tmpdir(),
                 `${nodeId}-${String(Date.now())}-${String(Math.random()).slice(2)}.sock`
@@ -139,7 +159,10 @@ describe('multi-hop relay over real sockets', () => {
         })
 
         b = await boot('node-b', [c.ws])
-        a = await boot('node-a', [b.ws], { nodeAgents: cannotReach('node-c') })
+        a = await boot('node-a', [b.ws], {
+            nodeAgents: cannotReach('node-c'),
+            agentLoad: IDLE_LOAD,
+        })
     }, 60_000)
 
     afterAll(async () => {

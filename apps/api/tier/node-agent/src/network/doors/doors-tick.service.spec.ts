@@ -96,7 +96,7 @@ describe('DoorsTick', () => {
         const { result, converge } = run(
             JSON.stringify({
                 ...SETTING,
-                image: 'nginx:1.27-alpine@sha256:deadbeef',
+                image: `nginx:1.27-alpine@sha256:${'b'.repeat(64)}`,
             })
         )
 
