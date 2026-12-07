@@ -50,6 +50,9 @@
   endpoint sources, door-image digest refusal, audit-chain verification, relay
   trace headers, roster checkpoint/overlay gossip, join-token revocation after
   redemption and replica-link failure caching were fixed or updated.
+- **Node-agent logging** goes through one scoped `nodeAgentLog`; the 37
+  `console.*` calls in business code are gone and their specs spy on the log
+  surface.
 - **Join admission** is mounted at module init, before Nest installs its
   not-found handler, so a credential-less joiner can reach `POST /mesh/join`.
 - **Duplicate mesh providers** were removed: `AgentLoad`, `NodeAgents`,
