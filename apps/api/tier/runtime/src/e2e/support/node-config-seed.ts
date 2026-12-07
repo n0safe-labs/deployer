@@ -1,7 +1,8 @@
-import { Database } from 'bun:sqlite'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+
+import { Database } from 'bun:sqlite'
 
 import { LOCAL_MIGRATIONS_DIR } from '@deployer/nest-schema/migrations'
 import type { SharedRuntimePlugin } from '@deployer/shared/e2e-harness/shared-api-runtime/types'

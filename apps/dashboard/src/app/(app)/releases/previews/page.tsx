@@ -2,17 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
-import {
-    useDestroyPreview,
-    useExtendPreview,
-    useReleasePreviews,
-} from '@/domains/releases/hooks'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { ReleasePreview } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -32,12 +22,51 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import type { ReleasePreview } from '@deployer/bff-contracts'
+import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import {
+    useDestroyPreview,
+    useExtendPreview,
+    useReleasePreviews,
+} from '@/domains/releases/hooks'
+import { useProjectGroups } from '@/domains/tree/use-project-groups'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useNow } from '@/lib/use-now'
+import { useUrlState } from '@/lib/use-url-state'
 
 const LIST = {
     q: param.string(),
     /** Narrows the list to one project; set by links from a project page. */
     project: param.string(),
+    sort: param.sort({ id: 'host', direction: 'asc' }),
+}
+
+function stateRank(preview: ReleasePreview, now: number): number {
+    if (isExpired(preview, now)) return 0
+    if (preview.provisioning === 'failed') return 1
+    if (preview.provisioning === 'provisioning') return 2
+    return 3
+}
+
+function sortRows(
+    rows: readonly ReleasePreview[],
+    sort: { id: string; direction: 'asc' | 'desc' } | null,
+    now: number
+): ReleasePreview[] {
+    if (sort === null) return [...rows]
+    const sign = sort.direction === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+        switch (sort.id) {
+            case 'state':
+                return sign * (stateRank(a, now) - stateRank(b, now))
+            case 'expires':
+                return (
+                    sign * (a.expiresAt ?? '').localeCompare(b.expiresAt ?? '')
+                )
+            default:
+                return sign * a.host.localeCompare(b.host)
+        }
+    })
 }
 
 const DAY_HOURS = 24
@@ -75,13 +104,18 @@ export default function PreviewsPage() {
     const [target, setTarget] = useState<ReleasePreview | null>(null)
     const projects = useProjectGroups()
     const groupPath = useMemo(
-        () => new Map(projects.items.map((project) => [project.id, project.path])),
+        () =>
+            new Map(
+                projects.items.map((project) => [project.id, project.path])
+            ),
         [projects.items]
     )
 
-    const now = Date.now()
-    const rows = (data?.items ?? []).filter((preview) =>
-        matches(preview, state.q)
+    const now = useNow()
+    const rows = sortRows(
+        (data?.items ?? []).filter((preview) => matches(preview, state.q)),
+        state.sort,
+        now
     )
 
     const columns: DataTableColumn<ReleasePreview>[] = [
@@ -89,6 +123,7 @@ export default function PreviewsPage() {
             id: 'preview',
             header: 'Preview',
             primary: true,
+            sortable: true,
             cell: (row) => (
                 <div className="min-w-0">
                     <MonoId value={row.host} />
@@ -106,7 +141,9 @@ export default function PreviewsPage() {
                 const path = groupPath.get(row.projectId)
                 return (
                     <AppLink
-                        href={path === undefined ? '/groups' : `/groups/${path}`}
+                        href={
+                            path === undefined ? '/groups' : `/groups/${path}`
+                        }
                         className="hover:underline"
                     >
                         {row.projectName ?? 'Open project'}
@@ -117,6 +154,7 @@ export default function PreviewsPage() {
         {
             id: 'state',
             header: 'State',
+            sortable: true,
             cell: (row) =>
                 isExpired(row, now) ? (
                     <StatusMark tone="idle" word="Expired" />
@@ -165,6 +203,7 @@ export default function PreviewsPage() {
             id: 'expires',
             header: 'Expires',
             align: 'end',
+            sortable: true,
             cell: (row) =>
                 row.expiresAt === null ? (
                     <span className="text-muted-foreground">No expiry</span>
@@ -178,23 +217,29 @@ export default function PreviewsPage() {
         { label: 'Open release', href: `/releases/${row.releaseId}` },
         {
             label: 'Extend by 24 hours',
-            onSelect: () => extend.mutate({ id: row.id, hours: DAY_HOURS }),
+            onSelect: () => {
+                extend.mutate({ id: row.id, hours: DAY_HOURS })
+            },
         },
         {
             label: 'Extend by 7 days',
-            onSelect: () => extend.mutate({ id: row.id, hours: WEEK_HOURS }),
+            onSelect: () => {
+                extend.mutate({ id: row.id, hours: WEEK_HOURS })
+            },
         },
         {
             label: 'Destroy preview',
             tone: 'danger',
             separatorBefore: true,
-            onSelect: () => setTarget(row),
+            onSelect: () => {
+                setTarget(row)
+            },
         },
     ]
 
     const filtered = state.q !== '' || state.project !== ''
-    const previewsUnread = data?.notChecked.includes('previews') === true
-    const projectsUnread = data?.notChecked.includes('projects') === true
+    const previewsUnread = data?.notChecked.includes('previews')
+    const projectsUnread = data?.notChecked.includes('projects')
 
     return (
         <PageFrame>
@@ -218,6 +263,10 @@ export default function PreviewsPage() {
                 rows={rows}
                 getRowId={(row) => row.id}
                 columns={columns}
+                sort={state.sort}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -225,14 +274,18 @@ export default function PreviewsPage() {
                             aria-label="Search previews"
                             placeholder="Search by address, service or branch"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={200}
                         />
                         {state.project === '' ? null : (
                             <Button
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => set({ project: '' })}
+                                onClick={() => {
+                                    set({ project: '' })
+                                }}
                             >
                                 Show every project
                             </Button>
@@ -299,9 +352,9 @@ export default function PreviewsPage() {
                 onConfirm={() =>
                     target === null
                         ? undefined
-                        : destroy
-                              .mutateAsync({ id: target.id })
-                              .then(() => setTarget(null))
+                        : destroy.mutateAsync({ id: target.id }).then(() => {
+                              setTarget(null)
+                          })
                 }
                 pending={destroy.pending}
             />

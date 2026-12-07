@@ -2,7 +2,9 @@ import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { createPaginationMetaSchema } from '@deployer/orpc-utils/standard'
 import {
+    serviceListConfigSchemas,
     serviceSettingsExplainSchema,
     serviceSettingsImpactSchema,
     serviceSettingsViewSchema,
@@ -16,6 +18,7 @@ import {
     projectServiceDomainAttachInputSchema,
     projectServiceDomainAttachedSchema,
     projectServiceCreateInputSchema,
+    projectServiceRowSchema,
     projectServiceUpdateInputSchema,
     projectServiceViewSchema,
     projectVariableCreateInputSchema,
@@ -43,13 +46,43 @@ const serviceOps = standard.zod(projectServiceViewSchema, 'services')
 
 export const serviceGetContract = serviceOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}`))
+    .input((b) =>
+        b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}`)
+    )
     .output(projectServiceViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const serviceListMetaSchema = createPaginationMetaSchema(
+    serviceListConfigSchemas.pagination
+)
+
+/** The page of service rows the CLI's `services list` and the services table read. */
+export const serviceListSchema = z.object({
+    data: z.array(projectServiceRowSchema),
+    meta: serviceListMetaSchema,
+})
+export type ServiceList = z.output<typeof serviceListSchema>
+
+const serviceListOps = standard.zod(projectServiceRowSchema, 'serviceList')
+
+/**
+ * Services, paginated and filtered by the project service's own list grammar.
+ *
+ * The project service owns the filter language, the caller's project scope and the
+ * sort order. The BFF maps each entity to the screen-safe row the screens render and
+ * forwards the page metadata unchanged, so `total` is the filtered total rather than
+ * the size of one page.
+ */
+export const bffServiceListContract = serviceListOps
+    .list(serviceListConfigSchemas)
+    .path('/services')
+    .output(serviceListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 const serviceCreateOps = standard.zod(projectCreatedSchema, 'servicesCreate')
-export const serviceCreateContract = serviceCreateOps
+export const bffServiceCreateContract = serviceCreateOps
     .create()
     .path('/services')
     .input((b) => b.body(serviceCreateInputSchema))
@@ -58,7 +91,7 @@ export const serviceCreateContract = serviceCreateOps
     .build()
 
 const serviceUpdateOps = standard.zod(projectAckSchema, 'servicesUpdate')
-export const serviceUpdateContract = serviceUpdateOps
+export const bffServiceUpdateContract = serviceUpdateOps
     .patch({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .input((b) =>
         b
@@ -71,7 +104,9 @@ export const serviceUpdateContract = serviceUpdateOps
 
 export const serviceRemoveContract = serviceUpdateOps
     .delete({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}`))
+    .input((b) =>
+        b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}`)
+    )
     .output(projectAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -80,15 +115,25 @@ export const serviceEnvironmentsSchema = z.object({
     environments: z.array(projectEnvironmentRowSchema),
 })
 
-const serviceEnvironmentsOps = standard.zod(serviceEnvironmentsSchema, 'servicesEnvironments')
+const serviceEnvironmentsOps = standard.zod(
+    serviceEnvironmentsSchema,
+    'servicesEnvironments'
+)
 export const serviceEnvironmentsContract = serviceEnvironmentsOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/environments`))
+    .input((b) =>
+        b.params(
+            (p) => p`/services/${p('serviceId', serviceIdSchema)}/environments`
+        )
+    )
     .output(serviceEnvironmentsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const serviceVariablesOps = standard.zod(projectVariablesViewSchema, 'servicesVariables')
+const serviceVariablesOps = standard.zod(
+    projectVariablesViewSchema,
+    'servicesVariables'
+)
 export const serviceVariablesContract = serviceVariablesOps
     .read({ idFieldName: 'environmentId', idSchema: z.uuid() })
     .input((b) =>
@@ -101,7 +146,10 @@ export const serviceVariablesContract = serviceVariablesOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const serviceVariableWriteOps = standard.zod(projectAckSchema, 'servicesVariableWrite')
+const serviceVariableWriteOps = standard.zod(
+    projectAckSchema,
+    'servicesVariableWrite'
+)
 
 /** Add, change or remove one environment variable of a service, through the service's project. */
 export const serviceVariableCreateContract = serviceVariableWriteOps
@@ -144,12 +192,17 @@ export const serviceVariableRemoveContract = serviceVariableWriteOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const serviceDomainOps = standard.zod(projectServiceDomainAttachedSchema, 'servicesDomainAttach')
+const serviceDomainOps = standard.zod(
+    projectServiceDomainAttachedSchema,
+    'servicesDomainAttach'
+)
 export const serviceAttachDomainContract = serviceDomainOps
     .create()
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/domains`)
+            .params(
+                (p) => p`/services/${p('serviceId', serviceIdSchema)}/domains`
+            )
             .body(projectServiceDomainAttachInputSchema)
     )
     .output(projectServiceDomainAttachedSchema)
@@ -168,7 +221,7 @@ export const serviceDetachDomainContract = serviceUpdateOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const serviceSettingsContract = standard
+export const bffServiceSettingsContract = standard
     .zod(serviceSettingsViewSchema, 'serviceSettings')
     .read({ idFieldName: 'serviceId', idSchema: z.uuid() })
     .summary('Read a service settings with provenance')
@@ -181,31 +234,35 @@ export const serviceSettingsContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const serviceSettingsPatchContract = standard
+export const bffServiceSettingsPatchContract = standard
     .zod(serviceSettingsViewSchema, 'serviceSettingsPatch')
     .patch({ idFieldName: 'serviceId', idSchema: z.uuid() })
     .summary('Change service settings (validated, etag-guarded)')
     .input((b) =>
-        b.params((p) => p`/services/${p('serviceId', z.uuid())}/settings`).body(
-            z.object({
-                set: z.record(z.string(), z.unknown()).default({}),
-                unset: z.array(z.string()).default([]),
-                environmentKind: z.string().optional(),
-                expectedEtag: z.string().optional(),
-            })
-        )
+        b
+            .params((p) => p`/services/${p('serviceId', z.uuid())}/settings`)
+            .body(
+                z.object({
+                    set: z.record(z.string(), z.unknown()).default({}),
+                    unset: z.array(z.string()).default([]),
+                    environmentKind: z.string().optional(),
+                    expectedEtag: z.string().optional(),
+                })
+            )
     )
     .output(serviceSettingsViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const serviceSettingsExplainContract = standard
+export const bffServiceSettingsExplainContract = standard
     .zod(serviceSettingsExplainSchema, 'serviceSettingsExplain')
     .read({ idFieldName: 'serviceId', idSchema: z.uuid() })
     .summary('Explain why a setting has its value')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', z.uuid())}/settings/explain`)
+            .params(
+                (p) => p`/services/${p('serviceId', z.uuid())}/settings/explain`
+            )
             .query(
                 z.object({
                     key: z.string().min(1),
@@ -226,13 +283,15 @@ export const serviceSettingsImpactBffContract = standard
     .create()
     .summary('Predict a settings change before saving')
     .input((b) =>
-        b.params((p) => p`/services/${p('id', z.uuid())}/settings/impact`).body(
-            z.object({
-                set: z.record(z.string(), z.unknown()).default({}),
-                unset: z.array(z.string()).default([]),
-                environmentKind: z.string().optional(),
-            })
-        )
+        b
+            .params((p) => p`/services/${p('id', z.uuid())}/settings/impact`)
+            .body(
+                z.object({
+                    set: z.record(z.string(), z.unknown()).default({}),
+                    unset: z.array(z.string()).default([]),
+                    environmentKind: z.string().optional(),
+                })
+            )
     )
     .output(serviceSettingsImpactSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -328,9 +387,7 @@ export const servicePortProcessRowSchema = z.object({
     memoryPercent: z.number().min(0).max(100),
     startedAt: z.string(),
 })
-export type ServicePortProcessRow = z.output<
-    typeof servicePortProcessRowSchema
->
+export type ServicePortProcessRow = z.output<typeof servicePortProcessRowSchema>
 
 export const servicePortProcessesViewSchema = z.object({
     serviceId: z.uuid(),
@@ -355,8 +412,12 @@ export type ServicePortProcessesView = z.output<
 const servicePortsOps = standard.zod(servicePortsViewSchema, 'servicePorts')
 export const servicePortsContract = servicePortsOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
-    .summary('Ports of a service: declared on its row, detected on its containers')
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/ports`))
+    .summary(
+        'Ports of a service: declared on its row, detected on its containers'
+    )
+    .input((b) =>
+        b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/ports`)
+    )
     .output(servicePortsViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -370,7 +431,10 @@ export const servicePortProcessesContract = servicePortProcessesOps
     .summary('Processes of the containers that report a port')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/ports/processes`)
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/ports/processes`
+            )
             .query(servicePortProcessQuerySchema)
     )
     .output(servicePortProcessesViewSchema)
@@ -434,9 +498,7 @@ export const serviceHistoryRestoreSchema = z.object({
     skippedSecrets: z.array(z.string()),
     appliedAt: z.string(),
 })
-export type ServiceHistoryRestore = z.output<
-    typeof serviceHistoryRestoreSchema
->
+export type ServiceHistoryRestore = z.output<typeof serviceHistoryRestoreSchema>
 
 export const serviceHistoryDriftItemSchema = z.object({
     id: z.string(),
@@ -485,14 +547,13 @@ export const serviceDeployHookViewSchema = z.object({
     prefix: z.string().nullable(),
     rotatedAt: z.string().nullable(),
 })
-export type ServiceDeployHookView = z.output<
-    typeof serviceDeployHookViewSchema
->
+export type ServiceDeployHookView = z.output<typeof serviceDeployHookViewSchema>
 
-export const serviceDeployHookCreatedSchema = serviceDeployHookViewSchema.extend({
-    /** The raw token. Returned exactly once; creating again rotates it. */
-    token: z.string().min(1),
-})
+export const serviceDeployHookCreatedSchema =
+    serviceDeployHookViewSchema.extend({
+        /** The raw token. Returned exactly once; creating again rotates it. */
+        token: z.string().min(1),
+    })
 export type ServiceDeployHookCreated = z.output<
     typeof serviceDeployHookCreatedSchema
 >
@@ -506,8 +567,15 @@ export const serviceHistoryRevisionsContract = serviceRevisionsOps
     .summary('Dashboard config revisions of a service (newest first)')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/revisions`)
-            .query(z.object({ limit: z.number().int().min(1).max(200).default(50) }))
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/history/revisions`
+            )
+            .query(
+                z.object({
+                    limit: z.number().int().min(1).max(200).default(50),
+                })
+            )
     )
     .output(serviceHistoryRevisionsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -557,8 +625,14 @@ const serviceDriftOps = standard.zod(
 )
 export const serviceHistoryDriftContract = serviceDriftOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
-    .summary('Settings where the running service differs from its declared manifest')
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/drift`))
+    .summary(
+        'Settings where the running service differs from its declared manifest'
+    )
+    .input((b) =>
+        b.params(
+            (p) => p`/services/${p('serviceId', serviceIdSchema)}/history/drift`
+        )
+    )
     .output(serviceHistoryDriftSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -570,7 +644,12 @@ const serviceManifestOps = standard.zod(
 export const serviceHistoryManifestContract = serviceManifestOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .summary('Read the project manifest as YAML')
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`))
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`
+        )
+    )
     .output(serviceHistoryManifestSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -584,7 +663,10 @@ export const serviceHistoryManifestApplyContract = serviceManifestApplyOps
     .summary('Apply an edited manifest (idempotent, ordered)')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`)
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`
+            )
             .body(z.object({ text: z.string().min(1) }))
     )
     .output(serviceHistoryManifestApplySchema)
@@ -598,7 +680,11 @@ const serviceDeployHookOps = standard.zod(
 export const serviceDeployHookStatusContract = serviceDeployHookOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .summary('Read a service deploy hook (never returns the token)')
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`))
+    .input((b) =>
+        b.params(
+            (p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`
+        )
+    )
     .output(serviceDeployHookViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -612,7 +698,10 @@ export const serviceDeployHookCreateContract = serviceDeployHookCreateOps
     .summary('Create or rotate a service deploy hook')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`)
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`
+            )
             // Creating or rotating takes no body; see the project contract.
             .body(z.object({}))
     )
@@ -627,15 +716,20 @@ const serviceDeployHookRevokeOps = standard.zod(
 export const serviceDeployHookRevokeContract = serviceDeployHookRevokeOps
     .delete({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .summary('Revoke a service deploy hook')
-    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`))
+    .input((b) =>
+        b.params(
+            (p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`
+        )
+    )
     .output(serviceDeployHookViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const servicesContract = oc.router({
+    list: bffServiceListContract,
     get: serviceGetContract,
-    create: serviceCreateContract,
-    update: serviceUpdateContract,
+    create: bffServiceCreateContract,
+    update: bffServiceUpdateContract,
     remove: serviceRemoveContract,
     environments: serviceEnvironmentsContract,
     variables: serviceVariablesContract,
@@ -644,9 +738,9 @@ export const servicesContract = oc.router({
     removeVariable: serviceVariableRemoveContract,
     attachDomain: serviceAttachDomainContract,
     detachDomain: serviceDetachDomainContract,
-    settings: serviceSettingsContract,
-    patchSettings: serviceSettingsPatchContract,
-    explainSetting: serviceSettingsExplainContract,
+    settings: bffServiceSettingsContract,
+    patchSettings: bffServiceSettingsPatchContract,
+    explainSetting: bffServiceSettingsExplainContract,
     settingsImpact: serviceSettingsImpactBffContract,
     schedules: serviceSchedulesContract,
     // Ports: declared on the service row, detected on its running containers.

@@ -1,7 +1,8 @@
 import { Context, Effect } from 'effect'
 
-import { isPermission } from '@deployer/auth/authz'
 import { CurrentActor, HttpRequest } from '@n0safe-labs/effect-core'
+
+import { isPermission } from '@deployer/auth/authz'
 import {
     roleHasPermission,
     roleNamesWithPermission,

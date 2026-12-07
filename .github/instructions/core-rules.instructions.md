@@ -62,17 +62,17 @@ description: "Core engineering principles, workflow/process, code-review catalog
 | Duplication type | Where it must live | What to do |
 |------------------|--------------------|------------|
 | Zod entity schema | `packages/contracts/entities/` | Re-import, never re-declare |
-| Zod input/output schema for a contract | `packages/contracts/api/modules/<domain>/` | Re-import in the contract, never re-declare in handler |
+| Zod input/output schema for a contract | `packages/contracts/<service>/modules/<domain>/` | Re-import in the contract, never re-declare in handler |
 | ORPC error definition | `packages/transport/orpc` (`error()` builder) | Re-import, never redefine inline |
 | ORPC mesh error contracts | `meshDomainErrorContracts(error)` from `@deployer/utils-orpc` | Always spread into contract `.errors(...)` |
-| Shadcn component | `packages/ui/base/` | `ui-add { components: [...] }` to add, then re-import via `@n0safe-labs/ui` |
-| Custom hook | `apps/web/src/hooks/` (app-specific) or `packages/utils/` (shared) | Re-import |
+| Shadcn component | `packages/ui/` | `ui-add { components: [...] }` to add, then re-import via `@n0safe-labs/ui` |
+| Custom hook | `apps/dashboard/src/hooks/` (app-specific) or `packages/utils/` (shared) | Re-import |
 | Service / Repository | `apps/api/src/modules/<domain>/services/`, `repositories/` | Re-import via NestJS module exports |
 | Logger | `AppLogger` from `@deployer/utils-logger` | Re-import, never use `console.log` |
 | Auth helper | `packages/auth/` (Better Auth factories) | Re-import |
-| Env var access | `apps/api/shared/src/config/`, `apps/web/src/lib/config.ts` | Re-import the parsed config, never `process.env.X` scattered |
-| Route | `apps/web/src/routes/index.ts` (auto-generated) | Use the typed `<Route>.Link` and `<Route>.fetch` |
-| Magic number / string | `packages/types/` or `_constants.ts` in the feature | Extract to a named constant |
+| Env var access | `apps/api/shared/src/config/`, `apps/dashboard/src/lib/config.ts` | Re-import the parsed config, never `process.env.X` scattered |
+| Route | `apps/dashboard/src/routes/index.ts` (auto-generated) | Use the typed `<Route>.Link` and `<Route>.fetch` |
+| Magic number / string | `packages/contracts/entities/` or `_constants.ts` in the feature | Extract to a named constant |
 
 ### Anti-Patterns
 
@@ -158,15 +158,15 @@ description: "Core engineering principles, workflow/process, code-review catalog
 
 | Concept | Source of truth | NEVER duplicate by... |
 |---------|-----------------|------------------------|
-| Zod entity schemas | `packages/contracts/entities/src/entities/<domain>/` | Re-declaring in `apps/` or `packages/contracts/api/` |
-| ORPC contract definitions | `packages/contracts/api/modules/<domain>/<op>.ts` | Inlining into a controller |
-| Env vars | `apps/api/shared/src/config/`, `apps/web/src/lib/config.ts` | `process.env.X` in business code |
+| Zod entity schemas | `packages/contracts/entities/src/entities/<domain>/` | Re-declaring in `apps/` or `packages/contracts/<service>/` |
+| ORPC contract definitions | `packages/contracts/<service>/modules/<domain>/<op>.ts` | Inlining into a controller |
+| Env vars | `apps/api/shared/src/config/`, `apps/dashboard/src/lib/config.ts` | `process.env.X` in business code |
 | App config | `bunfig.toml`, `turbo.json`, per-app `package.json` | Re-declaring in code |
-| Routes | `apps/web/src/routes/index.ts` (auto-generated) | Hardcoded `href="/foo"` strings |
+| Routes | `apps/dashboard/src/routes/index.ts` (auto-generated) | Hardcoded `href="/foo"` strings |
 | Database schema | `apps/api/src/db/drizzle/schema/` | Re-declaring column types in TS |
 | Auth | `apps/api/shared/src/auth.ts` | Re-implementing auth checks in handlers |
 | Logger | `AppLogger` from `@deployer/utils-logger` | `console.log` |
-| ORPC client | `apps/web/src/lib/orpc.ts` | Re-creating the client per request |
+| ORPC client | `apps/dashboard/src/lib/orpc.ts` | Re-creating the client per request |
 
 ### Anti-Patterns
 
@@ -189,9 +189,9 @@ description: "Core engineering principles, workflow/process, code-review catalog
 | **Service** (`apps/api/src/modules/<domain>/services/`) | Business logic, orchestration, domain validation, transaction management | Domain types, repositories, other services, `AppError` | HTTP, ORPC, status codes |
 | **Repository** (`apps/api/src/modules/<domain>/repositories/`) | Data access, external IO, query construction | Drizzle, `dockerode`, external APIs, Zod | Business rules, ORPC, controllers |
 | **Schema** (`packages/contracts/entities/`) | Data shape, runtime validation | Zod | Runtime behavior, side effects |
-| **Component** (`apps/web/src/app/<feature>/_components/`) | Presentation, UI, props, callbacks | React, Tailwind, Shadcn | Data fetching, business logic |
-| **Hook** (`apps/web/src/app/<feature>/_hooks/` or `domains/<domain>/hooks.ts`) | Reusable stateful logic, query subscriptions | React, TanStack Query, ORPC | UI rendering, layout |
-| **Route** (`apps/web/src/app/<feature>/page.tsx`) | Composition of components, hooks, data | Everything in the feature | Nothing in sibling features |
+| **Component** (`apps/dashboard/src/app/<feature>/_components/`) | Presentation, UI, props, callbacks | React, Tailwind, Shadcn | Data fetching, business logic |
+| **Hook** (`apps/dashboard/src/app/<feature>/_hooks/` or `domains/<domain>/hooks.ts`) | Reusable stateful logic, query subscriptions | React, TanStack Query, ORPC | UI rendering, layout |
+| **Route** (`apps/dashboard/src/app/<feature>/page.tsx`) | Composition of components, hooks, data | Everything in the feature | Nothing in sibling features |
 
 ### The Rule of "One Reason to Change"
 
@@ -421,7 +421,7 @@ When you touch a file for **any reason**:
 
 - **Bundle cleanup with the task.** A PR that adds a feature AND removes 3 dead-code instances AND extracts 1 utility is a **good** PR. A separate "cleanup PR" is fine if the cleanup is large, but most cleanup should ride along with the work that touched the file.
 - **Don't expand scope beyond what's necessary.** If a file has 10 smells and you only need to fix 1 for the task, fix 1, but mention the others so the user knows. Don't fix all 10 silently.
-- **Don't fix things in unrelated files.** Stay focused. A bug fix in `apps/api/services/runtime/src/modules/docker/` shouldn't also touch `apps/web/src/app/dashboard/projects/`.
+- **Don't fix things in unrelated files.** Stay focused. A bug fix in `apps/api/tier/runtime/src/modules/docker/` shouldn't also touch `apps/dashboard/src/app/dashboard/projects/`.
 
 ### Anti-Patterns
 
@@ -554,9 +554,9 @@ If you're replacing `oldThing` with `newThing`:
 
 ### Application
 
-- `apps/api/services/runtime/src/modules/docker/` is obviously about docker.
+- `apps/api/tier/runtime/src/modules/docker/` is obviously about docker.
 - `apps/api/src/modules/mesh/` is obviously about mesh networking.
-- `apps/web/src/app/dashboard/docker/containers/` is obviously about docker containers in the dashboard.
+- `apps/dashboard/src/app/dashboard/docker/containers/` is obviously about docker containers in the dashboard.
 - `packages/contracts/entities/src/entities/docker/` is obviously the docker entity schemas.
 
 ### Anti-Patterns
@@ -606,14 +606,18 @@ If you're replacing `oldThing` with `newThing`:
 | Scope | File | When to read |
 |-------|------|--------------|
 | Repo root | `AGENTS.md` | Always first |
-| Web | `apps/web/AGENTS.md` | Any `apps/web/src/**` change |
-| API | `apps/api/AGENTS.md` | Any `apps/api/src/**` change |
-| API system | `apps/api/src/system/AGENTS.md` | Any `src/system/**` change |
+| API | `apps/api/AGENTS.md` | Any `apps/api/**` change |
+| API shared | `apps/api/shared/AGENTS.md` | Any `apps/api/shared/**` change |
+| Dashboard | `apps/dashboard/AGENTS.md` | Any `apps/dashboard/src/**` change |
+| Setup | `apps/setup/AGENTS.md` | Any `apps/setup/**` change |
+| Setup UI | `apps/setup/ui/AGENTS.md` | Any `apps/setup/ui/**` change |
 | Doc app | `apps/doc/AGENTS.md` | Any `apps/doc/**` change |
-| UI lib | `packages/ui/base/AGENTS.md` | Any `packages/ui/**` change |
-| Contracts | `packages/contracts/api/AGENTS.md` | Any contract change |
+| MCP app | `apps/mcp/AGENTS.md` | Any `apps/mcp/**` change |
+| UI lib | `packages/ui/AGENTS.md` | Any `packages/ui/**` change |
+| Contracts | `packages/contracts/AGENTS.md` | Any contract change |
 | Utils auth | `packages/auth/AGENTS.md` | Any auth-related change |
-| Docker builder | `infra/infra/docker/builder/AGENTS.md` | Any Dockerfile change |
+| Service client | `packages/service-client/AGENTS.md` | Any service-client change |
+| Docker builder | `infra/docker/builder/AGENTS.md` | Any Dockerfile change |
 
 **Rule**: If a local `AGENTS.md` contradicts root, **the local one wins** for that scope.
 
@@ -726,7 +730,7 @@ test(api): Add coverage for entity stream validation
 
 When changing a contract or its consumer, work in this order:
 
-1. **Contract first** (`packages/contracts/api/modules/<domain>/<op>.ts`):
+1. **Contract first** (`packages/contracts/<service>/modules/<domain>/<op>.ts`):
    - Update the Zod input/output schemas
    - Update the `xxxContract` builder
    - Add the route to the module index
@@ -736,7 +740,7 @@ When changing a contract or its consumer, work in this order:
    - Add `z.parse` if external data is involved
 3. **Route regeneration** (web):
    - `bun --bun run web -- dr:build`
-4. **Web implementation** (`apps/web/src/domains/<domain>/`):
+4. **Web implementation** (`apps/dashboard/src/domains/<domain>/`):
    - Update the hook to use the new contract
    - Update the consuming component
 5. **Documentation** (in the same PR):
@@ -770,7 +774,7 @@ When changing a contract or its consumer, work in this order:
 ### Read Relevant AGENTS.md First
 
 - Always read the **root** `AGENTS.md` first.
-- Then read the **nearest scoped** `AGENTS.md` (e.g. `apps/web/AGENTS.md` for web code, `apps/api/src/system/AGENTS.md` for system code).
+- Then read the **nearest scoped** `AGENTS.md` (e.g. `apps/dashboard/AGENTS.md` for web code, `apps/api/src/system/AGENTS.md` for system code).
 - If a local `AGENTS.md` contradicts root, **the local one wins** for that scope.
 
 ### Check If the Implementation Already Exists
@@ -778,7 +782,7 @@ When changing a contract or its consumer, work in this order:
 - **Before writing a new utility / type / component / hook / service, search for existing implementations.**
   - `grep_search` for the function, component, type, schema name.
   - `semantic_search` for the concept ("where is X handled?", "how do we do Y?").
-  - Look in the obvious places: `packages/utils/`, `packages/ui/`, `packages/contracts/`, `packages/nest/`, `apps/api/src/modules/<domain>/services/`, `apps/web/src/domains/<domain>/`.
+  - Look in the obvious places: `packages/utils/`, `packages/ui/`, `packages/contracts/`, `packages/nest/`, `apps/api/src/modules/<domain>/services/`, `apps/dashboard/src/domains/<domain>/`.
 - **If you find it — USE it, don't re-implement.** Re-import. Re-export. Wrap if needed. Never duplicate.
 - **If you find something similar but not identical — read it carefully.** Maybe what you need is already there with a slightly different name. Maybe extending it is the right move.
 
@@ -805,7 +809,7 @@ When changing a contract or its consumer, work in this order:
 - **Also do manual greps** for things `knip` might miss:
   - `grep -rn "TODO\|FIXME\|XXX\|HACK" apps/ packages/` — each one is a candidate for resolution or deletion.
   - `grep -rn "as unknown as\|@ts-ignore\|@ts-expect-error" apps/ packages/` — each one is a bug in disguise.
-  - `grep -rn "console\.\(log\|debug\|info\|warn\|error\)" apps/api/ apps/web/` — each one is a logging primitive bypass.
+  - `grep -rn "console\.\(log\|debug\|info\|warn\|error\)" apps/api/ apps/dashboard/` — each one is a logging primitive bypass.
 
 ### When Implementing a New Concept, Check Everywhere
 
@@ -853,7 +857,7 @@ Run this checklist mentally (or write it down for non-trivial changes):
 - [ ] **Did I use the typed routes?** `<Route>.Link`, not raw `href`. `<Route>.fetch`, not raw `fetch`.
 - [ ] **Did I verify contract is not duplicated?** A contract must live in ONE place. If I touched a contract file, verify there's no duplicate copy elsewhere that needs updating or deletion.
 - [ ] **Did I add error definitions to new ORPC contracts?** Every contract that can throw domain errors must declare `.errors(...)`.
-- [ ] **Did I check for web page metadata?** New routes in `apps/web/src/app/` must export `metadata` or `generateMetadata`.
+- [ ] **Did I check for web page metadata?** New routes in `apps/dashboard/src/app/` must export `metadata` or `generateMetadata`.
 
 ### Pre-Commit Grep Audit (Mandatory)
 
@@ -868,7 +872,7 @@ grep -rn "@ts-ignore\|@ts-expect-error" apps/ packages/
 grep -rn "as any" apps/ packages/ | grep -v "\.spec\.\|__tests__\|node_modules"
 
 # Console logs — should be zero (use the logger)
-grep -rn "console\.\(log\|debug\|info\|warn\|error\)" apps/api/ apps/web/
+grep -rn "console\.\(log\|debug\|info\|warn\|error\)" apps/api/ apps/dashboard/
 
 # TODO without ticket — should be zero
 grep -rn "TODO\|FIXME\|XXX\|HACK" apps/ packages/
@@ -880,10 +884,10 @@ grep -rn "^[[:space:]]*//.*= \|^[[:space:]]*//.*const \|^[[:space:]]*//.*functio
 grep -rn "?? ''\|?? \"\"\|?? 0\|?? false\|?? \[\]\|?? {}" apps/
 
 # Hardcoded href — bypasses declarative routing
-grep -rn 'href="/' apps/web/src/
+grep -rn 'href="/' apps/dashboard/src/
 
 # Hardcoded fetch — bypasses ORPC
-grep -rn 'fetch("/api\|fetch("/v1\|fetch("/v2' apps/web/src/
+grep -rn 'fetch("/api\|fetch("/v1\|fetch("/v2' apps/dashboard/src/
 
 # Process env scattered in business code
 grep -rn "process\.env\." apps/ packages/ | grep -v "config/"
@@ -895,7 +899,7 @@ grep -rn "catch\s*{" apps/api/src/ packages/
 grep -rn "}\n\s*export class.*Module {}\|}\n\s*export class.*Service {}" apps/api/src/
 
 # Duplicate contract check — if touching contracts dir
-ls apps/api/src/contracts/ 2>/dev/null && echo "CHECK: Could this live in packages/contracts/api/modules/ instead?"
+ls apps/api/src/contracts/ 2>/dev/null && echo "CHECK: Could this live in packages/contracts/<service>/modules/ instead?"
 ```
 
 Any result is a candidate for cleanup. New code MUST have zero results.
@@ -1257,7 +1261,7 @@ docker exec -it <container> sh        # Shell into container
 
 - ❌ **`src/system/*` importing from `src/modules/*`** — system is the internal control plane and must NOT depend on product modules. If a system endpoint needs a module, extract shared logic to `core/`.
 - ❌ **`core/` depending on `modules/`** — core modules must NOT import product modules. Extract shared repositories to `core/modules/common/`.
-- ❌ **Duplicate contract definitions** — a contract lives in ONE place: `packages/contracts/api/modules/<domain>/`. Never copy it to `apps/api/src/contracts/`. If you need local modifications, re-export from the shared package.
+- ❌ **Duplicate contract definitions** — a contract lives in ONE place: `packages/contracts/<service>/modules/<domain>/`. Never copy it to `apps/api/src/contracts/`. If you need local modifications, re-export from the shared package.
 - ❌ **Cross-feature coupling** — `modules/docker/` must NOT import from `modules/deployment/`. If two features share logic, extract to `core/` or a shared package.
 - ❌ **Circular dependency hub** — a single repository imported by 3+ modules creates a cycle risk. Extract hub repositories to a shared location (`core/modules/common/`) when they have 3+ consumers from different modules.
 - ❌ **`common/` importing from `domains/`** within a module — the `common/` layer must NOT reach into `domains/`. Shared logic must be at the `common/` level or above.
@@ -1361,18 +1365,18 @@ Every package and app has path aliases. **Use them, never use `../../../`**:
 
 | App / Package | Aliases |
 |---------------|---------|
-| `apps/web` | `@/*` → `src/*` |
+| `apps/dashboard` | `@/*` → `src/*` |
 | `apps/api` | `@/*` → `src/*` |
 | `apps/doc` | `@/*` → `src/*` |
 | `packages/ui` | `@n0safe-labs/ui` |
 | `packages/contracts/entities` | `@deployer/contracts-entities` |
-| `packages/contracts/api` | `@deployer/contracts-api` |
+| `packages/contracts/<service>` | `@deployer/contracts-api` |
 | `packages/transport/orpc` | `@deployer/utils-orpc` |
-| `packages/infrastructure/logger` | `@deployer/utils-logger` |
+| `@n0safe-labs/logger` | `@deployer/utils-logger` |
 | `packages/auth` | `@deployer/utils-auth` |
 | `packages/utils/use-safe-query-param-states-from-zod` | `@n0safe-labs/use-safe-query-param-states-from-zod` |
 | `packages/nest` | `@deployer/nest` |
-| `packages/types` | `@deployer/types` |
+| `packages/contracts/entities` | `@deployer/types` |
 
 ### Common Dev Workflows
 
@@ -1615,7 +1619,7 @@ bun --bun run test:e2e
 
 | Layer | Pattern | Example |
 |-------|---------|---------|
-| App (`apps/api/*`, `apps/web`) | `*.spec.ts` colocated with source | `apps/api/shared/src/core/utils/context-filter-logger.spec.ts` |
+| App (`apps/api/*`, `apps/dashboard`) | `*.spec.ts` colocated with source | `apps/api/shared/src/core/utils/context-filter-logger.spec.ts` |
 | Shared package (`packages/*`) | `__tests__/*.test.ts` colocated with source module | `packages/transport/orpc/src/builder/__tests__/error-builder.test.ts` |
 | E2E | `*.e2e.spec.ts` with shared Postgres testcontainer setup | `apps/api/shared/src/e2e-harness/vitest/shared-postgres.ts` |
 
@@ -1642,7 +1646,7 @@ const module = await Test.createTestingModule({
 
 ### Per-App Setup Files
 
-- Each API app's `vitest.config.mts` calls `createServiceTestConfig` (`tooling/vitest/src/service.ts`), which defines the `<app>-unit` and `<app>-e2e` projects
+- Each API app's `vitest.config.mts` calls `createServiceTestConfig` (`tooling/config-vitest/src/service.ts`), which defines the `<app>-unit` and `<app>-e2e` projects
 - `apps/api/shared/src/e2e-harness/vitest/` — e2e setup, global setup (shared Postgres container via testcontainers) and teardown; guide: `apps/api/docs/e2e-testing.md`
 
 ### Coverage

@@ -1,7 +1,5 @@
-import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
 
-import { splitManagedEnv } from '@deployer/env'
 import type { LocalDb } from '@deployer/node-state'
 import {
     LOCAL_DB_SUPERVISOR_ID,
@@ -9,7 +7,6 @@ import {
     type LocalSqlite,
 } from '@deployer/platform-supervisors'
 
-import { EnvService } from '../../../../config/env/env.module'
 import {
     buildSupervisor,
     type SupervisorEventBusFacade,
@@ -22,17 +19,14 @@ export { LOCAL_DB_SUPERVISOR_ID }
 
 export type LocalDbSupervisorDeps = {
     readonly db: LocalDb
-    readonly env: EnvService
     readonly bus: SupervisorEventBusFacade
 }
 
-/** The supervisor of the node's own SQLite file; registers unless the deployment owns the file. */
+/** The supervisor of the node's own SQLite file. The composition root decides whether it registers. */
 export function makeLocalDbRegistration({
     db,
-    env,
     bus,
 }: LocalDbSupervisorDeps): SupervisorRegistration {
-    const logger = new Logger('LocalDbSupervisor')
     // Drizzle's bun-sqlite driver exposes the underlying `bun:sqlite` Database as `$client`: the raw
     // handle for inventory and pragmas.
     const client = () =>
@@ -59,14 +53,6 @@ export function makeLocalDbRegistration({
     const localDb = makeLocalDbSupervisor({ sqlite })
     return {
         supervisor: buildSupervisor(localDb.spec, bus, 'LocalDbSupervisor'),
-        activate: Effect.sync(() => {
-            if (splitManagedEnv(env).localDb.enabled) {
-                logger.log(
-                    'Compose-managed local DB detected (MANAGED_LOCAL_DB_ENABLED=true) — supervisor skipped'
-                )
-                return null
-            }
-            return {}
-        }),
+        activate: Effect.succeed({}),
     }
 }

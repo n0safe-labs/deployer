@@ -54,7 +54,7 @@ describe('SetupPhase', () => {
         }
     })
 
-    it('closes the gate again when the phase fails', () => {
+    it('keeps the gate OPEN after a failure once it has opened', () => {
         const service = makeService()
 
         service.record('launching', 'details collected')
@@ -62,10 +62,23 @@ describe('SetupPhase', () => {
 
         service.fail('the engine refused to schedule the ingress task')
 
-        // A failed setup must NOT report healthy: compose would treat the platform
-        // as ready while the wizard is showing the operator an error, and the API
-        // would keep a task slot for a node that cannot serve.
-        expect(service.isReady(), 'failed must close the gate').toBe(false)
+        // The gate is a LATCH: once the API may exist, a later handover
+        // failure is a run failure, not a permission reversal. Closing it here
+        // would tear a running API back down mid-provision.
+        expect(service.isReady(), 'failed must not close a latched gate').toBe(
+            true
+        )
+        expect(service.current().failedPhase).toBe('launching')
+    })
+
+    it('keeps the gate CLOSED when the run failed before it opened', () => {
+        const service = makeService()
+
+        service.record('clustering', 'founding the swarm')
+        service.fail('the swarm could not be founded')
+
+        expect(service.isReady(), 'a pre-gate failure stays closed').toBe(false)
+        expect(service.current().failedPhase).toBe('clustering')
     })
 
     it('carries apiUp/apiReady forward unless explicitly overridden', () => {

@@ -2,6 +2,10 @@
     "extends": "./node_modules/@n0safe-labs/config-typescript/config/base.json",
     "compilerOptions": {
         "noEmit": true,
+        "target": "ES2022",
+        "lib": ["ES2022", "DOM"],
+        "experimentalDecorators": true,
+        "emitDecoratorMetadata": true,
         "rootDir": "./",
         "types": ["node", "bun"],
         "paths": {

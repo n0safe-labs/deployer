@@ -43,10 +43,7 @@ export function parseInstallEnv(env: Env): EnvParseResult {
     }
 
     const databaseUrl = required('INSTALL_DATABASE_URL')
-    if (
-        databaseUrl.length > 0 &&
-        !/^postgres(ql)?:\/\//i.test(databaseUrl)
-    ) {
+    if (databaseUrl.length > 0 && !/^postgres(ql)?:\/\//i.test(databaseUrl)) {
         problems.push('INSTALL_DATABASE_URL must be a postgresql:// URL')
     }
     const adminName = required('INSTALL_ADMIN_NAME')
@@ -110,7 +107,11 @@ export type InstallOps = {
 
 export type InstallResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly stepId: InstallStepId; readonly reason: string }
+    | {
+          readonly ok: false
+          readonly stepId: InstallStepId
+          readonly reason: string
+      }
 
 /**
  * An error with the database's own message attached. A driver wraps the real cause ("relation
@@ -121,14 +122,24 @@ export type InstallResult =
 export function describeError(error: unknown): string {
     const parts: string[] = []
     let current: unknown = error
-    for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth += 1) {
-        const text = current instanceof Error ? current.message : String(current)
+    for (
+        let depth = 0;
+        depth < 4 && current !== undefined && current !== null;
+        depth += 1
+    ) {
+        const text =
+            current instanceof Error ? current.message : String(current)
         if (text !== '' && !parts.includes(text)) parts.push(text)
-        current = current instanceof Error ? (current as { cause?: unknown }).cause : undefined
+        current =
+            current instanceof Error
+                ? (current as { cause?: unknown }).cause
+                : undefined
     }
     if (parts.length === 0) return 'Unknown error'
     const [head, ...causes] = parts
-    return causes.length === 0 ? (head ?? '') : `${head ?? ''} (cause: ${causes.join(' <- ')})`
+    return causes.length === 0
+        ? (head ?? '')
+        : `${head ?? ''} (cause: ${causes.join(' <- ')})`
 }
 
 /**
@@ -157,8 +168,16 @@ export async function runInstall(
     try {
         release = await ops.lock()
     } catch (error: unknown) {
-        const reason = redact(describeError(error), [input.adminPassword, input.databaseUrl])
-        out({ type: 'step', id: 'ensure_empty', status: 'failed', detail: reason })
+        const reason = redact(describeError(error), [
+            input.adminPassword,
+            input.databaseUrl,
+        ])
+        out({
+            type: 'step',
+            id: 'ensure_empty',
+            status: 'failed',
+            detail: reason,
+        })
         return { ok: false, stepId: 'ensure_empty', reason }
     }
     try {
@@ -281,7 +300,9 @@ async function realOps(pool: import('pg').Pool): Promise<InstallOps> {
                         `Another process held the bootstrap lock for ${String(LOCK_WAIT_MS / 1000)} seconds`
                     )
                 }
-                await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS))
+                await new Promise((resolve) =>
+                    setTimeout(resolve, LOCK_POLL_MS)
+                )
             }
             return async () => {
                 try {
@@ -318,7 +339,8 @@ async function realOps(pool: import('pg').Pool): Promise<InstallOps> {
         },
         runMigrations: async (dir) => {
             const migrationsFolder =
-                dir ?? (await import('@deployer/nest-schema')).GLOBAL_MIGRATIONS_DIR
+                dir ??
+                (await import('@deployer/nest-schema')).GLOBAL_MIGRATIONS_DIR
             const db = drizzle({
                 client: pool,
                 relations: defineRelations(globalSchema),

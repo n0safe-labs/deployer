@@ -5,12 +5,12 @@ import { AnalyticsClient } from './identity/analytics.client'
 import { IdentityClient } from './identity/identity.client'
 import { ProjectClient } from './project/project.client'
 import { RuntimeClient } from './runtime/runtime.client'
-import { ServiceClientRegistry } from './service-registry'
 import {
     IdentityReadsPort,
     ProjectReadsPort,
     RuntimeReadsPort,
 } from './service-clients.ports'
+import { ServiceClientRegistry } from './service-registry'
 
 /** A client is a plain class over the registry, so the module builds it; no decorator, no constructor metadata. */
 function clientOf(Client: new (registry: ServiceClientRegistry) => object) {

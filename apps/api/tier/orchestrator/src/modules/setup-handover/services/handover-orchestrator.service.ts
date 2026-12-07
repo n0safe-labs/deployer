@@ -30,7 +30,10 @@ import {
     resolveInstallDatabaseUrl,
     type LocalInstallPayload,
 } from '@/modules/setup-install/install-job.payload'
-import type { InstallJobService } from '@/modules/setup-install/install-job.service'
+import type {
+    InstallJobResult,
+    InstallJobService,
+} from '@/modules/setup-install/install-job.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import type { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
@@ -289,9 +292,10 @@ class HandoverOrchestratorServiceImpl {
             // retry could recover. Run the job first: the tier then starts against a migrated
             // database, and a failure leaves the node unconfigured, ready to try again.
             const installPayload = this.installPayload()
-            if (installPayload !== null) {
-                await this.runInstallJob(installPayload)
-            }
+            const installResult =
+                installPayload === null
+                    ? null
+                    : await this.runInstallJob(installPayload)
 
             this.orchestration.log(
                 'await_api_boot',
@@ -510,6 +514,14 @@ class HandoverOrchestratorServiceImpl {
                 { id: 'promote_ingress', status: 'completed' },
             ])
 
+            // The terminal comes LAST: the job's `completed` used to be emitted
+            // inside `run()`, before the node was marked configured and before
+            // the ingress swap — so the operator was told setup finished while
+            // `api.<host>` could still be served by the old ingress.
+            if (installResult !== null) {
+                this.installJob?.complete(installResult)
+            }
+
             return { ok: true, apiBackend: backend }
         } catch (error: unknown) {
             const reason =
@@ -699,8 +711,7 @@ class HandoverOrchestratorServiceImpl {
      * restart holds no payload; a remote join has no database to build).
      */
     private installPayload(): LocalInstallPayload | null {
-        if (this.installJob === undefined || !this.installJob.enabled())
-            return null
+        if (!this.installJob?.enabled()) return null
         return localInstallPayloadOf(this.gate.triggerPayload())
     }
 
@@ -712,9 +723,13 @@ class HandoverOrchestratorServiceImpl {
      * wizard offers its existing retry. Nothing is torn down: the job's steps
      * are resumable and the gate keeps the payload in memory for the retry.
      */
-    private async runInstallJob(payload: LocalInstallPayload): Promise<void> {
+    private async runInstallJob(
+        payload: LocalInstallPayload
+    ): Promise<InstallJobResult> {
         const installJob = this.installJob
-        if (installJob === undefined) return
+        if (installJob === undefined) {
+            throw new Error('The install job is not available')
+        }
 
         // ── WHERE THE DATABASE COMES FROM ────────────────────────────────────
         // An operator URL or a deployment-managed one is used as given. Neither
@@ -732,7 +747,7 @@ class HandoverOrchestratorServiceImpl {
                 managedUrl: this.gate.managedDatabaseUrl(),
                 explicitUrl: payload.existingDatabaseUrl,
             })
-        } catch (error: unknown) {
+        } catch {
             this.orchestration.log(
                 'await_api_boot',
                 'No database supplied — provisioning one on the cluster…'
@@ -741,7 +756,6 @@ class HandoverOrchestratorServiceImpl {
                 this.gate.databasePassword()
             )
             this.gate.adoptProvisionedDatabase(databaseUrl)
-            void error
         }
 
         this.phase.record(
@@ -752,13 +766,14 @@ class HandoverOrchestratorServiceImpl {
             'await_api_boot',
             'Running the install job (migrations and the first administrator)…'
         )
-        await installJob.run({
+        const result = await installJob.run({
             databaseUrl,
             adminName: payload.adminName,
             adminEmail: payload.adminEmail,
             adminPassword: payload.adminPassword,
         })
         this.logger.log('Install job finished — the database is provisioned')
+        return result
     }
 
     /**

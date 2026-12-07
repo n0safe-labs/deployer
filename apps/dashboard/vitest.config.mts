@@ -25,7 +25,7 @@ export default defineConfig(
                     // Transform dependencies through the SAME pipeline as the test's own
                     // modules. Without this vitest externalizes `zod` and Node's ESM loader
                     // resolves it through its `@zod/source` condition to a TypeScript file, so
-                    // `z` is undefined and `z.object(...)` throws at module scope. The 
+                    // `z` is undefined and `z.object(...)` throws at module scope. The
                     // setup app's config sets this for the same reason.
                     inline: true,
                 },

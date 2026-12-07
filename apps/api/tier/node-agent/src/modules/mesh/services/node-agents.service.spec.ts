@@ -197,9 +197,9 @@ describe('NodeAgents', () => {
             await Effect.runPromise(agents.touch('B', 1_000))
 
             vi.setSystemTime(20_000)
-            expect(await Effect.runPromise(agents.prune(5_000, 20_000))).toEqual(
-                [{ nodeId: 'B', lastSeenAt: 1_000, reason: 'ttl' }]
-            )
+            expect(
+                await Effect.runPromise(agents.prune(5_000, 20_000))
+            ).toEqual([{ nodeId: 'B', lastSeenAt: 1_000, reason: 'ttl' }])
 
             expect(link.closeAll).toHaveBeenCalledTimes(1)
             expect(await Effect.runPromise(agents.known())).toEqual([])
@@ -250,7 +250,9 @@ describe('NodeAgents', () => {
             await run(agents.linkTo('B'))
 
             expect(factory.linkTo).toHaveBeenCalledTimes(1)
-            expect(await Effect.runPromise(agents.known())).toEqual([agent('B')])
+            expect(await Effect.runPromise(agents.known())).toEqual([
+                agent('B'),
+            ])
         } finally {
             vi.useRealTimers()
         }
@@ -262,16 +264,25 @@ describe('NodeAgents', () => {
             const { agents } = registry(['B', 'C', 'D'])
             vi.setSystemTime(1_000)
             await Effect.runPromise(agents.touch('C', 10_000))
-            await Effect.runPromise(agents.markUnreachable('D', 30_000, 'dial timeout'))
+            await Effect.runPromise(
+                agents.markUnreachable('D', 30_000, 'dial timeout')
+            )
 
-            expect(await Effect.runPromise(agents.presence(5_000, 12_000))).toEqual([
+            expect(
+                await Effect.runPromise(agents.presence(5_000, 12_000))
+            ).toEqual([
                 {
                     nodeId: 'B',
                     lastSeenAt: null,
                     status: 'stale',
                     reason: 'never heard from directly',
                 },
-                { nodeId: 'C', lastSeenAt: 10_000, status: 'live', reason: null },
+                {
+                    nodeId: 'C',
+                    lastSeenAt: 10_000,
+                    status: 'live',
+                    reason: null,
+                },
                 {
                     nodeId: 'D',
                     lastSeenAt: null,

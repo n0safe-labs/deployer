@@ -25,7 +25,7 @@ describe('docker event mapping', () => {
                 Attributes: { name: 'api', image: 'nginx', exitCode: '137' },
             },
             time: 1_700_000_000,
-            timeNano: 1_700_000_000_123_456_789,
+            timeNano: Number('1700000000123456789'),
             id: 'evt-1',
             scope: 'local',
         })

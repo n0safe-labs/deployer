@@ -104,10 +104,7 @@ export type MeshDescribeAdmissionOutput = z.infer<
 
 const issueOps = standard.zod(meshIssueAdmissionOutput, 'meshIssueAdmission')
 const listOps = standard.zod(meshAdmissionsListOutput, 'meshAdmissions')
-const revokeOps = standard.zod(
-    meshRevokeAdmissionOutput,
-    'meshRevokeAdmission'
-)
+const revokeOps = standard.zod(meshRevokeAdmissionOutput, 'meshRevokeAdmission')
 const describeOps = standard.zod(
     meshDescribeAdmissionOutput,
     'meshDescribeAdmission'

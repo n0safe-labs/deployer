@@ -3,13 +3,19 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 
+import { Logo } from '@deployer/ui/dashboard'
+
 import { authClient, useSession } from '@/lib/auth'
 import { ADMIN, isActive, WORK, type NavItem } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 
-import { Logo } from '@deployer/ui/dashboard'
-
-function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
+function NavLink({
+    item,
+    onNavigate,
+}: {
+    item: NavItem
+    onNavigate?: () => void
+}) {
     const pathname = usePathname()
     const active = isActive(pathname, item.href)
     const Icon = item.icon
@@ -73,11 +79,22 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
 
             <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3">
                 {WORK.map((item) => (
-                    <NavLink key={item.href} item={item} onNavigate={onNavigate} />
+                    <NavLink
+                        key={item.href}
+                        item={item}
+                        onNavigate={onNavigate}
+                    />
                 ))}
-                <div className="bg-sidebar-border my-3 h-px" role="presentation" />
+                <div
+                    className="bg-sidebar-border my-3 h-px"
+                    role="presentation"
+                />
                 {ADMIN.map((item) => (
-                    <NavLink key={item.href} item={item} onNavigate={onNavigate} />
+                    <NavLink
+                        key={item.href}
+                        item={item}
+                        onNavigate={onNavigate}
+                    />
                 ))}
             </nav>
 

@@ -85,5 +85,7 @@ export function addressOf(
     basePath: string | null
 ): string {
     const host = subdomain ? `${subdomain}.${domain}` : domain
-    return basePath ? `${host}${basePath.startsWith('/') ? '' : '/'}${basePath}` : host
+    return basePath
+        ? `${host}${basePath.startsWith('/') ? '' : '/'}${basePath}`
+        : host
 }

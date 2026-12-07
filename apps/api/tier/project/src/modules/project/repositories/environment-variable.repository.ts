@@ -98,10 +98,7 @@ export class EnvironmentVariableStoreImpl {
      * layer; a service id selects the environment layer plus that service's
      * overrides — the exact set the resolver merges for that workload.
      */
-    findByEnvironment(
-        environmentId: string,
-        serviceId?: string | null
-    ) {
+    findByEnvironment(environmentId: string, serviceId?: string | null) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const rows = yield* database.use((db) =>
@@ -148,10 +145,7 @@ export class EnvironmentVariableStoreImpl {
                             ),
                             serviceId === null
                                 ? isNull(environmentVariables.serviceId)
-                                : eq(
-                                      environmentVariables.serviceId,
-                                      serviceId
-                                  )
+                                : eq(environmentVariables.serviceId, serviceId)
                         )
                     )
                     .orderBy(asc(environmentVariables.key))
@@ -226,9 +220,9 @@ export class EnvironmentVariableStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
-            const updates: Partial<
-                typeof environmentVariables.$inferInsert
-            > = { updatedAt: new Date() }
+            const updates: Partial<typeof environmentVariables.$inferInsert> = {
+                updatedAt: new Date(),
+            }
             if (patch.key !== undefined) updates.key = patch.key
             if (patch.value !== undefined) updates.value = patch.value
             if (patch.isSecret !== undefined) updates.isSecret = patch.isSecret

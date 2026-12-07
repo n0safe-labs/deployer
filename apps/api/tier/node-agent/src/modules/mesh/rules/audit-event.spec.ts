@@ -70,7 +70,7 @@ describe('audit chain verification', () => {
         // The attacker changes what the entry says but cannot re-sign it as A.
         const tampered: MeshRosterEvent = { ...second, subject: 'edge.tunnel' }
 
-        const report = verifyAuditTrail([events[0] as MeshRosterEvent, tampered, events[2] as MeshRosterEvent])
+        const report = verifyAuditTrail([events[0]!, tampered, events[2]!])
 
         expect(report.ok).toBe(false)
         expect(report.violations).toContainEqual(
@@ -93,12 +93,12 @@ describe('audit chain verification', () => {
         const events = chainOf('A', 2)
         const stranger = generateAuditKeyPair()
         const forged = signAuditEntry(stranger.privateKey, {
-            ...(events[1] as MeshRosterEvent),
+            ...events[1]!,
             subject: 'edge.tunnel',
         })
 
         const report = verifyAuditTrail([
-            events[0] as MeshRosterEvent,
+            events[0]!,
             { ...forged, prev: events[0]?.hash ?? AUDIT_GENESIS_HASH },
         ])
 
@@ -111,10 +111,7 @@ describe('audit chain verification', () => {
     it('reports a missing entry as a gap', () => {
         const events = chainOf('A', 3)
 
-        const report = verifyAuditTrail([
-            events[0] as MeshRosterEvent,
-            events[2] as MeshRosterEvent,
-        ])
+        const report = verifyAuditTrail([events[0]!, events[2]!])
 
         expect(report.ok).toBe(false)
         expect(report.violations).toContainEqual(
@@ -126,7 +123,13 @@ describe('audit chain verification', () => {
     })
 
     it('reports a chain that starts past the genesis without a checkpoint as a gap', () => {
-        const events = chainOf('A', 3, keys.privateKey, keys.publicKey, 0).slice(1)
+        const events = chainOf(
+            'A',
+            3,
+            keys.privateKey,
+            keys.publicKey,
+            0
+        ).slice(1)
 
         const report = verifyAuditTrail(events)
 
@@ -151,11 +154,9 @@ describe('audit chain verification', () => {
         const lines = auditEventsToJsonl(events).split('\n')
 
         expect(lines).toHaveLength(3)
-        expect(lines.map((line) => (JSON.parse(line) as MeshRosterEvent).actor)).toEqual([
-            'A',
-            'A',
-            'B',
-        ])
+        expect(
+            lines.map((line) => (JSON.parse(line) as MeshRosterEvent).actor)
+        ).toEqual(['A', 'A', 'B'])
         expect(
             auditEventHash(JSON.parse(lines[0] ?? '{}') as MeshRosterEvent)
         ).toBe((JSON.parse(lines[0] ?? '{}') as MeshRosterEvent).hash)
@@ -238,7 +239,9 @@ describe('audit trail edge rules (NET-076)', () => {
             prev: 'e'.repeat(64),
         })
 
-        expect(verifyAuditTrail([rewired], checkpoint).violations).toContainEqual(
+        expect(
+            verifyAuditTrail([rewired], checkpoint).violations
+        ).toContainEqual(
             expect.objectContaining({ seq: 3, code: 'broken-link' })
         )
     })

@@ -1,9 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import {
-    decideClaim,
-    SETUP_CLAIM_HEADER,
-} from '@/lib/server/claim'
+import { decideClaim, SETUP_CLAIM_HEADER } from '@/lib/server/claim'
 import { getClaimRuntime } from '@/lib/server/claim-runtime'
 import { absoluteOnOrigin } from '@/lib/server/origin'
 
@@ -58,7 +55,11 @@ export function proxy(request: NextRequest): NextResponse {
             // `request.url` would send the browser to the container's own address instead of the
             // host it typed. The public origin comes from the forwarded headers.
             const response = NextResponse.redirect(
-                absoluteOnOrigin(decision.redirectTo, request.headers, request.nextUrl.origin),
+                absoluteOnOrigin(
+                    decision.redirectTo,
+                    request.headers,
+                    request.nextUrl.origin
+                ),
                 302
             )
             response.cookies.set({

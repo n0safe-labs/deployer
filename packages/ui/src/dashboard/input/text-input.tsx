@@ -1,11 +1,11 @@
 'use client'
 
-import type { ComponentProps } from 'react'
-
 import { cn } from '../lib/cn'
 
 import { CONTROL } from './control-styles'
 import { fieldProps, useFieldControl } from './field-context'
+
+import type { ComponentProps } from 'react'
 
 /**
  * A single-line input. Inside a `Field` it is wired automatically. `mono` is for values that are

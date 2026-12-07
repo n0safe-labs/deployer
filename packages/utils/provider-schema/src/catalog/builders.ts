@@ -21,12 +21,34 @@ import type { BuilderMetadata } from '@deployer/provider-schema/domain/index'
  */
 export const buildersCatalog: BuilderMetadata[] = [
     {
+        id: 'static',
+        name: 'Static site',
+        description:
+            'Build a static site and serve it through nginx (no application process)',
+        icon: 'globe',
+        category: 'container',
+        compatibleProviders: [
+            'github',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'upload',
+        ],
+        tags: ['static', 'spa', 'nginx'],
+    },
+    {
         id: 'dockerfile',
         name: 'Dockerfile',
         description: 'Build and run from a Dockerfile in the repository',
         icon: 'container',
         category: 'container',
-        compatibleProviders: ['github', 'gitlab', 'gitea', 'bitbucket', 'upload'],
+        compatibleProviders: [
+            'github',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'upload',
+        ],
         tags: ['docker', 'container'],
     },
     {
@@ -36,7 +58,13 @@ export const buildersCatalog: BuilderMetadata[] = [
             'Build from a compose file; services are realised by the orchestrator',
         icon: 'layers',
         category: 'container',
-        compatibleProviders: ['github', 'gitlab', 'upload'],
+        compatibleProviders: [
+            'github',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'upload',
+        ],
         tags: ['docker', 'compose', 'multi-service'],
     },
     {
@@ -46,7 +74,13 @@ export const buildersCatalog: BuilderMetadata[] = [
             'Auto-detect the runtime and generate a build with the nixpacks CLI (the node must have nixpacks installed)',
         icon: 'package',
         category: 'container',
-        compatibleProviders: ['github', 'gitlab', 'upload'],
+        compatibleProviders: [
+            'github',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'upload',
+        ],
         tags: ['buildpack', 'autodetect', 'node', 'python', 'go', 'rust'],
     },
     {
@@ -56,7 +90,13 @@ export const buildersCatalog: BuilderMetadata[] = [
             'CNCF buildpacks via the pack CLI (the node must have pack installed)',
         icon: 'boxes',
         category: 'container',
-        compatibleProviders: ['github', 'gitlab', 'upload'],
+        compatibleProviders: [
+            'github',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'upload',
+        ],
         tags: ['buildpack', 'cnb'],
     },
     {
@@ -66,7 +106,13 @@ export const buildersCatalog: BuilderMetadata[] = [
             'Railpack-generated build with the railpack CLI (the node must have railpack installed)',
         icon: 'train-front',
         category: 'container',
-        compatibleProviders: ['github', 'gitlab', 'upload'],
+        compatibleProviders: [
+            'github',
+            'gitlab',
+            'gitea',
+            'bitbucket',
+            'upload',
+        ],
         tags: ['buildpack', 'autodetect'],
     },
     {

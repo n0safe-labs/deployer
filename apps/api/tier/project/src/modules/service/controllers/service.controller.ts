@@ -18,11 +18,11 @@ import {
     Service,
 } from '@project/core/access/project.resources'
 import { requireProjectReads } from '@project/core/access/require-reads'
-import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 import {
     actorFromContext,
     isPlatformAdmin,
 } from '@project/core/utils/actor.utils'
+import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
 import { ServiceNetworkService } from '../services/service-network.service'
 import { ServiceSettingsService } from '../services/service-settings.service'
@@ -579,8 +579,7 @@ export class ServiceController {
                     input.params.serviceId,
                     input.query.key,
                     {
-                        environmentKind:
-                            input.query?.environmentKind ?? null,
+                        environmentKind: input.query.environmentKind ?? null,
                     }
                 )
             })

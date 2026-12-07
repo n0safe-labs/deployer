@@ -15,12 +15,15 @@ import { IngressService } from './services/ingress.service'
  * It owns no route or lane document — publishing stays with the reachability/edge surface — so the
  * module can be mounted without changing what any lane serves.
  */
-export class IngressModule extends createModuleContext({
-    imports: [GlobalDatabaseModule],
-    controllers: [IngressController],
-    providers: [
-        { provide: FleetDb, useValue: FleetDb.live },
-        { provide: IngressStore, useClass: IngressStore.live },
-        { provide: IngressService, useClass: IngressService.live },
-    ],
-}, DatabasePort) {}
+export class IngressModule extends createModuleContext(
+    {
+        imports: [GlobalDatabaseModule],
+        controllers: [IngressController],
+        providers: [
+            { provide: FleetDb, useValue: FleetDb.live },
+            { provide: IngressStore, useClass: IngressStore.live },
+            { provide: IngressService, useClass: IngressService.live },
+        ],
+    },
+    DatabasePort
+) {}

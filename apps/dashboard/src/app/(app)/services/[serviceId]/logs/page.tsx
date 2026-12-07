@@ -1,13 +1,7 @@
 'use client'
 
 import { Download, Pause, Play } from 'lucide-react'
-import { useServiceRoute } from '../_components/params'
 import { useMemo, useState } from 'react'
-
-import {
-    useServiceLogStream,
-    type ServiceLogWindow,
-} from '@/domains/service-config/observability-hooks'
 
 import {
     Button,
@@ -19,6 +13,12 @@ import {
     type LogLine,
 } from '@deployer/ui/dashboard'
 
+import {
+    useServiceLogStream,
+    type ServiceLogWindow,
+} from '@/domains/service-config/observability-hooks'
+
+import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
 
 type LevelFilter = 'all' | 'info' | 'warn' | 'error'
@@ -40,7 +40,9 @@ function linesToText(lines: ServiceLogWindow['lines']): string {
 }
 
 function download(name: string, text: string) {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    const url = URL.createObjectURL(
+        new Blob([text], { type: 'text/plain;charset=utf-8' })
+    )
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = name
@@ -50,7 +52,13 @@ function download(name: string, text: string) {
     URL.revokeObjectURL(url)
 }
 
-function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName: string }) {
+function LogsPanel({
+    serviceId,
+    serviceName,
+}: {
+    serviceId: string
+    serviceName: string
+}) {
     const logs = useServiceLogStream(serviceId)
     const [level, setLevel] = useState<LevelFilter>('all')
     const [source, setSource] = useState<SourceFilter>('all')
@@ -96,7 +104,13 @@ function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName:
             actions={
                 <div className="flex flex-wrap items-center gap-2">
                     <Button
-                        iconStart={logs.paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+                        iconStart={
+                            logs.paused ? (
+                                <Play aria-hidden />
+                            ) : (
+                                <Pause aria-hidden />
+                            )
+                        }
                         onClick={() => {
                             logs.setPaused(!logs.paused)
                         }}
@@ -156,8 +170,8 @@ function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName:
                 />
             </div>
             <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
-                This is what the engine can tail now plus every line written since the tab opened.
-                Output before that is not stored.
+                This is what the engine can tail now plus every line written
+                since the tab opened. Output before that is not stored.
                 {unavailable.length > 0
                     ? ` Not read: ${unavailable.join(', ')}.`
                     : ''}
@@ -185,7 +199,9 @@ export default function ServiceLogsPage() {
     const { serviceId } = useServiceRoute()
     return (
         <ServiceFrame>
-            {(service) => <LogsPanel serviceId={serviceId} serviceName={service.name} />}
+            {(service) => (
+                <LogsPanel serviceId={serviceId} serviceName={service.name} />
+            )}
         </ServiceFrame>
     )
 }

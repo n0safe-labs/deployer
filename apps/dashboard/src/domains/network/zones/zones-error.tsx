@@ -35,8 +35,9 @@ export function ZonesError({
                     The {area} could not be shown
                 </h2>
                 <p className="text-muted-foreground">
-                    Something failed while drawing this screen. {reassurance} Try again; if it
-                    keeps failing, check that the API is reachable or reload the page.
+                    Something failed while drawing this screen. {reassurance}{' '}
+                    Try again; if it keeps failing, check that the API is
+                    reachable or reload the page.
                 </p>
             </div>
             {error.digest ? (

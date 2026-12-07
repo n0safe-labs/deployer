@@ -4,12 +4,12 @@ import type { Board, Release } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
 
 import { AttentionService } from '../../attention/services/attention.service'
+import { toDashboardRoute } from '../../dashboard-routes'
 import {
     optional,
     ScreenReadService,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { toDashboardRoute } from '../../dashboard-routes'
 
 /** Runs that have not finished: they belong under "Rolling out", not "Just left". */
 const IN_FLIGHT = new Set<Deployment['status']>([
@@ -66,7 +66,11 @@ class BoardServiceImpl {
                         'releases',
                         reads.listDeployments({ limit: WINDOW, offset: 0 })
                     ),
-                    optional(sections, 'needsYou', attention.list(userId, 'open')),
+                    optional(
+                        sections,
+                        'needsYou',
+                        attention.list(userId, 'open')
+                    ),
                 ] as const,
                 { concurrency: 'unbounded' }
             )

@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
 import express, { type Express } from 'express'
 
+import type { EffectHost } from '@deployer/nest-effect'
 import {
     joinAdmissionRequestSchema,
     type JoinTokenFault,
 } from '@deployer/node-agent-contracts'
-import type { EffectHost } from '@deployer/nest-effect'
 
 import { JOIN_ADMISSION_PATH } from '../local/join-token'
 import { MeshJoinRejected } from '../modules/mesh/mesh.errors'

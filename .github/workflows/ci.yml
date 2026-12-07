@@ -3,165 +3,230 @@
 name: ci
 
 on:
-  push:
-    branches: [main, rewrite-v3]
-  pull_request:
-  # NET-099: the NAT traversal e2e is privileged and scheduled, not part of every PR.
-  schedule:
-    - cron: '0 4 * * *'
-  # The prod handover E2E is opt-in (see `e2e-prod`): dispatch this workflow with
-  # the `DEPLOYER_E2E_PROD` repository variable set to run it.
-  workflow_dispatch:
+    push:
+        branches: [main, rewrite-v3]
+    pull_request:
+    # NET-099: the NAT traversal e2e is privileged and scheduled, not part of every PR.
+    schedule:
+        - cron: '0 4 * * *'
+    # The prod handover E2E is opt-in (see `e2e-prod`): dispatch this workflow with
+    # the `DEPLOYER_E2E_PROD` repository variable set to run it.
+    workflow_dispatch:
 
 permissions:
-  contents: read
-  packages: read
+    contents: read
+    packages: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  checks:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
-    with:
-      scripts: |
-        check:self-contained
-        check:di-graph
-        check:di-imports
-        check:global-modules
-        check:module-claims
-        check:package-subpath-imports
-        check:contract-errors
-        check:contract-implementations
-        check:repo-scope
-        check:service-surface-parity
-        check:swarm:cli-lock
-        check:effect-runtime
-        check-env
-        # OPS-024: lint AND type-check behind the committed baseline. A new
-        # failure fails here; the known red packages are listed in
-        # `.quality-baseline.json` and may only shrink.
-        check:quality-ratchet
-    secrets: inherit
-
-  build:
-    needs: checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
-    with:
-      # `test:build` runs the build with mock environment variables (see packages/config/env).
-      scripts: |
-        test:build
-      timeout-minutes: 45
-    secrets: inherit
-
-  # Compose is the production contract; a YAML edit that cannot be parsed or
-  # interpolated must fail here, not on a VPS. The boot smoke (bring the stack
-  # up and probe /health/ready) needs the registry images and belongs to the
-  # release workflow — see OPS-044.
-  infra:
-    name: infra
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Compose config
-        run: |
-          set -euo pipefail
-          for file in \
-            infra/docker/compose/docker-compose.prod.yml \
-            infra/docker/compose/docker-compose.services.dev.yml \
-            infra/docker/compose/docker-compose.services.dev-supervised.yml; do
-            echo "::group::docker compose config -q ${file}"
-            docker compose -f "${file}" --profile all config -q
-            echo "::endgroup::"
-          done
-
-      - name: Shell scripts
-        uses: docker://koalaman/shellcheck:stable
+    checks:
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
         with:
-          args: >-
-            -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh
-            scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh
-            scripts/pin-postgres-placement.sh
-            scripts/e2e/prod-handover.sh
-            scripts/__tests__/phase1-scripts.test.sh
-            scripts/__tests__/compose-start-order.test.sh
+            scripts: |
+                check:self-contained
+                check:di-graph
+                check:di-imports
+                check:global-modules
+                check:module-claims
+                check:package-subpath-imports
+                check:contract-errors
+                check:contract-implementations
+                check:repo-scope
+                check:service-surface-parity
+                check:swarm:cli-lock
+                check:effect-runtime
+                check-env
+                # OPS-024: lint AND type-check behind the committed baseline. A new
+                # failure fails here; the known red packages are listed in
+                # `.quality-baseline.json` and may only shrink.
+                check:quality-ratchet
+                # C6: a new Effect.tryPromise without an AbortSignal fails; the
+                # known backlog is `.abort-signal-baseline.json` and may only shrink.
+                check:abort-signal
+        secrets: inherit
 
-      - name: Phase-1 script self-test
-        run: bash scripts/__tests__/phase1-scripts.test.sh
-
-      - name: Compose start order
-        run: bash scripts/__tests__/compose-start-order.test.sh
-
-      - name: Workflows
-        uses: docker://rhysd/actionlint:1.7.7
+    build:
+        needs: checks
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
         with:
-          args: >-
-            -color .github/workflows/ci.yml
-            .github/workflows-disabled/deploy.yml.disabled
+            # `test:build` runs the build with mock environment variables (see packages/config/env).
+            scripts: |
+                test:build
+            timeout-minutes: 45
+        secrets: inherit
 
-  # NET-099: real NAT traversal under Linux netns + iptables for cone, port-restricted and symmetric NAT. Asserts the
-  # STUN candidate port per profile, the agent's link/relay planning over the observed mapping, that a stranger's
-  # datagram is filtered everywhere but a full-cone NAT, and that the relay fallback is reachable on every profile.
-  # Privileged and too slow for every PR: main pushes, the nightly schedule and manual dispatch.
-  nat-e2e:
-    name: nat-e2e
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+    tests:
+        needs: checks
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
         with:
-          bun-version: 1.4.4
-      - name: NAT e2e (cone, port-restricted, symmetric)
-        run: |
-          sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
-            NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
-            bash apps/api/tier/node-agent/scripts/nat-e2e.sh
+            # The suite was previously only reachable from the local pre-commit/pre-push
+            # hooks; CI must prove it too. `format:check` is read-only. The test
+            # ratchet runs the whole product suite and fails only on a task that is
+            # not in `.test-baseline.json`; the three known-red WIP tasks may only shrink.
+            scripts: |
+                format:check
+                check:test-ratchet
+            timeout-minutes: 45
+        secrets: inherit
 
-  # Working-tree secret scan. The full-history scan waits for the approved
-  # history rewrite in OPS-001; running it now would fail on the removed file
-  # that still exists in git history.
-  secrets:
-    name: secrets
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: gitleaks
-        run: |
-          docker run --rm -v "${PWD}:/repo" \
-            ghcr.io/gitleaks/gitleaks:v8.28.0 \
-            detect --source=/repo --no-git --redact -v \
-            --max-target-megabytes 2 \
-            -c /repo/.github/gitleaks.toml
-
-  # Opt-in: builds the six tier images, founds a real swarm and drives the whole
-  # prod handover. Too heavy and too privileged for every PR, and a registry
-  # release path is OPS-004/OPS-040. `--require` makes a skip a failure here, so
-  # an enabled run cannot pass without asserting the invariants.
-  e2e-prod:
-    name: e2e-prod
-    if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prod-profile handover
-        run: scripts/e2e/prod-handover.sh --require --build
-
-  # Report-only until the dependency backlog is cleared: `bun audit` currently
-  # finds critical advisories (simple-git, zod). Upgrading them is OPS-024/
-  # OPS-030; promoting this job to blocking is the last step of OPS-027.
-  audit:
-    name: audit
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+    architecture:
+        needs: checks
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
         with:
-          bun-version: 1.4.4
-      # Reads bun.lock; no install needed.
-      - run: bun audit --audit-level=high
+            # The module-graph gate is type-aware and expensive; it runs on its own
+            # job so a slow facts snapshot cannot starve the unit suite.
+            scripts: |
+                lint:architecture
+            timeout-minutes: 30
+        secrets: inherit
+
+    terraform:
+        name: terraform-provider
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-go@v5
+              with:
+                  go-version-file: packages/terraform-provider/go.mod
+                  cache-dependency-path: packages/terraform-provider/go.sum
+            - name: Go test
+              working-directory: packages/terraform-provider
+              run: go test ./...
+            - name: Go vet
+              working-directory: packages/terraform-provider
+              run: go vet ./...
+
+    # Compose is the production contract; a YAML edit that cannot be parsed or
+    # interpolated must fail here, not on a VPS. The boot smoke (bring the stack
+    # up and probe /health/ready) needs the registry images and belongs to the
+    # release workflow — see OPS-044.
+    infra:
+        name: infra
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Compose config
+              run: |
+                  set -euo pipefail
+                  for file in \
+                    infra/docker/compose/docker-compose.prod.yml \
+                    infra/docker/compose/docker-compose.services.dev.yml; do
+                    echo "::group::docker compose config -q ${file}"
+                    docker compose -f "${file}" --profile all config -q
+                    echo "::endgroup::"
+                  done
+
+            - name: Shell scripts
+              uses: docker://koalaman/shellcheck:stable
+              with:
+                  args: >-
+                      -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh
+                      scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh
+                      scripts/pin-postgres-placement.sh
+                      scripts/e2e/prod-handover.sh
+                      scripts/__tests__/phase1-scripts.test.sh
+                      scripts/__tests__/compose-start-order.test.sh
+
+            - name: Phase-1 script self-test
+              run: bash scripts/__tests__/phase1-scripts.test.sh
+
+            - name: Compose start order
+              run: bash scripts/__tests__/compose-start-order.test.sh
+
+            - name: Workflows
+              uses: docker://rhysd/actionlint:1.7.7
+              with:
+                  args: >-
+                      -color .github/workflows/ci.yml
+                      .github/workflows-disabled/deploy.yml.disabled
+
+    # The hosted path with no stand-ins: a real relay, the real CLI tunnel, the
+    # built setup UI and a headless Chromium pair, then drive snapshot/draft/
+    # preflight through the fake setup engine. It runs on every PR because it is
+    # fast (one browser, one relay) and is the only test that proves the E2E
+    # codec and the reverse tunnel agree.
+    hosted-setup-e2e:
+        name: hosted-setup-e2e
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+            - name: Install
+              run: bun install --frozen-lockfile
+            - name: Chromium
+              run: bunx playwright install --with-deps chromium
+            - name: Hosted setup
+              run: bun --cwd packages/e2e-hosted run test
+
+    # NET-099: real NAT traversal under Linux netns + iptables for cone, port-restricted and symmetric NAT. Asserts the
+    # STUN candidate port per profile, the agent's link/relay planning over the observed mapping, that a stranger's
+    # datagram is filtered everywhere but a full-cone NAT, and that the relay fallback is reachable on every profile.
+    # Privileged and too slow for every PR: main pushes, the nightly schedule and manual dispatch.
+    nat-e2e:
+        name: nat-e2e
+        if: github.event_name != 'pull_request'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+            - name: NAT e2e (cone, port-restricted, symmetric)
+              run: |
+                  sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
+                    NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
+                    bash apps/api/tier/node-agent/scripts/nat-e2e.sh
+
+    # Working-tree secret scan. The full-history scan waits for the approved
+    # history rewrite in OPS-001; running it now would fail on the removed file
+    # that still exists in git history.
+    secrets:
+        name: secrets
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: gitleaks
+              run: |
+                  docker run --rm -v "${PWD}:/repo" \
+                    ghcr.io/gitleaks/gitleaks:v8.28.0 \
+                    detect --source=/repo --no-git --redact -v \
+                    --max-target-megabytes 2 \
+                    -c /repo/.github/gitleaks.toml
+
+    # Opt-in: builds the six tier images, founds a real swarm and drives the whole
+    # prod handover. Too heavy and too privileged for every PR, and a registry
+    # release path is OPS-004/OPS-040. `--require` makes a skip a failure here, so
+    # an enabled run cannot pass without asserting the invariants.
+    e2e-prod:
+        name: e2e-prod
+        if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+            - name: Prod-profile handover
+              run: scripts/e2e/prod-handover.sh --require --build
+
+    # Report-only until the dependency backlog is cleared: `bun audit` currently
+    # finds critical advisories (simple-git, zod). Upgrading them is OPS-024/
+    # OPS-030; promoting this job to blocking is the last step of OPS-027.
+    audit:
+        name: audit
+        runs-on: ubuntu-latest
+        continue-on-error: true
+        steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+            # Reads bun.lock; no install needed.
+            - run: bun audit --audit-level=high

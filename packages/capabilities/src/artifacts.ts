@@ -67,9 +67,7 @@ const routesEqual = (
     left: readonly WorkloadArtifacts['routes'][number][],
     right: readonly WorkloadArtifacts['routes'][number][]
 ) =>
-    canonicalJson(
-        [...left].sort((a, b) => a.host.localeCompare(b.host))
-    ) ===
+    canonicalJson([...left].sort((a, b) => a.host.localeCompare(b.host))) ===
     canonicalJson([...right].sort((a, b) => a.host.localeCompare(b.host)))
 
 /**
@@ -120,7 +118,8 @@ export function diffWorkloads(
         add({
             severity: recreate ? 'recreate' : 'rollout',
             artifact: 'container.env',
-            explanation: 'Environment values change; new tasks are started with them.',
+            explanation:
+                'Environment values change; new tasks are started with them.',
         })
     }
 
@@ -142,11 +141,13 @@ export function diffWorkloads(
         canonicalJson(before.health) !== canonicalJson(after.health) ||
         canonicalJson(before.placement) !== canonicalJson(after.placement)
     ) {
-        const artifact = canonicalJson(before.health) !== canonicalJson(after.health)
-            ? 'container.healthcheck'
-            : canonicalJson(before.placement) !== canonicalJson(after.placement)
-              ? 'container.placement'
-              : 'container.resources'
+        const artifact =
+            canonicalJson(before.health) !== canonicalJson(after.health)
+                ? 'container.healthcheck'
+                : canonicalJson(before.placement) !==
+                    canonicalJson(after.placement)
+                  ? 'container.placement'
+                  : 'container.resources'
         add({
             severity: recreate ? 'recreate' : 'rollout',
             artifact,
@@ -188,7 +189,8 @@ export function diffWorkloads(
         add({
             severity: recreate ? 'recreate' : 'rollout',
             artifact: 'container.ports',
-            explanation: 'Published ports change; the workload and its routing follow.',
+            explanation:
+                'Published ports change; the workload and its routing follow.',
         })
     }
 
@@ -196,7 +198,8 @@ export function diffWorkloads(
         add({
             severity: 'route',
             artifact: 'ingress.routes',
-            explanation: 'Hosts, paths or middleware chains change; no task is replaced.',
+            explanation:
+                'Hosts, paths or middleware chains change; no task is replaced.',
         })
     }
 

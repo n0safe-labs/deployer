@@ -2,10 +2,7 @@
 
 import { Fingerprint } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useState, type FormEvent } from 'react'
-
-import { PasswordInput } from '@/components/password-input'
-import { authClient } from '@/lib/auth'
+import { Suspense, useState, type SyntheticEvent } from 'react'
 
 import {
     Button,
@@ -15,6 +12,9 @@ import {
     Logo,
     TextInput,
 } from '@deployer/ui/dashboard'
+
+import { PasswordInput } from '@/components/password-input'
+import { authClient } from '@/lib/auth'
 
 /** Where to go once signed in: a path inside this app, never another site. */
 function useDestination(): string {
@@ -40,7 +40,7 @@ function CodeForm({
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
 
-    async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    async function onSubmit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         const value = backup ? code.trim() : code.replace(/[\s-]/g, '')
         if (value === '') {
@@ -70,7 +70,9 @@ function CodeForm({
             }
             router.replace(destination)
         } catch {
-            setError('Could not reach the server. Check your connection and try again.')
+            setError(
+                'Could not reach the server. Check your connection and try again.'
+            )
         } finally {
             setBusy(false)
         }
@@ -159,11 +161,13 @@ function SignInForm() {
 
     // Uncontrolled on purpose: the form reads its own fields on submit, so it
     // works the instant it paints, even before hydration has finished.
-    async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    async function onSubmit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
-        const email = String(form.get('email') ?? '').trim()
-        const password = String(form.get('password') ?? '')
+        const emailEntry = form.get('email')
+        const passwordEntry = form.get('password')
+        const email = typeof emailEntry === 'string' ? emailEntry.trim() : ''
+        const password = typeof passwordEntry === 'string' ? passwordEntry : ''
         if (!email || !password) {
             setError('Enter your email and password.')
             return
@@ -282,10 +286,12 @@ export default function SignInPage() {
             <div className="grid place-items-center px-6 py-12">
                 <div className="w-full max-w-sm space-y-8">
                     <div className="space-y-1">
-                        <h1 className="font-display text-[28px] leading-8 font-bold">Sign in</h1>
+                        <h1 className="font-display text-[28px] leading-8 font-bold">
+                            Sign in
+                        </h1>
                         <p className="text-muted-foreground">
-                            Use the account an administrator created for you, or the invitation
-                            you accepted.
+                            Use the account an administrator created for you, or
+                            the invitation you accepted.
                         </p>
                     </div>
                     <Suspense>

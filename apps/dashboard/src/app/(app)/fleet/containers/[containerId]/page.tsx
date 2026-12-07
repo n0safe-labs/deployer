@@ -2,12 +2,6 @@
 
 import { useParams } from 'next/navigation'
 
-import { useContainer } from '@/domains/containers/hooks'
-import { containerMark } from '@/domains/fleet/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
 import {
     Breadcrumbs,
     Button,
@@ -20,6 +14,12 @@ import {
     SkeletonCard,
     StatusMark,
 } from '@deployer/ui/dashboard'
+
+import { useContainer } from '@/domains/containers/hooks'
+import { containerMark } from '@/domains/fleet/labels'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { ContainerActions } from './_components/container-actions'
 import { FilesTab } from './_components/files-tab'
@@ -75,7 +75,9 @@ export default function ContainerDetailPage() {
                         hint="It was removed, or the address is wrong. The list shows what the engine runs now."
                         action={
                             <Button asChild variant="secondary">
-                                <AppLink href="/fleet/containers">Back to containers</AppLink>
+                                <AppLink href="/fleet/containers">
+                                    Back to containers
+                                </AppLink>
                             </Button>
                         }
                     />
@@ -95,8 +97,15 @@ export default function ContainerDetailPage() {
                 breadcrumbs={crumbs}
                 meta={
                     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                        <StatusMark {...containerMark(container.status, container.health)} />
-                        <span className="font-mono text-xs break-all">{container.image ?? 'No image'}</span>
+                        <StatusMark
+                            {...containerMark(
+                                container.status,
+                                container.health
+                            )}
+                        />
+                        <span className="font-mono text-xs break-all">
+                            {container.image ?? 'No image'}
+                        </span>
                         <MonoId value={container.id} short />
                     </span>
                 }
@@ -105,8 +114,13 @@ export default function ContainerDetailPage() {
             <SegmentedControl
                 aria-label="Container view"
                 value={state.tab}
-                onValueChange={(tab) => set({ tab: tab as (typeof TABS)[number] })}
-                options={TABS.map((tab) => ({ value: tab, label: TAB_LABEL[tab] }))}
+                onValueChange={(tab) => {
+                    set({ tab: tab as (typeof TABS)[number] })
+                }}
+                options={TABS.map((tab) => ({
+                    value: tab,
+                    label: TAB_LABEL[tab],
+                }))}
             />
             {state.tab === 'overview' ? (
                 <OverviewTab
@@ -116,20 +130,36 @@ export default function ContainerDetailPage() {
                     configDenied={detail?.denied.includes('config') ?? false}
                 />
             ) : null}
-            {state.tab === 'logs' ? <LogsTab containerId={container.id} name={container.name} /> : null}
-            {state.tab === 'processes' ? <ProcessesTab containerId={container.id} name={container.name} running={running} /> : null}
+            {state.tab === 'logs' ? (
+                <LogsTab containerId={container.id} name={container.name} />
+            ) : null}
+            {state.tab === 'processes' ? (
+                <ProcessesTab
+                    containerId={container.id}
+                    name={container.name}
+                    running={running}
+                />
+            ) : null}
             {state.tab === 'files' ? (
                 <FilesTab
                     containerId={container.id}
                     name={container.name}
                     dir={state.path}
                     openPath={state.open}
-                    onDirChange={(path) => set({ path, open: '' })}
-                    onOpenChange={(open) => set({ open })}
+                    onDirChange={(path) => {
+                        set({ path, open: '' })
+                    }}
+                    onOpenChange={(open) => {
+                        set({ open })
+                    }}
                 />
             ) : null}
             {state.tab === 'terminal' ? (
-                <TerminalTab containerId={container.id} name={container.name} running={running} />
+                <TerminalTab
+                    containerId={container.id}
+                    name={container.name}
+                    running={running}
+                />
             ) : null}
         </PageFrame>
     )

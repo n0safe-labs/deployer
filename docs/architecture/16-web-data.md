@@ -1,10 +1,10 @@
 # 16 — Web data: server loader, hydration, cache (legacy)
 
-> **Status:** **LEGACY reference** — this describes the removed `apps/web`
+> **Status:** **LEGACY reference** — this describes the removed `apps/dashboard`
 > server-loader/PPR pattern. The current console is `apps/dashboard`, which calls
 > the API through the oRPC client in `apps/dashboard/src/lib/orpc` (the browser
 > uses `/api/*`, rewritten by `next.config.ts` to `API_URL`, and TanStack Query
-> owns the cache). Do not add `apps/web` loaders, `DataTableShell` expectations or
+> owns the cache). Do not add `apps/dashboard` loaders, `DataTableShell` expectations or
 > PPR holes to new routes; the dashboard's data pattern is documented alongside
 > that rewrite.
 > **Answers (historical):** where the old app's first fetch happened, how it
@@ -22,7 +22,7 @@ export default Builder.Route(
 )
 ```
 
-`page()` lives in `apps/web/src/lib/server/loader.tsx`. The loader receives
+`page()` lives in `apps/dashboard/src/lib/server/loader.tsx`. The loader receives
 `{ queryClient, props }` — `props.params` is the validated route params, so a
 prefetch key can be derived from them.
 

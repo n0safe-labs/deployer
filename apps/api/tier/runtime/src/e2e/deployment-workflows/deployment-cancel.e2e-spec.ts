@@ -35,7 +35,7 @@ describe('deployment cancel e2e: mid-build', () => {
             baseDomain: 'cancel.e2e.example.test',
         })
         const service = await harness.fixtures.service(project.id, {
-            name: `cancel-${Date.now()}`,
+            name: `cancel-${String(Date.now())}`,
             port: 8080,
         })
         serviceId = service.id

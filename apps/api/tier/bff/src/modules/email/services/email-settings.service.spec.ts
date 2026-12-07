@@ -88,11 +88,7 @@ function harness(
     }
     const service = new EmailSettingsService.live()
     const provide = <A, E>(
-        effect: Effect.Effect<
-            A,
-            E,
-            NotificationRepository | EmailEnvPort
-        >
+        effect: Effect.Effect<A, E, NotificationRepository | EmailEnvPort>
     ) =>
         Effect.runPromise(
             effect.pipe(

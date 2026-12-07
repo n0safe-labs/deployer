@@ -27,7 +27,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
         if (leftKeys.length !== Object.keys(right).length) return false
         return leftKeys.every(
             (key) =>
-                Object.prototype.hasOwnProperty.call(right, key) && sameValue(left[key], right[key])
+                Object.prototype.hasOwnProperty.call(right, key) &&
+                sameValue(left[key], right[key])
         )
     }
     return false
@@ -68,9 +69,14 @@ export function canonicalJson(value: unknown): string {
                     current as Record<string, unknown>
                 )
                     .filter(([, item]) => item !== undefined)
-                    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+                    .sort(([left], [right]) =>
+                        left < right ? -1 : left > right ? 1 : 0
+                    )
                 return `{${entries
-                    .map(([key, item]) => `${JSON.stringify(key)}:${encode(item)}`)
+                    .map(
+                        ([key, item]) =>
+                            `${JSON.stringify(key)}:${encode(item)}`
+                    )
                     .join(',')}}`
             } finally {
                 seen.delete(current)
@@ -85,7 +91,10 @@ export function canonicalJson(value: unknown): string {
  * Whether `next` still contains everything `inherited` set: a lower level may add, never remove.
  * Compared by value, not reference — `Array.includes` made an enforced list of rows uneditable.
  */
-export function containsSettingValue(inherited: unknown, next: unknown): boolean {
+export function containsSettingValue(
+    inherited: unknown,
+    next: unknown
+): boolean {
     if (Array.isArray(inherited)) {
         return (
             Array.isArray(next) &&

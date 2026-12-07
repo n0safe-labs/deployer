@@ -94,6 +94,9 @@ download() {
     else
         die "curl or wget is required"
     fi
+    # Some curl builds return 0 for a missing file:// URL after --retry (measured
+    # on macOS curl 8.14). The output file, not the exit code, is the proof.
+    [ -s "$2" ]
 }
 
 sha256_of() {

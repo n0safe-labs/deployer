@@ -13,8 +13,8 @@ function store(overrides: Record<string, unknown> = {}) {
             Effect.succeed(fallback)
         ),
         readEntry: vi.fn(() => Effect.succeed(null)),
-        write: vi.fn((_key: string, _value: unknown, _revision: unknown) =>
-            Effect.void
+        write: vi.fn(
+            (_key: string, _value: unknown, _revision: unknown) => Effect.void
         ),
         ...overrides,
     }

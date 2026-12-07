@@ -151,6 +151,12 @@ RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
 
 COPY --from=pruner-json /app/out/json/ .
 
+# `turbo prune` rewrites the root `workspaces` and empties
+# `patchedDependencies`; the original bun.lock no longer matches that manifest.
+# Restore the original root manifest so strict `bun ci` validates the real
+# lockfile state instead of failing on prune's rewrites.
+COPY --from=pruner-json /app/package.json ./package.json
+
 # ── ORIGINAL LOCKFILE, NOT THE PRUNED ONE ─────────────────────────────────
 # `turbo prune` rewrites bun.lock and HOISTS packages that were nested, losing
 # their resolutions. Measured on `api`: it hoists `log-symbols@4.1.0` to a bare
@@ -187,7 +193,7 @@ COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
 # the patch file it names is not in the build context.
 COPY patches ./patches
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
-  bun install --frozen-lockfile || bun install
+  bun ci
 
 # ===================================
 # Stage 4: Builder - Build the application (generate + build)

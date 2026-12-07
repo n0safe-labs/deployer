@@ -122,9 +122,9 @@ describe('roster authority (IDEA-004)', () => {
         it('accepts a block from a writer allowed to revoke the subject, and refuses one from a member that is not', () => {
             const state = policy()
             expect(blockEntryAuthorized(state, entry())).toBe(true)
-            expect(
-                blockEntryAuthorized(state, entry({ by: 'worker' }))
-            ).toBe(false)
+            expect(blockEntryAuthorized(state, entry({ by: 'worker' }))).toBe(
+                false
+            )
         })
 
         it('needs the policy quorum of distinct capable cosigners to block an admitter', () => {

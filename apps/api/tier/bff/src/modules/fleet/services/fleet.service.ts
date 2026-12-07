@@ -1,13 +1,15 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Ref, Stream } from 'effect'
 
 import type {
     FleetActivity,
+    FleetActivityItem,
     FleetAdmissions,
     FleetChangeNodeResult,
     FleetContainerAction,
     FleetContainerLogs,
     FleetContainers,
     FleetEngineEvents,
+    FleetImageScanHistory,
     FleetImages,
     FleetMembership,
     FleetNetworks,
@@ -31,6 +33,7 @@ import {
     nodesContract,
 } from '@deployer/fleet-contracts'
 import { orchestratorContract } from '@deployer/orchestrator-contracts'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
 
 import type { ServiceClientRegistry } from '@/clients/service-registry'
@@ -39,20 +42,24 @@ import {
     optional,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { FleetClientsPort } from '../fleet.ports'
 import {
     buildFleetNodes,
     buildFleetSwarmServices,
     buildFleetSwarmTasks,
     countMovingTasks,
     epochToIso,
+    isScanDenied,
     nodeActions,
     summarizeCluster,
     toFleetContainer,
     toFleetEngineEvent,
+    toFleetImageScanEvent,
+    toFleetImageScanHistoryEntry,
+    toFleetImageScanUnavailableEvent,
     toFleetNetwork,
     type SwarmTaskSource,
 } from '../fleet.mappers'
+import { FleetClientsPort } from '../fleet.ports'
 
 type Clients = Pick<ServiceClientRegistry, 'effectFor'>
 
@@ -73,6 +80,25 @@ function now(): string {
 
 function iso(value: string | Date): string {
     return new Date(value).toISOString()
+}
+
+/**
+ * The one screen event a failed scan setup or a dropped stream produces.
+ *
+ * The runtime reports a scan's own scanner failures as `error` events; this is only for
+ * the stream itself being refused or unavailable, which is a different fact.
+ */
+function scanUnavailable(imageId: string, error: unknown) {
+    const denied = isScanDenied(error)
+    return toFleetImageScanUnavailableEvent({
+        imageId,
+        at: now(),
+        message: denied
+            ? 'This account may not read or run an image security scan on this node.'
+            : 'The image security scan could not be read.',
+        logLine: error instanceof Error ? error.message : String(error),
+        denied,
+    })
 }
 
 /**
@@ -117,7 +143,7 @@ function readCore(clients: Clients) {
                 reason: snapshot.error ?? 'The mesh agent is not available.',
             })
         }
-        const members = meshAnswered && snapshot !== null ? snapshot.nodes : null
+        const members = meshAnswered ? snapshot.nodes : null
 
         const rows = buildFleetNodes({
             servers: servers?.items ?? null,
@@ -311,7 +337,9 @@ class FleetServiceImpl {
 
     // ─── Reads: admissions ──────────────────────────────────────────────────
 
-    admissions(status: 'pending' | 'approved' | 'rejected' | 'cancelled' | undefined) {
+    admissions(
+        status: 'pending' | 'approved' | 'rejected' | 'cancelled' | undefined
+    ) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
             const nodes = clients.effectFor('fleet', nodesContract)
@@ -360,9 +388,8 @@ class FleetServiceImpl {
                         id: server.nodeId,
                         name: names.get(server.nodeId) ?? server.nodeId,
                     })),
-                notChecked: unread<FleetAdmissions['notChecked'][number]>(
-                    sections
-                ),
+                notChecked:
+                    unread<FleetAdmissions['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -380,20 +407,38 @@ class FleetServiceImpl {
             const [snapshot, servers, overlay, guests, tokens] =
                 yield* Effect.all(
                     [
-                        optional(sections, 'members', mesh.membershipSnapshot({})),
+                        optional(
+                            sections,
+                            'members',
+                            mesh.membershipSnapshot({})
+                        ),
                         optional(sections, 'members', nodes.listServers({})),
-                        optional(sections, 'overlay', mesh.overlayAdmission({})),
+                        optional(
+                            sections,
+                            'overlay',
+                            mesh.overlayAdmission({})
+                        ),
                         optional(sections, 'guests', mesh.listAdmissions({})),
-                        optional(sections, 'joinTokens', mesh.listJoinTokens({})),
+                        optional(
+                            sections,
+                            'joinTokens',
+                            mesh.listJoinTokens({})
+                        ),
                     ] as const,
                     { concurrency: 'unbounded' }
                 )
 
-            const meshAnswered = snapshot !== null && snapshot.available !== false
+            const meshAnswered =
+                snapshot !== null && snapshot.available !== false
             let membersError: string | null = null
             if (snapshot !== null && !meshAnswered) {
-                membersError = snapshot.error ?? 'The mesh agent is not available.'
-                sections.push({ name: 'members', ok: false, reason: membersError })
+                membersError =
+                    snapshot.error ?? 'The mesh agent is not available.'
+                sections.push({
+                    name: 'members',
+                    ok: false,
+                    reason: membersError,
+                })
             }
             const names = new Map(
                 (servers?.items ?? []).map((server) => [
@@ -403,25 +448,25 @@ class FleetServiceImpl {
             )
 
             const result: FleetMembership = {
-                members:
-                    meshAnswered && snapshot !== null
-                        ? snapshot.nodes.map((member) => ({
-                              nodeId: member.nodeId,
-                              name:
-                                  names.get(member.nodeId) ??
-                                  member.nodeId.slice(0, 8),
-                              address: member.address === '' ? null : member.address,
-                              local: member.local,
-                              version:
-                                  member.version === undefined ||
-                                  member.version === ''
-                                      ? null
-                                      : member.version,
-                              replicas: snapshot.replicas.filter(
-                                  (replica) => replica.nodeId === member.nodeId
-                              ).length,
-                          }))
-                        : [],
+                members: meshAnswered
+                    ? snapshot.nodes.map((member) => ({
+                          nodeId: member.nodeId,
+                          name:
+                              names.get(member.nodeId) ??
+                              member.nodeId.slice(0, 8),
+                          address:
+                              member.address === '' ? null : member.address,
+                          local: member.local,
+                          version:
+                              member.version === undefined ||
+                              member.version === ''
+                                  ? null
+                                  : member.version,
+                          replicas: snapshot.replicas.filter(
+                              (replica) => replica.nodeId === member.nodeId
+                          ).length,
+                      }))
+                    : [],
                 membersError,
                 overlay: overlay ?? null,
                 guests: (guests?.admissions ?? []).map((guest) => ({
@@ -430,7 +475,9 @@ class FleetServiceImpl {
                     scope: guest.scope,
                     issuedAt: epochToIso(guest.issuedAt),
                     expiresAt:
-                        guest.expiresAt === null ? null : epochToIso(guest.expiresAt),
+                        guest.expiresAt === null
+                            ? null
+                            : epochToIso(guest.expiresAt),
                     issuer: guest.issuer,
                 })),
                 guestEvents: (guests?.events ?? []).map((event) => ({
@@ -444,7 +491,8 @@ class FleetServiceImpl {
                     status: token.status,
                     expiresAt: epochToIso(token.expiresAt),
                 })),
-                notChecked: unread<FleetMembership['notChecked'][number]>(sections),
+                notChecked:
+                    unread<FleetMembership['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -505,7 +553,8 @@ class FleetServiceImpl {
             const result: FleetContainers = {
                 items: (page?.data ?? []).map(toFleetContainer),
                 total: page?.meta.total ?? null,
-                notChecked: unread<FleetContainers['notChecked'][number]>(sections),
+                notChecked:
+                    unread<FleetContainers['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -535,9 +584,8 @@ class FleetServiceImpl {
                     level: entry.level,
                     text: entry.message,
                 })),
-                notChecked: unread<FleetContainerLogs['notChecked'][number]>(
-                    sections
-                ),
+                notChecked:
+                    unread<FleetContainerLogs['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -592,6 +640,106 @@ class FleetServiceImpl {
         })
     }
 
+    /**
+     * One image's security scan as it runs (or the cached result the runtime replays).
+     *
+     * The runtime's event already carries the final summary and findings, so this maps the
+     * event and forwards the stream. A refused or unavailable stream becomes one screen
+     * event with `denied`/`notChecked` set: the panel must not draw an empty finding table
+     * as if the image had been scanned clean.
+     */
+    imageScan(input: {
+        imageId: string
+        forceScan?: boolean | undefined
+        maxCacheAgeMs?: number | undefined
+        refreshIntervalMs?: number | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            return yield* Effect.matchEffect(
+                docker.images.security.scanning.stream({
+                    query: {
+                        imageId: input.imageId,
+                        ...(input.forceScan === undefined
+                            ? {}
+                            : { forceScan: input.forceScan }),
+                        ...(input.maxCacheAgeMs === undefined
+                            ? {}
+                            : { maxCacheAgeMs: input.maxCacheAgeMs }),
+                        ...(input.refreshIntervalMs === undefined
+                            ? {}
+                            : { refreshIntervalMs: input.refreshIntervalMs }),
+                    },
+                }),
+                {
+                    onFailure: (error) =>
+                        Effect.succeed(
+                            Stream.make(scanUnavailable(input.imageId, error))
+                        ),
+                    onSuccess: (events) =>
+                        Effect.succeed(
+                            Stream.fromAsyncIterable(
+                                toAsyncIteratorFromObservable(events),
+                                (error) => error
+                            ).pipe(
+                                Stream.map(toFleetImageScanEvent),
+                                Stream.catch((error) =>
+                                    Stream.make(
+                                        scanUnavailable(input.imageId, error)
+                                    )
+                                )
+                            )
+                        ),
+                }
+            )
+        })
+    }
+
+    /**
+     * The runtime's stored scans for one image, newest first.
+     *
+     * The runtime owns the rows; this read composes them into the panel's vocabulary. A failed
+     * read is `notChecked.scan` with no rows: the history table says "not checked", never "no
+     * scans", and the live stream keeps its own state.
+     */
+    imageScanHistory(input: {
+        imageId: string
+        limit?: number | undefined
+        cursor?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const page = yield* optional(
+                sections,
+                'scan',
+                docker.images.security.scanning.history({
+                    query: {
+                        imageId: input.imageId,
+                        ...(input.limit === undefined
+                            ? {}
+                            : { limit: input.limit }),
+                        ...(input.cursor === undefined
+                            ? {}
+                            : { cursor: input.cursor }),
+                    },
+                })
+            )
+            const result: FleetImageScanHistory = {
+                items: (page?.items ?? []).map(toFleetImageScanHistoryEntry),
+                nextCursor: page?.nextCursor ?? null,
+                notChecked:
+                    unread<FleetImageScanHistory['notChecked'][number]>(
+                        sections
+                    ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
     volumes(query: {
         q?: string | undefined
         limit?: number | undefined
@@ -630,7 +778,8 @@ class FleetServiceImpl {
                     createdAt: volume.createdAt,
                 })),
                 total: page?.meta.total ?? null,
-                notChecked: unread<FleetVolumes['notChecked'][number]>(sections),
+                notChecked:
+                    unread<FleetVolumes['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -640,7 +789,8 @@ class FleetServiceImpl {
     activity(query: {
         limit?: number | undefined
         offset?: number | undefined
-        status?: 'queued' | 'running' | 'completed' | 'error' | 'info' | undefined
+        status?:
+            'queued' | 'running' | 'completed' | 'error' | 'info' | undefined
         source?: string | undefined
     }) {
         return Effect.gen(function* () {
@@ -698,16 +848,50 @@ class FleetServiceImpl {
                     severity: entry.severity,
                     category: entry.category,
                     subject:
-                        entry.actorAttributes['name'] ?? entry.actorId ?? null,
+                        entry.actorAttributes.name ?? entry.actorId ?? null,
                     message: entry.message,
                     progress: entry.progress,
                     occurredAt: iso(entry.occurredAt),
                 })),
                 total: page?.meta.total ?? null,
-                notChecked: unread<FleetActivity['notChecked'][number]>(sections),
+                notChecked:
+                    unread<FleetActivity['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
+        })
+    }
+
+    /**
+     * Follow the activity page: poll the same typed read and emit only rows
+     * this stream has not delivered. The engine's activity API is a paged list,
+     * not a push feed, so polling is the honest transport; the event iterator
+     * at the oRPC boundary is what the CLI consumes, not a bespoke SSE parser.
+     */
+    activityStream(query: {
+        status?:
+            'queued' | 'running' | 'completed' | 'error' | 'info' | undefined
+        source?: string | undefined
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const seen = yield* Ref.make(new Set<string>())
+            return Stream.tick('2 seconds').pipe(
+                Stream.mapEffect(() =>
+                    this.activity({
+                        ...query,
+                        limit: 100,
+                        offset: 0,
+                    })
+                ),
+                Stream.flatMap((page) => Stream.fromIterable(page.items)),
+                Stream.filterEffect((item: FleetActivityItem) =>
+                    Ref.modify(seen, (current) =>
+                        current.has(item.id)
+                            ? [false, current]
+                            : [true, new Set(current).add(item.id)]
+                    )
+                )
+            )
         })
     }
 
@@ -721,7 +905,11 @@ class FleetServiceImpl {
             const [services, tasks, nodes] = yield* Effect.all(
                 [
                     optional(sections, 'services', cluster.listServices({})),
-                    optional(sections, 'tasks', cluster.listTasks({ query: {} })),
+                    optional(
+                        sections,
+                        'tasks',
+                        cluster.listTasks({ query: {} })
+                    ),
                     optional(
                         sections,
                         'nodes',
@@ -736,9 +924,8 @@ class FleetServiceImpl {
                     tasks,
                     nodes,
                 }),
-                notChecked: unread<FleetSwarmServices['notChecked'][number]>(
-                    sections
-                ),
+                notChecked:
+                    unread<FleetSwarmServices['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -885,9 +1072,8 @@ class FleetServiceImpl {
                     toFleetNetwork(network, names)
                 ),
                 total: page?.meta.total ?? null,
-                notChecked: unread<FleetNetworks['notChecked'][number]>(
-                    sections
-                ),
+                notChecked:
+                    unread<FleetNetworks['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -944,9 +1130,8 @@ class FleetServiceImpl {
             const result: FleetEngineEvents = {
                 items: (page?.data ?? []).map(toFleetEngineEvent),
                 total: page?.meta.total ?? null,
-                notChecked: unread<FleetEngineEvents['notChecked'][number]>(
-                    sections
-                ),
+                notChecked:
+                    unread<FleetEngineEvents['notChecked'][number]>(sections),
                 generatedAt: now(),
             }
             return result
@@ -1106,11 +1291,12 @@ class FleetServiceImpl {
             const mesh = clients.effectFor('fleet', meshContract)
             const issued = yield* mesh.issueJoinToken({
                 ttlMs: (input.ttlMinutes ?? 15) * 60 * 1000,
-                ...(input.nodeId === undefined
-                    ? {}
-                    : { nodeId: input.nodeId }),
+                ...(input.nodeId === undefined ? {} : { nodeId: input.nodeId }),
             })
-            return { token: issued.token, expiresAt: epochToIso(issued.expiresAt) }
+            return {
+                token: issued.token,
+                expiresAt: epochToIso(issued.expiresAt),
+            }
         })
     }
 
@@ -1126,18 +1312,20 @@ class FleetServiceImpl {
     issueGuest(input: {
         ttlHours?: number | undefined
         nodeId?: string | undefined
+        scope?: string[] | undefined
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
             const mesh = clients.effectFor('fleet', meshContract)
             const issued = yield* mesh.issueAdmission({
                 ttlMs: (input.ttlHours ?? 4) * 60 * 60 * 1000,
-                scope: [],
-                ...(input.nodeId === undefined
-                    ? {}
-                    : { nodeId: input.nodeId }),
+                scope: input.scope ?? [],
+                ...(input.nodeId === undefined ? {} : { nodeId: input.nodeId }),
             })
-            return { token: issued.token, expiresAt: epochToIso(issued.expiresAt) }
+            return {
+                token: issued.token,
+                expiresAt: epochToIso(issued.expiresAt),
+            }
         })
     }
 

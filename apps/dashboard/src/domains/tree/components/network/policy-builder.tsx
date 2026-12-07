@@ -3,10 +3,28 @@
 import { Check, ChevronDown, Plus } from 'lucide-react'
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
-import { Button, cn, InlineAlert, Popover, PopoverContent, PopoverTrigger, SearchInput, StatusMark } from '@deployer/ui/dashboard'
+import {
+    Button,
+    cn,
+    InlineAlert,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+    SearchInput,
+    StatusMark,
+} from '@deployer/ui/dashboard'
 
 import { exposureLabel } from '../../exposure'
-import { describeChange, describeImpact, describePolicy, type PolicyDraft, type PolicyShape, policyImpact, policyProblem, redundantPolicy } from '../../network'
+import {
+    describeChange,
+    describeImpact,
+    describePolicy,
+    type PolicyDraft,
+    type PolicyShape,
+    policyImpact,
+    policyProblem,
+    redundantPolicy,
+} from '../../network'
 import { pathOfNode, servicesBelow } from '../../path'
 import { addPolicy } from '../../state'
 import { useTree } from '../../store'
@@ -49,10 +67,19 @@ export function InlinePicker({
     const [query, setQuery] = useState('')
     const listRef = useRef<HTMLDivElement>(null)
     const selected = options.find((option) => option.value === value)
-    const shown = selected?.label ?? (value === '' && anyLabel !== undefined ? anyLabel : placeholder)
+    const shown =
+        selected?.label ??
+        (value === '' && anyLabel !== undefined ? anyLabel : placeholder)
     const searchable = options.length > 6
     const needle = query.trim().toLowerCase()
-    const visible = needle === '' ? options : options.filter((option) => `${option.label} ${option.secondary ?? ''}`.toLowerCase().includes(needle))
+    const visible =
+        needle === ''
+            ? options
+            : options.filter((option) =>
+                  `${option.label} ${option.secondary ?? ''}`
+                      .toLowerCase()
+                      .includes(needle)
+              )
     const showAny = anyLabel !== undefined && needle === ''
 
     function pick(next: string) {
@@ -63,15 +90,23 @@ export function InlinePicker({
 
     function move(event: KeyboardEvent<HTMLDivElement>) {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-        const items = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])
+        const items = Array.from(
+            listRef.current?.querySelectorAll<HTMLButtonElement>(
+                '[role="option"]'
+            ) ?? []
+        )
         if (items.length === 0) return
         event.preventDefault()
         const index = items.findIndex((item) => item === document.activeElement)
-        const next = event.key === 'ArrowDown' ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0)
+        const next =
+            event.key === 'ArrowDown'
+                ? Math.min(index + 1, items.length - 1)
+                : Math.max(index - 1, 0)
         items[next]?.focus()
     }
 
-    const rowClass = 'hover:bg-muted focus-visible:bg-muted flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm'
+    const rowClass =
+        'hover:bg-muted focus-visible:bg-muted flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm'
 
     return (
         <Popover
@@ -92,7 +127,10 @@ export function InlinePicker({
                     )}
                 >
                     <span className="min-w-0 truncate">{shown}</span>
-                    <ChevronDown aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                    <ChevronDown
+                        aria-hidden
+                        className="text-muted-foreground size-4 shrink-0"
+                    />
                 </button>
             </PopoverTrigger>
             <PopoverContent className="w-80 space-y-2 p-2" aria-label={label}>
@@ -111,23 +149,62 @@ export function InlinePicker({
                         }}
                     />
                 ) : null}
-                <div ref={listRef} role="listbox" aria-label={label} onKeyDown={move} className="max-h-64 space-y-0.5 overflow-y-auto">
+                <div
+                    ref={listRef}
+                    role="listbox"
+                    aria-label={label}
+                    onKeyDown={move}
+                    className="max-h-64 space-y-0.5 overflow-y-auto"
+                >
                     {showAny ? (
-                        <button type="button" role="option" aria-selected={value === ''} className={rowClass} onClick={() => { pick('') }}>
-                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center">{value === '' ? <Check aria-hidden className="size-4" /> : null}</span>
+                        <button
+                            type="button"
+                            role="option"
+                            aria-selected={value === ''}
+                            className={rowClass}
+                            onClick={() => {
+                                pick('')
+                            }}
+                        >
+                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center">
+                                {value === '' ? (
+                                    <Check aria-hidden className="size-4" />
+                                ) : null}
+                            </span>
                             <span className="min-w-0 truncate">{anyLabel}</span>
                         </button>
                     ) : null}
                     {visible.map((option) => (
-                        <button key={option.value} type="button" role="option" aria-selected={option.value === value} className={rowClass} onClick={() => { pick(option.value) }}>
-                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center">{option.value === value ? <Check aria-hidden className="size-4" /> : null}</span>
+                        <button
+                            key={option.value}
+                            type="button"
+                            role="option"
+                            aria-selected={option.value === value}
+                            className={rowClass}
+                            onClick={() => {
+                                pick(option.value)
+                            }}
+                        >
+                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center">
+                                {option.value === value ? (
+                                    <Check aria-hidden className="size-4" />
+                                ) : null}
+                            </span>
                             <span className="min-w-0">
-                                <span className="block truncate">{option.label}</span>
-                                {option.secondary === undefined ? null : <span className="text-muted-foreground block truncate text-xs">{option.secondary}</span>}
+                                <span className="block truncate">
+                                    {option.label}
+                                </span>
+                                {option.secondary === undefined ? null : (
+                                    <span className="text-muted-foreground block truncate text-xs">
+                                        {option.secondary}
+                                    </span>
+                                )}
                             </span>
                         </button>
                     ))}
-                    {visible.length === 0 ? <p className="text-muted-foreground px-2 py-1.5 text-sm">{`Nothing matches “${query.trim()}”.`}</p> : null}
+                    {visible.length === 0 ? (
+                        <p className="text-muted-foreground px-2 py-1.5 text-sm">{`Nothing matches “${query.trim()}”.`}</p>
+                    ) : null}
                 </div>
             </PopoverContent>
         </Popover>
@@ -135,8 +212,16 @@ export function InlinePicker({
 }
 
 const EFFECTS: readonly PickOption[] = [
-    { value: 'deny', label: 'Deny', secondary: 'Blocks the call, whatever else allows it' },
-    { value: 'allow', label: 'Allow', secondary: 'Lets the call through when exposure reaches the caller' },
+    {
+        value: 'deny',
+        label: 'Deny',
+        secondary: 'Blocks the call, whatever else allows it',
+    },
+    {
+        value: 'allow',
+        label: 'Allow',
+        secondary: 'Lets the call through when exposure reaches the caller',
+    },
 ]
 
 const REDUNDANCY_TITLE = {
@@ -164,22 +249,48 @@ export function PolicyBuilder({
     id?: string
 }) {
     const { state, apply } = useTree()
-    const [effect, setEffect] = useState<'allow' | 'deny'>(initial?.effect ?? 'deny')
+    const [effect, setEffect] = useState<'allow' | 'deny'>(
+        initial?.effect ?? 'deny'
+    )
     const [from, setFrom] = useState(initial?.fromServiceId ?? '')
     const [to, setTo] = useState(initial?.toServiceId ?? '')
-    const [port, setPort] = useState(initial?.port === undefined || initial.port === null ? '' : String(initial.port))
+    const [port, setPort] = useState(
+        initial?.port === undefined || initial.port === null
+            ? ''
+            : String(initial.port)
+    )
 
     const draft = useMemo<PolicyDraft>(
-        () => ({ groupId, effect, fromServiceId: from === '' ? null : from, toServiceId: to === '' ? null : to, port: port === '' ? null : Number(port) }),
+        () => ({
+            groupId,
+            effect,
+            fromServiceId: from === '' ? null : from,
+            toServiceId: to === '' ? null : to,
+            port: port === '' ? null : Number(port),
+        }),
         [groupId, effect, from, to, port]
     )
 
     const callers = useMemo<PickOption[]>(
-        () => state.services.map((service) => ({ value: service.id, label: service.name, secondary: pathOfNode(state, service.id) })).sort((a, b) => (a.secondary ?? '').localeCompare(b.secondary ?? '')),
+        () =>
+            state.services
+                .map((service) => ({
+                    value: service.id,
+                    label: service.name,
+                    secondary: pathOfNode(state, service.id),
+                }))
+                .sort((a, b) => a.secondary.localeCompare(b.secondary)),
         [state]
     )
     const targets = useMemo<PickOption[]>(
-        () => servicesBelow(state, groupId).map((service) => ({ value: service.id, label: service.name, secondary: pathOfNode(state, service.id) })).sort((a, b) => (a.secondary ?? '').localeCompare(b.secondary ?? '')),
+        () =>
+            servicesBelow(state, groupId)
+                .map((service) => ({
+                    value: service.id,
+                    label: service.name,
+                    secondary: pathOfNode(state, service.id),
+                }))
+                .sort((a, b) => a.secondary.localeCompare(b.secondary)),
         [state, groupId]
     )
     const portOptions = useMemo<PickOption[]>(() => {
@@ -189,16 +300,28 @@ export function PolicyBuilder({
         for (const entry of state.ports) {
             if (entry.serviceId !== to || seen.has(entry.number)) continue
             seen.add(entry.number)
-            out.push({ value: String(entry.number), label: `${entry.name} · ${String(entry.number)}`, secondary: `Reaches ${exposureLabel(state, entry.exposure).toLowerCase()}` })
+            out.push({
+                value: String(entry.number),
+                label: `${entry.name} · ${String(entry.number)}`,
+                secondary: `Reaches ${exposureLabel(state, entry.exposure).toLowerCase()}`,
+            })
         }
         return out
     }, [state, to])
 
     const problem = useMemo(() => policyProblem(state, draft), [state, draft])
-    const redundancy = useMemo(() => (problem === null ? redundantPolicy(state, draft) : null), [state, draft, problem])
-    const impact = useMemo(() => (problem === null ? policyImpact(state, draft) : null), [state, draft, problem])
+    const redundancy = useMemo(
+        () => (problem === null ? redundantPolicy(state, draft) : null),
+        [state, draft, problem]
+    )
+    const impact = useMemo(
+        () => (problem === null ? policyImpact(state, draft) : null),
+        [state, draft, problem]
+    )
     const sentence = describePolicy(state, draft)
-    const blocked = problem ?? (redundancy?.kind === 'duplicate' ? redundancy.message : null)
+    const blocked =
+        problem ??
+        (redundancy?.kind === 'duplicate' ? redundancy.message : null)
     const changes = impact === null ? [] : [...impact.denied, ...impact.allowed]
     const reasonId = `${id ?? 'policy-builder'}-reason`
 
@@ -220,10 +343,27 @@ export function PolicyBuilder({
                 submit()
             }}
         >
-            <div role="group" aria-label="New rule" className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
-                <InlinePicker label="Effect" value={effect} options={EFFECTS} onValueChange={(next) => { setEffect(next === 'allow' ? 'allow' : 'deny') }} />
+            <div
+                role="group"
+                aria-label="New rule"
+                className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm"
+            >
+                <InlinePicker
+                    label="Effect"
+                    value={effect}
+                    options={EFFECTS}
+                    onValueChange={(next) => {
+                        setEffect(next === 'allow' ? 'allow' : 'deny')
+                    }}
+                />
                 <span>calls from</span>
-                <InlinePicker label="Calling service" value={from} options={callers} anyLabel="any service" onValueChange={setFrom} />
+                <InlinePicker
+                    label="Calling service"
+                    value={from}
+                    options={callers}
+                    anyLabel="any service"
+                    onValueChange={setFrom}
+                />
                 <span>to</span>
                 <InlinePicker
                     label="Target service"
@@ -236,10 +376,20 @@ export function PolicyBuilder({
                     }}
                 />
                 <span>on</span>
-                <InlinePicker label="Port" value={port} options={portOptions} anyLabel="any port" disabled={to === ''} onValueChange={setPort} />
+                <InlinePicker
+                    label="Port"
+                    value={port}
+                    options={portOptions}
+                    anyLabel="any port"
+                    disabled={to === ''}
+                    onValueChange={setPort}
+                />
             </div>
 
-            <div aria-live="polite" className="border-border bg-muted/40 space-y-2 rounded-lg border p-3 text-sm">
+            <div
+                aria-live="polite"
+                className="border-border bg-muted/40 space-y-2 rounded-lg border p-3 text-sm"
+            >
                 <p className="font-medium">{`${sentence}.`}</p>
                 {impact === null ? null : (
                     <ul className="space-y-1">
@@ -251,24 +401,41 @@ export function PolicyBuilder({
                 {changes.length > 1 ? (
                     <ul className="border-border space-y-1 border-t pt-2">
                         {changes.slice(0, 6).map((change) => (
-                            <li key={`${change.consumerId}:${change.portId}`} className="flex flex-wrap items-center gap-x-2">
-                                <StatusMark tone={change.after ? 'live' : 'fault'} word={change.after ? 'Allowed' : 'Denied'} />
+                            <li
+                                key={`${change.consumerId}:${change.portId}`}
+                                className="flex flex-wrap items-center gap-x-2"
+                            >
+                                <StatusMark
+                                    tone={change.after ? 'live' : 'fault'}
+                                    word={change.after ? 'Allowed' : 'Denied'}
+                                />
                                 <span>{describeChange(state, change)}</span>
                             </li>
                         ))}
-                        {changes.length > 6 ? <li className="text-muted-foreground">{`and ${String(changes.length - 6)} more`}</li> : null}
+                        {changes.length > 6 ? (
+                            <li className="text-muted-foreground">{`and ${String(changes.length - 6)} more`}</li>
+                        ) : null}
                     </ul>
                 ) : null}
             </div>
 
             {redundancy === null ? null : (
-                <InlineAlert tone="warn" title={REDUNDANCY_TITLE[redundancy.kind]}>
+                <InlineAlert
+                    tone="warn"
+                    title={REDUNDANCY_TITLE[redundancy.kind]}
+                >
                     {redundancy.message}
                 </InlineAlert>
             )}
 
             <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" variant="primary" iconStart={<Plus aria-hidden />} disabled={blocked !== null} aria-describedby={blocked === null ? undefined : reasonId}>
+                <Button
+                    type="submit"
+                    variant="primary"
+                    iconStart={<Plus aria-hidden />}
+                    disabled={blocked !== null}
+                    aria-describedby={blocked === null ? undefined : reasonId}
+                >
                     Add rule
                 </Button>
                 {blocked === null ? null : (

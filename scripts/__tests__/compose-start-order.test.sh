@@ -10,7 +10,6 @@ set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 DEV="${ROOT}/infra/docker/compose/docker-compose.services.dev.yml"
-SUPERVISED="${ROOT}/infra/docker/compose/docker-compose.services.dev-supervised.yml"
 PROD="${ROOT}/infra/docker/compose/docker-compose.prod.yml"
 
 pass=0
@@ -29,7 +28,7 @@ bad() {
 # `depends_on: setup-*: service_healthy` waits for a container that stopped on
 # purpose. The pattern matches a DEPENDS_ON entry (6 spaces), not the service
 # definition (2 spaces).
-for file in "$DEV" "$SUPERVISED" "$PROD"; do
+for file in "$DEV" "$PROD"; do
     if grep -Eq '^ {6}(setup-dev|setup-prod):$' "$file"; then
         bad "$(basename "$file"): a service depends_on setup, which exits when configured"
     else

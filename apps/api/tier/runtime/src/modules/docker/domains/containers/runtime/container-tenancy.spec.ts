@@ -2,11 +2,11 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import {
     ProjectAccessDenied,
     ProjectAccessService,
 } from '@deployer/shared/core/modules/project/services/project-access.service'
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 
 import { ContainerTenancy } from './container-tenancy'
 

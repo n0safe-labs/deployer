@@ -66,9 +66,7 @@ const RANK: Readonly<Record<ChangeSeverity, number>> = {
     destructive: 7,
 }
 
-export function headlineSeverity(
-    items: readonly ImpactItem[]
-): ChangeSeverity {
+export function headlineSeverity(items: readonly ImpactItem[]): ChangeSeverity {
     return items.reduce<ChangeSeverity>(
         (highest, item) =>
             RANK[item.severity] > RANK[highest] ? item.severity : highest,

@@ -111,9 +111,7 @@ export const updateBitbucketAppInputSchema = z
         // existing row is known; this catches the unambiguous case.
         if (
             value.authType === 'app_password' &&
-            value.username !== undefined &&
-            value.username !== null &&
-            value.username.trim() === ''
+            value.username?.trim() === ''
         ) {
             ctx.addIssue({
                 code: 'custom',
@@ -521,7 +519,7 @@ export function isBitbucketPullRequestEvent(
 // ─── Event vocabulary ─────────────────────────────────────────────────────
 
 /** The normalized event names the controller dispatches on. */
-export type BitbucketEventType = 'push' | 'pullrequest' | string
+export type BitbucketEventType = string
 
 /**
  * Bitbucket's `X-Event-Key` → the provider/event vocabulary the rest of the

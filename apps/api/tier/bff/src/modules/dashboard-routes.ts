@@ -6,7 +6,7 @@
  * here, once, so a page that moves is one edit in this file and no client ever
  * links into the old app. Deleted together with the old routes.
  */
-const ROUTES: ReadonlyArray<readonly [prefix: string, to: string]> = [
+const ROUTES: readonly (readonly [prefix: string, to: string])[] = [
     ['/dashboard/nodes', '/fleet'],
     ['/dashboard/docker', '/fleet'],
     ['/dashboard/network', '/network'],
@@ -21,7 +21,11 @@ export function toDashboardRoute(href: string): string {
         if (href === prefix || href.startsWith(`${prefix}/`)) return to
     }
     // Already a v2 route (a run link carries `?run=`): leave it exactly as written.
-    if (href.startsWith('/releases') || href.startsWith('/services') || href.startsWith('/groups')) {
+    if (
+        href.startsWith('/releases') ||
+        href.startsWith('/services') ||
+        href.startsWith('/groups')
+    ) {
         return href
     }
     return '/'

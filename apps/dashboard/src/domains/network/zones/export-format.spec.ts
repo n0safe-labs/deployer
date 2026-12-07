@@ -90,7 +90,9 @@ describe('toCsv', () => {
 
     it('quotes a TXT value that holds a comma and a quote', () => {
         const text: ExportableRecord = { ...spf, content: 'k=1, "x"' }
-        expect(toCsv([text]).split('\n')[1]).toBe('TXT,example.com,"k=1, ""x""",3600,,true')
+        expect(toCsv([text]).split('\n')[1]).toBe(
+            'TXT,example.com,"k=1, ""x""",3600,,true'
+        )
     })
 })
 
@@ -125,11 +127,15 @@ describe('toJson', () => {
 describe('bind', () => {
     it('writes a TTL only when it is not automatic, and always the IN class', () => {
         expect(bindLine(apex)).toBe('example.com. 300 IN A 203.0.113.10')
-        expect(bindLine({ ...apex, ttl: 1 })).toBe('example.com. IN A 203.0.113.10')
+        expect(bindLine({ ...apex, ttl: 1 })).toBe(
+            'example.com. IN A 203.0.113.10'
+        )
     })
 
     it('writes a CNAME target as an absolute name and marks a proxied record', () => {
-        expect(bindLine(www)).toBe('www.example.com. IN CNAME example.com. ; proxied')
+        expect(bindLine(www)).toBe(
+            'www.example.com. IN CNAME example.com. ; proxied'
+        )
     })
 
     it('quotes TXT text', () => {
@@ -139,7 +145,9 @@ describe('bind', () => {
     })
 
     it('includes a read-only type and marks it', () => {
-        expect(bindLine(mx)).toBe('example.com. IN MX 10 mail.example.com ; read-only here')
+        expect(bindLine(mx)).toBe(
+            'example.com. IN MX 10 mail.example.com ; read-only here'
+        )
     })
 
     it('escapes backslashes and quotes in TXT text', () => {
@@ -171,7 +179,9 @@ describe('bind', () => {
     })
 
     it('says one record in the singular', () => {
-        expect(toBind('example.com.', [apex]).split('\n')[0]).toBe('; example.com: 1 record')
+        expect(toBind('example.com.', [apex]).split('\n')[0]).toBe(
+            '; example.com: 1 record'
+        )
     })
 })
 
@@ -187,10 +197,18 @@ describe('names and files', () => {
     })
 
     it('names the file after the zone and the format', () => {
-        expect(exportFileName('Example.com', 'csv')).toBe('example.com-records.csv')
-        expect(exportFileName('example.com', 'json')).toBe('example.com-records.json')
-        expect(exportFileName('example.com', 'bind')).toBe('example.com-records.zone')
-        expect(exportFileName('weird/name', 'csv')).toBe('weird_name-records.csv')
+        expect(exportFileName('Example.com', 'csv')).toBe(
+            'example.com-records.csv'
+        )
+        expect(exportFileName('example.com', 'json')).toBe(
+            'example.com-records.json'
+        )
+        expect(exportFileName('example.com', 'bind')).toBe(
+            'example.com-records.zone'
+        )
+        expect(exportFileName('weird/name', 'csv')).toBe(
+            'weird_name-records.csv'
+        )
     })
 
     it('builds a file with its name, type and text', () => {

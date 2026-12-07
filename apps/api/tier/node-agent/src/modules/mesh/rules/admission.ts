@@ -47,7 +47,9 @@ export function scopeAllows(
 ): boolean {
     if (admission === null || admission === undefined) return true
     if (admission.kind === 'node') return true
-    return admission.scope.includes('mesh') || admission.scope.includes(resource)
+    return (
+        admission.scope.includes('mesh') || admission.scope.includes(resource)
+    )
 }
 
 /** Narrow what a caller asked for to a stable, de-duplicated list, so two issuers of the same grant agree. */

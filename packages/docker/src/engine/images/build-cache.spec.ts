@@ -26,6 +26,9 @@ async function buildWith(
     })
     const client = {
         buildImage,
+        getImage: () => ({
+            inspect: () => Promise.resolve({ Id: 'sha256:test' }),
+        }),
         modem: {
             followProgress: (
                 _stream: unknown,

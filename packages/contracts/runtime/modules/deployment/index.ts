@@ -1,8 +1,6 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
-import { deploymentSettingsImpactContract } from './settings-impact'
-
 import {
     deploymentApproveContract,
     deploymentGetApprovalContract,
@@ -33,30 +31,29 @@ import {
     deploymentScaleContract,
 } from './crud'
 import { deploymentDeployHookContract } from './deploy-hook'
-import { deploymentCheckImageAutoUpdateContract } from './image-auto-update'
-import {
-    deploymentPreviewSleepContract,
-    deploymentPreviewWakeContract,
-} from './preview-lifecycle'
 import {
     deploymentCancelExecutionContract,
     deploymentGetExecutionCheckpointByRunContract,
     deploymentGetExecutionCheckpointContract,
     deploymentResumeExecutionContract,
 } from './execution'
+import { deploymentCheckImageAutoUpdateContract } from './image-auto-update'
 import {
     deploymentEmitNodeLifecycleEventContract,
     deploymentListNodeLifecycleEventsContract,
     deploymentNodeLifecycleEventsStreamContract,
 } from './lifecycle-events'
 import { deploymentListContract } from './list'
-import { deploymentRedeployStatusContract } from './redeploy'
 import {
     deploymentCreateCompiledPlanSnapshotContract,
     deploymentGetCompiledPlanSnapshotByRunContract,
     deploymentGetCompiledPlanSnapshotContract,
     deploymentListCompiledPlanSnapshotsContract,
 } from './plan-snapshot'
+import {
+    deploymentPreviewSleepContract,
+    deploymentPreviewWakeContract,
+} from './preview-lifecycle'
 import {
     deployPreviewRunContract,
     listServicePreviewsContract,
@@ -81,6 +78,7 @@ import {
     deploymentQueueListDeadLetterJobsContract,
     deploymentQueueReplayDeadLetterJobContract,
 } from './queue'
+import { deploymentRedeployStatusContract } from './redeploy'
 import {
     deploymentListRetryPoliciesContract,
     deploymentResolveRetryPolicyContract,

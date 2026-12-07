@@ -6,17 +6,49 @@
  * manifest, the limits validation, the scaling simulation and the build plan.
  */
 
+import { textValue } from '@/lib/text'
+
 // ── types ────────────────────────────────────────────────────────────────────
 
-export type Builder = 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpacks' | 'compose' | 'static'
+export type Builder =
+    'dockerfile' | 'nixpacks' | 'railpack' | 'buildpacks' | 'compose' | 'static'
 
-export const BUILDERS: readonly { value: Builder; label: string; description: string }[] = [
-    { value: 'dockerfile', label: 'Dockerfile', description: 'Build the Dockerfile in your repository.' },
-    { value: 'nixpacks', label: 'Nixpacks', description: 'Detect the language and build without a Dockerfile.' },
-    { value: 'railpack', label: 'Railpack', description: 'The successor to Nixpacks: smaller images, no Dockerfile.' },
-    { value: 'buildpacks', label: 'Buildpacks', description: 'Cloud Native Buildpacks, for Heroku-style apps.' },
-    { value: 'compose', label: 'Docker Compose', description: 'Build the services of a compose file.' },
-    { value: 'static', label: 'Static site', description: 'Build, then serve a folder of files.' },
+export const BUILDERS: readonly {
+    value: Builder
+    label: string
+    description: string
+}[] = [
+    {
+        value: 'dockerfile',
+        label: 'Dockerfile',
+        description: 'Build the Dockerfile in your repository.',
+    },
+    {
+        value: 'nixpacks',
+        label: 'Nixpacks',
+        description: 'Detect the language and build without a Dockerfile.',
+    },
+    {
+        value: 'railpack',
+        label: 'Railpack',
+        description:
+            'The successor to Nixpacks: smaller images, no Dockerfile.',
+    },
+    {
+        value: 'buildpacks',
+        label: 'Buildpacks',
+        description: 'Cloud Native Buildpacks, for Heroku-style apps.',
+    },
+    {
+        value: 'compose',
+        label: 'Docker Compose',
+        description: 'Build the services of a compose file.',
+    },
+    {
+        value: 'static',
+        label: 'Static site',
+        description: 'Build, then serve a folder of files.',
+    },
 ]
 
 export interface BuildArg {
@@ -212,7 +244,8 @@ export function validateLimits(input: LimitsInput): LimitsErrors {
         errors.cpu = `The CPU limit must be at least the reservation (${formatCores(input.cpuReservation)}). Raise the limit or lower the reservation.`
     }
     if (input.memoryLimitMiB !== null && input.memoryLimitMiB <= 0) {
-        errors.memory = 'Enter a memory limit above 0, or leave it empty for no limit'
+        errors.memory =
+            'Enter a memory limit above 0, or leave it empty for no limit'
     } else if (
         input.memoryLimitMiB !== null &&
         input.memoryReservationMiB !== null &&
@@ -249,18 +282,25 @@ export function validateRuntime(config: RuntimeConfig): RuntimeErrors {
         errors.replicas = 'Enter 0 or more replicas'
     }
     if (config.autoscale.enabled) {
-        if (config.autoscale.min < 1) errors.autoscaleMin = 'Keep at least 1 replica'
+        if (config.autoscale.min < 1)
+            errors.autoscaleMin = 'Keep at least 1 replica'
         if (config.autoscale.max < config.autoscale.min) {
             errors.autoscaleMax = `The maximum must be at least the minimum (${String(config.autoscale.min)})`
         }
-        if (config.autoscale.targetCpu < 10 || config.autoscale.targetCpu > 95) {
+        if (
+            config.autoscale.targetCpu < 10 ||
+            config.autoscale.targetCpu > 95
+        ) {
             errors.targetCpu = 'Enter a target between 10 and 95 percent'
         }
     }
     if (config.restartPolicy === 'on-failure' && config.maxRetries < 1) {
         errors.maxRetries = 'Enter at least 1 retry, or choose Always'
     }
-    if (config.gracefulShutdownSeconds < 0 || config.gracefulShutdownSeconds > 600) {
+    if (
+        config.gracefulShutdownSeconds < 0 ||
+        config.gracefulShutdownSeconds > 600
+    ) {
         errors.gracefulShutdown = 'Enter a delay between 0 and 600 seconds'
     }
     if (
@@ -272,7 +312,8 @@ export function validateRuntime(config: RuntimeConfig): RuntimeErrors {
             'Allow at least one extra or one unavailable instance, or a rolling update cannot make progress.'
     }
     for (const constraint of config.constraints) {
-        if (constraint.key.trim() === '') errors.constraints[constraint.id] = 'Enter a label name'
+        if (constraint.key.trim() === '')
+            errors.constraints[constraint.id] = 'Enter a label name'
     }
     const paths = config.volumes.map((volume) => volume.mountPath)
     if (new Set(paths).size !== paths.length) {
@@ -283,7 +324,9 @@ export function validateRuntime(config: RuntimeConfig): RuntimeErrors {
 
 export function hasRuntimeErrors(errors: RuntimeErrors): boolean {
     const { constraints, ...rest } = errors
-    return Object.values(rest).some(Boolean) || Object.keys(constraints).length > 0
+    return (
+        Object.values(rest).some(Boolean) || Object.keys(constraints).length > 0
+    )
 }
 
 // ── build validation and plan ────────────────────────────────────────────────
@@ -306,12 +349,17 @@ export function validateBuild(build: BuildConfig): BuildErrors {
         fields.rootDirectory = 'Use a path inside the repository, like apps/api'
     }
     if (badPath(build.dockerfilePath.trim())) {
-        fields.dockerfilePath = 'Use a path inside the repository, like Dockerfile'
+        fields.dockerfilePath =
+            'Use a path inside the repository, like Dockerfile'
     }
     if (badPath(build.outputDirectory.trim())) {
         fields.outputDirectory = 'Use a folder inside the build, like dist'
     }
-    if (!Number.isFinite(build.timeoutMinutes) || build.timeoutMinutes < 1 || build.timeoutMinutes > 120) {
+    if (
+        !Number.isFinite(build.timeoutMinutes) ||
+        build.timeoutMinutes < 1 ||
+        build.timeoutMinutes > 120
+    ) {
         fields.timeoutMinutes = 'Enter a timeout between 1 and 120 minutes'
     }
     if (build.buildCpu < 0.25 || build.buildCpu > 16) {
@@ -327,7 +375,8 @@ export function validateBuild(build: BuildConfig): BuildErrors {
         // save. A row with a value but no name still does.
         if (key === '' && arg.value.trim() === '' && !arg.secret) continue
         if (key === '') args[arg.id] = 'Enter a name'
-        else if (!ARG_KEY.test(key)) args[arg.id] = 'Use letters, numbers and underscores'
+        else if (!ARG_KEY.test(key))
+            args[arg.id] = 'Use letters, numbers and underscores'
         else if (seen.has(key)) args[arg.id] = 'This name is already used'
         seen.add(key)
     }
@@ -335,7 +384,10 @@ export function validateBuild(build: BuildConfig): BuildErrors {
 }
 
 export function hasBuildErrors(errors: BuildErrors): boolean {
-    return Object.keys(errors.fields).length > 0 || Object.keys(errors.args).length > 0
+    return (
+        Object.keys(errors.fields).length > 0 ||
+        Object.keys(errors.args).length > 0
+    )
 }
 
 export interface BuilderFields {
@@ -350,16 +402,46 @@ export interface BuilderFields {
 export function builderFields(builder: Builder): BuilderFields {
     switch (builder) {
         case 'dockerfile':
-            return { dockerfile: true, composeFile: false, install: false, build: false, output: false }
+            return {
+                dockerfile: true,
+                composeFile: false,
+                install: false,
+                build: false,
+                output: false,
+            }
         case 'compose':
-            return { dockerfile: false, composeFile: true, install: false, build: false, output: false }
+            return {
+                dockerfile: false,
+                composeFile: true,
+                install: false,
+                build: false,
+                output: false,
+            }
         case 'nixpacks':
         case 'railpack':
-            return { dockerfile: false, composeFile: false, install: true, build: true, output: false }
+            return {
+                dockerfile: false,
+                composeFile: false,
+                install: true,
+                build: true,
+                output: false,
+            }
         case 'buildpacks':
-            return { dockerfile: false, composeFile: false, install: false, build: true, output: false }
+            return {
+                dockerfile: false,
+                composeFile: false,
+                install: false,
+                build: true,
+                output: false,
+            }
         case 'static':
-            return { dockerfile: false, composeFile: false, install: true, build: true, output: true }
+            return {
+                dockerfile: false,
+                composeFile: false,
+                install: true,
+                build: true,
+                output: true,
+            }
     }
 }
 
@@ -390,8 +472,16 @@ export interface PlanSource {
 export function buildPlan(build: BuildConfig, source: PlanSource): PlanStep[] {
     if (source.repository === null && source.image !== null) {
         return [
-            { id: 'pull', title: 'Pull the image', detail: `docker pull ${source.image}` },
-            { id: 'deploy', title: 'Start the image', detail: 'No build runs for an image service.' },
+            {
+                id: 'pull',
+                title: 'Pull the image',
+                detail: `docker pull ${source.image}`,
+            },
+            {
+                id: 'deploy',
+                title: 'Start the image',
+                detail: 'No build runs for an image service.',
+            },
         ]
     }
     const steps: PlanStep[] = []
@@ -402,11 +492,18 @@ export function buildPlan(build: BuildConfig, source: PlanSource): PlanStep[] {
         detail: `git clone --depth 1 --branch ${source.branch ?? 'HEAD'} ${source.repository ?? 'repository'}`,
     })
     if (root !== '' && root !== '.') {
-        steps.push({ id: 'root', title: 'Enter the root directory', detail: `cd ${root}` })
+        steps.push({
+            id: 'root',
+            title: 'Enter the root directory',
+            detail: `cd ${root}`,
+        })
     }
     const args = build.buildArgs
         .filter((arg) => arg.key.trim() !== '')
-        .map((arg) => `--build-arg ${arg.key.trim()}=${arg.secret ? '***' : arg.value}`)
+        .map(
+            (arg) =>
+                `--build-arg ${arg.key.trim()}=${arg.secret ? '***' : arg.value}`
+        )
         .join(' ')
     const cache = build.cache ? '' : ' --no-cache'
     switch (build.builder) {
@@ -425,9 +522,17 @@ export function buildPlan(build: BuildConfig, source: PlanSource): PlanStep[] {
             })
             break
         case 'nixpacks':
-            steps.push({ id: 'detect', title: 'Detect the language', detail: 'nixpacks plan .' })
+            steps.push({
+                id: 'detect',
+                title: 'Detect the language',
+                detail: 'nixpacks plan .',
+            })
             if (build.installCommand.trim() !== '') {
-                steps.push({ id: 'install', title: 'Install dependencies', detail: build.installCommand.trim() })
+                steps.push({
+                    id: 'install',
+                    title: 'Install dependencies',
+                    detail: build.installCommand.trim(),
+                })
             }
             steps.push({
                 id: 'build',
@@ -436,9 +541,17 @@ export function buildPlan(build: BuildConfig, source: PlanSource): PlanStep[] {
             })
             break
         case 'railpack':
-            steps.push({ id: 'detect', title: 'Detect the language', detail: 'railpack prepare .' })
+            steps.push({
+                id: 'detect',
+                title: 'Detect the language',
+                detail: 'railpack prepare .',
+            })
             if (build.installCommand.trim() !== '') {
-                steps.push({ id: 'install', title: 'Install dependencies', detail: build.installCommand.trim() })
+                steps.push({
+                    id: 'install',
+                    title: 'Install dependencies',
+                    detail: build.installCommand.trim(),
+                })
             }
             steps.push({
                 id: 'build',
@@ -455,10 +568,18 @@ export function buildPlan(build: BuildConfig, source: PlanSource): PlanStep[] {
             break
         case 'static':
             if (build.installCommand.trim() !== '') {
-                steps.push({ id: 'install', title: 'Install dependencies', detail: build.installCommand.trim() })
+                steps.push({
+                    id: 'install',
+                    title: 'Install dependencies',
+                    detail: build.installCommand.trim(),
+                })
             }
             if (build.buildCommand.trim() !== '') {
-                steps.push({ id: 'build', title: 'Build the site', detail: build.buildCommand.trim() })
+                steps.push({
+                    id: 'build',
+                    title: 'Build the site',
+                    detail: build.buildCommand.trim(),
+                })
             }
             steps.push({
                 id: 'package',
@@ -540,11 +661,14 @@ export function matchNodes(
     constraints: readonly Constraint[],
     nodes: readonly ClusterNode[]
 ): ClusterNode[] {
-    const active = constraints.filter((constraint) => constraint.key.trim() !== '')
+    const active = constraints.filter(
+        (constraint) => constraint.key.trim() !== ''
+    )
     return nodes.filter((node) =>
         active.every((constraint) => {
             const actual = node.labels[constraint.key.trim()]
-            const equal = actual !== undefined && actual === constraint.value.trim()
+            const equal =
+                actual !== undefined && actual === constraint.value.trim()
             return constraint.op === 'equals' ? equal : !equal
         })
     )
@@ -560,17 +684,27 @@ export type YamlValue =
     | readonly YamlValue[]
     | { readonly [key: string]: YamlValue }
 
-const RESERVED = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off', '~'])
+const RESERVED = new Set([
+    'true',
+    'false',
+    'null',
+    'yes',
+    'no',
+    'on',
+    'off',
+    '~',
+])
 const PLAIN = /^[A-Za-z_./][A-Za-z0-9_./@+-]*$/
 
 function scalar(value: string | number | boolean | null): string {
     if (value === null) return 'null'
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+    if (typeof value === 'number' || typeof value === 'boolean')
+        return String(value)
     if (PLAIN.test(value) && !RESERVED.has(value.toLowerCase())) return value
     return JSON.stringify(value)
 }
 
-function isMap(value: YamlValue): value is { readonly [key: string]: YamlValue } {
+function isMap(value: YamlValue): value is Readonly<Record<string, YamlValue>> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -586,19 +720,30 @@ function emit(value: YamlValue, indent: number, out: string[]): void {
                     emitEntry(key, child, lead, indent + 2, out)
                 })
             } else if (Array.isArray(item)) {
-                out.push(`${pad}- ${item.length === 0 ? '[]' : JSON.stringify(item)}`)
+                out.push(
+                    `${pad}- ${item.length === 0 ? '[]' : JSON.stringify(item)}`
+                )
             } else {
-                out.push(`${pad}- ${scalar(item as string | number | boolean | null)}`)
+                out.push(
+                    `${pad}- ${scalar(item as string | number | boolean | null)}`
+                )
             }
         }
         return
     }
     if (isMap(value)) {
-        for (const [key, child] of Object.entries(value)) emitEntry(key, child, pad, indent, out)
+        for (const [key, child] of Object.entries(value))
+            emitEntry(key, child, pad, indent, out)
     }
 }
 
-function emitEntry(key: string, child: YamlValue, lead: string, indent: number, out: string[]): void {
+function emitEntry(
+    key: string,
+    child: YamlValue,
+    lead: string,
+    indent: number,
+    out: string[]
+): void {
     if (Array.isArray(child)) {
         if (child.length === 0) out.push(`${lead}${key}: []`)
         else {
@@ -612,7 +757,9 @@ function emitEntry(key: string, child: YamlValue, lead: string, indent: number, 
             emit(child, indent + 2, out)
         }
     } else {
-        out.push(`${lead}${key}: ${scalar(child as string | number | boolean | null)}`)
+        out.push(
+            `${lead}${key}: ${scalar(child as string | number | boolean | null)}`
+        )
     }
 }
 
@@ -623,44 +770,53 @@ export function toYaml(value: YamlValue): string {
     return `${out.join('\n')}\n`
 }
 
-const cpuText = (value: number | null): YamlValue => (value === null ? null : value)
-const memText = (value: number | null): YamlValue => (value === null ? null : formatMiB(value).replace(' ', ''))
+const cpuText = (value: number | null): YamlValue => value ?? null
+const memText = (value: number | null): YamlValue =>
+    value === null ? null : formatMiB(value).replace(' ', '')
 
 /** The service's configuration as a manifest (config as code). Secrets never carry a value. */
-export function toManifest(identity: ServiceIdentity, config: ServiceConfig): string {
+export function toManifest(
+    identity: ServiceIdentity,
+    config: ServiceConfig
+): string {
     const { build, runtime } = config
     const fields = builderFields(build.builder)
-    const source: { [key: string]: YamlValue } = {}
+    const source: Record<string, YamlValue> = {}
     if (identity.repository !== null) {
         source.repository = identity.repository
         source.branch = identity.branch ?? 'main'
     }
     if (identity.image !== null) source.image = identity.image
 
-    const buildMap: { [key: string]: YamlValue } = {
+    const buildMap: Record<string, YamlValue> = {
         builder: build.builder,
         rootDirectory: build.rootDirectory.trim() || '.',
     }
     if (fields.dockerfile) buildMap.dockerfile = build.dockerfilePath.trim()
     if (fields.composeFile) buildMap.composeFile = build.dockerfilePath.trim()
-    if (fields.install && build.installCommand.trim()) buildMap.installCommand = build.installCommand.trim()
-    if (fields.build && build.buildCommand.trim()) buildMap.buildCommand = build.buildCommand.trim()
-    if (fields.output) buildMap.outputDirectory = build.outputDirectory.trim() || 'dist'
+    if (fields.install && build.installCommand.trim())
+        buildMap.installCommand = build.installCommand.trim()
+    if (fields.build && build.buildCommand.trim())
+        buildMap.buildCommand = build.buildCommand.trim()
+    if (fields.output)
+        buildMap.outputDirectory = build.outputDirectory.trim() || 'dist'
     buildMap.args = build.buildArgs
         .filter((arg) => arg.key.trim() !== '')
-        .map(
-            (arg): { readonly [key: string]: YamlValue } =>
-                arg.secret
-                    ? { name: arg.key.trim(), secret: true }
-                    : { name: arg.key.trim(), value: arg.value }
+        .map((arg): Readonly<Record<string, YamlValue>> =>
+            arg.secret
+                ? { name: arg.key.trim(), secret: true }
+                : { name: arg.key.trim(), value: arg.value }
         )
     buildMap.cache = build.cache
     buildMap.watch = build.watchPaths.map((path) => path.trim()).filter(Boolean)
     buildMap.autoDeploy = build.autoDeploy
     buildMap.timeout = `${String(build.timeoutMinutes)}m`
-    buildMap.resources = { cpu: build.buildCpu, memory: formatMiB(build.buildMemoryMiB).replace(' ', '') }
+    buildMap.resources = {
+        cpu: build.buildCpu,
+        memory: formatMiB(build.buildMemoryMiB).replace(' ', ''),
+    }
 
-    const scaling: { [key: string]: YamlValue } = runtime.autoscale.enabled
+    const scaling: Record<string, YamlValue> = runtime.autoscale.enabled
         ? {
               min: runtime.autoscale.min,
               max: runtime.autoscale.max,
@@ -669,13 +825,20 @@ export function toManifest(identity: ServiceIdentity, config: ServiceConfig): st
           }
         : { replicas: runtime.replicas }
 
-    const runtimeMap: { [key: string]: YamlValue } = {}
+    const runtimeMap: Record<string, YamlValue> = {}
     if (identity.port !== null) runtimeMap.port = identity.port
-    if (runtime.startCommand.trim()) runtimeMap.command = runtime.startCommand.trim()
+    if (runtime.startCommand.trim())
+        runtimeMap.command = runtime.startCommand.trim()
     runtimeMap.scaling = scaling
     runtimeMap.resources = {
-        limits: { cpu: cpuText(runtime.cpuLimit), memory: memText(runtime.memoryLimitMiB) },
-        reservations: { cpu: cpuText(runtime.cpuReservation), memory: memText(runtime.memoryReservationMiB) },
+        limits: {
+            cpu: cpuText(runtime.cpuLimit),
+            memory: memText(runtime.memoryLimitMiB),
+        },
+        reservations: {
+            cpu: cpuText(runtime.cpuReservation),
+            memory: memText(runtime.memoryReservationMiB),
+        },
     }
     runtimeMap.restart =
         runtime.restartPolicy === 'on-failure'
@@ -688,16 +851,27 @@ export function toManifest(identity: ServiceIdentity, config: ServiceConfig): st
                   strategy: 'rolling',
                   maxSurge: runtime.update.maxSurge,
                   maxUnavailable: runtime.update.maxUnavailable,
-                  rollbackOnFailedHealthCheck: runtime.update.rollbackOnFailedHealth,
+                  rollbackOnFailedHealthCheck:
+                      runtime.update.rollbackOnFailedHealth,
               }
-            : { strategy: 'recreate', rollbackOnFailedHealthCheck: runtime.update.rollbackOnFailedHealth }
+            : {
+                  strategy: 'recreate',
+                  rollbackOnFailedHealthCheck:
+                      runtime.update.rollbackOnFailedHealth,
+              }
     runtimeMap.placement = runtime.constraints
         .filter((constraint) => constraint.key.trim() !== '')
-        .map((constraint) => `node.labels.${constraint.key.trim()} ${constraint.op === 'equals' ? '==' : '!='} ${constraint.value.trim()}`)
+        .map(
+            (constraint) =>
+                `node.labels.${constraint.key.trim()} ${constraint.op === 'equals' ? '==' : '!='} ${constraint.value.trim()}`
+        )
     runtimeMap.volumes = runtime.volumes.map(
-        (volume): { readonly [key: string]: YamlValue } =>
+        (volume): Readonly<Record<string, YamlValue>> =>
             volume.node === null
-                ? { mount: volume.mountPath, size: `${String(volume.sizeGiB)}GiB` }
+                ? {
+                      mount: volume.mountPath,
+                      size: `${String(volume.sizeGiB)}GiB`,
+                  }
                 : {
                       mount: volume.mountPath,
                       size: `${String(volume.sizeGiB)}GiB`,
@@ -741,9 +915,9 @@ function changeText(path: string, value: unknown, redacted: boolean): string {
         return `${path}: ${String(value)}`
     }
     try {
-        return `${path}: ${JSON.stringify(value) ?? ''}`
+        return `${path}: ${JSON.stringify(value)}`
     } catch {
-        return `${path}: ${String(value)}`
+        return `${path}: ${textValue(value)}`
     }
 }
 
@@ -821,7 +995,9 @@ export function lineDiff(before: string, after: string): DiffLine[] {
     for (let i = n - 1; i >= 0; i -= 1) {
         for (let j = m - 1; j >= 0; j -= 1) {
             table[i * cols + j] =
-                a[i] === b[j] ? get(i + 1, j + 1) + 1 : Math.max(get(i + 1, j), get(i, j + 1))
+                a[i] === b[j]
+                    ? get(i + 1, j + 1) + 1
+                    : Math.max(get(i + 1, j), get(i, j + 1))
         }
     }
     let i = 0
@@ -852,7 +1028,10 @@ export function lineDiff(before: string, after: string): DiffLine[] {
     return out
 }
 
-export function diffStats(lines: readonly DiffLine[]): { added: number; removed: number } {
+export function diffStats(lines: readonly DiffLine[]): {
+    added: number
+    removed: number
+} {
     let added = 0
     let removed = 0
     for (const line of lines) {
@@ -870,7 +1049,11 @@ export function collapseDiff(
     const keep = new Array<boolean>(lines.length).fill(false)
     lines.forEach((line, index) => {
         if (line.kind === 'same') return
-        for (let k = Math.max(0, index - context); k <= Math.min(lines.length - 1, index + context); k += 1) {
+        for (
+            let k = Math.max(0, index - context);
+            k <= Math.min(lines.length - 1, index + context);
+            k += 1
+        ) {
             keep[k] = true
         }
     })
@@ -908,7 +1091,11 @@ export function checkManifest(text: string): string | null {
 
 // ── change summaries ─────────────────────────────────────────────────────────
 
-function flatten(value: unknown, prefix: string, out: Record<string, string>): void {
+function flatten(
+    value: unknown,
+    prefix: string,
+    out: Record<string, string>
+): void {
     if (Array.isArray(value)) {
         out[prefix] = JSON.stringify(value)
     } else if (typeof value === 'object' && value !== null) {
@@ -921,7 +1108,10 @@ function flatten(value: unknown, prefix: string, out: Record<string, string>): v
 }
 
 /** Dotted paths of the settings whose value differs between two configs. */
-export function changedSettings(before: ServiceConfig, after: ServiceConfig): string[] {
+export function changedSettings(
+    before: ServiceConfig,
+    after: ServiceConfig
+): string[] {
     const left: Record<string, string> = {}
     const right: Record<string, string> = {}
     flatten(before, '', left)
@@ -966,7 +1156,10 @@ function wordFor(path: string): string {
 }
 
 /** "Changed replicas, CPU limit and 1 more" for a pair of configs. */
-export function summarizeChange(before: ServiceConfig, after: ServiceConfig): string {
+export function summarizeChange(
+    before: ServiceConfig,
+    after: ServiceConfig
+): string {
     const words = [...new Set(changedSettings(before, after).map(wordFor))]
     if (words.length === 0) return 'No setting changed'
     const shown = words.slice(0, 3)
@@ -975,5 +1168,7 @@ export function summarizeChange(before: ServiceConfig, after: ServiceConfig): st
         shown.length === 1
             ? (shown[0] ?? '')
             : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1] ?? ''}`
-    return rest > 0 ? `Changed ${shown.join(', ')} and ${String(rest)} more` : `Changed ${list}`
+    return rest > 0
+        ? `Changed ${shown.join(', ')} and ${String(rest)} more`
+        : `Changed ${list}`
 }

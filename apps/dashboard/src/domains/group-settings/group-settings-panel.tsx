@@ -15,6 +15,7 @@ import {
 
 import { JsonLane } from '@/domains/service-settings/components/json-lane'
 import { NumberField } from '@/domains/service-settings/components/number-field'
+import type { Control, SettingSpec } from '@/domains/tree/schema/types'
 import { useSettingsSchema } from '@/domains/tree/schema/use-settings-schema'
 
 import {
@@ -23,18 +24,13 @@ import {
     usePatchGroupSettings,
 } from './hooks'
 
-import type { Control, SettingSpec } from '@/domains/tree/schema/types'
-
 function showValue(value: unknown): string {
     if (value === null || value === undefined) return '—'
     if (typeof value === 'string') return value
     return JSON.stringify(value)
 }
 
-function controlValue(
-    control: Control,
-    raw: string
-): unknown {
+function controlValue(control: Control, raw: string): unknown {
     if (control.type === 'number' || control.type === 'duration') {
         const parsed = Number(raw)
         return Number.isFinite(parsed) ? parsed : raw
@@ -63,7 +59,9 @@ function SpecControl({
         return (
             <Switch
                 checked={value === true}
-                onCheckedChange={(next) => onChange(next)}
+                onCheckedChange={(next) => {
+                    onChange(next)
+                }}
                 label={spec.label}
             />
         )
@@ -72,7 +70,9 @@ function SpecControl({
         return (
             <Select
                 value={typeof value === 'string' ? value : undefined}
-                onValueChange={(next) => onChange(next)}
+                onValueChange={(next) => {
+                    onChange(next)
+                }}
                 options={control.source.options.map((option) => ({
                     value: option.value,
                     label: option.label,
@@ -108,8 +108,10 @@ function SpecControl({
     if (control.type === 'text') {
         return (
             <TextInput
-                value={value === undefined || value === null ? '' : String(value)}
-                onChange={(event) => onChange(event.target.value)}
+                value={showValue(value) === '—' ? '' : showValue(value)}
+                onChange={(event) => {
+                    onChange(event.target.value)
+                }}
                 placeholder={control.placeholder ?? spec.hint}
             />
         )
@@ -118,9 +120,9 @@ function SpecControl({
     return (
         <TextInput
             value={value === undefined ? '' : showValue(value)}
-            onChange={(event) =>
+            onChange={(event) => {
                 onChange(controlValue(control, event.target.value))
-            }
+            }}
             mono
             placeholder='{"key":"value"}'
         />
@@ -168,7 +170,10 @@ export function GroupSettingsPanel({
     if (query.isPending) return <Panel>Reading the group settings…</Panel>
     if (query.isError || view === undefined) {
         return (
-            <InlineAlert tone="danger" title="The group settings could not be read">
+            <InlineAlert
+                tone="danger"
+                title="The group settings could not be read"
+            >
                 {query.error instanceof Error
                     ? query.error.message
                     : 'Reload the page.'}
@@ -223,13 +228,13 @@ export function GroupSettingsPanel({
                                 <button
                                     type="button"
                                     className="min-w-48 text-left font-mono text-xs hover:underline"
-                                    onClick={() =>
+                                    onClick={() => {
                                         setExplainKey(
                                             explainKey === entry.key
                                                 ? null
                                                 : entry.key
                                         )
-                                    }
+                                    }}
                                 >
                                     {entry.key}
                                 </button>
@@ -254,7 +259,9 @@ export function GroupSettingsPanel({
                             <ol className="space-y-1 text-sm">
                                 {(explanation.data?.steps ?? []).map(
                                     (step, index) => (
-                                        <li key={`${step.groupId}-${String(index)}`}>
+                                        <li
+                                            key={`${step.groupId}-${String(index)}`}
+                                        >
                                             <span className="font-mono text-xs">
                                                 {step.name}
                                             </span>{' '}
@@ -278,8 +285,13 @@ export function GroupSettingsPanel({
             >
                 <ul className="space-y-2 text-sm">
                     {view.levels.map((level) => (
-                        <li key={level.groupId} className="flex items-center gap-2">
-                            <Badge>{level.depth === 0 ? 'project' : 'group'}</Badge>
+                        <li
+                            key={level.groupId}
+                            className="flex items-center gap-2"
+                        >
+                            <Badge>
+                                {level.depth === 0 ? 'project' : 'group'}
+                            </Badge>
                             <span className="font-medium">{level.name}</span>
                             <span className="text-muted-foreground">
                                 {level.rows.length} value
@@ -363,57 +375,63 @@ export function GroupSettingsPanel({
                         />
                     ) : null}
 
-                    {jsonLane ? null : specs.map((spec) => {
-                        const current = effective.get(spec.key)
-                        const value = Object.hasOwn(draft, spec.key)
-                            ? draft[spec.key]
-                            : current?.value
-                        const lockedByAncestor =
-                            current?.enforced === true &&
-                            current.sourceGroupId !== groupId
-                        return (
-                            <Field
-                                key={spec.key}
-                                label={spec.label}
-                                hint={
-                                    lockedByAncestor
-                                        ? `Locked by ${current?.sourceGroupName ?? 'a group above'}`
-                                        : spec.hint
-                                }
-                                error={
-                                    lockedByAncestor
-                                        ? 'This value is enforced above; it can be read here but not changed.'
-                                        : undefined
-                                }
-                                group={spec.control.type === 'toggle'}
-                            >
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <div className="min-w-56 flex-1">
-                                        <SpecControl
-                                            spec={spec}
-                                            value={value}
-                                            onChange={(next) =>
-                                                setDraft((entries) => ({
-                                                    ...entries,
-                                                    [spec.key]: next,
-                                                }))
-                                            }
-                                        />
-                                    </div>
-                                    {current === undefined ? null : (
-                                        <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            disabled={readOnly || patch.pending}
-                                            onClick={() => save([spec.key])}
-                                        >
-                                            Reset here
-                                        </Button>
-                                    )}
-                                </div>
-                            </Field>
-                        )
-                    })}
+                    {jsonLane
+                        ? null
+                        : specs.map((spec) => {
+                              const current = effective.get(spec.key)
+                              const value = Object.hasOwn(draft, spec.key)
+                                  ? draft[spec.key]
+                                  : current?.value
+                              const lockedByAncestor =
+                                  current?.enforced === true &&
+                                  current.sourceGroupId !== groupId
+                              return (
+                                  <Field
+                                      key={spec.key}
+                                      label={spec.label}
+                                      hint={
+                                          lockedByAncestor
+                                              ? `Locked by ${current.sourceGroupName}`
+                                              : spec.hint
+                                      }
+                                      error={
+                                          lockedByAncestor
+                                              ? 'This value is enforced above; it can be read here but not changed.'
+                                              : undefined
+                                      }
+                                      group={spec.control.type === 'toggle'}
+                                  >
+                                      <div className="flex flex-wrap items-center gap-2">
+                                          <div className="min-w-56 flex-1">
+                                              <SpecControl
+                                                  spec={spec}
+                                                  value={value}
+                                                  onChange={(next) => {
+                                                      setDraft((entries) => ({
+                                                          ...entries,
+                                                          [spec.key]: next,
+                                                      }))
+                                                  }}
+                                              />
+                                          </div>
+                                          {current === undefined ? null : (
+                                              <Button
+                                                  size="sm"
+                                                  variant="secondary"
+                                                  disabled={
+                                                      readOnly || patch.pending
+                                                  }
+                                                  onClick={() => {
+                                                      save([spec.key])
+                                                  }}
+                                              >
+                                                  Reset here
+                                              </Button>
+                                          )}
+                                      </div>
+                                  </Field>
+                              )
+                          })}
 
                     <div className="flex justify-end gap-2">
                         <Button
@@ -430,7 +448,9 @@ export function GroupSettingsPanel({
                             variant="primary"
                             disabled={readOnly || !dirty}
                             loading={patch.pending}
-                            onClick={() => save()}
+                            onClick={() => {
+                                save()
+                            }}
                         >
                             Save settings
                         </Button>

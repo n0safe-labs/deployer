@@ -31,16 +31,13 @@ standalone but assumes the vocabulary of the previous.
 | 28 | [Platform audit log](./28-platform-audit.md) | What privileged mutations are recorded, how the hash chain works, and what it does not cover |
 | 30 | [Read-only MCP server](./30-mcp-server.md) | The stdio MCP surface, its tool list and why every tool is read-only |
 | 31 | [Declarative configuration](./31-declarative-config.md) | `deployer.yaml`: schema, plan/apply semantics, secret redaction, blocked fields and honest non-goals |
+| 33 | [Platform upgrade](./33-platform-upgrade.md) | The orchestrator upgrade journal exposed through the BFF and console: plan/begin/apply/status, confirmation, terminal states and rollback limits |
 | 34 | [Platform operational metrics](./34-platform-metrics.md) | The JSON summary, the Prometheus scrape, alert codes and thresholds, auth and what a missing source means |
 | 35 | [GitLab webhooks](./35-gitlab-webhooks.md) | Signed GitLab deliveries, push → deployment, merge-request previews, idempotency, gates, teardown and known gaps |
-| 36 | [Email notifications](./36-notifications-email.md) | SMTP transport, TLS/auth, email recipients, test send and failure behavior |
-| 37 | [Outbound log drains](./37-log-drains.md) | HTTP/Loki/OTLP drains, filters, batching, retries, dead-lettering and security limits |
-| 38 | [Bitbucket Cloud provider](./38-bitbucket-provider.md) | Workspace accounts, signed deliveries, push policy, pull-request previews and clone credentials |
-| 39 | [Gitea provider](./39-gitea-provider.md) | Accounts, repository browsing, signed webhooks, push deploys and PR previews |
-| 40 | [TypeScript SDK](./40-typescript-sdk.md) | Typed contract client, API-key auth, pagination, wait helpers and resumable SSE |
-| 41 | [Metering & quotas](./41-metering-and-quotas.md) | Resource samples, rollups, usage reads and enforceable project quotas |
-| 42 | [Cloud node provisioning](./42-cloud-provisioning.md) | Hetzner/DigitalOcean accounts, cloud-init join, ownership checks and reconcile limits |
-| 43 | [On-call & escalation](./43-on-call-escalation.md) | Schedules, overrides, policy steps, acknowledgement/recovery and bounded history |
+| 43 | [On-call & escalation](./43-on-call-escalation.md) | Weekly schedules, timezones and overrides; policy steps and repeats; acknowledgement/recovery; dedupe and bounded history |
+| 38 | [Bitbucket Cloud provider](./38-bitbucket-provider.md) | Workspace accounts, signed Bitbucket deliveries, push policy, pull-request previews, clone credentials and the wiring note |
+| 42 | [Cloud node provisioning](./42-cloud-provisioning.md) | Hetzner/DigitalOcean accounts, cloud-init join, contract ownership checks, reconcile limits and the `CLOUD_NODE_*` block |
+| 41 | [Metering & quotas](./41-metering-and-quotas.md) | Collected metrics and units, sample → hourly/daily rollups, retention, read honesty, quota semantics and failure behavior |
 | — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
 | — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
 | — | [Scheduled workloads](./scheduled-workloads.md) | One-shot jobs on a cron/interval clock: image/env resolution, overlap, TTL, the leader-only tick |
@@ -63,10 +60,10 @@ only purpose is to exist before the platform does.
 single NestJS application with ~20 product modules wired into one graph. It
 becomes:
 
-- `apps/api/bff` — the only public HTTP surface; owns auth/session, SSR, and
+- `apps/api/tier/bff` — the only public HTTP surface; owns auth/session, SSR, and
   **real front-facing composition** (it aggregates, reshapes, authorises — it is
   not a pass-through proxy);
-- `apps/api/services/*` — domain services, **entity-first and CRUD-shaped**,
+- `apps/api/tier/*` — domain services, the node agent and the orchestrator, **entity-first and CRUD-shaped**,
   each owning its aggregates, its tables, and its business rules;
 - `apps/api/shared` — everything shared **inside** the API folder (platform core,
   config, auth, shared server bootstrap). Nothing here leaks into `packages/*`.
@@ -80,11 +77,9 @@ Traefik. See [06](./06-networking-and-dns.md).
 
 ## Non-goals (explicit)
 
-- **No orchestrator app.** An earlier draft of this design made `apps/setup` a
-  long-lived supervisor of the API services. That is rejected: supervision is
-  what the **swarm** and the **CLI** already do. Adding a third owner of "is the
-  platform up?" creates a component whose failure mode is indistinguishable from
-  the failure it reports.
+- **No second supervisor.** The boot orchestrator (`apps/api/tier/orchestrator`)
+  is the boot authority and readiness gate; it does not replace Swarm or the
+  CLI. Long-running supervision stays with the supervisors and the swarm.
 - **No in-process RPC bus.** Services are real processes with real boundaries.
 - **No compatibility layer.** Old files are deleted as they are replaced
   (`core-rules`: replace, never bridge).

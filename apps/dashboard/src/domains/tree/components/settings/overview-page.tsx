@@ -5,28 +5,54 @@ import { useMemo, type ReactNode } from 'react'
 
 import { Button, EmptyState, Panel } from '@deployer/ui/dashboard'
 
-import type { SettingSpec } from '../../schema/types'
 import { resolveSetting } from '../../settings'
-import type { SettingEntry } from '../../types'
 
 import { nodeName } from './ladder-model'
 import { kindLabel } from './lens'
 import { pageOf, type VisiblePage } from './pages'
 import { Reason } from './reason'
 import { ownEntries } from './sections'
-import type { SchemaEditorContext } from './types'
 import { summarise } from './value-editor'
 
-function Row({ label, value, note, onOpen }: { label: string; value?: string; note?: ReactNode; onOpen: () => void }) {
+import type { SchemaEditorContext } from './types'
+import type { SettingSpec } from '../../schema/types'
+import type { SettingEntry } from '../../types'
+
+function Row({
+    label,
+    value,
+    note,
+    onOpen,
+}: {
+    label: string
+    value?: string
+    note?: ReactNode
+    onOpen: () => void
+}) {
     return (
         <li>
-            <button type="button" onClick={onOpen} className="hover:bg-muted focus-visible:bg-muted flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left focus-visible:-outline-offset-2">
+            <button
+                type="button"
+                onClick={onOpen}
+                className="hover:bg-muted focus-visible:bg-muted flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left focus-visible:-outline-offset-2"
+            >
                 <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{label}</span>
-                    {note === undefined ? null : <span className="text-muted-foreground block text-xs">{note}</span>}
+                    {note === undefined ? null : (
+                        <span className="text-muted-foreground block text-xs">
+                            {note}
+                        </span>
+                    )}
                 </span>
-                {value === undefined ? null : <span className="max-w-[40%] truncate text-sm">{value}</span>}
-                <ChevronRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                {value === undefined ? null : (
+                    <span className="max-w-[40%] truncate text-sm">
+                        {value}
+                    </span>
+                )}
+                <ChevronRight
+                    aria-hidden
+                    className="text-muted-foreground size-4 shrink-0"
+                />
             </button>
         </li>
     )
@@ -36,11 +62,29 @@ function Row({ label, value, note, onOpen }: { label: string; value?: string; no
  * The first page: what this node customises, what a group above locks, and what cannot be changed
  * yet and why. Nothing here is edited; each row opens the page that holds the setting, focused on it.
  */
-export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: SchemaEditorContext; pages: readonly VisiblePage[]; onOpen: (pageId: string, key: string) => void; onSelectPage: (pageId: string) => void }) {
+export function OverviewPage({
+    ctx,
+    pages,
+    onOpen,
+    onSelectPage,
+}: {
+    ctx: SchemaEditorContext
+    pages: readonly VisiblePage[]
+    onOpen: (pageId: string, key: string) => void
+    onSelectPage: (pageId: string) => void
+}) {
     const { state, nodeId, isGroup, schemaCtx, availability } = ctx
     const node = isGroup ? 'group' : 'service'
 
-    const shown = useMemo(() => new Map(pages.flatMap((page) => page.specs.map((spec) => [spec.key, spec] as const))), [pages])
+    const shown = useMemo(
+        () =>
+            new Map(
+                pages.flatMap((page) =>
+                    page.specs.map((spec) => [spec.key, spec] as const)
+                )
+            ),
+        [pages]
+    )
 
     const own = useMemo(() => {
         const out: { entry: SettingEntry; spec: SettingSpec }[] = []
@@ -55,7 +99,16 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
         const out: { spec: SettingSpec; by: string; value: string }[] = []
         for (const spec of shown.values()) {
             const resolved = resolveSetting(state, nodeId, spec.key, null)
-            if (resolved !== null && resolved.locked && resolved.enforcedBy !== null) out.push({ spec, by: nodeName(state, resolved.enforcedBy), value: summarise(spec, resolved.value, schemaCtx, []) })
+            if (
+                resolved !== null &&
+                resolved.locked &&
+                resolved.enforcedBy !== null
+            )
+                out.push({
+                    spec,
+                    by: nodeName(state, resolved.enforcedBy),
+                    value: summarise(spec, resolved.value, schemaCtx, []),
+                })
         }
         return out
     }, [state, nodeId, shown, schemaCtx])
@@ -63,7 +116,10 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
     const lockedKeys = new Set(locked.map((row) => row.spec.key))
     const unavailable = [...shown.values()].filter((spec) => {
         const availabilityOfSpec = availability.get(spec.key)
-        return availabilityOfSpec?.state === 'disabled' && !lockedKeys.has(spec.key)
+        return (
+            availabilityOfSpec?.state === 'disabled' &&
+            !lockedKeys.has(spec.key)
+        )
     })
 
     const open = (key: string) => () => {
@@ -76,7 +132,8 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
             <div>
                 <h2 className="font-display text-xl font-semibold">Overview</h2>
                 <p className="text-muted-foreground text-sm">
-                    What this {node} sets itself, what a group above has locked, and what cannot be changed yet.
+                    What this {node} sets itself, what a group above has locked,
+                    and what cannot be changed yet.
                 </p>
             </div>
 
@@ -109,18 +166,28 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
                             <Row
                                 key={entry.id}
                                 label={spec.label}
-                                value={summarise(spec, entry.value, schemaCtx, [])}
+                                value={summarise(
+                                    spec,
+                                    entry.value,
+                                    schemaCtx,
+                                    []
+                                )}
                                 note={
                                     <>
                                         {entry.enforced ? (
                                             <span className="text-foreground inline-flex items-center gap-1 font-medium">
-                                                <Lock aria-hidden className="size-3" />
+                                                <Lock
+                                                    aria-hidden
+                                                    className="size-3"
+                                                />
                                                 Locked for everything below
                                             </span>
                                         ) : (
                                             'Set here'
                                         )}
-                                        {entry.envKind === null ? null : ` · ${kindLabel(entry.envKind)} only`}
+                                        {entry.envKind === null
+                                            ? null
+                                            : ` · ${kindLabel(entry.envKind)} only`}
                                     </>
                                 }
                                 onOpen={open(spec.key)}
@@ -131,7 +198,12 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
             )}
 
             {locked.length === 0 ? null : (
-                <Panel title="Locked by a group above" meta={String(locked.length)} as="h3" description="These can only be changed in the group that locked them.">
+                <Panel
+                    title="Locked by a group above"
+                    meta={String(locked.length)}
+                    as="h3"
+                    description="These can only be changed in the group that locked them."
+                >
                     <ul className="divide-border divide-y">
                         {locked.map(({ spec, by, value }) => (
                             <Row
@@ -152,11 +224,30 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
             )}
 
             {unavailable.length === 0 ? null : (
-                <Panel title="Not available yet" meta={String(unavailable.length)} as="h3" description="Each one says what it needs first.">
+                <Panel
+                    title="Not available yet"
+                    meta={String(unavailable.length)}
+                    as="h3"
+                    description="Each one says what it needs first."
+                >
                     <ul className="divide-border divide-y">
                         {unavailable.map((spec) => {
                             const entryAvailability = availability.get(spec.key)
-                            return <Row key={spec.key} label={spec.label} note={entryAvailability === undefined ? undefined : <Reason availability={entryAvailability} />} onOpen={open(spec.key)} />
+                            return (
+                                <Row
+                                    key={spec.key}
+                                    label={spec.label}
+                                    note={
+                                        entryAvailability ===
+                                        undefined ? undefined : (
+                                            <Reason
+                                                availability={entryAvailability}
+                                            />
+                                        )
+                                    }
+                                    onOpen={open(spec.key)}
+                                />
+                            )
                         })}
                     </ul>
                 </Panel>
@@ -165,7 +256,9 @@ export function OverviewPage({ ctx, pages, onOpen, onSelectPage }: { ctx: Schema
             <Panel title="Jump to" as="h3">
                 <ul className="divide-border divide-y">
                     {pages.map((page) => {
-                        const count = own.filter(({ spec }) => page.specs.some((entry) => entry.key === spec.key)).length
+                        const count = own.filter(({ spec }) =>
+                            page.specs.some((entry) => entry.key === spec.key)
+                        ).length
                         return (
                             <Row
                                 key={page.id}

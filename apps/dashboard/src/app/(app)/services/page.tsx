@@ -2,32 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { serviceTypeLabel } from '@/lib/service-labels'
-import { groupHref } from '@/domains/tree/components/path-crumbs'
-import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/path'
-import { useTree } from '@/domains/tree/store'
-import type { TreeState } from '@/domains/tree/types'
-import { useBulkPause, useBulkRedeploy, useBulkResume, useServiceFacts } from '@/domains/services-index/hooks'
-import {
-    bulkTargets,
-    distinctKinds,
-    filterServices,
-    normalizeSort,
-    pageOf,
-    parseServiceKey,
-    sortServices,
-    STATUS_FILTERS,
-    type BulkAction,
-    type SavedView,
-    type ServiceEntry,
-    type StatusFilter,
-} from '@/domains/services-index/model'
-import { useAllServices } from '@/domains/services-index/hooks'
-import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
 import {
     Badge,
     Button,
@@ -50,6 +24,36 @@ import {
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
+
+import {
+    useBulkPause,
+    useBulkRedeploy,
+    useBulkResume,
+    useServiceFacts,
+} from '@/domains/services-index/hooks'
+import { useAllServices } from '@/domains/services-index/hooks'
+import {
+    bulkTargets,
+    distinctKinds,
+    filterServices,
+    normalizeSort,
+    pageOf,
+    sortServices,
+    STATUS_FILTERS,
+    type BulkAction,
+    type SavedView,
+    type ServiceEntry,
+    type StatusFilter,
+} from '@/domains/services-index/model'
+import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
+import { groupHref } from '@/domains/tree/components/path-crumbs'
+import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/path'
+import { useTree } from '@/domains/tree/store'
+import type { TreeState } from '@/domains/tree/types'
+import { AppLink } from '@/lib/app-link'
+import { serviceTypeLabel } from '@/lib/service-labels'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { SavedViews } from './_components/saved-views'
 
@@ -85,12 +89,15 @@ const BULK_COPY: Record<
         confirm: 'Pause services',
     },
     resume: {
-        title: (n) => `Resume ${String(n)} ${n === 1 ? 'service' : 'services'}?`,
-        consequence: 'They can take releases again. Nothing is deployed by resuming.',
+        title: (n) =>
+            `Resume ${String(n)} ${n === 1 ? 'service' : 'services'}?`,
+        consequence:
+            'They can take releases again. Nothing is deployed by resuming.',
         confirm: 'Resume services',
     },
     redeploy: {
-        title: (n) => `Redeploy ${String(n)} ${n === 1 ? 'service' : 'services'}?`,
+        title: (n) =>
+            `Redeploy ${String(n)} ${n === 1 ? 'service' : 'services'}?`,
         consequence:
             'Each service starts a new release from its current source. Releases that need approval wait for it.',
         confirm: 'Redeploy services',
@@ -121,16 +128,28 @@ interface PathSection {
 }
 
 /** Entries split by the group they sit in, sections ordered by path. Entry order is kept inside a section. */
-function sectionsByPath(entries: readonly ServiceEntry[], pathOf: (entry: ServiceEntry) => string): PathSection[] {
+function sectionsByPath(
+    entries: readonly ServiceEntry[],
+    pathOf: (entry: ServiceEntry) => string
+): PathSection[] {
     const sections = new Map<string, PathSection>()
     for (const entry of entries) {
         const path = pathOf(entry)
         const key = path === '' ? `project:${entry.projectId}` : path
-        const section = sections.get(key) ?? { key, path, name: entry.projectName, entries: [] }
+        const section = sections.get(key) ?? {
+            key,
+            path,
+            name: entry.projectName,
+            entries: [],
+        }
         section.entries.push(entry)
         sections.set(key, section)
     }
-    return [...sections.values()].sort((a, b) => (a.path === '' ? a.name : a.path).localeCompare(b.path === '' ? b.name : b.path))
+    return [...sections.values()].sort((a, b) =>
+        (a.path === '' ? a.name : a.path).localeCompare(
+            b.path === '' ? b.name : b.path
+        )
+    )
 }
 
 /** Every service of every group in one list: search, filter, group, act on several at once. */
@@ -141,34 +160,59 @@ export default function ServicesPage() {
     // "In group" filter is left out until the tree loads (no error here).
     const { state: tree, ready: treeReady } = useTree()
     const sort = useMemo(() => normalizeSort(state.sort), [state.sort])
-    const treeServices = useMemo(() => new Map(tree.services.map((service) => [service.id, service])), [tree.services])
+    const treeServices = useMemo(
+        () => new Map(tree.services.map((service) => [service.id, service])),
+        [tree.services]
+    )
     // The path of the group a service sits in. A service the tree does not know yet falls back to the
     // group made from its platform project.
     const groupPathOf = useCallback(
         (entry: ServiceEntry): string => {
             const node = treeServices.get(entry.id)
-            const group = node === undefined ? tree.groups.find((candidate) => candidate.projectId === entry.projectId) : groupById(tree, node.groupId)
+            const group =
+                node === undefined
+                    ? tree.groups.find(
+                          (candidate) => candidate.projectId === entry.projectId
+                      )
+                    : groupById(tree, node.groupId)
             return group === undefined ? '' : pathOfGroup(tree, group.id)
         },
         [tree, treeServices]
     )
     const underId = resolveGroupFilter(tree, state.under)
-    const allowedIds = useMemo(() => (underId === '' || !treeReady ? null : new Set(servicesBelow(tree, underId).map((service) => service.id))), [tree, underId, treeReady])
+    const allowedIds = useMemo(
+        () =>
+            underId === '' || !treeReady
+                ? null
+                : new Set(
+                      servicesBelow(tree, underId).map((service) => service.id)
+                  ),
+        [tree, underId, treeReady]
+    )
     const pause = useBulkPause()
     const resume = useBulkResume()
     const redeploy = useBulkRedeploy()
     const [addOpen, setAddOpen] = useState(false)
-    // The command palette links here with ?new=1 to start adding a service.
+    const [initialImage, setInitialImage] = useState<string | null>(null)
+    // The command palette links here with ?new=1; the registry browser adds ?image= so the
+    // create sheet starts with the chosen image as its source (FEAT-042).
     useEffect(() => {
-        if (new URLSearchParams(window.location.search).get('new') === '1') {
+        const params = new URLSearchParams(window.location.search)
+        const image = params.get('image')
+        if (params.get('new') === '1' || image !== null) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- ?new=1 and ?image= are only readable in the browser; open the sheet after hydration
             setAddOpen(true)
+            setInitialImage(image !== null && image !== '' ? image : null)
             window.history.replaceState(null, '', window.location.pathname)
         }
     }, [])
-    const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
-    const [pending, setPending] = useState<{ action: BulkAction; entries: ServiceEntry[] } | null>(
-        null
+    const [selected, setSelected] = useState<ReadonlySet<string>>(
+        () => new Set()
     )
+    const [pending, setPending] = useState<{
+        action: BulkAction
+        entries: ServiceEntry[]
+    } | null>(null)
 
     const filtered = useMemo(
         () =>
@@ -177,7 +221,9 @@ export default function ServicesPage() {
                 project: '',
                 kind: state.kind,
                 status: state.status,
-            }).filter((entry) => allowedIds === null || allowedIds.has(entry.id)),
+            }).filter(
+                (entry) => allowedIds === null || allowedIds.has(entry.id)
+            ),
         [all.entries, state.q, state.kind, state.status, allowedIds]
     )
 
@@ -185,12 +231,22 @@ export default function ServicesPage() {
     // across pages in the middle of the order.
     const ordered = useMemo(() => {
         const sorted = sortServices(filtered, sort, groupPathOf)
-        return state.group ? sectionsByPath(sorted, groupPathOf).flatMap((section) => section.entries) : sorted
+        return state.group
+            ? sectionsByPath(sorted, groupPathOf).flatMap(
+                  (section) => section.entries
+              )
+            : sorted
     }, [filtered, sort, state.group, groupPathOf])
 
     const offset = clampOffset(state.offset, state.limit, ordered.length)
-    const page = useMemo(() => pageOf(ordered, offset, state.limit), [ordered, offset, state.limit])
-    const groups = useMemo(() => (state.group ? sectionsByPath(page, groupPathOf) : []), [page, state.group, groupPathOf])
+    const page = useMemo(
+        () => pageOf(ordered, offset, state.limit),
+        [ordered, offset, state.limit]
+    )
+    const groups = useMemo(
+        () => (state.group ? sectionsByPath(page, groupPathOf) : []),
+        [page, state.group, groupPathOf]
+    )
 
     const { facts, pending: factsPending } = useServiceFacts(
         page.map((entry) => ({
@@ -204,13 +260,20 @@ export default function ServicesPage() {
         () =>
             tree.groups
                 .filter((group) => !group.reserved)
-                .map((group) => ({ value: group.id, label: pathOfGroup(tree, group.id) }))
+                .map((group) => ({
+                    value: group.id,
+                    label: pathOfGroup(tree, group.id),
+                }))
                 .filter((option) => option.label !== '')
                 .sort((a, b) => a.label.localeCompare(b.label)),
         [tree]
     )
     const kindOptions = useMemo(
-        () => distinctKinds(all.entries).map((value) => ({ value, label: serviceTypeLabel(value) })),
+        () =>
+            distinctKinds(all.entries).map((value) => ({
+                value,
+                label: serviceTypeLabel(value),
+            })),
         [all.entries]
     )
 
@@ -220,7 +283,10 @@ export default function ServicesPage() {
     )
 
     const filtersActive =
-        state.q !== '' || state.under !== '' || state.kind !== '' || state.status !== 'all'
+        state.q !== '' ||
+        state.under !== '' ||
+        state.kind !== '' ||
+        state.status !== 'all'
 
     function ask(action: BulkAction, entries: ServiceEntry[]) {
         setPending({ action, entries })
@@ -229,9 +295,16 @@ export default function ServicesPage() {
     async function confirm() {
         if (!pending) return
         const { targets } = bulkTargets(pending.action, pending.entries)
-        const refs = targets.map((entry) => ({ projectId: entry.projectId, serviceId: entry.id }))
+        const refs = targets.map((entry) => ({
+            projectId: entry.projectId,
+            serviceId: entry.id,
+        }))
         const run =
-            pending.action === 'pause' ? pause : pending.action === 'resume' ? resume : redeploy
+            pending.action === 'pause'
+                ? pause
+                : pending.action === 'resume'
+                  ? resume
+                  : redeploy
         await run.mutateAsync(refs)
         setSelected(new Set())
     }
@@ -283,7 +356,9 @@ export default function ServicesPage() {
                           return (
                               <span className="inline-flex flex-wrap items-center gap-x-2">
                                   {path === '' ? (
-                                      <span className="text-muted-foreground">{entry.projectName}</span>
+                                      <span className="text-muted-foreground">
+                                          {entry.projectName}
+                                      </span>
                                   ) : (
                                       <AppLink
                                           href={groupHref(path)}
@@ -292,7 +367,9 @@ export default function ServicesPage() {
                                           {path.split('/').join(' / ')}
                                       </AppLink>
                                   )}
-                                  {entry.projectArchived ? <Badge>Archived</Badge> : null}
+                                  {entry.projectArchived ? (
+                                      <Badge>Archived</Badge>
+                                  ) : null}
                               </span>
                           )
                       },
@@ -323,7 +400,11 @@ export default function ServicesPage() {
             cell: (entry) => {
                 const fact = facts.get(entry.key)
                 if (!fact) {
-                    return <span className="text-muted-foreground">{factsPending ? '…' : '—'}</span>
+                    return (
+                        <span className="text-muted-foreground">
+                            {factsPending ? '…' : '—'}
+                        </span>
+                    )
                 }
                 const text = fact.branch ?? fact.image
                 return text === null ? (
@@ -347,10 +428,14 @@ export default function ServicesPage() {
             sortable: true,
             hideBelow: 'md',
             cell: (entry) =>
-                all.unreadReleases.has(entry.projectId) || entry.latestRelease === null ? (
+                all.unreadReleases.has(entry.projectId) ||
+                entry.latestRelease === null ? (
                     <span className="text-muted-foreground">—</span>
                 ) : (
-                    <Time value={entry.latestRelease.createdAt} className="text-muted-foreground" />
+                    <Time
+                        value={entry.latestRelease.createdAt}
+                        className="text-muted-foreground"
+                    />
                 ),
         },
         {
@@ -359,8 +444,14 @@ export default function ServicesPage() {
             hideBelow: 'lg',
             cell: (entry) => {
                 const fact = facts.get(entry.key)
-                if (!fact) return <span className="text-muted-foreground">—</span>
-                if (fact.urlUnread) return <span className="text-muted-foreground">Not checked</span>
+                if (!fact)
+                    return <span className="text-muted-foreground">—</span>
+                if (fact.urlUnread)
+                    return (
+                        <span className="text-muted-foreground">
+                            Not checked
+                        </span>
+                    )
                 return fact.url === null ? (
                     <span className="text-muted-foreground">None</span>
                 ) : (
@@ -384,7 +475,10 @@ export default function ServicesPage() {
                 onClick={() => {
                     ask('pause', selectedEntries)
                 }}
-                disabled={running || bulkTargets('pause', selectedEntries).targets.length === 0}
+                disabled={
+                    running ||
+                    bulkTargets('pause', selectedEntries).targets.length === 0
+                }
             >
                 Pause
             </Button>
@@ -393,7 +487,10 @@ export default function ServicesPage() {
                 onClick={() => {
                     ask('resume', selectedEntries)
                 }}
-                disabled={running || bulkTargets('resume', selectedEntries).targets.length === 0}
+                disabled={
+                    running ||
+                    bulkTargets('resume', selectedEntries).targets.length === 0
+                }
             >
                 Resume
             </Button>
@@ -403,7 +500,11 @@ export default function ServicesPage() {
                 onClick={() => {
                     ask('redeploy', selectedEntries)
                 }}
-                disabled={running || bulkTargets('redeploy', selectedEntries).targets.length === 0}
+                disabled={
+                    running ||
+                    bulkTargets('redeploy', selectedEntries).targets.length ===
+                        0
+                }
             >
                 Redeploy
             </Button>
@@ -416,7 +517,12 @@ export default function ServicesPage() {
             ? []
             : [{ label: 'Open group', href: groupHref(groupPathOf(entry)) }]),
         entry.active
-            ? { label: 'Pause service', onSelect: () => { ask('pause', [entry]) } }
+            ? {
+                  label: 'Pause service',
+                  onSelect: () => {
+                      ask('pause', [entry])
+                  },
+              }
             : {
                   label: 'Resume service',
                   disabled: entry.projectArchived,
@@ -435,7 +541,11 @@ export default function ServicesPage() {
 
     const empty = (
         <EmptyState
-            title={filtersActive ? 'No service matches' : 'No service in any group yet'}
+            title={
+                filtersActive
+                    ? 'No service matches'
+                    : 'No service in any group yet'
+            }
             hint={
                 filtersActive
                     ? 'Change the search or the filters, or clear them to see every service.'
@@ -513,9 +623,15 @@ export default function ServicesPage() {
                 aria-label="State"
                 value={state.status}
                 onValueChange={(status) => {
-                    set({ status: STATUS_FILTERS.find((s) => s === status) ?? 'all' })
+                    set({
+                        status:
+                            STATUS_FILTERS.find((s) => s === status) ?? 'all',
+                    })
                 }}
-                options={STATUS_FILTERS.map((value) => ({ value, label: STATUS_LABEL[value] }))}
+                options={STATUS_FILTERS.map((value) => ({
+                    value,
+                    label: STATUS_LABEL[value],
+                }))}
             />
             <div className="flex items-center gap-2">
                 <span className="text-muted-foreground text-sm">Group by</span>
@@ -556,7 +672,8 @@ export default function ServicesPage() {
     )
 
     const readFailed = all.failed
-    const loading = all.loading || (all.entries.length === 0 && all.remaining > 0)
+    const loading =
+        all.loading || (all.entries.length === 0 && all.remaining > 0)
 
     const footer = (
         <Pagination
@@ -573,7 +690,9 @@ export default function ServicesPage() {
     )
 
     const pendingCopy = pending ? BULK_COPY[pending.action] : null
-    const pendingPlan = pending ? bulkTargets(pending.action, pending.entries) : null
+    const pendingPlan = pending
+        ? bulkTargets(pending.action, pending.entries)
+        : null
 
     return (
         <PageFrame>
@@ -593,14 +712,19 @@ export default function ServicesPage() {
             />
 
             {all.truncated ? (
-                <InlineAlert tone="warn" title="Only the first 100 groups are listed">
-                    This workspace has more groups than one request returns. Open a group to see
-                    the rest of its services.
+                <InlineAlert
+                    tone="warn"
+                    title="Only the first 100 groups are listed"
+                >
+                    This workspace has more groups than one request returns.
+                    Open a group to see the rest of its services.
                 </InlineAlert>
             ) : null}
             {all.unreadProjects.length > 0 ? (
                 <NotChecked
-                    sources={all.unreadProjects.map((name) => `the services of ${name}`)}
+                    sources={all.unreadProjects.map(
+                        (name) => `the services of ${name}`
+                    )}
                     onRetry={all.refetch}
                 />
             ) : null}
@@ -617,7 +741,9 @@ export default function ServicesPage() {
                 </Panel>
             ) : state.group && !loading && page.length > 0 ? (
                 <div className="space-y-4">
-                    <div className="border-border bg-card rounded-lg border px-4 py-3">{toolbar}</div>
+                    <div className="border-border bg-card rounded-lg border px-4 py-3">
+                        {toolbar}
+                    </div>
                     {groups.map((group) => (
                         <Panel
                             key={group.key}
@@ -625,7 +751,9 @@ export default function ServicesPage() {
                                 group.path === '' ? (
                                     group.name
                                 ) : (
-                                    <span className="font-mono text-base break-all">{group.path.split('/').join(' / ')}</span>
+                                    <span className="font-mono text-base break-all">
+                                        {group.path.split('/').join(' / ')}
+                                    </span>
                                 )
                             }
                             meta={`${String(group.entries.length)} on this page`}
@@ -633,7 +761,9 @@ export default function ServicesPage() {
                             actions={
                                 group.path === '' ? undefined : (
                                     <Button variant="quiet" size="sm" asChild>
-                                        <AppLink href={groupHref(group.path)}>Open group</AppLink>
+                                        <AppLink href={groupHref(group.path)}>
+                                            Open group
+                                        </AppLink>
                                     </Button>
                                 )
                             }
@@ -661,7 +791,14 @@ export default function ServicesPage() {
                 />
             )}
 
-            <CreateServiceSheet open={addOpen} onOpenChange={setAddOpen} />
+            <CreateServiceSheet
+                open={addOpen}
+                onOpenChange={(open) => {
+                    setAddOpen(open)
+                    if (!open) setInitialImage(null)
+                }}
+                initialImage={initialImage}
+            />
 
             {pending && pendingCopy && pendingPlan ? (
                 <ConfirmDialog
@@ -679,8 +816,11 @@ export default function ServicesPage() {
                     {pendingPlan.skipped.length > 0 ? (
                         <p className="text-muted-foreground">
                             {String(pendingPlan.skipped.length)} selected{' '}
-                            {pendingPlan.skipped.length === 1 ? 'service is' : 'services are'} left
-                            alone: already in that state, archived, or rolling out.
+                            {pendingPlan.skipped.length === 1
+                                ? 'service is'
+                                : 'services are'}{' '}
+                            left alone: already in that state, archived, or
+                            rolling out.
                         </p>
                     ) : null}
                 </ConfirmDialog>
@@ -688,6 +828,3 @@ export default function ServicesPage() {
         </PageFrame>
     )
 }
-
-// `parseServiceKey` is exported by the model for callers that start from a row id.
-void parseServiceKey

@@ -16,14 +16,14 @@ import {
     Webhook,
 } from 'lucide-react'
 
+import { PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
+
 import { AppLink } from '@/lib/app-link'
 import { useSession } from '@/lib/auth'
 
-import { PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
-
 import type { LucideIcon } from 'lucide-react'
 
-type Area = {
+interface Area {
     href: string
     title: string
     description: string
@@ -52,7 +52,7 @@ const YOU: readonly Area[] = [
         href: '/settings/notifications',
         title: 'Notifications',
         description:
-            'Which events reach you in the inbox, by email or push, a digest, and quiet hours.',
+            'Push notifications for this browser, and the platform channels that deliver alerts.',
         icon: Bell,
     },
     {
@@ -102,9 +102,9 @@ const PLATFORM: readonly Area[] = [
     },
     {
         href: '/settings/alerts',
-        title: 'Alerts',
+        title: 'Alerts & incidents',
         description:
-            'Rules that watch the platform, and the windows where they stay quiet.',
+            'Open outages and the incidents behind them, with their timeline, acknowledgements and delivery attempts.',
         icon: BellRing,
     },
     {
@@ -118,7 +118,7 @@ const PLATFORM: readonly Area[] = [
         href: '/settings/status-page',
         title: 'Status page',
         description:
-            'A public page that shows whether your services are up, with a message and the incident history.',
+            'Publish a public page from your real services and incident ledger, and preview what visitors see.',
         icon: Globe,
     },
 ]
@@ -199,7 +199,8 @@ export default function SettingsPage() {
                         >
                             Access
                         </AppLink>
-                        . Settings of one group or service live on its own page under{' '}
+                        . Settings of one group or service live on its own page
+                        under{' '}
                         <AppLink
                             href="/groups"
                             className="text-primary underline-offset-2 hover:underline"

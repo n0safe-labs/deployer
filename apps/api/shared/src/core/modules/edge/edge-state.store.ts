@@ -62,26 +62,18 @@ export class EdgeStateStore extends Context.Service<
         private writeState(
             providerId: string,
             value: unknown
-        ): Effect.Effect<
-            void,
-            EdgeStateFailure | EdgeStateConflict
-        > {
+        ): Effect.Effect<void, EdgeStateFailure | EdgeStateConflict> {
             const key = edgeStateKey(providerId)
             return this.settings.readEntry(key).pipe(
                 Effect.mapError(this.failed('read')),
                 Effect.flatMap((current) =>
-                    this.settings.write(
-                        key,
-                        value,
-                        current?.revision ?? null
-                    )
+                    this.settings.write(key, value, current?.revision ?? null)
                 ),
                 Effect.catchTag('ClusterSettingsConflict', (conflict) =>
                     Effect.fail(
                         new EdgeStateConflict({
                             providerId,
-                            currentRevision:
-                                conflict.current?.revision ?? null,
+                            currentRevision: conflict.current?.revision ?? null,
                         })
                     )
                 ),
@@ -111,9 +103,7 @@ export class EdgeStateStore extends Context.Service<
                 try: () => schema.parse(value),
                 catch: this.failed('validated'),
             }).pipe(
-                Effect.flatMap((parsed) =>
-                    this.writeState(providerId, parsed)
-                )
+                Effect.flatMap((parsed) => this.writeState(providerId, parsed))
             )
         }
 

@@ -1,7 +1,13 @@
 'use client'
 
 import { ChevronRight } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+    useCallback,
+    useMemo,
+    useRef,
+    useState,
+    type KeyboardEvent,
+} from 'react'
 
 import { CountBadge, EmptyState, cn } from '@deployer/ui/dashboard'
 
@@ -28,9 +34,21 @@ export interface InfraTreeProps {
  * Up and Down move, Right opens (or steps into), Left closes (or steps out), Space opens or
  * closes, Enter selects, Home and End jump. One row is in the tab order at a time.
  */
-export function InfraTree({ graph, rootId, expanded, onExpandedChange, filters, selectedId, onSelect, className }: InfraTreeProps) {
+export function InfraTree({
+    graph,
+    rootId,
+    expanded,
+    onExpandedChange,
+    filters,
+    selectedId,
+    onSelect,
+    className,
+}: InfraTreeProps) {
     const scoped = useMemo(() => scopeGraph(graph, rootId), [graph, rootId])
-    const vg = useMemo(() => visibleGraph(scoped, expanded, filters), [scoped, expanded, filters])
+    const vg = useMemo(
+        () => visibleGraph(scoped, expanded, filters),
+        [scoped, expanded, filters]
+    )
     const [active, setActive] = useState<string | null>(null)
     const rootRef = useRef<HTMLUListElement | null>(null)
 
@@ -45,12 +63,21 @@ export function InfraTree({ graph, rootId, expanded, onExpandedChange, filters, 
         return rows
     }, [vg])
 
-    const current = flat.find((row) => row.vnode.node.id === active) ? active : (flat.find((row) => row.vnode.node.id === selectedId)?.vnode.node.id ?? flat[0]?.vnode.node.id ?? null)
+    const current = flat.find((row) => row.vnode.node.id === active)
+        ? active
+        : (flat.find((row) => row.vnode.node.id === selectedId)?.vnode.node
+              .id ??
+          flat[0]?.vnode.node.id ??
+          null)
 
     const moveTo = useCallback((id: string) => {
         setActive(id)
         requestAnimationFrame(() => {
-            rootRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`)?.focus()
+            rootRef.current
+                ?.querySelector<HTMLElement>(
+                    `[data-row-id="${CSS.escape(id)}"]`
+                )
+                ?.focus()
         })
     }, [])
 
@@ -84,8 +111,10 @@ export function InfraTree({ graph, rootId, expanded, onExpandedChange, filters, 
                 break
             case 'ArrowRight':
                 event.preventDefault()
-                if (vnode.childCount > 0 && !vnode.expanded) onExpandedChange(toggle(expanded, id))
-                else if (vnode.expanded && vnode.children[0]) moveTo(vnode.children[0].node.id)
+                if (vnode.childCount > 0 && !vnode.expanded)
+                    onExpandedChange(toggle(expanded, id))
+                else if (vnode.expanded && vnode.children[0])
+                    moveTo(vnode.children[0].node.id)
                 break
             case 'ArrowLeft':
                 event.preventDefault()
@@ -106,14 +135,23 @@ export function InfraTree({ graph, rootId, expanded, onExpandedChange, filters, 
     }
 
     if (flat.length === 0) {
-        return <EmptyState className={className} title="Nothing to list" hint="The filters hide everything in this view." />
+        return (
+            <EmptyState
+                className={className}
+                title="Nothing to list"
+                hint="The filters hide everything in this view."
+            />
+        )
     }
 
     const renderNode = (vnode: VisibleNode, level: number) => {
         const { node } = vnode
         const container = vnode.childCount > 0
         const selected = selectedId === node.id
-        const envWord = node.kind === 'environment' && node.envKind ? ENV_WORD[node.envKind] : null
+        const envWord =
+            node.kind === 'environment' && node.envKind
+                ? ENV_WORD[node.envKind]
+                : null
         const summary = container ? summarise(vnode.below) : node.sublabel
         return (
             <li key={node.id} role="none">
@@ -124,43 +162,75 @@ export function InfraTree({ graph, rootId, expanded, onExpandedChange, filters, 
                     aria-expanded={container ? vnode.expanded : undefined}
                     tabIndex={current === node.id ? 0 : -1}
                     data-row-id={node.id}
-                    onFocus={() => setActive(node.id)}
+                    onFocus={() => {
+                        setActive(node.id)
+                    }}
                     onClick={() => {
                         setActive(node.id)
                         onSelect(node.id)
                     }}
                     className={cn(
                         'hover:bg-muted/60 flex cursor-pointer items-center gap-2 border-l-2 py-1.5 pr-3 text-sm',
-                        selected ? 'border-foreground bg-muted' : 'border-transparent'
+                        selected
+                            ? 'border-foreground bg-muted'
+                            : 'border-transparent'
                     )}
                     style={{ paddingLeft: 8 + (level - 1) * 20 }}
                 >
                     <span
                         aria-hidden
-                        className={cn('text-muted-foreground grid size-6 shrink-0 place-items-center rounded-md', container && 'hover:bg-muted')}
+                        className={cn(
+                            'text-muted-foreground grid size-6 shrink-0 place-items-center rounded-md',
+                            container && 'hover:bg-muted'
+                        )}
                         onClick={(event) => {
                             if (!container) return
                             event.stopPropagation()
                             onExpandedChange(toggle(expanded, node.id))
                         }}
                     >
-                        {container ? <ChevronRight className={cn('size-4', vnode.expanded && 'rotate-90')} /> : null}
+                        {container ? (
+                            <ChevronRight
+                                className={cn(
+                                    'size-4',
+                                    vnode.expanded && 'rotate-90'
+                                )}
+                            />
+                        ) : null}
                     </span>
-                    <KindIcon kind={node.kind} className="text-muted-foreground" />
-                    <span className="min-w-0 truncate font-medium">{node.label}</span>
+                    <KindIcon
+                        kind={node.kind}
+                        className="text-muted-foreground"
+                    />
+                    <span className="min-w-0 truncate font-medium">
+                        {node.label}
+                    </span>
                     <span className="text-muted-foreground hidden min-w-0 truncate text-xs sm:inline">
-                        {envWord ? `${envWord}${summary ? ' · ' : ''}` : `${KIND_WORD[node.kind]}${summary ? ' · ' : ''}`}
+                        {envWord
+                            ? `${envWord}${summary ? ' · ' : ''}`
+                            : `${KIND_WORD[node.kind]}${summary ? ' · ' : ''}`}
                         {summary}
                     </span>
                     <span className="ml-auto flex shrink-0 items-center gap-3">
-                        {vnode.events > 0 ? <span className="text-muted-foreground text-xs">{vnode.events} {vnode.events === 1 ? 'event' : 'events'}</span> : null}
-                        {vnode.worst !== 'unknown' || !container ? <StatusLine status={vnode.worst} /> : null}
-                        {container ? <CountBadge count={vnode.childCount} /> : null}
+                        {vnode.events > 0 ? (
+                            <span className="text-muted-foreground text-xs">
+                                {vnode.events}{' '}
+                                {vnode.events === 1 ? 'event' : 'events'}
+                            </span>
+                        ) : null}
+                        {vnode.worst !== 'unknown' || !container ? (
+                            <StatusLine status={vnode.worst} />
+                        ) : null}
+                        {container ? (
+                            <CountBadge count={vnode.childCount} />
+                        ) : null}
                     </span>
                 </div>
                 {vnode.expanded ? (
                     <ul role="group" className="m-0 list-none p-0">
-                        {vnode.children.map((child) => renderNode(child, level + 1))}
+                        {vnode.children.map((child) =>
+                            renderNode(child, level + 1)
+                        )}
                     </ul>
                 ) : null}
             </li>
@@ -168,7 +238,13 @@ export function InfraTree({ graph, rootId, expanded, onExpandedChange, filters, 
     }
 
     return (
-        <ul ref={rootRef} role="tree" aria-label="Infrastructure" onKeyDown={onKeyDown} className={cn('m-0 list-none overflow-auto p-1', className)}>
+        <ul
+            ref={rootRef}
+            role="tree"
+            aria-label="Infrastructure"
+            onKeyDown={onKeyDown}
+            className={cn('m-0 list-none overflow-auto p-1', className)}
+        >
             {vg.roots.map((root) => renderNode(root, 1))}
         </ul>
     )

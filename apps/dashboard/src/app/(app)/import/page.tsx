@@ -1,5 +1,8 @@
 'use client'
 
+import { Download, FileWarning } from 'lucide-react'
+import { useState } from 'react'
+
 import {
     ConfigImportError,
     importDeployerConfig,
@@ -8,9 +11,6 @@ import {
     type ConfigImportResult,
     type ConfigImportSource,
 } from '@deployer/deployer-config'
-import { Download, FileWarning } from 'lucide-react'
-import { useState } from 'react'
-
 import {
     Button,
     CodeBlock,
@@ -284,7 +284,7 @@ export default function ImportPage() {
                             <ul className="divide-border divide-y">
                                 {result.needsValue.map((entry) => (
                                     <li
-                                        key={`${String(entry.service)}.${String(entry.key)}`}
+                                        key={`${entry.service}.${entry.key}`}
                                         className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 text-sm"
                                     >
                                         <FileWarning

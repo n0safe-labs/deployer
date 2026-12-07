@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { seedConfigForm, toConfigInput, UNSET } from './config-model'
-
 import type { SettingNodeConfig } from '@deployer/bff-contracts'
+
+import { seedConfigForm, toConfigInput, UNSET } from './config-model'
 
 const config: SettingNodeConfig = {
     nodeId: 'n1',

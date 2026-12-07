@@ -26,7 +26,9 @@
         "test": "bun --bun vitest run",
         "build": "bun --bun pkg-build",
         "build:types": "bun --bun pkg-build --types",
-        "clean": "rimraf dist"
+        "clean": "rimraf dist",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
     },
     "dependencies": {
         "zod": "catalog:utils"

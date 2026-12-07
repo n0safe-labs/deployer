@@ -247,7 +247,7 @@ export class WizardController {
      *
      * ── WHY THE FORWARD IS BEST-EFFORT, AND WHY THAT IS NOT A SILENT FAILURE ──
      * This forward can only succeed if the API is ALREADY running, which is the
-     * exception rather than the rule: in `prod` and `dev-supervised` the API is a
+     * exception rather than the rule: in `prod` the API is a
      * swarm service that this very trigger causes setup to schedule. So the normal
      * path is `getaddrinfo ENOTFOUND deployer-api`:
      *
@@ -516,18 +516,49 @@ export class WizardController {
      */
     @Implement(setupAppContract.retryHandover)
     retryHandover() {
-        return procedure(setupAppContract.retryHandover).handler(() => {
-            if (this.phase.current().phase !== 'failed') {
+        return procedure(setupAppContract.retryHandover).handler(async () => {
+            const current = this.phase.current()
+            if (current.phase !== 'failed') {
                 return {
                     status: 201 as const,
                     headers: {},
                     body: { accepted: false },
                 }
             }
-            this.logger.log('Operator asked to retry the failed handover')
+
+            const failedPhase = current.failedPhase
+            this.logger.log(
+                `Operator asked to retry failed setup (failed phase: ${failedPhase ?? 'unknown'})`
+            )
             this.orchestration.clearFailure()
             this.phase.reset()
-            this.phase.record('launching', 'Retrying the handover')
+
+            // ── PHASE-AWARE RETRY ────────────────────────────────────────
+            // A failure before the gate belongs to the cluster bootstrap:
+            // re-entering `launching` there would start a handover for a
+            // swarm that was never founded. Re-open the gate instead, which
+            // re-runs the same cluster branch the first apply used.
+            if (
+                failedPhase === null ||
+                failedPhase === 'clustering' ||
+                failedPhase === 'collecting' ||
+                failedPhase === 'awaiting'
+            ) {
+                await this.gate.open(this.gate.triggerPayload())
+                return {
+                    status: 201 as const,
+                    headers: {},
+                    body: { accepted: true },
+                }
+            }
+
+            // Everything after the gate re-enters the handover pipeline. It
+            // records `provisioning`/`handover` itself; `launching` is the
+            // edge it subscribes to, so retrying is ONE way to run it.
+            this.phase.record(
+                'launching',
+                `Retrying setup after the ${failedPhase} phase failed`
+            )
             return {
                 status: 201 as const,
                 headers: {},

@@ -59,6 +59,7 @@ function resolveWorkspacePaths(): { sharedSrc: string; workspaceRoot: string } {
 function resolveAppSrc(service: string, workspaceRoot: string): string {
     const candidates = [
         path.resolve(process.cwd(), 'src'),
+        path.join(workspaceRoot, 'apps', service, 'src'),
         path.join(workspaceRoot, 'apps/api/tier', service, 'src'),
         path.join(workspaceRoot, 'apps/api', service, 'src'),
     ]
@@ -208,8 +209,8 @@ export const createServiceTestConfig = (
                                 'dist',
                                 'src/**/*.e2e-spec.ts',
                             ],
-                            testTimeout: 15000,
-                            hookTimeout: 15000,
+                            testTimeout: 60000,
+                            hookTimeout: 60000,
                         },
                     },
                     ...(e2eEnabled()

@@ -56,16 +56,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function resolveSecurityScanPolicy(value: unknown): SecurityScanPolicy {
     if (!isRecord(value)) return { ...DEFAULT_SECURITY_SCAN_POLICY }
     const threshold = securityScanSeveritySchema.safeParse(
-        value['severityThreshold']
+        value.severityThreshold
     )
     return {
-        enabled: value['enabled'] === true,
+        enabled: value.enabled === true,
         severityThreshold: threshold.success
             ? threshold.data
             : DEFAULT_SECURITY_SCAN_POLICY.severityThreshold,
         failOnScannerError:
-            typeof value['failOnScannerError'] === 'boolean'
-                ? value['failOnScannerError']
+            typeof value.failOnScannerError === 'boolean'
+                ? value.failOnScannerError
                 : DEFAULT_SECURITY_SCAN_POLICY.failOnScannerError,
     }
 }

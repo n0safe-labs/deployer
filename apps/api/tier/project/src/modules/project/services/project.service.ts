@@ -5,12 +5,12 @@ import {
     environmentTriggerSchema,
     type EnvName,
 } from '@deployer/contracts-common'
-import { mergeFilters } from '@deployer/orpc-utils'
 import {
     environmentRulesSchema,
     serviceEnvironmentExecutionOverrideSchema,
     type ProjectNetworkConfig,
 } from '@deployer/contracts-entities'
+import { mergeFilters } from '@deployer/orpc-utils'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
@@ -25,8 +25,8 @@ import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-config
 import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
-import { projectRules } from '../domain/project.entity'
 import { readManifestLockFromMetadata } from '../domain/managed'
+import { projectRules } from '../domain/project.entity'
 import {
     ResourceNotFound,
     ProjectConflict,
@@ -39,14 +39,14 @@ import {
 } from '../repositories/project.repository'
 
 import {
-    assertProjectAccess,
-    assertProjectAccessWithRole,
-} from './project-access'
-import {
     describeEnvironmentConfigIssues,
     environmentRulesIssues,
     serviceEnvironmentLinkIssues,
 } from './environment-config-validation'
+import {
+    assertProjectAccess,
+    assertProjectAccessWithRole,
+} from './project-access'
 import {
     streamProjectEvents,
     type SequencedProjectEvent,
@@ -181,14 +181,14 @@ export class ProjectServiceImpl {
             // Every caller sees only their membership, EXCEPT a platform admin.
             // `mergeFilters` ANDs a client-supplied filter with the scope, so a
             // client-supplied `memberId` can only ever narrow the result further.
-            const page = yield* (isPlatformAdmin(actor.role)
+            const page = yield* isPlatformAdmin(actor.role)
                 ? projects.findMany(query)
                 : projects.findMany({
                       ...query,
                       filter: mergeFilters(query.filter, {
                           memberId: { operator: 'eq', value: actor.userId },
                       }),
-                  }))
+                  })
 
             // Counts and the latest run are properties of each project, computed
             // for the whole row in SQL. The page never folds a services /
@@ -542,13 +542,13 @@ export class ProjectServiceImpl {
             // The owner identity is on the PROJECT row, so refuse it before the
             // membership lookup: a missing row must not turn "cannot demote the
             // owner" into a 404.
-            yield* rule(() =>
+            yield* rule(() => {
                 projectRules.assertNotOwner(
                     project.ownerId,
                     targetUserId,
                     'modify'
                 )
-            )
+            })
 
             const projects = yield* ProjectStore
             const collaborator =
@@ -617,13 +617,13 @@ export class ProjectServiceImpl {
 
             // Last owner: the project row always names one, and removal through
             // the membership API is refused before any lookup (see `assertNotOwner`).
-            yield* rule(() =>
+            yield* rule(() => {
                 projectRules.assertNotOwner(
                     project.ownerId,
                     targetUserId,
                     'remove'
                 )
-            )
+            })
 
             const projects = yield* ProjectStore
             const events = yield* ProjectEventService
@@ -990,9 +990,9 @@ export class ProjectServiceImpl {
             // trigger. Only check it when this patch touches kind or trigger, so a
             // legacy row does not fail an unrelated rename.
             if (data.kind !== undefined || data.trigger !== undefined) {
-                const effectiveKind = data.kind ?? env?.kind ?? 'stable'
+                const effectiveKind = data.kind ?? env.kind ?? 'stable'
                 const effectiveTrigger =
-                    data.trigger !== undefined ? patch.trigger : env?.trigger
+                    data.trigger !== undefined ? patch.trigger : env.trigger
                 if (effectiveKind === 'stable' && effectiveTrigger != null) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
@@ -1894,7 +1894,7 @@ export class ProjectServiceImpl {
         input: ProjectStreamQueryInput,
         actor: Actor
     ): Effect.Effect<
-        Stream.Stream<SequencedProjectEvent, never>,
+        Stream.Stream<SequencedProjectEvent>,
         Error,
         ProjectStore | ProjectEventService | CoreEventSync | DatabasePort
     > {

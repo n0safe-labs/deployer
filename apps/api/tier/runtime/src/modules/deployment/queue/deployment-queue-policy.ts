@@ -12,8 +12,9 @@
  * budget cannot drift between the two.
  */
 
-import type { DeploymentRetryPolicy } from '@deployer/contracts-entities'
 import { isDomainError } from '@n0safe-labs/effect-core'
+
+import type { DeploymentRetryPolicy } from '@deployer/contracts-entities'
 
 /** A deterministic failure: running the same plan again produces the same error. */
 const PERMANENT_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -63,7 +64,7 @@ const stringCodeOf = (error: unknown): string | null =>
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
-    typeof (error as { code: unknown }).code === 'string'
+    typeof error.code === 'string'
         ? (error as { code: string }).code
         : null
 
@@ -82,7 +83,7 @@ export function deploymentErrorCode(error: unknown): string | null {
         typeof error === 'object' &&
         error !== null &&
         '_tag' in error &&
-        typeof (error as { _tag: unknown })._tag === 'string'
+        typeof error._tag === 'string'
     ) {
         const tag = (error as { _tag: string })._tag
         if (tag === 'DeploymentTimeout') return 'TIMEOUT'
@@ -100,7 +101,7 @@ export function deploymentErrorCode(error: unknown): string | null {
  */
 export function classifyDeploymentFailure(
     error: unknown,
-    policy: DeploymentRetryPolicy = DEPLOYMENT_RETRY_POLICIES[0] as DeploymentRetryPolicy
+    policy: DeploymentRetryPolicy = DEPLOYMENT_RETRY_POLICIES[0]
 ): DeploymentFailure {
     const code = deploymentErrorCode(error)
     if (code === null) return { code: null, retryable: true }
@@ -140,7 +141,10 @@ export function retryDelayMs(
 }
 
 /** The base retry policies: the one source `deployment.service` serves and the queue applies. */
-export const DEPLOYMENT_RETRY_POLICIES: readonly DeploymentRetryPolicy[] = [
+export const DEPLOYMENT_RETRY_POLICIES: readonly [
+    DeploymentRetryPolicy,
+    ...DeploymentRetryPolicy[],
+] = [
     {
         id: 'deploy-default',
         label: 'Default deploy execution retry',
@@ -191,7 +195,7 @@ export function deploymentRetryPolicyFor(
             : DEPLOYMENT_RETRY_POLICIES.find(
                   (policy) => policy.enabled && policy.jobType === jobType
               )
-    return matched ?? (DEPLOYMENT_RETRY_POLICIES[0] as DeploymentRetryPolicy)
+    return matched ?? DEPLOYMENT_RETRY_POLICIES[0]
 }
 
 /** Matches the project setting's own default (10 minutes) when the row carries none. */

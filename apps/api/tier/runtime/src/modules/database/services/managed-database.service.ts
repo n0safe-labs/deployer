@@ -7,8 +7,8 @@ import type {
     ManagedDatabaseCreateInput,
 } from '@deployer/contracts-entities'
 import { MANAGED_DATABASE_DEFAULTS } from '@deployer/contracts-entities'
-import type { DatabaseListInput } from '@deployer/runtime-contracts'
 import { DockerEngine } from '@deployer/docker'
+import type { DatabaseListInput } from '@deployer/runtime-contracts'
 
 import {
     RuntimeConflict,

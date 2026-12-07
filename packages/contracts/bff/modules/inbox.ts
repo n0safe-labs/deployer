@@ -66,7 +66,9 @@ const inboxOps = standard.zod(inboxListSchema, 'inbox')
 export const inboxListContract = inboxOps
     .list()
     .path('/inbox')
-    .input((b) => b.query(z.object({ state: inboxFilterSchema.default('open') })))
+    .input((b) =>
+        b.query(z.object({ state: inboxFilterSchema.default('open') }))
+    )
     .output(inboxListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -174,14 +176,12 @@ export const inboxApprovalDecideContract = inboxDecisionOps
     .create()
     .path('/inbox/approvals/{id}/decide')
     .input((b) =>
-        b
-            .params(z.object({ id: z.uuid() }))
-            .body(
-                z.object({
-                    decision: z.enum(['approve', 'deny']),
-                    reason: z.string().min(1).max(500).optional(),
-                })
-            )
+        b.params(z.object({ id: z.uuid() })).body(
+            z.object({
+                decision: z.enum(['approve', 'deny']),
+                reason: z.string().min(1).max(500).optional(),
+            })
+        )
     )
     .output(inboxApprovalDecisionSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -349,8 +349,9 @@ export type InboxIncidentDetail = z.output<typeof inboxIncidentDetailSchema>
 export const inboxIncidentGetContract = inboxIncidentOps
     .read({ idFieldName: 'incidentId', idSchema: z.string().min(1) })
     .input((b) =>
-        b.params((p) =>
-            p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}`
+        b.params(
+            (p) =>
+                p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}`
         )
     )
     .output(inboxIncidentDetailSchema)
@@ -372,8 +373,9 @@ export const inboxIncidentAckContract = inboxIncidentAckOps
     .create()
     .input((b) =>
         b
-            .params((p) =>
-                p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/ack`
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/ack`
             )
             .body(z.object({}).optional())
     )
@@ -397,8 +399,9 @@ export const inboxIncidentNoteContract = inboxIncidentNoteOps
     .create()
     .input((b) =>
         b
-            .params((p) =>
-                p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/note`
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/note`
             )
             .body(z.object({ body: z.string().trim().min(1).max(4000) }))
     )
@@ -421,8 +424,9 @@ export const inboxIncidentCloseContract = inboxIncidentCloseOps
     .create()
     .input((b) =>
         b
-            .params((p) =>
-                p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/close`
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/close`
             )
             .body(z.object({ reason: z.string().trim().max(500).optional() }))
     )
@@ -440,8 +444,9 @@ export const inboxIncidentVerifyContract = inboxIncidentVerifyOps
     .create()
     .input((b) =>
         b
-            .params((p) =>
-                p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/verify`
+            .params(
+                (p) =>
+                    p`/inbox/incidents/${p('incidentId', z.string().min(1).max(300))}/verify`
             )
             .body(z.object({}).optional())
     )

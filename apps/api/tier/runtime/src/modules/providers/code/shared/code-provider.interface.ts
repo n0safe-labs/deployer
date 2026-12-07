@@ -6,8 +6,6 @@
  * once, as the union of what any provider may yield; a provider that reads nothing satisfies it as
  * it stands. Nothing is collected into a constructor list or a module token.
  */
-import type { Effect } from 'effect'
-
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
@@ -23,6 +21,7 @@ import type { GithubCredentials } from '../github/services/github-credentials.se
 import type { GiteaCredentials } from '../gitea/services/gitea-credentials.service'
 import type { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
 import type { UploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
+import type { Effect } from 'effect'
 
 /** Everything a CODE source provider may read from the Effect context while it resolves. */
 export type CodeProviderRequirements =

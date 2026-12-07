@@ -173,8 +173,7 @@ export function derivedBitbucketDeliveryId(
                 .join(',')
         )
     }
-    const pullRequest =
-        record === null ? null : asRecord(record.pullrequest)
+    const pullRequest = record === null ? null : asRecord(record.pullrequest)
     const source = asRecord(pullRequest?.source)
     const sourceCommit = asRecord(source?.commit)
     const identity = pullRequest
@@ -188,10 +187,7 @@ export function derivedBitbucketDeliveryId(
               .filter((value) => value !== undefined && value !== null)
               .map(String)
               .join('|')
-        : [
-              repository?.uuid ?? repository?.full_name,
-              ...changeFacts,
-          ]
+        : [repository?.uuid ?? repository?.full_name, ...changeFacts]
               .filter((value) => value !== undefined && value !== null)
               .map(String)
               .join('|')
@@ -229,100 +225,113 @@ function signatureOf(
  *  - require the repository's workspace to match the account whose secret matched,
  *  - claim the delivery durably before the handler dispatches it.
  */
-export const guardBitbucketWebhook = Effect.fn('bitbucketWebhookAuth')(function* (
-    input: BitbucketWebhookInput,
-    rawBody: Buffer | string | undefined
-) {
-    const store = yield* BitbucketAppsStore
-    const headers = input.headers ?? {}
-    const eventKey = bitbucketEventKey(headers, input.body)
-    const eventType = normalizeBitbucketEventKey(eventKey)
-    const deliveryId = derivedBitbucketDeliveryId(eventKey, input.body)
-    const workspace = bitbucketWorkspaceOf(input.body)
-    const repositoryUrl = bitbucketRepositoryUrlOf(input.body)
+export const guardBitbucketWebhook = Effect.fn('bitbucketWebhookAuth')(
+    function* (
+        input: BitbucketWebhookInput,
+        rawBody: Buffer | string | undefined
+    ) {
+        const store = yield* BitbucketAppsStore
+        const headers = input.headers ?? {}
+        const eventKey = bitbucketEventKey(headers, input.body)
+        const eventType = normalizeBitbucketEventKey(eventKey)
+        const deliveryId = derivedBitbucketDeliveryId(eventKey, input.body)
+        const workspace = bitbucketWorkspaceOf(input.body)
+        const repositoryUrl = bitbucketRepositoryUrlOf(input.body)
 
-    const accounts = yield* store.findActiveWebhookAccounts()
-    if (accounts.length === 0) {
-        yield* Effect.logWarning(
-            `Bitbucket webhook delivery ${deliveryId} rejected: no account has a webhook secret configured (fail closed)`
-        )
-        return yield* new FleetUnauthorized({
-            reason: 'Webhook secret is not configured',
-        })
-    }
+        const accounts = yield* store.findActiveWebhookAccounts()
+        if (accounts.length === 0) {
+            yield* Effect.logWarning(
+                `Bitbucket webhook delivery ${deliveryId} rejected: no account has a webhook secret configured (fail closed)`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Webhook secret is not configured',
+            })
+        }
 
-    const signature = signatureOf(headers)
-    const provided = signatureDigest(signature)
-    if (provided === null) {
-        yield* Effect.logWarning(
-            `Bitbucket webhook delivery ${deliveryId} rejected: missing or malformed X-Hub-Signature`
-        )
-        return yield* new FleetUnauthorized({
-            reason: 'Missing or invalid X-Hub-Signature header',
-        })
-    }
+        const signature = signatureOf(headers)
+        const provided = signatureDigest(signature)
+        if (provided === null) {
+            yield* Effect.logWarning(
+                `Bitbucket webhook delivery ${deliveryId} rejected: missing or malformed X-Hub-Signature`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Missing or invalid X-Hub-Signature header',
+            })
+        }
 
-    if (rawBody === undefined) {
-        yield* Effect.logWarning(
-            `Bitbucket webhook delivery ${deliveryId} rejected: the raw body is unavailable`
-        )
-        return yield* new FleetUnauthorized({
-            reason: 'Raw webhook body is unavailable',
-        })
-    }
-    const raw = typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : rawBody
+        if (rawBody === undefined) {
+            yield* Effect.logWarning(
+                `Bitbucket webhook delivery ${deliveryId} rejected: the raw body is unavailable`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Raw webhook body is unavailable',
+            })
+        }
+        const raw =
+            typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : rawBody
 
-    // Compare against EVERY account (no early exit) so a valid signature for one
-    // workspace is not distinguishable by timing from an invalid one.
-    const matching: typeof accounts = []
-    for (const account of accounts) {
-        const expected = createHmac('sha256', account.webhookSecret)
-            .update(raw)
-            .digest()
-        if (constantTimeEqual(expected, provided)) matching.push(account)
-    }
-    if (matching.length === 0) {
-        yield* Effect.logWarning(
-            `Bitbucket webhook delivery ${deliveryId} rejected: signature does not match any active account`
-        )
-        return yield* new FleetUnauthorized({
-            reason: 'Invalid webhook signature',
-        })
-    }
+        // Compare against EVERY account (no early exit) so a valid signature for one
+        // workspace is not distinguishable by timing from an invalid one.
+        const matching: typeof accounts = []
+        for (const account of accounts) {
+            const expected = createHmac('sha256', account.webhookSecret)
+                .update(raw)
+                .digest()
+            if (constantTimeEqual(expected, provided)) matching.push(account)
+        }
+        if (matching.length === 0) {
+            yield* Effect.logWarning(
+                `Bitbucket webhook delivery ${deliveryId} rejected: signature does not match any active account`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Invalid webhook signature',
+            })
+        }
 
-    if (workspace === null) {
-        yield* Effect.logWarning(
-            `Bitbucket webhook delivery ${deliveryId} rejected: payload names no repository workspace`
+        if (workspace === null) {
+            yield* Effect.logWarning(
+                `Bitbucket webhook delivery ${deliveryId} rejected: payload names no repository workspace`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Webhook payload names no repository workspace',
+            })
+        }
+        const account = matching.find(
+            (candidate) => candidate.workspace === workspace
         )
-        return yield* new FleetUnauthorized({
-            reason: 'Webhook payload names no repository workspace',
-        })
-    }
-    const account = matching.find(
-        (candidate) => candidate.workspace === workspace
-    )
-    if (account === undefined) {
-        // The secret is per webhook, not a licence to speak for every workspace
-        // the platform knows. Fail closed instead of dispatching a project the
-        // matching account does not own.
-        yield* Effect.logWarning(
-            `Bitbucket webhook delivery ${deliveryId} rejected: signature matched an account but workspace ${workspace} is not under it`
-        )
-        return yield* new FleetUnauthorized({
-            reason: 'Invalid webhook signature for workspace',
-        })
-    }
+        if (account === undefined) {
+            // The secret is per webhook, not a licence to speak for every workspace
+            // the platform knows. Fail closed instead of dispatching a project the
+            // matching account does not own.
+            yield* Effect.logWarning(
+                `Bitbucket webhook delivery ${deliveryId} rejected: signature matched an account but workspace ${workspace} is not under it`
+            )
+            return yield* new FleetUnauthorized({
+                reason: 'Invalid webhook signature for workspace',
+            })
+        }
 
-    const claimed = yield* store.claimWebhookDelivery({
-        appId: account.id,
-        event: eventType,
-        deliveryId,
-        payload: input.body,
-    })
-    if (!claimed) {
-        yield* Effect.logWarning(
-            `Duplicate Bitbucket webhook delivery ignored: ${deliveryId}`
-        )
+        const claimed = yield* store.claimWebhookDelivery({
+            appId: account.id,
+            event: eventType,
+            deliveryId,
+            payload: input.body,
+        })
+        if (!claimed) {
+            yield* Effect.logWarning(
+                `Duplicate Bitbucket webhook delivery ignored: ${deliveryId}`
+            )
+            return {
+                eventType,
+                eventKey,
+                deliveryId,
+                bitbucketAppId: account.id,
+                workspace,
+                repositoryUrl,
+                skippedReason: 'duplicate_delivery',
+            } satisfies BitbucketWebhookContext
+        }
+
         return {
             eventType,
             eventKey,
@@ -330,16 +339,6 @@ export const guardBitbucketWebhook = Effect.fn('bitbucketWebhookAuth')(function*
             bitbucketAppId: account.id,
             workspace,
             repositoryUrl,
-            skippedReason: 'duplicate_delivery',
         } satisfies BitbucketWebhookContext
     }
-
-    return {
-        eventType,
-        eventKey,
-        deliveryId,
-        bitbucketAppId: account.id,
-        workspace,
-        repositoryUrl,
-    } satisfies BitbucketWebhookContext
-})
+)

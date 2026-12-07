@@ -26,11 +26,7 @@ export class RuntimeInvalid extends domainError(
 
 /** Which project quota a request would exceed. */
 export type RuntimeQuotaResource =
-    | 'cpu'
-    | 'memory'
-    | 'replicas'
-    | 'services'
-    | 'storage'
+    'cpu' | 'memory' | 'replicas' | 'services' | 'storage'
 
 /**
  * A request exceeds a project/service quota. Separate from `RuntimeInvalid` so a

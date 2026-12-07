@@ -6,12 +6,12 @@ import {
 import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 
-import { RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
+import { RuntimeDb } from '../../core/database/runtime-db'
 
-import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
-import { BITBUCKET_PROVIDERS } from './code/bitbucket/bitbucket.wiring'
 import { BitbucketCredentials } from './code/bitbucket/services/bitbucket-credentials.service'
+import { BITBUCKET_PROVIDERS } from './code/bitbucket/bitbucket.wiring'
+import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
 import { GiteaCredentials } from './code/gitea/services/gitea-credentials.service'
 import { GiteaSourceProvider } from './code/gitea/services/gitea-source-provider.service'
 import { GithubCredentials } from './code/github/services/github-credentials.service'
@@ -53,8 +53,8 @@ export class ProviderDomainsModule extends createModuleContext({
         { provide: RuntimeDb, useValue: RuntimeDb.live },
         { provide: GitlabCredentials, useClass: GitlabCredentials.live },
         { provide: GiteaCredentials, useClass: GiteaCredentials.live },
-        ...BITBUCKET_PROVIDERS,
         { provide: GithubCredentials, useClass: GithubCredentials.live },
+        ...BITBUCKET_PROVIDERS,
         { provide: GithubSourceProvider, useClass: GithubSourceProvider.live },
         { provide: GitlabSourceProvider, useClass: GitlabSourceProvider.live },
         { provide: GiteaSourceProvider, useClass: GiteaSourceProvider.live },
@@ -71,9 +71,9 @@ export class ProviderDomainsModule extends createModuleContext({
         GitHubModule,
         CodeProviderRegistry,
         UploadBundleRegistry,
+        BitbucketCredentials,
         GitlabCredentials,
         GiteaCredentials,
-        BitbucketCredentials,
         GithubCredentials,
     ],
 }) {}

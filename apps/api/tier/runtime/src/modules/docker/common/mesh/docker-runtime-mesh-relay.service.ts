@@ -1,8 +1,7 @@
 import { Effect, PubSub, Stream } from 'effect'
 
-import type { DockerError } from '@deployer/docker'
-
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
+import type { DockerError } from '@deployer/docker'
 
 import { relayableRuntimeEvents } from '../events/relayable-runtime-events'
 

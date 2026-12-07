@@ -68,9 +68,7 @@ function readNumber(source: Record<string, unknown>, path: string[]): number {
         if (!isRecord(current)) return 0
         current = current[segment]
     }
-    return typeof current === 'number' && Number.isFinite(current)
-        ? current
-        : 0
+    return typeof current === 'number' && Number.isFinite(current) ? current : 0
 }
 
 function readString(
@@ -86,7 +84,9 @@ function readString(
 }
 
 /** The labels a metered container must carry. Anything else is not ours. */
-export function readContainerIdentity(labels: unknown): ContainerIdentity | null {
+export function readContainerIdentity(
+    labels: unknown
+): ContainerIdentity | null {
     if (!isRecord(labels)) return null
     const projectId = labels['deployer.project_id']
     const serviceId = labels['deployer.service_id']
@@ -165,8 +165,7 @@ function counterDelta(next: number, previous: number): number {
  * contribution, which the read side reports as "not measured" rather than zero.
  */
 export type MeteringCollectorRequirements =
-    | DockerEngine
-    | MeteringRepositoryPort
+    DockerEngine | MeteringRepositoryPort
 
 export type MeteringCollectorShape =
     ServiceLifecycleShape<MeteringCollectorRequirements> & {
@@ -248,9 +247,7 @@ export class MeteringCollector extends Context.Service<
         /** Only the previous counters; bounded by the container ceiling above. */
         private readonly previous = new Map<string, PreviousReading>()
 
-        constructor(
-            private readonly options: MeteringCollectorOptions = {}
-        ) {}
+        constructor(private readonly options: MeteringCollectorOptions = {}) {}
 
         onStart(): Effect.Effect<void> {
             return Effect.void
@@ -308,9 +305,7 @@ export class MeteringCollector extends Context.Service<
 
                 const metered = containers
                     .map((container) => {
-                        const identity = readContainerIdentity(
-                            container.Labels
-                        )
+                        const identity = readContainerIdentity(container.Labels)
                         return identity === null
                             ? null
                             : {
@@ -349,13 +344,15 @@ export class MeteringCollector extends Context.Service<
                     { concurrency }
                 )
 
-                const volumes = yield* docker.volumes.list().pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Metering could not list volumes: ${String(error)}`
-                        ).pipe(Effect.as([]))
+                const volumes = yield* docker.volumes
+                    .list()
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Metering could not list volumes: ${String(error)}`
+                            ).pipe(Effect.as([]))
+                        )
                     )
-                )
                 const volumeUsages = volumeUsage(volumes)
                 const hostDisk = yield* Effect.promise(() =>
                     (this.options.hostDisk ?? defaultHostDisk)()

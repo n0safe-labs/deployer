@@ -3,9 +3,29 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { Button, ConfirmDialog, EmptyState, InlineAlert, ReadError, SkeletonRows, toast } from '@deployer/ui/dashboard'
+import {
+    Button,
+    ConfirmDialog,
+    EmptyState,
+    InlineAlert,
+    ReadError,
+    SkeletonRows,
+    toast,
+} from '@deployer/ui/dashboard'
 
-import { addGrant, changeGrant, changeGrantProblem, grantsFor, pruneGrants, removeGrant, removeGrantProblem, roleById, type GrantDraft, type GrantPatch, type GroupGrant } from '../../access'
+import {
+    addGrant,
+    changeGrant,
+    changeGrantProblem,
+    grantsFor,
+    pruneGrants,
+    removeGrant,
+    removeGrantProblem,
+    roleById,
+    type GrantDraft,
+    type GrantPatch,
+    type GroupGrant,
+} from '../../access'
 import { useGroupAccess } from '../../access-store'
 import { groupById } from '../../path'
 import { useTree } from '../../store'
@@ -20,7 +40,13 @@ import { useAccessData } from './use-access-data'
  * so the table lists what is set here and what is inherited from the groups above, each with where
  * it comes from. PREVIEW: the platform does not store group grants yet; they live in this browser.
  */
-export function AccessPanel({ groupId, readOnly = false }: { groupId: string; readOnly?: boolean }) {
+export function AccessPanel({
+    groupId,
+    readOnly = false,
+}: {
+    groupId: string
+    readOnly?: boolean
+}) {
     const { state, ready } = useTree()
     const { grants, saved, replace } = useGroupAccess()
     const data = useAccessData()
@@ -38,23 +64,37 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
     if (ready && group === undefined) return null
     const groupName = group?.name ?? 'this group'
     const rows = grantsFor(grants, state, groupId)
-    const rolesFailed = data.rolesQuery.isError && data.rolesQuery.data === undefined
+    const rolesFailed =
+        data.rolesQuery.isError && data.rolesQuery.data === undefined
     const loading = !ready || data.rolesQuery.isPending
 
-    const labelOf = (grant: GroupGrant) => `${grant.subject.label}, ${roleById(data.roles, grant.roleId)?.label ?? 'role'}`
+    const labelOf = (grant: GroupGrant) =>
+        `${grant.subject.label}, ${roleById(data.roles, grant.roleId)?.label ?? 'role'}`
 
     const change = (grant: GroupGrant, patch: GrantPatch) => {
-        const problem = changeGrantProblem(grants, state, data.roles, grant.id, patch)
+        const problem = changeGrantProblem(
+            grants,
+            state,
+            data.roles,
+            grant.id,
+            patch
+        )
         if (problem !== null) {
             toast.error(problem)
             return
         }
-        replace((current) => changeGrant(current, state, data.roles, grant.id, patch))
+        replace((current) =>
+            changeGrant(current, state, data.roles, grant.id, patch)
+        )
         toast.success(`Changed access for ${grant.subject.label}`, {
             action: {
                 label: 'Undo',
                 onClick: () => {
-                    replace((current) => current.map((entry) => (entry.id === grant.id ? grant : entry)))
+                    replace((current) =>
+                        current.map((entry) =>
+                            entry.id === grant.id ? grant : entry
+                        )
+                    )
                 },
             },
         })
@@ -62,7 +102,9 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
 
     const give = (draft: GrantDraft) => {
         const next = addGrant(grants, state, data.roles, draft)
-        const added = next.find((entry) => !grants.some((old) => old.id === entry.id))
+        const added = next.find(
+            (entry) => !grants.some((old) => old.id === entry.id)
+        )
         if (added === undefined) return
         replace(next)
         setGiving(false)
@@ -70,7 +112,9 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
             action: {
                 label: 'Undo',
                 onClick: () => {
-                    replace((current) => current.filter((entry) => entry.id !== added.id))
+                    replace((current) =>
+                        current.filter((entry) => entry.id !== added.id)
+                    )
                 },
             },
         })
@@ -94,7 +138,11 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
             action: {
                 label: 'Undo',
                 onClick: () => {
-                    replace((current) => (current.some((entry) => entry.id === grant.id) ? current : [...current, grant]))
+                    replace((current) =>
+                        current.some((entry) => entry.id === grant.id)
+                            ? current
+                            : [...current, grant]
+                    )
                 },
             },
         })
@@ -104,13 +152,26 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
 
     return (
         <div className="space-y-6">
-            <InlineAlert tone="info">Preview: group access is saved in this browser until the platform stores it.</InlineAlert>
-            {saved ? null : <InlineAlert tone="warn">This browser could not save the change. It lasts until you reload the page.</InlineAlert>}
+            <InlineAlert tone="info">
+                Preview: group access is saved in this browser until the
+                platform stores it.
+            </InlineAlert>
+            {saved ? null : (
+                <InlineAlert tone="warn">
+                    This browser could not save the change. It lasts until you
+                    reload the page.
+                </InlineAlert>
+            )}
 
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 space-y-1">
-                    <h2 className="font-display text-xl font-semibold">Access</h2>
-                    <p className="text-muted-foreground max-w-prose text-sm">Who can do what in {groupName}. Access given on a group applies to everything below it unless limited.</p>
+                    <h2 className="font-display text-xl font-semibold">
+                        Access
+                    </h2>
+                    <p className="text-muted-foreground max-w-prose text-sm">
+                        Who can do what in {groupName}. Access given on a group
+                        applies to everything below it unless limited.
+                    </p>
                 </div>
                 {canGive ? (
                     <Button
@@ -125,10 +186,18 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
                 ) : null}
             </div>
 
-            {readOnly ? <InlineAlert tone="info">This group is reserved for the platform. You can read who has access, but not change it.</InlineAlert> : null}
+            {readOnly ? (
+                <InlineAlert tone="info">
+                    This group is reserved for the platform. You can read who
+                    has access, but not change it.
+                </InlineAlert>
+            ) : null}
 
             {rolesFailed ? (
-                <ReadError what="the roles" onRetry={() => void data.rolesQuery.refetch()} />
+                <ReadError
+                    what="the roles"
+                    onRetry={() => void data.rolesQuery.refetch()}
+                />
             ) : loading ? (
                 <div aria-busy="true">
                     <SkeletonRows rows={4} />
@@ -153,12 +222,42 @@ export function AccessPanel({ groupId, readOnly = false }: { groupId: string; re
                     />
                 </div>
             ) : (
-                <GrantTable rows={rows} api={{ state, roles: data.roles, readOnly, onChange: change, onRemove: askRemove }} />
+                <GrantTable
+                    rows={rows}
+                    api={{
+                        state,
+                        roles: data.roles,
+                        readOnly,
+                        onChange: change,
+                        onRemove: askRemove,
+                    }}
+                />
             )}
 
-            {loading || rolesFailed ? null : <PersonView state={state} groupId={groupId} grants={grants} data={data} readOnly={readOnly} onGive={() => { setGiving(true) }} />}
+            {loading || rolesFailed ? null : (
+                <PersonView
+                    state={state}
+                    groupId={groupId}
+                    grants={grants}
+                    data={data}
+                    readOnly={readOnly}
+                    onGive={() => {
+                        setGiving(true)
+                    }}
+                />
+            )}
 
-            {canGive ? <GiveAccessSheet open={giving} onOpenChange={setGiving} state={state} groupId={groupId} grants={grants} data={data} onGive={give} /> : null}
+            {canGive ? (
+                <GiveAccessSheet
+                    open={giving}
+                    onOpenChange={setGiving}
+                    state={state}
+                    groupId={groupId}
+                    grants={grants}
+                    data={data}
+                    onGive={give}
+                />
+            ) : null}
 
             <ConfirmDialog
                 open={removing !== null}

@@ -1,10 +1,5 @@
 'use client'
 
-import { useIncidents } from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
 import {
     Button,
     clampOffset,
@@ -20,12 +15,17 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { InboxTabs } from '../_components/inbox-tabs'
+import { useIncidents } from '@/domains/inbox/hooks'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import {
     incidentSeverityMark,
     incidentSourceWords,
     incidentStateMark,
 } from '../_components/inbox-model'
+import { InboxTabs } from '../_components/inbox-tabs'
 
 const STATES = ['all', 'open', 'resolved'] as const
 const SEVERITIES = ['all', 'blocking', 'action'] as const
@@ -43,7 +43,12 @@ export default function IncidentsPage() {
     const query = useIncidents({
         ...(state.state === 'all'
             ? {}
-            : { state: state.state === 'open' ? ('open' as const) : ('resolved' as const) }),
+            : {
+                  state:
+                      state.state === 'open'
+                          ? ('open' as const)
+                          : ('resolved' as const),
+              }),
         ...(state.severity === 'all' ? {} : { severity: state.severity }),
         limit: state.limit,
         offset,
@@ -92,13 +97,19 @@ export default function IncidentsPage() {
                     {
                         id: 'state',
                         header: 'State',
-                        cell: (row) => <StatusMark {...incidentStateMark(row.state)} />,
+                        cell: (row) => (
+                            <StatusMark {...incidentStateMark(row.state)} />
+                        ),
                     },
                     {
                         id: 'severity',
                         header: 'Severity',
                         hideBelow: 'sm',
-                        cell: (row) => <StatusMark {...incidentSeverityMark(row.severity)} />,
+                        cell: (row) => (
+                            <StatusMark
+                                {...incidentSeverityMark(row.severity)}
+                            />
+                        ),
                     },
                     {
                         id: 'ack',
@@ -106,9 +117,13 @@ export default function IncidentsPage() {
                         hideBelow: 'lg',
                         cell: (row) =>
                             auditUnread ? (
-                                <span className="text-muted-foreground">Not checked</span>
+                                <span className="text-muted-foreground">
+                                    Not checked
+                                </span>
                             ) : row.acknowledgedAt === null ? (
-                                <span className="text-muted-foreground">Not yet</span>
+                                <span className="text-muted-foreground">
+                                    Not yet
+                                </span>
                             ) : (
                                 <Time value={row.acknowledgedAt} />
                             ),
@@ -120,7 +135,9 @@ export default function IncidentsPage() {
                         hideBelow: 'lg',
                         cell: (row) =>
                             row.noteCount === null ? (
-                                <span className="text-muted-foreground">Not checked</span>
+                                <span className="text-muted-foreground">
+                                    Not checked
+                                </span>
                             ) : (
                                 String(row.noteCount)
                             ),
@@ -151,7 +168,10 @@ export default function IncidentsPage() {
                             aria-label="Severity"
                             value={state.severity}
                             onValueChange={(next) => {
-                                set({ severity: next as (typeof SEVERITIES)[number] })
+                                set({
+                                    severity:
+                                        next as (typeof SEVERITIES)[number],
+                                })
                             }}
                             options={[
                                 { value: 'all', label: 'Any severity' },
@@ -172,7 +192,9 @@ export default function IncidentsPage() {
                         <EmptyState
                             title="No incidents match"
                             hint="Change the filters to see the rest of the last 30 days."
-                            action={<Button onClick={reset}>Clear filters</Button>}
+                            action={
+                                <Button onClick={reset}>Clear filters</Button>
+                            }
                         />
                     ) : (
                         <EmptyState
@@ -180,7 +202,9 @@ export default function IncidentsPage() {
                             hint="An incident opens when a notification channel pages for a failed release, a silent node or an edge fault. Add a channel so alerts can reach you."
                             action={
                                 <Button asChild variant="secondary">
-                                    <AppLink href="/settings/integrations">Add a notification channel</AppLink>
+                                    <AppLink href="/settings/integrations">
+                                        Add a notification channel
+                                    </AppLink>
                                 </Button>
                             }
                         />
@@ -188,7 +212,11 @@ export default function IncidentsPage() {
                 }
                 footer={
                     <Pagination
-                        offset={clampOffset(offset, state.limit, data?.meta.total)}
+                        offset={clampOffset(
+                            offset,
+                            state.limit,
+                            data?.meta.total
+                        )}
                         limit={state.limit}
                         total={data?.meta.total}
                         count={data?.items.length}

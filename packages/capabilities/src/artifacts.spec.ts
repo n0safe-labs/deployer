@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { approvalItem, diffWorkloads, type WorkloadArtifacts } from './artifacts'
+import {
+    approvalItem,
+    diffWorkloads,
+    type WorkloadArtifacts,
+} from './artifacts'
 
 import type { CapabilityFacts } from './ids'
 
-const base = (overrides: Partial<WorkloadArtifacts> = {}): WorkloadArtifacts => ({
+const base = (
+    overrides: Partial<WorkloadArtifacts> = {}
+): WorkloadArtifacts => ({
     runner: 'swarm',
     image: 'ghcr.io/acme/api:1',
     command: null,
@@ -66,13 +72,13 @@ describe('diffWorkloads', () => {
     it('marks a removed mount destructive and asks for confirmation', () => {
         const items = diffWorkloads(
             base({
-                mounts: [
-                    { type: 'volume', source: 'data', target: '/data' },
-                ],
+                mounts: [{ type: 'volume', source: 'data', target: '/data' }],
             }),
             base()
         )
-        const destructive = items.find((item) => item.severity === 'destructive')
+        const destructive = items.find(
+            (item) => item.severity === 'destructive'
+        )
 
         expect(destructive?.confirmation).toBe(true)
         expect(destructive?.artifact).toBe('container.mount')
@@ -102,7 +108,9 @@ describe('diffWorkloads', () => {
 describe('approvalItem', () => {
     it('requires approval for production when the requester cannot decide', () => {
         expect(approvalItem(FACTS)?.severity).toBe('approval')
-        expect(approvalItem({ ...FACTS, environmentKind: 'staging' })).toBeNull()
+        expect(
+            approvalItem({ ...FACTS, environmentKind: 'staging' })
+        ).toBeNull()
         expect(approvalItem({ ...FACTS, requesterRole: 'owner' })).toBeNull()
     })
 })

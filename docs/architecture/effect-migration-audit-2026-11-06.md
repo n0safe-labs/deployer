@@ -1,6 +1,6 @@
 # What remains to migrate to Effect — audit, 2026-11-06
 
-Scope: every workspace under `apps/api/*` (five services, the BFF, `shared`), `apps/setup`, and `packages/*`. `apps/web` and
+Scope: every workspace under `apps/api/*` (five services, the BFF, `shared`), `apps/setup`, and `packages/*`. `apps/dashboard` and
 `apps/doc` are Next apps and are out of scope. Test files, generated files and the e2e harness are excluded throughout.
 
 ## 1. How this was measured, and what the numbers do not say
@@ -76,7 +76,7 @@ hub now does.
 ### 4.3 Controllers still on `.handler(…)` (66 handlers in 9 files, **plus 330 generated**)
 
 **Correction (found when starting the BFF):** the scan above skipped `generated/` directories. The BFF's delegation layer,
-`apps/api/bff/src/modules/delegation/generated/*.delegation.ts` (produced by `scripts/gen-bff-delegation.py`), holds **330 handlers**,
+`apps/api/tier/bff/src/modules/delegation/generated/*.delegation.ts` (produced by `scripts/gen-bff-delegation.py`), holds **330 handlers**,
 each `implement(contract.x).handler(({ input }) => this.client.x(input))` over a Promise-based `ServiceClientRegistry`
 (`packages/service-client`, an `@Injectable` `BaseClient` hierarchy with interface/class merging). That generated layer, not the
 three hand-written controllers, is the bulk of the BFF's non-Effect surface, and it is migrated by changing the generator, not by

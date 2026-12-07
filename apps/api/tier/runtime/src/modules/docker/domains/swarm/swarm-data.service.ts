@@ -82,10 +82,6 @@ function nameOf(ref: MountedRef): string | undefined {
     return typeof ref.name === 'string' ? ref.name : undefined
 }
 
-function idOf(ref: MountedRef): string | undefined {
-    return typeof ref.id === 'string' ? ref.id : undefined
-}
-
 /**
  * A copy of `spec` whose references to `source` are repointed to `target`.
  *
@@ -108,7 +104,7 @@ export function repointServiceSpec(
     const nameKey = kind === 'secret' ? 'SecretName' : 'ConfigName'
     const idKey = kind === 'secret' ? 'SecretID' : 'ConfigID'
 
-    let changed = false
+    const state = { changed: false }
     const next = refs.map((ref) => {
         const value = record(ref)
         if (!value) return ref
@@ -116,11 +112,11 @@ export function repointServiceSpec(
             value[nameKey] === source.name ||
             (source.id !== undefined && value[idKey] === source.id)
         if (!matches) return ref
-        changed = true
+        state.changed = true
         const { [idKey]: _dropped, ...rest } = value
         return { ...rest, [nameKey]: target }
     })
-    if (!changed) return { spec: root, changed }
+    if (!state.changed) return { spec: root, changed: state.changed }
 
     return {
         spec: {
@@ -130,7 +126,7 @@ export function repointServiceSpec(
                 ContainerSpec: { ...containerSpec, [key]: next },
             },
         },
-        changed,
+        changed: state.changed,
     }
 }
 
@@ -291,7 +287,7 @@ export class SwarmDataService extends Context.Service<
                     yield* docker.swarmServices.update(
                         service.Spec.Name,
                         service.Version.Index,
-                        spec as never,
+                        spec,
                         false
                     )
                     updatedServices.push(service.Spec.Name)
@@ -333,7 +329,7 @@ export class SwarmDataService extends Context.Service<
                 yield* docker.swarmServices.update(
                     input.serviceName,
                     service.Version.Index,
-                    spec as never,
+                    spec,
                     false
                 )
                 return { serviceName: input.serviceName, mounted }
@@ -353,7 +349,7 @@ export class SwarmDataService extends Context.Service<
                 yield* docker.swarmServices.update(
                     input.serviceName,
                     service.Version.Index,
-                    spec as never,
+                    spec,
                     false
                 )
                 return { serviceName: input.serviceName, mounted }
@@ -371,7 +367,6 @@ function writeMount(
     const taskTemplate = record(root.TaskTemplate) ?? {}
     const containerSpec = record(taskTemplate.ContainerSpec) ?? {}
     const key = input.kind === 'secret' ? 'Secrets' : 'Configs'
-    const nameKey = input.kind === 'secret' ? 'SecretName' : 'ConfigName'
     const refs: unknown[] = Array.isArray(containerSpec[key])
         ? containerSpec[key]
         : []
@@ -380,9 +375,7 @@ function writeMount(
         (ref) => nameOf(readRef(ref, input.kind)) !== input.name
     )
     const next =
-        mode === 'mount'
-            ? [...withoutTarget, buildRef(input as SwarmDataMountBodyInput)]
-            : withoutTarget
+        mode === 'mount' ? [...withoutTarget, buildRef(input)] : withoutTarget
 
     return {
         spec: {

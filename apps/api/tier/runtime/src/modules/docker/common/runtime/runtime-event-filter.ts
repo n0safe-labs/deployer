@@ -4,10 +4,11 @@
  * functions (and one RxJS operator chain), tested without an engine or a Nest container.
  */
 
-import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
+import { Stream } from 'effect'
+
 import { isRecord } from '@n0safe-labs/type-guards'
 
-import { Stream } from 'effect'
+import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 
 export type DockerKnownSource = Exclude<DockerRuntimeEvent['source'], 'unknown'>
 

@@ -1,5 +1,11 @@
 import { chainOfNode, groupById, pathOfNode, serviceById } from './path'
-import { tierOf, type EnvDeclaration, type EnvKind, type EnvTier, type TreeState } from './types'
+import {
+    tierOf,
+    type EnvDeclaration,
+    type EnvKind,
+    type EnvTier,
+    type TreeState,
+} from './types'
 
 /**
  * Environments are declared on groups and inherited. The same name down the tree is the same
@@ -25,14 +31,27 @@ export interface VisibleEnvironment {
 }
 
 /** The environments a node sees: declarations on its ancestors, merged by name, in promotion order. */
-export function visibleEnvironments(state: TreeState, nodeId: string): VisibleEnvironment[] {
+export function visibleEnvironments(
+    state: TreeState,
+    nodeId: string
+): VisibleEnvironment[] {
     const chain = chainOfNode(state, nodeId)
     const byName = new Map<string, VisibleEnvironment>()
     for (const group of chain) {
-        for (const decl of state.environments.filter((entry) => entry.nodeId === group.id)) {
+        for (const decl of state.environments.filter(
+            (entry) => entry.nodeId === group.id
+        )) {
             const known = byName.get(decl.name)
             if (known === undefined) {
-                byName.set(decl.name, { name: decl.name, kind: decl.kind, tier: tierOf(decl.kind), order: decl.order, enforced: decl.enforced, declaredBy: group.id, declarationIds: [decl.id] })
+                byName.set(decl.name, {
+                    name: decl.name,
+                    kind: decl.kind,
+                    tier: tierOf(decl.kind),
+                    order: decl.order,
+                    enforced: decl.enforced,
+                    declaredBy: group.id,
+                    declarationIds: [decl.id],
+                })
             } else {
                 // The first declaration fixes the tier and order; later ones only add overrides.
                 known.enforced = known.enforced || decl.enforced
@@ -40,7 +59,9 @@ export function visibleEnvironments(state: TreeState, nodeId: string): VisibleEn
             }
         }
     }
-    return [...byName.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+    return [...byName.values()].sort(
+        (a, b) => a.order - b.order || a.name.localeCompare(b.name)
+    )
 }
 
 /**
@@ -77,11 +98,37 @@ export function instancesOf(state: TreeState, serviceId: string): Instance[] {
     const path = pathOfNode(state, serviceId)
     const visible = visibleEnvironments(state, serviceId)
     const chosen = state.serviceEnvironments[serviceId] ?? []
-    const picked = visible.filter((env) => env.declarationIds.some((id) => chosen.includes(id)))
+    const picked = visible.filter((env) =>
+        env.declarationIds.some((id) => chosen.includes(id))
+    )
     const only = visible.length === 1 ? visible[0] : undefined
-    if (picked.length === 0 && only !== undefined) return [{ id: instanceId(path, only.name), serviceId, environment: only.name, kind: only.kind, tier: only.tier }]
-    if (picked.length === 0) return [{ id: instanceId(path, null), serviceId, environment: null, kind: null, tier: null }]
-    return picked.map((env) => ({ id: instanceId(path, env.name), serviceId, environment: env.name, kind: env.kind, tier: env.tier }))
+    if (picked.length === 0 && only !== undefined)
+        return [
+            {
+                id: instanceId(path, only.name),
+                serviceId,
+                environment: only.name,
+                kind: only.kind,
+                tier: only.tier,
+            },
+        ]
+    if (picked.length === 0)
+        return [
+            {
+                id: instanceId(path, null),
+                serviceId,
+                environment: null,
+                kind: null,
+                tier: null,
+            },
+        ]
+    return picked.map((env) => ({
+        id: instanceId(path, env.name),
+        serviceId,
+        environment: env.name,
+        kind: env.kind,
+        tier: env.tier,
+    }))
 }
 
 export interface EnvironmentDraft {
@@ -100,22 +147,40 @@ export function isReservedEnvironmentName(name: string): boolean {
 
 export const ENVIRONMENT_NAME_MAX = 32
 
-export function environmentProblem(state: TreeState, nodeId: string, draft: EnvironmentDraft, ignoreId?: string): string | null {
-    if (groupById(state, nodeId) === undefined) return 'Environments are declared on groups.'
+export function environmentProblem(
+    state: TreeState,
+    nodeId: string,
+    draft: EnvironmentDraft,
+    ignoreId?: string
+): string | null {
+    if (groupById(state, nodeId) === undefined)
+        return 'Environments are declared on groups.'
     const name = draft.name.trim()
-    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) return 'Use lowercase letters, digits and dashes.'
-    if (name.length > ENVIRONMENT_NAME_MAX) return `Use ${String(ENVIRONMENT_NAME_MAX)} characters or fewer.`
-    if (isReservedEnvironmentName(name)) return 'Names starting with "pr-" or "preview" are kept for previews, which are not environments.'
-    const here = state.environments.some((entry) => entry.nodeId === nodeId && entry.name === name && entry.id !== ignoreId)
-    if (here) return 'This group already declares an environment with this name.'
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name))
+        return 'Use lowercase letters, digits and dashes.'
+    if (name.length > ENVIRONMENT_NAME_MAX)
+        return `Use ${String(ENVIRONMENT_NAME_MAX)} characters or fewer.`
+    if (isReservedEnvironmentName(name))
+        return 'Names starting with "pr-" or "preview" are kept for previews, which are not environments.'
+    const here = state.environments.some(
+        (entry) =>
+            entry.nodeId === nodeId &&
+            entry.name === name &&
+            entry.id !== ignoreId
+    )
+    if (here)
+        return 'This group already declares an environment with this name.'
     // The nearest-to-root declaration fixes the tier; a descendant may not say otherwise.
     const tier = draft.tier ?? tierOf(draft.kind)
     const chain = chainOfNode(state, nodeId)
     for (const group of chain) {
         if (group.id === nodeId) break
-        const above = state.environments.find((entry) => entry.nodeId === group.id && entry.name === name)
+        const above = state.environments.find(
+            (entry) => entry.nodeId === group.id && entry.name === name
+        )
         if (above !== undefined) {
-            if (tierOf(above.kind) !== tier) return `An ancestor already declares "${name}" as ${tierOf(above.kind) === 'production' ? 'production' : 'not production'}.`
+            if (tierOf(above.kind) !== tier)
+                return `An ancestor already declares "${name}" as ${tierOf(above.kind) === 'production' ? 'production' : 'not production'}.`
             break
         }
     }
@@ -123,15 +188,33 @@ export function environmentProblem(state: TreeState, nodeId: string, draft: Envi
 }
 
 /** Whether an environment declaration may be removed or renamed from this group. */
-export function canEditDeclaration(state: TreeState, decl: EnvDeclaration, fromNodeId: string): boolean {
+export function canEditDeclaration(
+    state: TreeState,
+    decl: EnvDeclaration,
+    fromNodeId: string
+): boolean {
     if (decl.nodeId !== fromNodeId) return false
     // Enforced by an ancestor with the same name: this one only adds overrides and cannot be renamed.
     const chain = chainOfNode(state, fromNodeId).map((entry) => entry.id)
     const above = chain.slice(0, chain.indexOf(fromNodeId))
-    return !state.environments.some((entry) => entry.name === decl.name && entry.enforced && above.includes(entry.nodeId))
+    return !state.environments.some(
+        (entry) =>
+            entry.name === decl.name &&
+            entry.enforced &&
+            above.includes(entry.nodeId)
+    )
 }
 
 /** Services in or under a group that run in this environment name, counting the implicit single one. */
-export function servicesInEnvironment(state: TreeState, name: string): string[] {
-    return state.services.filter((service) => instancesOf(state, service.id).some((instance) => instance.environment === name)).map((service) => service.id)
+export function servicesInEnvironment(
+    state: TreeState,
+    name: string
+): string[] {
+    return state.services
+        .filter((service) =>
+            instancesOf(state, service.id).some(
+                (instance) => instance.environment === name
+            )
+        )
+        .map((service) => service.id)
 }

@@ -6,7 +6,10 @@ describe('labelsPatch', () => {
     const before = { zone: 'eu', gpu: 'true' }
 
     it('sends nothing for an unchanged text', () => {
-        expect(labelsPatch(before, labelsToText(before))).toEqual({ ok: true, patch: {} })
+        expect(labelsPatch(before, labelsToText(before))).toEqual({
+            ok: true,
+            patch: {},
+        })
     })
 
     it('writes changes and additions, and nulls what was removed', () => {
@@ -17,7 +20,10 @@ describe('labelsPatch', () => {
     })
 
     it('keeps an equals sign inside the value', () => {
-        expect(labelsPatch({}, 'opts=a=b')).toEqual({ ok: true, patch: { opts: 'a=b' } })
+        expect(labelsPatch({}, 'opts=a=b')).toEqual({
+            ok: true,
+            patch: { opts: 'a=b' },
+        })
     })
 
     it('names the line that is not a key and a value', () => {

@@ -17,8 +17,9 @@ export function redactSecrets(
     text: string,
     secrets: readonly string[]
 ): string {
-    const ordered = [...new Set(secrets.filter((secret) => secret.length > 0))]
-        .sort((a, b) => b.length - a.length)
+    const ordered = [
+        ...new Set(secrets.filter((secret) => secret.length > 0)),
+    ].sort((a, b) => b.length - a.length)
     let out = text
     for (const secret of ordered) out = out.split(secret).join(REDACTED)
     return out.replace(/\/\/[^\s/@:]*:[^\s/@]*@/g, `//${REDACTED}:${REDACTED}@`)

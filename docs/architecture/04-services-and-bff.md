@@ -55,7 +55,7 @@ The dashboard's "platform overview" needs: node count and health
 own permission to see each panel (`svc-identity`).
 
 ```ts
-// apps/api/bff/src/modules/overview/overview.service.ts
+// apps/api/tier/bff/src/modules/overview/overview.service.ts
 @Injectable()
 export class OverviewService {
   constructor(
@@ -132,11 +132,11 @@ validation call, and it runs on its own store. Nothing else changes.
 
 ## 4.4 Contracts are the seam
 
-Contracts stay in `packages/contracts/api/modules/<domain>/` (unchanged). They are
+Contracts stay in `packages/contracts/<service>/modules/<domain>/` (unchanged). They are
 the only thing every app and the web client share.
 
 ```text
-packages/contracts/api/modules/
+packages/contracts/<service>/modules/
   user/        →  svc-identity implements
   project/     →  svc-project implements
   deployment/  →  svc-runtime implements
@@ -148,7 +148,7 @@ packages/contracts/api/modules/
 
 A service implements **its own** contract with `@Implement`, exactly as a module
 controller does today. The BFF owns the public router assembled from those same
-contracts, so **public URLs do not change** and `apps/web` keeps working.
+contracts, so **public URLs do not change** and `apps/dashboard` keeps working.
 
 ## 4.5 How the BFF calls a service
 
@@ -157,7 +157,7 @@ proxy: the client is generated from the service's contract, so a schema change i
 a compile error at the caller.
 
 ```ts
-// apps/api/bff/src/clients/client.module.ts
+// apps/api/tier/bff/src/clients/client.module.ts
 export const FLEET_CLIENT = Symbol('FLEET_CLIENT');
 
 @Module({

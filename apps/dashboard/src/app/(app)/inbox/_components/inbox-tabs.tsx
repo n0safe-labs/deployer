@@ -2,9 +2,9 @@
 
 import { usePathname } from 'next/navigation'
 
-import { AppLink } from '@/lib/app-link'
-
 import { SectionTabs } from '@deployer/ui/dashboard'
+
+import { AppLink } from '@/lib/app-link'
 
 /** The two views of the inbox section: the queue of rows, and the incident ledger. */
 export function InboxTabs() {

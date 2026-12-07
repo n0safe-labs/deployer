@@ -127,15 +127,13 @@ export class IngressLanesService extends Context.Service<
                         current?.revision ?? null
                     )
                     .pipe(
-                        Effect.catchTag(
-                            'ClusterSettingsConflict',
-                            (conflict) =>
-                                Effect.fail(
-                                    new IngressLanesConflict({
-                                        currentRevision:
-                                            conflict.current?.revision ?? null,
-                                    })
-                                )
+                        Effect.catchTag('ClusterSettingsConflict', (conflict) =>
+                            Effect.fail(
+                                new IngressLanesConflict({
+                                    currentRevision:
+                                        conflict.current?.revision ?? null,
+                                })
+                            )
                         ),
                         Effect.mapError((error) =>
                             error instanceof IngressLanesConflict

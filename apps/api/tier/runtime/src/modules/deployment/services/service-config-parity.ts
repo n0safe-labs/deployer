@@ -185,6 +185,9 @@ export const SERVICE_CONFIG_PARITY: Readonly<
         'the target environment override is selected at resolution; the service default is the plan baseline'
     ),
     'builderConfig.autoSleep': plan('options.autoSleep'),
+    'builderConfig.autoUpdate': deployOther(
+        'the image auto-update sweep reads the policy; it is not part of a deployment plan'
+    ),
     'builderConfig.environmentAutoSleep': deployOther(
         'the target environment policy is merged into options.autoSleep at resolution'
     ),

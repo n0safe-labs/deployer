@@ -1,25 +1,20 @@
 import { Cause, Effect, Layer } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { MeshSwarmJoinGrant } from '@deployer/contracts-entities'
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
+import type { MeshSwarmJoinGrant } from '@deployer/contracts-entities'
+import { DockerEngine } from '@deployer/docker'
 import type { NodeDoorClient } from '@deployer/mesh-client'
-import { NodeConfigRepository } from '@deployer/node-state'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { ClusterNodeRepository } from '@deployer/node-state'
 import {
     SwarmBootstrap,
     SwarmCluster,
     type SwarmBootstrapShape,
     type SwarmClusterShape,
 } from '@deployer/swarm'
-
-import { DEPLOYER_VERSION } from '../../../utils/deployer-version'
-
-import { RemoteInitializationService } from './remote-initialization.service'
-import { SetupStepTracker } from './setup-step-tracker'
-
-import { DockerEngine } from '@deployer/docker'
-import { ClusterNodeRepository } from '@deployer/node-state'
 import {
     SwarmBootPolicyService,
     SwarmParticipation,
@@ -27,6 +22,11 @@ import {
 } from '@deployer/swarm'
 
 import { ApiEnvironment } from '../../../../config/env/env.module'
+import { DEPLOYER_VERSION } from '../../../utils/deployer-version'
+
+import { RemoteInitializationService } from './remote-initialization.service'
+import { SetupStepTracker } from './setup-step-tracker'
+
 import type { EnvService } from '../../../../config/env/env.module'
 import type { ClientContext, ClientLink } from '@orpc/client'
 

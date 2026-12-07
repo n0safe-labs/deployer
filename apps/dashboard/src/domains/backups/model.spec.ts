@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
+import type { BackupsItem } from '@deployer/bff-contracts'
+
 import {
     backupEncryptionStatus,
-    backupRemoteStatus,
     backupStatus,
     copyCountsSummary,
     copySourceLabel,
@@ -14,8 +15,6 @@ import {
     sortBackupsNewestFirst,
     totalBackupBytes,
 } from './model'
-
-import type { BackupsItem } from '@deployer/bff-contracts'
 
 const SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 

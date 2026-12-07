@@ -4,16 +4,16 @@
 
 Copied (not imported: bff cannot depend on `tier/bff`) from `apps/api/tier/bff/src/domains/setup`:
 
-| Wire route | Procedure (`setupContract` in `@deployer/bff-contracts`) |
-|---|---|
-| `GET /setup/state`, `GET /setup/node-status` | `getState`, `getNodeStatus` |
-| `POST /setup/probe/database` | `probeDatabase` |
-| `POST /setup/trigger` | `triggerInitialize` (migrations + first super-admin) |
-| `GET /setup/stream` (SSE) | `getInitializeStream` |
-| `GET /setup/post-setup/hints`, `POST /setup/post-setup/hints/dismiss` | `listPostSetupHints`, `dismissPostSetupHint` |
-| `GET /setup/post-setup/destination` | `getPostSetupDestination` |
-| `GET /setup/post-setup/verification` (+ `/stream`, SSE) | `getPostSetupVerification(Stream)` |
-| `GET /setup/done` | plain HTML page (`setup-done.page.ts`) |
+| Wire route                                                            | Procedure (`setupContract` in `@deployer/bff-contracts`) |
+| --------------------------------------------------------------------- | -------------------------------------------------------- |
+| `GET /setup/state`, `GET /setup/node-status`                          | `getState`, `getNodeStatus`                              |
+| `POST /setup/probe/database`                                          | `probeDatabase`                                          |
+| `POST /setup/trigger`                                                 | `triggerInitialize` (migrations + first super-admin)     |
+| `GET /setup/stream` (SSE)                                             | `getInitializeStream`                                    |
+| `GET /setup/post-setup/hints`, `POST /setup/post-setup/hints/dismiss` | `listPostSetupHints`, `dismissPostSetupHint`             |
+| `GET /setup/post-setup/destination`                                   | `getPostSetupDestination`                                |
+| `GET /setup/post-setup/verification` (+ `/stream`, SSE)               | `getPostSetupVerification(Stream)`                       |
+| `GET /setup/done`                                                     | plain HTML page (`setup-done.page.ts`)                   |
 
 `GET /setup/preflight` is NOT served: the setup app answers it locally and never forwards it.
 

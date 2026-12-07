@@ -2,10 +2,7 @@
 
 import { useState } from 'react'
 
-import type {
-    IngressChain,
-    IngressKind,
-} from '@deployer/bff-contracts'
+import type { IngressChain, IngressKind } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -77,7 +74,11 @@ export function ChainsPanel({ kinds }: { kinds: readonly IngressKind[] }) {
                         title="No chains yet"
                         hint="A chain is what a route names: security, then rewrites, then buffering."
                         action={
-                            <Button onClick={() => setCreating(true)}>
+                            <Button
+                                onClick={() => {
+                                    setCreating(true)
+                                }}
+                            >
                                 New chain
                             </Button>
                         }
@@ -99,7 +100,10 @@ export function ChainsPanel({ kinds }: { kinds: readonly IngressKind[] }) {
                         >
                             <span className="font-medium">{chain.name}</span>
                             <span className="flex items-center gap-2">
-                                <Badge>{chain.entries.length} entr{chain.entries.length === 1 ? 'y' : 'ies'}</Badge>
+                                <Badge>
+                                    {chain.entries.length} entr
+                                    {chain.entries.length === 1 ? 'y' : 'ies'}
+                                </Badge>
                                 <Badge>{chain.scopeKind}</Badge>
                             </span>
                         </button>
@@ -138,11 +142,21 @@ function ChainEditor({
     onCancel: () => void
 }) {
     const definitions = useIngressMiddlewares()
-    const create = useCreateIngressChain({ onDone: () => onDone(null) })
-    const update = useUpdateIngressChain({
-        onDone: () => onDone(chain?.id ?? null),
+    const create = useCreateIngressChain({
+        onDone: () => {
+            onDone(null)
+        },
     })
-    const remove = useDeleteIngressChain({ onDone: () => onDone(null) })
+    const update = useUpdateIngressChain({
+        onDone: () => {
+            onDone(chain?.id ?? null)
+        },
+    })
+    const remove = useDeleteIngressChain({
+        onDone: () => {
+            onDone(null)
+        },
+    })
 
     const [name, setName] = useState(chain?.name ?? '')
     const [scopeKind, setScopeKind] = useState<ScopeKind>(
@@ -192,16 +206,18 @@ function ChainEditor({
                 <Field label="Name" required>
                     <TextInput
                         value={name}
-                        onChange={(event) => setName(event.target.value)}
+                        onChange={(event) => {
+                            setName(event.target.value)
+                        }}
                         placeholder="public-security"
                     />
                 </Field>
                 <Field label="Scope">
                     <Select
                         value={scopeKind}
-                        onValueChange={(next) =>
+                        onValueChange={(next) => {
                             setScopeKind(next as ScopeKind)
-                        }
+                        }}
                         options={[...SCOPES]}
                         disabled={chain !== undefined}
                     />
@@ -210,7 +226,9 @@ function ChainEditor({
                     <Field label="Group id">
                         <TextInput
                             value={groupId}
-                            onChange={(event) => setGroupId(event.target.value)}
+                            onChange={(event) => {
+                                setGroupId(event.target.value)
+                            }}
                         />
                     </Field>
                 ) : null}
@@ -218,9 +236,9 @@ function ChainEditor({
                     <Field label="Service id">
                         <TextInput
                             value={serviceId}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setServiceId(event.target.value)
-                            }
+                            }}
                         />
                     </Field>
                 ) : null}
@@ -254,7 +272,7 @@ function ChainEditor({
                                 <span className="flex items-center gap-2">
                                     <Switch
                                         checked={entry.enabled}
-                                        onCheckedChange={(checked) =>
+                                        onCheckedChange={(checked) => {
                                             setEntries((current) =>
                                                 current.map((item, at) =>
                                                     at === index
@@ -265,19 +283,19 @@ function ChainEditor({
                                                         : item
                                                 )
                                             )
-                                        }
+                                        }}
                                         aria-label="Entry enabled"
                                     />
                                     <Button
                                         size="sm"
                                         variant="quiet"
-                                        onClick={() =>
+                                        onClick={() => {
                                             setEntries((current) =>
                                                 current.filter(
                                                     (_, at) => at !== index
                                                 )
                                             )
-                                        }
+                                        }}
                                     >
                                         Remove
                                     </Button>
@@ -285,7 +303,7 @@ function ChainEditor({
                             </div>
                             <OverrideField
                                 value={entry.overrides}
-                                onChange={(overrides) =>
+                                onChange={(overrides) => {
                                     setEntries((current) =>
                                         current.map((item, at) =>
                                             at === index
@@ -293,7 +311,7 @@ function ChainEditor({
                                                 : item
                                         )
                                     )
-                                }
+                                }}
                             />
                         </div>
                     ))
@@ -349,7 +367,9 @@ function ChainEditor({
                     <Button
                         variant="danger"
                         loading={remove.pending}
-                        onClick={() => remove.mutate(chain.id)}
+                        onClick={() => {
+                            remove.mutate(chain.id)
+                        }}
                     >
                         Delete chain
                     </Button>
@@ -430,15 +450,17 @@ function ChainPreview({
                     <Field label="Preview environment">
                         <TextInput
                             value={envKind}
-                            onChange={(event) => setEnvKind(event.target.value)}
+                            onChange={(event) => {
+                                setEnvKind(event.target.value)
+                            }}
                         />
                     </Field>
                 </div>
                 <Button
                     loading={preview.isPending}
-                    onClick={() =>
+                    onClick={() => {
                         preview.mutate({ id: chainId, envKind })
-                    }
+                    }}
                 >
                     Preview chain
                 </Button>
@@ -462,7 +484,10 @@ function ChainPreview({
             ))}
 
             {(preview.data?.items ?? []).map((item) => (
-                <div key={`${item.definitionId}-${String(item.position)}`} className="grid gap-2">
+                <div
+                    key={`${item.definitionId}-${String(item.position)}`}
+                    className="grid gap-2"
+                >
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge>{item.position + 1}</Badge>
                         <span className="font-medium">{item.name}</span>
@@ -473,8 +498,7 @@ function ChainPreview({
                         <p className="text-sm text-destructive">
                             {item.issues
                                 .map(
-                                    (issue) =>
-                                        `${issue.path}: ${issue.message}`
+                                    (issue) => `${issue.path}: ${issue.message}`
                                 )
                                 .join('; ') || 'Not rendered.'}
                         </p>
@@ -482,6 +506,7 @@ function ChainPreview({
                         <CodeBlock
                             label={`${item.name} rendered`}
                             code={JSON.stringify(item.rendered, null, 2)}
+                            lang="json"
                         />
                     )}
                 </div>

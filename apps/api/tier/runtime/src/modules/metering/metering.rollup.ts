@@ -9,20 +9,14 @@ import {
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
-export function floorBucket(
-    at: Date,
-    resolution: MeteringResolution
-): Date {
+export function floorBucket(at: Date, resolution: MeteringResolution): Date {
     const ms = at.getTime()
     return resolution === 'hour'
         ? new Date(Math.floor(ms / HOUR_MS) * HOUR_MS)
         : new Date(Math.floor(ms / DAY_MS) * DAY_MS)
 }
 
-export function bucketEnd(
-    start: Date,
-    resolution: MeteringResolution
-): Date {
+export function bucketEnd(start: Date, resolution: MeteringResolution): Date {
     return new Date(
         start.getTime() + (resolution === 'hour' ? HOUR_MS : DAY_MS)
     )
@@ -122,24 +116,17 @@ export function buildRollups(
 }
 
 /** The hour and day buckets a normal sweep rebuilds (current and previous). */
-export function bucketsToRebuild(
-    now: Date
-): { hours: Date[]; days: Date[] } {
+export function bucketsToRebuild(now: Date): { hours: Date[]; days: Date[] } {
     const currentHour = floorBucket(now, 'hour')
     const currentDay = floorBucket(now, 'day')
     return {
-        hours: [
-            new Date(currentHour.getTime() - HOUR_MS),
-            currentHour,
-        ],
+        hours: [new Date(currentHour.getTime() - HOUR_MS), currentHour],
         days: [new Date(currentDay.getTime() - DAY_MS), currentDay],
     }
 }
 
 /** Every distinct day bucket present in a sample window (used on restart). */
-export function daysInSamples(
-    samples: readonly MeteringSample[]
-): Date[] {
+export function daysInSamples(samples: readonly MeteringSample[]): Date[] {
     const days = new Set<number>()
     for (const sample of samples) {
         days.add(floorBucket(sample.sampledAt, 'day').getTime())

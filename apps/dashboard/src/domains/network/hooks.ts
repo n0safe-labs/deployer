@@ -1,18 +1,18 @@
 'use client'
 
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
-
-import { errorMessage } from '@deployer/ui/dashboard'
-
-import type { AdoptionStep } from './records'
+import { keepPreviousData, useMutation } from '@tanstack/react-query'
 
 import type {
     NetworkDnsProvider,
     NetworkDnsRecordType,
 } from '@deployer/bff-contracts'
+import { errorMessage } from '@deployer/ui/dashboard'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import type { AdoptionStep } from './records'
 
 /**
  * The Network section's data.
@@ -115,7 +115,9 @@ export function useNetworkDnsRecordCheck(
     enabled: boolean
 ) {
     return useQuery({
-        ...orpc.network.dnsRecordCheck.queryOptions({ input: { query: input } }),
+        ...orpc.network.dnsRecordCheck.queryOptions({
+            input: { query: input },
+        }),
         enabled:
             enabled &&
             input.providerId !== '' &&
@@ -376,7 +378,9 @@ export function useAdoptLaneRecord() {
                         name: step.name,
                         content: step.content,
                         ttl: step.ttl,
-                        ...(step.proxied === null ? {} : { proxied: step.proxied }),
+                        ...(step.proxied === null
+                            ? {}
+                            : { proxied: step.proxied }),
                     })
                 }
             }

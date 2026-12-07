@@ -33,28 +33,32 @@ echo "🔎 pre-commit: type-check + tests for the staged packages, lint for the 
 # type-check: the staged packages and, through turbo's dependency graph, the packages they import, because a change
 #   here can break a consumer that still compiles on its own.
 # test: the staged packages only. A dependency's suite is long, and it is the dependency's own commit that proves it.
-#   web is skipped because its `test` runs the e2e project too, which needs a production build; the pre-push gate
-#   runs the full check, compile included, so e2e is covered there.
+#   The dashboard's `test` is the unit project; the pre-push gate runs the full check, compile included, so e2e is
+#   covered there.
 #
-# lint runs on the staged FILES, not the packages: `bun lint` exits non-zero on warnings, and the tree carries
-# pre-existing ones in files nobody touched (auth 42 warnings; ~1750 problems across the tree). A gate that is red
-# before the first line of a commit is a gate everyone learns to bypass, so this lints the diff — the version that
-# can be enforced today. Clearing the backlog is its own change; then this widens to the packages.
+# turbo is invoked ONCE per task with every staged package as a repeated --filter, never once per package: one
+# process lets Turbo schedule the graph and re-pays its startup cost once (AGENTS.md rule 4b).
 if [ -n "$PACKAGE_DIRS" ]; then
     printf '%s\n' "$PACKAGE_DIRS" | while IFS= read -r dir; do
         echo "   type-check: $dir"
     done
 
+    TYPE_CHECK_FILTERS=""
+    TEST_FILTERS=""
     for dir in $PACKAGE_DIRS; do
-        bun --bun x turbo run type-check --continue --output-logs=errors-only --filter="...{${dir}}"
+        TYPE_CHECK_FILTERS="$TYPE_CHECK_FILTERS --filter=...{${dir}}"
+        TEST_FILTERS="$TEST_FILTERS --filter=${dir}"
     done
 
-    for dir in $PACKAGE_DIRS; do
-        [ "$dir" = "./apps/web" ] && continue
-        bun --bun x turbo run test --continue --output-logs=errors-only --filter="${dir}"
-    done
+    # shellcheck disable=SC2086  # the filters are intentionally split into separate words
+    bun --bun x turbo run type-check --continue --output-logs=errors-only $TYPE_CHECK_FILTERS
+    # shellcheck disable=SC2086
+    bun --bun x turbo run test --continue --output-logs=errors-only $TEST_FILTERS
 fi
 
+# lint runs on the staged FILES, not the packages: `bun lint` exits non-zero on
+# real problems, and the tree carries pre-existing warnings in files nobody
+# touched. Linting the diff is the version that can be enforced today.
 LINTABLE=$(printf '%s\n' "$STAGED" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' || true)
 if [ -n "$LINTABLE" ]; then
     printf '%s\n' "$LINTABLE" > "$GIT_DIR/opencode-staged-lint.txt"

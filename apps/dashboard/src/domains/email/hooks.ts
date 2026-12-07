@@ -1,13 +1,14 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type {
     EmailSettingsUpdate,
     EmailTestInput,
 } from '@deployer/bff-contracts'
+
+import { orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 const EMAIL_KEY = ['email', 'settings'] as const
 

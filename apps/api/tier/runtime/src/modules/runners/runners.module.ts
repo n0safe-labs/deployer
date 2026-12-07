@@ -9,17 +9,17 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
-import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 
-import { RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
+import { RuntimeDb } from '../../core/database/runtime-db'
 import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 

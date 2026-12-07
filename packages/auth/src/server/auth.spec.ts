@@ -33,6 +33,7 @@ vi.mock('better-auth/plugins', () => ({
     openAPI: vi.fn(() => ({ id: 'openAPI' })),
     admin: vi.fn(() => ({ id: 'admin' })),
     multiSession: vi.fn(() => ({ id: 'multi-session' })),
+    bearer: vi.fn(() => ({ id: 'bearer' })),
 }))
 
 // Mock plugins - all server plugins are now exported from ./plugins
@@ -133,9 +134,11 @@ describe('betterAuthFactory', () => {
 
     describe('Trusted Origins Configuration', () => {
         /** The config's `trustedOrigins`, whether it is a list or the request-aware function. */
-        const trustedOriginsOf = (result: ReturnType<typeof betterAuthFactory>) => {
+        const trustedOriginsOf = (
+            result: ReturnType<typeof betterAuthFactory>
+        ) => {
             const value = result.auth.config.trustedOrigins
-            return typeof value === 'function' ? value() : (value ?? [])
+            return typeof value === 'function' ? value() : value
         }
 
         it('should include APP_URL in trusted origins', () => {
@@ -174,10 +177,13 @@ describe('betterAuthFactory', () => {
         it('should trust the console siblings of the request host', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
             const value = result.auth.config.trustedOrigins
-            if (typeof value !== 'function') throw new Error('expected a function')
+            if (typeof value !== 'function')
+                throw new Error('expected a function')
 
             const origins = value(
-                new Request('https://api.deployer.sebille.dev/api/auth/get-session')
+                new Request(
+                    'https://api.deployer.sebille.dev/api/auth/get-session'
+                )
             )
             expect(origins).toContain('https://web.deployer.sebille.dev')
             expect(origins).toContain('https://api.deployer.sebille.dev')
@@ -189,7 +195,8 @@ describe('betterAuthFactory', () => {
         it('should trust the Origin header of a sibling host regardless of scheme', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
             const value = result.auth.config.trustedOrigins
-            if (typeof value !== 'function') throw new Error('expected a function')
+            if (typeof value !== 'function')
+                throw new Error('expected a function')
 
             const origins = value(
                 new Request(
@@ -203,9 +210,12 @@ describe('betterAuthFactory', () => {
         it('should not trust a console on a host too shallow to have a parent', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
             const value = result.auth.config.trustedOrigins
-            if (typeof value !== 'function') throw new Error('expected a function')
+            if (typeof value !== 'function')
+                throw new Error('expected a function')
 
-            const origins = value(new Request('http://api.localhost/api/auth/get-session'))
+            const origins = value(
+                new Request('http://api.localhost/api/auth/get-session')
+            )
             expect(origins).not.toContain('http://web.localhost')
         })
     })

@@ -10,14 +10,13 @@
  * (`docs/architecture/service-implementation-rule.md`). A provider that reads nothing satisfies this
  * contract as it stands.
  */
-import type { Effect } from 'effect'
-
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import type { Git } from '@/core/ports/git.port'
 
 import type { DeploymentSourceCheckoutContext } from '../../base/source-provider.interface'
 import type { UploadBundleRegistryService } from '../upload/services/upload-bundle-registry.service'
+import type { Effect } from 'effect'
 
 /** Everything a CODE source provider may read from the Effect context while it resolves. */
 export type CodeProviderRequirements = Git | UploadBundleRegistryService

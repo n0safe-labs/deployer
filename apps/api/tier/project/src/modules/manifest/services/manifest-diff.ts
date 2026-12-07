@@ -1,6 +1,6 @@
-import { hasBuiltinVariable } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
 import { createHash } from 'node:crypto'
 
+import { hasBuiltinVariable } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
 import {
     deployerManifestSchema,
     type DeployerManifest,
@@ -22,9 +22,9 @@ import {
     readManifestLockFromMetadata as readLockMetadata,
 } from '@/modules/project/domain/managed'
 import type { ProjectManifestLock } from '@/modules/project/services/project.service'
+import { MASKED_ENV_VALUE } from '@/modules/service/services/env-secrets'
 import type { TopologyServiceRecord } from '@/modules/service/services/preview-topology.resolver'
 import { resolvePreviewTopology } from '@/modules/service/services/preview-topology.resolver'
-import { MASKED_ENV_VALUE } from '@/modules/service/services/env-secrets'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Canonical values and hashing
@@ -988,7 +988,7 @@ export function diffManifest(
         }
 
         const resolvedBuilderConfig = {
-            ...((current.builderConfig ?? {}) as Record<string, unknown>),
+            ...(current.builderConfig ?? {}),
             ...(service.builder.config ?? {}),
             ...(volumeMounts.length > 0 ||
             ((current.builderConfig?.volumeMounts as string[] | undefined)
@@ -997,7 +997,7 @@ export function diffManifest(
                 : {}),
         }
         const resolvedProviderConfig = {
-            ...((current.providerConfig ?? {}) as Record<string, unknown>),
+            ...(current.providerConfig ?? {}),
             ...(service.provider.config ?? {}),
         }
 
@@ -1476,7 +1476,7 @@ export function generateManifest(
         (service) => {
             const group = groupOf(service)
             const builderConfig = {
-                ...((service.builderConfig ?? {}) as Record<string, unknown>),
+                ...(service.builderConfig ?? {}),
             }
             const mounts = Array.isArray(builderConfig.volumeMounts)
                 ? (builderConfig.volumeMounts as unknown[]).filter(

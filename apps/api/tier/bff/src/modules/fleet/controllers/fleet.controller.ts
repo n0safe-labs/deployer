@@ -24,9 +24,11 @@ export class FleetController {
     overview() {
         return procedure(bffContract.fleet.overview)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* () {
                 const fleet = yield* FleetService
                 return yield* fleet.overview()
@@ -37,9 +39,11 @@ export class FleetController {
     platformServices() {
         return procedure(bffContract.fleet.platformServices)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the orchestrator owns the platform services and answers for them; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* () {
                 const fleet = yield* FleetService
                 return yield* fleet.platformServices()
@@ -50,9 +54,11 @@ export class FleetController {
     node() {
         return procedure(bffContract.fleet.node)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.node(input.query.nodeId)
@@ -63,9 +69,11 @@ export class FleetController {
     admissions() {
         return procedure(bffContract.fleet.admissions)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.admissions(input.query?.status)
@@ -76,9 +84,11 @@ export class FleetController {
     membership() {
         return procedure(bffContract.fleet.membership)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* () {
                 const fleet = yield* FleetService
                 return yield* fleet.membership()
@@ -89,9 +99,11 @@ export class FleetController {
     containers() {
         return procedure(bffContract.fleet.containers)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.containers(input.query ?? {})
@@ -102,12 +114,17 @@ export class FleetController {
     containerLogs() {
         return procedure(bffContract.fleet.containerLogs)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.containerLogs(input.query.containerId, input.query.tail)
+                return yield* fleet.containerLogs(
+                    input.query.containerId,
+                    input.query.tail
+                )
             })
     }
 
@@ -115,12 +132,44 @@ export class FleetController {
     images() {
         return procedure(bffContract.fleet.images)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.images(input.query ?? {})
+            })
+    }
+
+    @Implement(bffContract.fleet.imageScan)
+    imageScan() {
+        return procedure(bffContract.fleet.imageScan)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides whether this caller may read or run an image security scan on this node; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.imageScan(input.query)
+            })
+    }
+
+    @Implement(bffContract.fleet.imageScanHistory)
+    imageScanHistory() {
+        return procedure(bffContract.fleet.imageScanHistory)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides whether this caller may read an image security scan on this node; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.imageScanHistory(input.query)
             })
     }
 
@@ -128,9 +177,11 @@ export class FleetController {
     volumes() {
         return procedure(bffContract.fleet.volumes)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.volumes(input.query ?? {})
@@ -141,12 +192,29 @@ export class FleetController {
     activity() {
         return procedure(bffContract.fleet.activity)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.activity(input.query ?? {})
+            })
+    }
+
+    @Implement(bffContract.fleet.activityStream)
+    activityStream() {
+        return procedure(bffContract.fleet.activityStream)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.activityStream(input.query ?? {})
             })
     }
 
@@ -154,9 +222,11 @@ export class FleetController {
     swarmServices() {
         return procedure(bffContract.fleet.swarmServices)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet service decides what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* () {
                 const fleet = yield* FleetService
                 return yield* fleet.swarmServices()
@@ -167,9 +237,11 @@ export class FleetController {
     swarmService() {
         return procedure(bffContract.fleet.swarmService)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.swarmService(input.query.serviceName)
@@ -180,9 +252,11 @@ export class FleetController {
     swarmNetworks() {
         return procedure(bffContract.fleet.swarmNetworks)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the runtime service decides what the caller may see on this node; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.swarmNetworks(input.query ?? {})
@@ -193,9 +267,11 @@ export class FleetController {
     swarmEvents() {
         return procedure(bffContract.fleet.swarmEvents)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the runtime service decides what the caller may see on this node; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.swarmEvents(input.query ?? {})
@@ -206,9 +282,11 @@ export class FleetController {
     changeNode() {
         return procedure(bffContract.fleet.changeNode)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.changeNode(input.nodeId, input.action)
@@ -219,9 +297,11 @@ export class FleetController {
     updateNode() {
         return procedure(bffContract.fleet.updateNode)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.updateNode(input)
@@ -232,9 +312,11 @@ export class FleetController {
     setCapacity() {
         return procedure(bffContract.fleet.setCapacity)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.setCapacity(input)
@@ -245,9 +327,11 @@ export class FleetController {
     saveAllocation() {
         return procedure(bffContract.fleet.saveAllocation)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.saveAllocation(input)
@@ -258,9 +342,11 @@ export class FleetController {
     deleteAllocation() {
         return procedure(bffContract.fleet.deleteAllocation)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.deleteAllocation(input.serverNodeId)
@@ -271,9 +357,11 @@ export class FleetController {
     resolveAdmission() {
         return procedure(bffContract.fleet.resolveAdmission)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.resolveAdmission(input)
@@ -284,9 +372,11 @@ export class FleetController {
     issueJoinToken() {
         return procedure(bffContract.fleet.issueJoinToken)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.issueJoinToken(input)
@@ -297,9 +387,11 @@ export class FleetController {
     revokeJoinToken() {
         return procedure(bffContract.fleet.revokeJoinToken)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.revokeJoinToken(input.id)
@@ -310,9 +402,11 @@ export class FleetController {
     issueGuest() {
         return procedure(bffContract.fleet.issueGuest)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.issueGuest(input)
@@ -323,9 +417,11 @@ export class FleetController {
     revokeGuest() {
         return procedure(bffContract.fleet.revokeGuest)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.revokeGuest(input.nodeId)
@@ -336,9 +432,11 @@ export class FleetController {
     retryOverlay() {
         return procedure(bffContract.fleet.retryOverlay)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* () {
                 const fleet = yield* FleetService
                 return yield* fleet.retryOverlay()
@@ -349,12 +447,17 @@ export class FleetController {
     containerAction() {
         return procedure(bffContract.fleet.containerAction)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.containerAction(input.containerId, input.action)
+                return yield* fleet.containerAction(
+                    input.containerId,
+                    input.action
+                )
             })
     }
 
@@ -392,9 +495,11 @@ export class FleetController {
     pruneImages() {
         return procedure(bffContract.fleet.pruneImages)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.pruneImages(input.all)
@@ -405,9 +510,11 @@ export class FleetController {
     scaleSwarmService() {
         return procedure(bffContract.fleet.scaleSwarmService)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet service decides whether this caller may change the service; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.scaleSwarmService(
@@ -421,9 +528,11 @@ export class FleetController {
     removeSwarmService() {
         return procedure(bffContract.fleet.removeSwarmService)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet service decides whether this caller may change the service; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.removeSwarmService(input.serviceId)
@@ -434,9 +543,11 @@ export class FleetController {
     rollbackSwarmService() {
         return procedure(bffContract.fleet.rollbackSwarmService)
             .use(requireAuth())
-            .use(accessDelegated(
+            .use(
+                accessDelegated(
                     'the fleet service decides whether this caller may change the service; the BFF forwards the credentials'
-                ))
+                )
+            )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.rollbackSwarmService(input.serviceId)

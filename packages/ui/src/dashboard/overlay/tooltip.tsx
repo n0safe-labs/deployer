@@ -1,9 +1,10 @@
 'use client'
 
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
-import type { ReactNode } from 'react'
 
 import { cn } from '../lib/cn'
+
+import type { ReactNode } from 'react'
 
 /**
  * A short label for an icon or a truncated value. Not a place for anything the user needs in
@@ -29,9 +30,14 @@ export function Tooltip({
     className?: string
 }) {
     return (
-        <TooltipPrimitive.Provider delayDuration={delayDuration} skipDelayDuration={200}>
+        <TooltipPrimitive.Provider
+            delayDuration={delayDuration}
+            skipDelayDuration={200}
+        >
             <TooltipPrimitive.Root>
-                <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+                <TooltipPrimitive.Trigger asChild>
+                    {children}
+                </TooltipPrimitive.Trigger>
                 <TooltipPrimitive.Portal>
                     <TooltipPrimitive.Content
                         side={side}

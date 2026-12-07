@@ -45,6 +45,7 @@ describe('provider-schema catalog integrity', () => {
             'nixpacks',
             'buildpack',
             'railpack',
+            'static',
             'external',
         ]
 

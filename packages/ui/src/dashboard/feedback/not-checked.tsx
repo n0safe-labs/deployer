@@ -5,7 +5,8 @@ import type { ReactNode } from 'react'
 /** "a, b and c". Pure, so the sentence is tested rather than eyeballed. */
 export function listSources(sources: readonly string[]): string {
     if (sources.length <= 1) return sources[0] ?? ''
-    if (sources.length === 2) return `${sources[0] ?? ''} and ${sources[1] ?? ''}`
+    if (sources.length === 2)
+        return `${sources[0] ?? ''} and ${sources[1] ?? ''}`
     return `${sources.slice(0, -1).join(', ')} and ${sources[sources.length - 1] ?? ''}`
 }
 
@@ -47,7 +48,8 @@ export function NotChecked({
                 ) : undefined
             }
         >
-            {children ?? 'What you see may be incomplete. This is not the same as nothing being there.'}
+            {children ??
+                'What you see may be incomplete. This is not the same as nothing being there.'}
         </InlineAlert>
     )
 }

@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 
-import { useIssueGuest, useIssueJoinToken } from '@/domains/fleet/hooks'
-
+import type { FleetIssuedToken } from '@deployer/bff-contracts'
 import {
     Button,
     CodeBlock,
@@ -18,7 +17,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import type { FleetIssuedToken } from '@deployer/bff-contracts'
+import { useIssueGuest, useIssueJoinToken } from '@/domains/fleet/hooks'
 
 const COPY = {
     node: {
@@ -28,7 +27,8 @@ const COPY = {
             'Issue a single-use token, then run the join command on the new machine and paste the token when it asks.',
         submit: 'Issue join token',
         ttlLabel: 'Valid for (minutes)',
-        ttlHint: 'From 1 to 60. The token is single use and expires on its own.',
+        ttlHint:
+            'From 1 to 60. The token is single use and expires on its own.',
         max: 60,
         revealTitle: 'Join token',
     },
@@ -69,14 +69,19 @@ export function IssueTokenButton({
             ttl: [
                 (value: string) => {
                     const ttl = Number(value)
-                    return value.trim() !== '' && Number.isInteger(ttl) && ttl >= 1 && ttl <= copy.max
+                    return value.trim() !== '' &&
+                        Number.isInteger(ttl) &&
+                        ttl >= 1 &&
+                        ttl <= copy.max
                         ? undefined
                         : `Enter a whole number from 1 to ${String(copy.max)}`
                 },
             ],
             nodeId: [
                 (value: string) =>
-                    value.trim().length > 128 ? 'Use at most 128 characters' : undefined,
+                    value.trim().length > 128
+                        ? 'Use at most 128 characters'
+                        : undefined,
             ],
         },
     })
@@ -110,7 +115,12 @@ export function IssueTokenButton({
 
     return (
         <>
-            <Button variant={variant} onClick={() => setOpen(true)}>
+            <Button
+                variant={variant}
+                onClick={() => {
+                    setOpen(true)
+                }}
+            >
                 {copy.button}
             </Button>
 
@@ -127,8 +137,17 @@ export function IssueTokenButton({
                 onSubmit={submit}
                 error={active.error ? errorMessage(active.error) : undefined}
             >
-                <Field label={copy.ttlLabel} hint={copy.ttlHint} error={form.error('ttl')} required>
-                    <TextInput {...form.bind('ttl')} inputMode="numeric" autoComplete="off" />
+                <Field
+                    label={copy.ttlLabel}
+                    hint={copy.ttlHint}
+                    error={form.error('ttl')}
+                    required
+                >
+                    <TextInput
+                        {...form.bind('ttl')}
+                        inputMode="numeric"
+                        autoComplete="off"
+                    />
                 </Field>
                 <Field
                     label="Node id"
@@ -140,7 +159,11 @@ export function IssueTokenButton({
                             : 'Bind the guest admission to one node id. Leave empty for any node.'
                     }
                 >
-                    <TextInput {...form.bind('nodeId')} mono autoComplete="off" />
+                    <TextInput
+                        {...form.bind('nodeId')}
+                        mono
+                        autoComplete="off"
+                    />
                 </Field>
             </FormSheet>
 
@@ -155,7 +178,12 @@ export function IssueTokenButton({
                     description="Copy it now. It is shown once and cannot be read again."
                     size="md"
                     footer={
-                        <Button variant="secondary" onClick={() => setIssued(null)}>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setIssued(null)
+                            }}
+                        >
                             Close
                         </Button>
                     }
@@ -173,8 +201,8 @@ export function IssueTokenButton({
                                 Expires <Time value={issued.expiresAt} />.
                             </p>
                             <InlineAlert tone="info">
-                                If the token leaks, revoke it from the membership page before it
-                                expires.
+                                If the token leaks, revoke it from the
+                                membership page before it expires.
                             </InlineAlert>
                         </div>
                     )}

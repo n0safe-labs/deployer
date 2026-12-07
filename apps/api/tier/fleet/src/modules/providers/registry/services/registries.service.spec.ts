@@ -8,6 +8,7 @@ import {
     RegistriesStore,
     type RegistriesStoreShape,
 } from '../repositories/registries.repository'
+
 import { normalizeRegistryHost, RegistriesService } from './registries.service'
 
 type Row = {
@@ -176,7 +177,7 @@ describe('RegistriesService', () => {
         const fetchSpy = vi
             .spyOn(globalThis, 'fetch')
             .mockImplementation((input, init) => {
-                const url = String(input)
+                const url = input instanceof Request ? input.url : String(input)
                 const authorization =
                     new Headers(init?.headers).get('authorization') ?? ''
                 if (url.includes('/token')) {

@@ -8,40 +8,39 @@ import type { RuntimeExecutionInput } from '../runtime-runner.interface'
 
 const input = (
     options: NonNullable<RuntimeExecutionInput['runtimeRunnerOptions']>
-): RuntimeExecutionInput =>
-    ({
-        deployment: {
-            deploymentId: 'd1',
-            serviceId: 's1',
-            deploymentContainerName: null,
-            deploymentContainerImage: 'redis:7',
-            healthCheckUrl: null,
-        },
-        artifact: {
-            containerImage: 'redis:7',
-            containerName: null,
-            artifactDigest: null,
-            artifactSizeBytes: null,
-            buildLogsUrl: null,
-        },
-        healthGateConfig: { maxRetries: 1, retryIntervalMs: 100 },
-        runtimeRunnerOptions: options,
-    }) as RuntimeExecutionInput
+): RuntimeExecutionInput => ({
+    deployment: {
+        deploymentId: 'd1',
+        serviceId: 's1',
+        deploymentContainerName: null,
+        deploymentContainerImage: 'redis:7',
+        healthCheckUrl: null,
+    },
+    artifact: {
+        containerImage: 'redis:7',
+        containerName: null,
+        artifactDigest: null,
+        artifactSizeBytes: null,
+        buildLogsUrl: null,
+    },
+    healthGateConfig: { maxRetries: 1, retryIntervalMs: 100 },
+    runtimeRunnerOptions: options,
+})
 
 describe('single-container pod guard', () => {
     it('accepts a service with no sidecars and no config files', () => {
-        expect(() =>
+        expect(() => {
             assertSingleContainerRunnerSupportsPod(
                 input({ runner: 'docker' }),
                 'docker'
             )
-        ).not.toThrow()
+        }).not.toThrow()
     })
 
     it.each(['docker', 'swarm'] as const)(
         'refuses sidecars on the %s runner instead of dropping them',
         (runner) => {
-            expect(() =>
+            expect(() => {
                 assertSingleContainerRunnerSupportsPod(
                     input({
                         runner,
@@ -54,7 +53,7 @@ describe('single-container pod guard', () => {
                     }),
                     runner
                 )
-            ).toThrowError(RuntimeInvalid)
+            }).toThrowError(RuntimeInvalid)
         }
     )
 
@@ -77,7 +76,9 @@ describe('single-container pod guard', () => {
         } catch (error) {
             expect(error).toBeInstanceOf(RuntimeInvalid)
             const reason = (error as RuntimeInvalid).reason
-            expect(reason).toContain("The 'dockerfile' runner starts a single container")
+            expect(reason).toContain(
+                "The 'dockerfile' runner starts a single container"
+            )
             expect(reason).toContain('config file mount(s) (redis.conf)')
             expect(reason).toContain("'compose' runner")
             // A file's content is never echoed into the refusal.

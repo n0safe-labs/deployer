@@ -288,12 +288,12 @@ flowchart TB
 | `accessRequired`, `accessSelf/Public/Deferred`, `defineResource`, `Access`, plugin interfaces, `Authorized` | `packages/nest/effect/src/access/` *(grows from `authz.ts`)* |
 | snapshot loader, epoch cache, generic plugins (`PlatformScope`, `environment`, `owner`, `time`), `AccessLive` | `apps/api/shared/src/core/authz/` |
 | `Authz.filter` (SQL push-down for lists/counts/streams, deny as `NOT`, stream re-validation on a 60 s tick) | `apps/api/shared/src/core/authz/authz-filter.ts` |
-| authz tables, role and grant editing, explain, decision log, snapshot endpoint, `User` resource | `apps/api/services/identity/src/modules/authz/` |
-| `Project`, `Service` resources | `apps/api/services/project/src/modules/*/access/*.resource.ts` |
-| `Deployment` resource; remote `Service` and `Project` resolvers | `apps/api/services/runtime/` |
-| `Node`, `Cluster` resources | `apps/api/services/fleet/` |
+| authz tables, role and grant editing, explain, decision log, snapshot endpoint, `User` resource | `apps/api/tier/identity/src/modules/authz/` |
+| `Project`, `Service` resources | `apps/api/tier/project/src/modules/*/access/*.resource.ts` |
+| `Deployment` resource; remote `Service` and `Project` resolvers | `apps/api/tier/runtime/` |
+| `Node`, `Cluster` resources | `apps/api/tier/fleet/` |
 | admin contracts (`authz.roles.*`, `authz.grants.*`, `authz.explain`, `authz.catalog`) | `packages/contracts/identity/modules/authz/` |
-| permission manifest for the web | generated from the resource descriptors; consumed by `apps/web` |
+| permission manifest for the web | generated from the resource descriptors; consumed by `apps/dashboard` |
 
 ## 9. Enforcement and CI
 

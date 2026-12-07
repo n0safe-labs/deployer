@@ -1,7 +1,7 @@
 import { Effect, Fiber, Stream } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
-import { describe, expect, it, vi } from 'vitest'
 
 import { ClusterEvents, type ClusterEventsDeps } from './cluster-events'
 

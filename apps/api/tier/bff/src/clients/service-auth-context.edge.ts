@@ -7,15 +7,15 @@ import {
 } from '@deployer/auth/server/actor-claim'
 import type { HttpEdgeEntry } from '@deployer/shared/server'
 
+import type { UserSession } from '@/core/modules/auth/orpc/auth-utils'
+import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver'
+import type { SessionResolverShape } from '@/core/modules/auth/orpc/session-resolver'
+
 import {
     runWithServiceAuth,
     type ServiceAuthContext,
 } from './service-auth-context'
 
-import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver'
-
-import type { SessionResolverShape } from '@/core/modules/auth/orpc/session-resolver'
-import type { UserSession } from '@/core/modules/auth/orpc/auth-utils'
 import type { INestApplication } from '@nestjs/common'
 import type { Request, RequestHandler, Response } from 'express'
 

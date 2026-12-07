@@ -2,24 +2,11 @@
 
 import { useState } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-import { ChannelSheet } from '@/domains/integrations/components/channel-sheet'
-import { PushPanel } from '@/domains/integrations/components/push-panel'
-import {
-    useChannels,
-    useDeleteChannel,
-    useTestChannel,
-    useUpdateChannel,
-} from '@/domains/integrations/hooks'
-import {
-    attemptMark,
-    CHANNEL_KIND_LABEL,
-    describeEvents,
-    httpLabel,
-} from '@/domains/integrations/model'
-
+import type {
+    IntegrationChannel,
+    IntegrationChannelKind,
+    IntegrationChannels,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -34,11 +21,23 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type {
-    IntegrationChannel,
-    IntegrationChannelKind,
-    IntegrationChannels,
-} from '@deployer/bff-contracts'
+import { ChannelSheet } from '@/domains/integrations/components/channel-sheet'
+import { PushPanel } from '@/domains/integrations/components/push-panel'
+import {
+    useChannels,
+    useDeleteChannel,
+    useTestChannel,
+    useUpdateChannel,
+} from '@/domains/integrations/hooks'
+import {
+    attemptMark,
+    CHANNEL_KIND_LABEL,
+    describeEvents,
+    httpLabel,
+} from '@/domains/integrations/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const SCHEMA = {
     new: param.oneOf(['', 'slack', 'discord', 'webhook', 'push'] as const, ''),
@@ -88,7 +87,9 @@ function LastAttempt({
             <span className="flex flex-wrap items-center gap-2">
                 <StatusMark tone={mark.tone} word={mark.word} />
                 {http === null ? null : (
-                    <span className="text-muted-foreground text-sm">{http}</span>
+                    <span className="text-muted-foreground text-sm">
+                        {http}
+                    </span>
                 )}
             </span>
             <span className="text-muted-foreground block text-xs">
@@ -109,8 +110,8 @@ export default function NotificationsPage() {
     const data = query.data
     const retry = () => void query.refetch()
     const wholeFailure = query.isError && !data
-    const channelsUnread = data?.notChecked.includes('channels') === true
-    const attemptsUnread = data?.notChecked.includes('attempts') === true
+    const channelsUnread = data?.notChecked.includes('channels')
+    const attemptsUnread = data?.notChecked.includes('attempts')
     const channels = data?.channels ?? []
     const events = data?.events ?? []
     const switchable = events.filter((event) => event.switchable).length
@@ -121,7 +122,9 @@ export default function NotificationsPage() {
     const [testingAll, setTestingAll] = useState(false)
 
     const editing =
-        state.edit === '' ? null : (channels.find((c) => c.id === state.edit) ?? null)
+        state.edit === ''
+            ? null
+            : (channels.find((c) => c.id === state.edit) ?? null)
     const creating = state.new !== ''
     const sheetOpen = creating || editing !== null
     const initialKind: IntegrationChannelKind | undefined =
@@ -147,7 +150,11 @@ export default function NotificationsPage() {
             <Panel
                 title="Channels"
                 description="Where the platform sends alerts. A channel is never called connected: only what an attempt answered is shown."
-                meta={wholeFailure || channelsUnread ? undefined : String(channels.length)}
+                meta={
+                    wholeFailure || channelsUnread
+                        ? undefined
+                        : String(channels.length)
+                }
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <Button
@@ -171,7 +178,10 @@ export default function NotificationsPage() {
             >
                 {attemptsUnread ? (
                     <div className="p-4 pb-0">
-                        <NotChecked sources={['delivery attempts']} onRetry={retry} />
+                        <NotChecked
+                            sources={['delivery attempts']}
+                            onRetry={retry}
+                        />
                     </div>
                 ) : null}
                 <DataTable<IntegrationChannel>
@@ -206,7 +216,11 @@ export default function NotificationsPage() {
                         {
                             id: 'kind',
                             header: 'Kind',
-                            cell: (channel) => <Badge>{CHANNEL_KIND_LABEL[channel.kind]}</Badge>,
+                            cell: (channel) => (
+                                <Badge>
+                                    {CHANNEL_KIND_LABEL[channel.kind]}
+                                </Badge>
+                            ),
                         },
                         {
                             id: 'events',
@@ -232,7 +246,9 @@ export default function NotificationsPage() {
                         {
                             id: 'enabled',
                             header: 'Sending',
-                            cell: (channel) => <EnabledSwitch channel={channel} />,
+                            cell: (channel) => (
+                                <EnabledSwitch channel={channel} />
+                            ),
                         },
                     ]}
                     onRowClick={(channel) => {
@@ -270,12 +286,18 @@ export default function NotificationsPage() {
                     loading={query.isPending}
                     error={
                         wholeFailure ? (
-                            <ReadError what="the notification channels" onRetry={retry} />
+                            <ReadError
+                                what="the notification channels"
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     notChecked={
                         channelsUnread ? (
-                            <NotChecked sources={['notification channels']} onRetry={retry} />
+                            <NotChecked
+                                sources={['notification channels']}
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     empty={

@@ -6,10 +6,9 @@ import {
     type RequirementsOf,
 } from '@n0safe-labs/effect-core'
 import { ServiceUnavailableError } from '@n0safe-labs/errors'
+
 import { type ManagedWebState } from '@deployer/fleet-contracts'
-import { PLATFORM_MANAGED_WEB_SUPERVISOR_ID } from '@deployer/platform-supervisors'
 import { platformTraefikContainerName } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'
-import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 
 import {
     CloudflareAppService,
@@ -26,7 +25,7 @@ import {
     PlatformEnvPort,
     PlatformHostnamesPort,
     PlatformRefresherPort,
-    SupervisorsPort,
+    ManagedWebSupervisorPort,
 } from '../platform.ports'
 
 /**
@@ -44,10 +43,6 @@ import {
  * by Traefik, and this service is what makes that state converge (Traefik
  * config refresh + managed-web container reconcile).
  */
-
-/** Identifier of the managed-web supervisor — referenced via the class static so it can never drift
- *  from the registered instance. */
-const CONSOLE_SUPERVISOR_ID = PLATFORM_MANAGED_WEB_SUPERVISOR_ID
 
 /**
  * A use case fails with `FleetInvalid` of its own, a `ServiceUnavailableError` when the tunnel's
@@ -108,16 +103,11 @@ type PlatformManagedWebRequirements =
     | PlatformEnvPort
     | PlatformHostnamesPort
     | PlatformConfigPort
-    | SupervisorsPort
+    | ManagedWebSupervisorPort
     | CloudflareTunnelService
     | CloudflareAppService
     | CloudflareRequirements
     | PlatformRefresherPort
-
-/** One instance the supervisor orchestrator exposes. */
-type SupervisorInstance = ReturnType<
-    SupervisorOrchestratorShape['list']
->[number]
 
 const describe = (error: unknown) =>
     error instanceof Error ? error.message : String(error)
@@ -128,17 +118,6 @@ export class PlatformManagedWebService extends Context.Service<
     PlatformManagedWebServiceShape
 >()('fleet/PlatformManagedWebService') {
     static readonly live = class PlatformManagedWebServiceImpl implements PlatformManagedWebServiceShape {
-        /** The managed-web supervisor, when the orchestrator has registered it. */
-        private current(): Effect.Effect<
-            SupervisorInstance | undefined,
-            never,
-            PlatformManagedWebRequirements
-        > {
-            return Effect.map(SupervisorsPort, (orchestrator) =>
-                orchestrator.list().find((s) => s.id === CONSOLE_SUPERVISOR_ID)
-            )
-        }
-
         /**
          * The Cloudflare services read their own collaborators from the
          * context; hand them over with that settled so an operation sees a
@@ -166,17 +145,17 @@ export class PlatformManagedWebService extends Context.Service<
             })
         }
 
-        /** Converge after a config change: refresh live Traefik routes + reconcile the managed web container. */
+        /** Converge after a config change: refresh live Traefik routes + ask the orchestrator to reconcile. */
         private converge(): Effect.Effect<
             void,
             unknown,
             PlatformManagedWebRequirements
         > {
-            return Effect.gen({ self: this }, function* () {
+            return Effect.gen(function* () {
                 const ingressRefresher = yield* PlatformRefresherPort
                 ingressRefresher.refresh()
-                const current = yield* this.current()
-                if (current !== undefined) yield* current.ensureDesiredState
+                const supervisor = yield* ManagedWebSupervisorPort
+                yield* supervisor.converge()
             })
         }
 
@@ -226,13 +205,8 @@ export class PlatformManagedWebService extends Context.Service<
                 const env = yield* PlatformEnvPort
                 const hostnameService = yield* PlatformHostnamesPort
                 const platformConfig = yield* PlatformConfigPort
-                const current = yield* this.current()
-                const snapshot =
-                    current !== undefined
-                        ? yield* current.getStateSnapshot
-                        : null
-                const health =
-                    current !== undefined ? yield* current.getHealth : null
+                const supervisor = yield* ManagedWebSupervisorPort
+                const supervisorState = yield* supervisor.state()
 
                 return {
                     enabled: yield* platformConfig.isManagedWebAppEnabled(),
@@ -240,9 +214,9 @@ export class PlatformManagedWebService extends Context.Service<
                     webHostname: hostnameService.webHostname(),
                     customOrigin: yield* platformConfig.getManagedWebOrigin(),
                     tunnel: yield* platformConfig.getManagedWebTunnel(),
-                    supervisorState: snapshot?.state ?? null,
-                    healthy: health?.healthy ?? null,
-                    detail: health?.detail ?? null,
+                    supervisorState: supervisorState.state,
+                    healthy: supervisorState.healthy,
+                    detail: supervisorState.detail,
                 } satisfies ManagedWebState
             })
         }

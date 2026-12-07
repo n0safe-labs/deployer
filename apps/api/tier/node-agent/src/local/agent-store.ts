@@ -6,7 +6,10 @@ import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
-import type { AuditCheckpoint, MeshRosterEvent } from '@deployer/node-agent-contracts'
+import type {
+    AuditCheckpoint,
+    MeshRosterEvent,
+} from '@deployer/node-agent-contracts'
 
 import { type SqliteHandle, openSqlite } from './sqlite'
 
@@ -176,7 +179,10 @@ export type AgentStoreShape = {
     readonly joinTokenRejection: (
         jti: string,
         now: number
-    ) => Effect.Effect<StoredJoinTokenRejection['kind'] | undefined, AgentStoreError>
+    ) => Effect.Effect<
+        StoredJoinTokenRejection['kind'] | undefined,
+        AgentStoreError
+    >
     /** Every refusal still in force: what gossip publishes. */
     readonly joinTokenRejections: (
         now: number
@@ -215,7 +221,10 @@ export type AgentStoreShape = {
         entry: StoredBlock
     ) => Effect.Effect<boolean, AgentStoreError>
     /** The admission this member holds, or null when it joined before admissions existed. */
-    readonly admission: () => Effect.Effect<StoredAdmission | null, AgentStoreError>
+    readonly admission: () => Effect.Effect<
+        StoredAdmission | null,
+        AgentStoreError
+    >
     readonly putAdmission: (
         admission: StoredAdmission
     ) => Effect.Effect<void, AgentStoreError>
@@ -790,9 +799,7 @@ export function agentStoreOver(
                         'SELECT updated_at FROM roster_blocks WHERE node_id = ?'
                     )
                     .get(entry.nodeId) as
-                    | { updated_at: number }
-                    | null
-                    | undefined
+                    { updated_at: number } | null | undefined
                 // Newest wins, in both directions: an unblock only lands over the block it replaces, and a replayed
                 // block never resurrects itself over a newer tombstone.
                 if (
@@ -906,20 +913,18 @@ export function agentStoreOver(
                     }[]
             ).pipe(
                 Effect.map((rows) =>
-                    rows.map(
-                        (row): MeshRosterEvent => ({
-                            actor: row.actor,
-                            seq: row.seq,
-                            prev: row.prev,
-                            kind: row.kind,
-                            subject: row.subject,
-                            payloadHash: row.payload_hash,
-                            issuedAt: row.issued_at,
-                            publicKey: row.public_key,
-                            hash: row.hash,
-                            signature: row.signature,
-                        })
-                    )
+                    rows.map((row): MeshRosterEvent => ({
+                        actor: row.actor,
+                        seq: row.seq,
+                        prev: row.prev,
+                        kind: row.kind,
+                        subject: row.subject,
+                        payloadHash: row.payload_hash,
+                        issuedAt: row.issued_at,
+                        publicKey: row.public_key,
+                        hash: row.hash,
+                        signature: row.signature,
+                    }))
                 )
             ),
 
@@ -951,14 +956,14 @@ export function agentStoreOver(
                     }[]
             ).pipe(
                 Effect.map((rows) =>
-                    rows.map(
-                        (row): AuditCheckpoint => ({
-                            digest: row.digest,
-                            // A row this store wrote is JSON by construction; a corrupt value is not a checkpoint.
-                            heads: JSON.parse(row.heads) as AuditCheckpoint['heads'],
-                            createdAt: row.created_at,
-                        })
-                    )
+                    rows.map((row): AuditCheckpoint => ({
+                        digest: row.digest,
+                        // A row this store wrote is JSON by construction; a corrupt value is not a checkpoint.
+                        heads: JSON.parse(
+                            row.heads
+                        ) as AuditCheckpoint['heads'],
+                        createdAt: row.created_at,
+                    }))
                 )
             ),
 

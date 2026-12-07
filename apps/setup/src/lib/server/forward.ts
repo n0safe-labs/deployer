@@ -66,7 +66,11 @@ export interface ForwardOptions {
     onStatus?: (status: number) => void
 }
 
-export function buildUpstreamUrl(target: string, pathname: string, search: string): URL {
+export function buildUpstreamUrl(
+    target: string,
+    pathname: string,
+    search: string
+): URL {
     return new URL(target.replace(/\/+$/, '') + pathname + search)
 }
 
@@ -137,7 +141,9 @@ export async function forward(
         // The browser went away (a closed tab, or the stream's own watchdog): nothing to answer.
         if (request.signal.aborted) return new Response(null, { status: 499 })
         const reason = error instanceof Error ? error.message : String(error)
-        console.warn(`[setup] ${url.host} unreachable for ${url.pathname}: ${reason}`)
+        console.warn(
+            `[setup] ${url.host} unreachable for ${url.pathname}: ${reason}`
+        )
         return unreachableResponse(options.unreachable(url.host))
     }
 

@@ -17,10 +17,7 @@ import {
     ApiKeyRepositoryFailure,
     type ApiKeyFailure,
 } from './api-key.errors'
-import {
-    ApiKeyRepository,
-    type ApiKeyRow,
-} from './api-key.repository'
+import { ApiKeyRepository, type ApiKeyRow } from './api-key.repository'
 import { statementOfScopes } from './api-key.utils'
 
 /** What `create` answers: the row plus the raw key, which is shown exactly once. */
@@ -37,7 +34,11 @@ export type ApiKeyServiceShape = {
     }) => Effect.Effect<
         IssuedApiKey,
         ApiKeyFailure,
-        Ambient | DatabasePort | ApiKeyRepository | AuditService | AuthCoreService
+        | Ambient
+        | DatabasePort
+        | ApiKeyRepository
+        | AuditService
+        | AuthCoreService
     >
     readonly list: () => Effect.Effect<
         ApiKeyRow[],
@@ -115,7 +116,9 @@ export class ApiKeyService extends Context.Service<
                                 name,
                                 userId: actor.userId,
                                 expiresIn: input.expiresInDays * 24 * 60 * 60,
-                                permissions: statementOfScopes(role.permissions),
+                                permissions: statementOfScopes(
+                                    role.permissions
+                                ),
                                 metadata: { credentialRole: input.role },
                             },
                         }),

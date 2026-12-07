@@ -3,6 +3,8 @@ import { Context, Effect } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
+
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actionHash } from '@identity/core/utils/action-hash'
 import { actorFromCurrent } from '@identity/core/utils/actor.utils'
@@ -27,7 +29,6 @@ import {
 import { GrantsService, type GrantsServiceShape } from './grants.service'
 import { rule } from './user.service.utils'
 
-import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
 import type {
     NewUser,
     SelfExportData,

@@ -3,38 +3,77 @@
 import { Lock } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
-import { Button, cn, EmptyState, SearchInput, SegmentedControl } from '@deployer/ui/dashboard'
+import {
+    Button,
+    cn,
+    EmptyState,
+    SearchInput,
+    SegmentedControl,
+} from '@deployer/ui/dashboard'
 
 import { useSchemaContext } from '../schema/use-schema-context'
 import { useSettingsSchema } from '../schema/use-settings-schema'
-import type { TreeState } from '../types'
 
 import { ByEnvironment } from './settings/by-environment'
-import { differingSettings, lensChoices, lensLabel, parseLens, scopeOf, type Lens } from './settings/lens-model'
+import {
+    differingSettings,
+    lensChoices,
+    lensLabel,
+    parseLens,
+    scopeOf,
+    type Lens,
+} from './settings/lens-model'
 import { LensPill } from './settings/lens-pill'
 import { OverviewPage } from './settings/overview-page'
-import { neighbourPage, OVERVIEW_PAGE, pagesFor, parsePage } from './settings/pages'
+import {
+    neighbourPage,
+    OVERVIEW_PAGE,
+    pagesFor,
+    parsePage,
+} from './settings/pages'
 import { ownEntries, matchesSpec } from './settings/sections'
 import { SettingList } from './settings/setting-line'
 import { SettingsPageNav, pageEntries } from './settings/settings-page-nav'
 import { SettingsEditorSkeleton } from './settings/skeleton'
 import { availabilityMap, editorSpecs } from './settings/spec-model'
-import type { Apply, SchemaEditorContext } from './settings/types'
 import { useSettingsUrl } from './settings/use-settings-section'
+
+import type { TreeState } from '../types'
+import type { Apply, SchemaEditorContext } from './settings/types'
 
 export { useSettingsSection } from './settings/use-settings-section'
 
 function isTyping(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false
-    return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+    return (
+        target.isContentEditable ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+    )
 }
 
 /** Keys typed inside an open editor, dialog or menu belong to it. */
 function inOverlay(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]') !== null
+    return (
+        target instanceof Element &&
+        target.closest(
+            '[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]'
+        ) !== null
+    )
 }
 
-function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState; apply: Apply; nodeId: string; isGroup: boolean; readOnly: boolean }) {
+function Editor({
+    state,
+    apply,
+    nodeId,
+    isGroup,
+    readOnly,
+}: {
+    state: TreeState
+    apply: Apply
+    nodeId: string
+    isGroup: boolean
+    readOnly: boolean
+}) {
     const url = useSettingsUrl()
     const { update } = url
     const [query, setQuery] = useState('')
@@ -49,10 +88,25 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
 
     // What the schema shows on this node: hidden settings are gone, disabled ones carry their reason.
     const allSpecs = useMemo(() => editorSpecs(schema), [schema])
-    const availability = useMemo(() => availabilityMap(allSpecs, state, nodeId, schemaCtx), [allSpecs, state, nodeId, schemaCtx])
+    const availability = useMemo(
+        () => availabilityMap(allSpecs, state, nodeId, schemaCtx),
+        [allSpecs, state, nodeId, schemaCtx]
+    )
     // The pages come from the schema (`schema.pages`), or the bundled copy. A page with nothing visible is gone.
-    const pages = useMemo(() => pagesFor(schema, isGroup, allSpecs, availability), [schema, isGroup, allSpecs, availability])
-    const specs = useMemo(() => [...new Map(pages.flatMap((page) => page.specs).map((spec) => [spec.key, spec] as const)).values()], [pages])
+    const pages = useMemo(
+        () => pagesFor(schema, isGroup, allSpecs, availability),
+        [schema, isGroup, allSpecs, availability]
+    )
+    const specs = useMemo(
+        () => [
+            ...new Map(
+                pages
+                    .flatMap((page) => page.specs)
+                    .map((spec) => [spec.key, spec] as const)
+            ).values(),
+        ],
+        [pages]
+    )
 
     const page = parsePage(url.section, pages)
     const current = pages.find((entry) => entry.id === page)
@@ -61,8 +115,10 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
     const choices = useMemo(() => lensChoices(state, nodeId), [state, nodeId])
     const lens: Lens = parseLens(url.env, choices)
     const scope = scopeOf(lens, state, nodeId)
-    const lensName = lens.type === 'all' ? null : lensLabel(lens, choices).toLowerCase()
-    const byEnvironment = choices.length > 0 && url.view === 'env' && current !== undefined
+    const lensName =
+        lens.type === 'all' ? null : lensLabel(lens, choices).toLowerCase()
+    const byEnvironment =
+        choices.length > 0 && url.view === 'env' && current !== undefined
 
     const ctx: SchemaEditorContext = {
         state,
@@ -86,12 +142,32 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
     }
 
     const setHere = useMemo(() => {
-        const own = new Set(ownEntries(state, nodeId, new Set(specs.map((spec) => spec.key))).map((entry) => entry.key))
-        return new Map(pages.map((entry) => [entry.id, entry.specs.filter((spec) => own.has(spec.key)).length] as const))
+        const own = new Set(
+            ownEntries(
+                state,
+                nodeId,
+                new Set(specs.map((spec) => spec.key))
+            ).map((entry) => entry.key)
+        )
+        return new Map(
+            pages.map(
+                (entry) =>
+                    [
+                        entry.id,
+                        entry.specs.filter((spec) => own.has(spec.key)).length,
+                    ] as const
+            )
+        )
     }, [state, nodeId, pages, specs])
     const entries = pageEntries(pages, setHere)
 
-    const differing = useMemo(() => (choices.length === 0 || current === undefined ? [] : differingSettings(state, nodeId, current.specs)), [choices, current, state, nodeId])
+    const differing = useMemo(
+        () =>
+            choices.length === 0 || current === undefined
+                ? []
+                : differingSettings(state, nodeId, current.specs),
+        [choices, current, state, nodeId]
+    )
 
     const goPage = (id: string) => {
         setQuery('')
@@ -107,7 +183,14 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
     // Keyboard: "/" search, "[" and "]" previous and next page, "g" then "e" the environment pill.
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
-            if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || inOverlay(event.target)) return
+            if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                isTyping(event.target) ||
+                inOverlay(event.target)
+            )
+                return
             if (event.key === '/') {
                 const input = searchBox.current?.querySelector('input')
                 if (input === null || input === undefined) return
@@ -115,16 +198,24 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
                 input.focus()
             } else if (event.key === 'g') {
                 chordAt.current = Date.now()
-            } else if (event.key === 'e' && Date.now() - chordAt.current < 800) {
+            } else if (
+                event.key === 'e' &&
+                Date.now() - chordAt.current < 800
+            ) {
                 chordAt.current = 0
-                const pill = pillBox.current?.querySelector<HTMLElement>('button')
+                const pill =
+                    pillBox.current?.querySelector<HTMLElement>('button')
                 if (pill === null || pill === undefined) return
                 // Before a focused row sees the "e" and opens its editor.
                 event.preventDefault()
                 event.stopPropagation()
                 pill.focus()
             } else if (event.key === '[' || event.key === ']') {
-                const next = neighbourPage(pages, page, event.key === ']' ? 1 : -1)
+                const next = neighbourPage(
+                    pages,
+                    page,
+                    event.key === ']' ? 1 : -1
+                )
                 if (next === null) return
                 event.preventDefault()
                 setQuery('')
@@ -144,16 +235,21 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
         if (row === null) return
         row.scrollIntoView({ block: 'center' })
         row.focus()
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-shot focus request is consumed after scrolling
         setFocusKey(null)
     }, [focusKey, page, needle, byEnvironment])
 
-    const results = needle === '' ? [] : specs.filter((spec) => matchesSpec(spec, needle))
+    const results =
+        needle === '' ? [] : specs.filter((spec) => matchesSpec(spec, needle))
 
     let body
     if (pages.length === 0) {
         body = (
             <div className="border-border bg-card rounded-lg border border-dashed">
-                <EmptyState title="No settings apply here" hint={`The platform shows no settings for this ${isGroup ? 'group' : 'service'}.`} />
+                <EmptyState
+                    title="No settings apply here"
+                    hint={`The platform shows no settings for this ${isGroup ? 'group' : 'service'}.`}
+                />
             </div>
         )
     } else if (needle !== '') {
@@ -176,18 +272,36 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
                 </div>
             ) : (
                 <div className="space-y-3">
-                    <h2 className="font-display text-xl font-semibold">{results.length === 1 ? '1 result' : `${String(results.length)} results`}</h2>
+                    <h2 className="font-display text-xl font-semibold">
+                        {results.length === 1
+                            ? '1 result'
+                            : `${String(results.length)} results`}
+                    </h2>
                     <SettingList
                         ctx={ctx}
                         label="Search results"
                         activeKey={activeKey}
                         onActiveChange={setActiveKey}
-                        items={results.map((spec) => ({ spec, crumb: pages.find((entry) => entry.specs.some((item) => item.key === spec.key))?.label }))}
+                        items={results.map((spec) => ({
+                            spec,
+                            crumb: pages.find((entry) =>
+                                entry.specs.some(
+                                    (item) => item.key === spec.key
+                                )
+                            )?.label,
+                        }))}
                     />
                 </div>
             )
     } else if (current === undefined) {
-        body = <OverviewPage ctx={ctx} pages={pages} onOpen={openKey} onSelectPage={goPage} />
+        body = (
+            <OverviewPage
+                ctx={ctx}
+                pages={pages}
+                onOpen={openKey}
+                onSelectPage={goPage}
+            />
+        )
     } else {
         const set = setHere.get(current.id) ?? 0
         body = (
@@ -195,12 +309,21 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
                 <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-baseline gap-x-3">
-                            <h2 className="font-display text-xl font-semibold">{current.label}</h2>
-                            {set > 0 ? <span className="text-muted-foreground text-xs">{set} set here</span> : null}
+                            <h2 className="font-display text-xl font-semibold">
+                                {current.label}
+                            </h2>
+                            {set > 0 ? (
+                                <span className="text-muted-foreground text-xs">
+                                    {set} set here
+                                </span>
+                            ) : null}
                         </div>
-                        <p className="text-muted-foreground text-sm">{current.description}</p>
+                        <p className="text-muted-foreground text-sm">
+                            {current.description}
+                        </p>
                     </div>
-                    {choices.length > 0 && (differing.length > 0 || byEnvironment) ? (
+                    {choices.length > 0 &&
+                    (differing.length > 0 || byEnvironment) ? (
                         <div className="flex items-center gap-3">
                             {differing.length > 0 && !byEnvironment ? (
                                 <button
@@ -218,7 +341,9 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
                                 size="sm"
                                 value={byEnvironment ? 'env' : 'list'}
                                 onValueChange={(next) => {
-                                    update({ view: next === 'env' ? 'env' : null })
+                                    update({
+                                        view: next === 'env' ? 'env' : null,
+                                    })
                                 }}
                                 options={[
                                     { value: 'list', label: 'List' },
@@ -230,9 +355,19 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
                 </div>
                 {/* narrowing UI slot: the per-row "Limit choices" control and the violations list are added here and in the row's ladder (policy.ts). Not built yet. */}
                 {byEnvironment ? (
-                    <ByEnvironment ctx={ctx} specs={current.specs} caption={current.label} />
+                    <ByEnvironment
+                        ctx={ctx}
+                        specs={current.specs}
+                        caption={current.label}
+                    />
                 ) : (
-                    <SettingList ctx={ctx} label={current.label} activeKey={activeKey} onActiveChange={setActiveKey} items={current.specs.map((spec) => ({ spec }))} />
+                    <SettingList
+                        ctx={ctx}
+                        label={current.label}
+                        activeKey={activeKey}
+                        onActiveChange={setActiveKey}
+                        items={current.specs.map((spec) => ({ spec }))}
+                    />
                 )}
             </div>
         )
@@ -242,22 +377,39 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <div ref={searchBox} className="max-w-md min-w-48 flex-1">
-                    <SearchInput aria-label="Search settings" placeholder="Search settings" value={query} onValueChange={setQuery} />
+                    <SearchInput
+                        aria-label="Search settings"
+                        placeholder="Search settings"
+                        value={query}
+                        onValueChange={setQuery}
+                    />
                 </div>
                 <div ref={pillBox}>
                     <LensPill
                         choices={choices}
                         lens={lens}
                         onChange={(next) => {
-                            update({ env: next.type === 'all' ? null : next.type === 'tier' ? next.tier : `name:${next.name}` })
+                            update({
+                                env:
+                                    next.type === 'all'
+                                        ? null
+                                        : next.type === 'tier'
+                                          ? next.tier
+                                          : `name:${next.name}`,
+                            })
                         }}
                     />
                 </div>
             </div>
             {lensName !== null ? (
-                <p role="status" className="bg-live-soft text-foreground flex flex-wrap items-center gap-x-2 rounded-lg px-3 py-2 text-sm">
+                <p
+                    role="status"
+                    className="bg-live-soft text-foreground flex flex-wrap items-center gap-x-2 rounded-lg px-3 py-2 text-sm"
+                >
                     <span>
-                        You are editing values for <span className="font-medium">{lensName}</span>. Anything you leave alone follows everywhere.
+                        You are editing values for{' '}
+                        <span className="font-medium">{lensName}</span>.
+                        Anything you leave alone follows everywhere.
                     </span>
                     <button
                         type="button"
@@ -277,8 +429,19 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
                 </p>
             ) : null}
             <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-8">
-                <SettingsPageNav entries={entries} current={needle === '' ? page : ''} onSelect={goPage} />
-                <div className={cn('min-w-0', lensName !== null && 'border-live border-t-2 pt-4')}>{body}</div>
+                <SettingsPageNav
+                    entries={entries}
+                    current={needle === '' ? page : ''}
+                    onSelect={goPage}
+                />
+                <div
+                    className={cn(
+                        'min-w-0',
+                        lensName !== null && 'border-live border-t-2 pt-4'
+                    )}
+                >
+                    {body}
+                </div>
             </div>
         </div>
     )
@@ -294,10 +457,28 @@ function Editor({ state, apply, nodeId, isGroup, readOnly }: { state: TreeState;
  * and writes (`?env=`); "By environment" lays the page out as a table. Templates are for creation
  * only, so nothing here edits one.
  */
-export function SettingsEditor({ state, apply, nodeId, isGroup = true, readOnly = false }: { state: TreeState; apply: Apply; nodeId: string; isGroup?: boolean; readOnly?: boolean }) {
+export function SettingsEditor({
+    state,
+    apply,
+    nodeId,
+    isGroup = true,
+    readOnly = false,
+}: {
+    state: TreeState
+    apply: Apply
+    nodeId: string
+    isGroup?: boolean
+    readOnly?: boolean
+}) {
     return (
         <Suspense fallback={<SettingsEditorSkeleton />}>
-            <Editor state={state} apply={apply} nodeId={nodeId} isGroup={isGroup} readOnly={readOnly} />
+            <Editor
+                state={state}
+                apply={apply}
+                nodeId={nodeId}
+                isGroup={isGroup}
+                readOnly={readOnly}
+            />
         </Suspense>
     )
 }

@@ -90,7 +90,7 @@ describe('Deployment strategy e2e: service, traefik projection and the upload de
             ) as unknown as Context.Service.Shape<typeof TraefikService>
         effectRuntime = runtimeScope
             .getContext()
-            .serviceMapper.get(EffectRuntime) as EffectRuntime
+            .serviceMapper.get(EffectRuntime)
     })
 
     it('projects a seeded service into a valid Traefik routing configuration', async () => {
@@ -114,7 +114,7 @@ describe('Deployment strategy e2e: service, traefik projection and the upload de
             })
         )
 
-        if (serviceConfig === null || serviceConfig === undefined) {
+        if (serviceConfig === null) {
             throw new Error(
                 'Expected the Traefik service configuration to be created'
             )
@@ -228,11 +228,12 @@ describe('Deployment strategy e2e: service, traefik projection and the upload de
             }
         )
 
-        if (
-            claimed === null ||
-            claimed.lockToken === null ||
-            claimed.lockToken === undefined
-        ) {
+        if (claimed === null) {
+            throw new Error(
+                'Expected a claimed deployment queue job with a lock token'
+            )
+        }
+        if (claimed.lockToken === null) {
             throw new Error(
                 'Expected a claimed deployment queue job with a lock token'
             )

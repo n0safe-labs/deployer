@@ -1,12 +1,24 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 
-import { Field, FormSheet, InlineAlert, SearchInput, Select, TextInput } from '@deployer/ui/dashboard'
+import {
+    Field,
+    FormSheet,
+    InlineAlert,
+    SearchInput,
+    Select,
+    TextInput,
+} from '@deployer/ui/dashboard'
 
 import { visibleEnvironments } from '../../environments'
 import { pathOfNode } from '../../path'
-import { bindingPreview, bindingProblems, suggestAlias, suggestVariable } from '../../routing'
+import {
+    bindingPreview,
+    bindingProblems,
+    suggestAlias,
+    suggestVariable,
+} from '../../routing'
 import { addBinding } from '../../state'
 import { useTree } from '../../store'
 
@@ -17,7 +29,15 @@ const ALL_ENVIRONMENTS = 'all'
  * searched), the name and variable are checked strictly, and what will be injected, and whether
  * it crosses a boundary or an environment, is shown before anything is written.
  */
-export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function BindingSheet({
+    serviceId,
+    open,
+    onOpenChange,
+}: {
+    serviceId: string
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
     const { state, apply } = useTree()
     const [consumerChoice, setConsumerChoice] = useState<string | null>(null)
     const [query, setQuery] = useState('')
@@ -36,24 +56,55 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
     const providers = state.services
         .filter((entry) => entry.id !== consumerId && withPorts.has(entry.id))
         .map((entry) => ({ service: entry, path: pathOfNode(state, entry.id) }))
-        .filter((entry) => needle === '' || entry.path.toLowerCase().includes(needle) || entry.service.name.toLowerCase().includes(needle))
+        .filter(
+            (entry) =>
+                needle === '' ||
+                entry.path.toLowerCase().includes(needle) ||
+                entry.service.name.toLowerCase().includes(needle)
+        )
         .sort((a, b) => a.path.localeCompare(b.path))
-    const providerId = providerChoice !== null && state.services.some((entry) => entry.id === providerChoice) ? providerChoice : ''
+    const providerId =
+        providerChoice !== null &&
+        state.services.some((entry) => entry.id === providerChoice)
+            ? providerChoice
+            : ''
     const provider = state.services.find((entry) => entry.id === providerId)
     const ports = state.ports.filter((entry) => entry.serviceId === providerId)
-    const portId = portChoice !== null && ports.some((entry) => entry.id === portChoice) ? portChoice : (ports[0]?.id ?? '')
+    const portId =
+        portChoice !== null && ports.some((entry) => entry.id === portChoice)
+            ? portChoice
+            : (ports[0]?.id ?? '')
 
-    const alias = aliasEdit ?? (provider === undefined ? '' : suggestAlias(provider.name))
-    const envVar = variableEdit ?? (provider === undefined ? '' : suggestVariable(provider.name))
+    const alias =
+        aliasEdit ?? (provider === undefined ? '' : suggestAlias(provider.name))
+    const envVar =
+        variableEdit ??
+        (provider === undefined ? '' : suggestVariable(provider.name))
 
     const consumerEnvs = visibleEnvironments(state, consumerId)
-    const providerEnvs = providerId === '' ? [] : visibleEnvironments(state, providerId)
-    const envId = (value: string, choices: typeof consumerEnvs): string | null => (value === ALL_ENVIRONMENTS ? null : (choices.find((entry) => entry.name === value)?.declarationIds[0] ?? null))
-    const draft = { consumerId, providerPortId: portId, alias, envVar, consumerEnvId: envId(consumerEnv, consumerEnvs), providerEnvId: envId(providerEnv, providerEnvs) }
+    const providerEnvs =
+        providerId === '' ? [] : visibleEnvironments(state, providerId)
+    const envId = (
+        value: string,
+        choices: typeof consumerEnvs
+    ): string | null =>
+        value === ALL_ENVIRONMENTS
+            ? null
+            : (choices.find((entry) => entry.name === value)
+                  ?.declarationIds[0] ?? null)
+    const draft = {
+        consumerId,
+        providerPortId: portId,
+        alias,
+        envVar,
+        consumerEnvId: envId(consumerEnv, consumerEnvs),
+        providerEnvId: envId(providerEnv, providerEnvs),
+    }
     const problems = bindingProblems(state, draft)
     const preview = bindingPreview(state, draft)
     const blocked = preview.verdict !== null && !preview.verdict.allowed
-    const showEnvironments = consumerEnvs.length >= 2 && providerEnvs.length >= 2
+    const showEnvironments =
+        consumerEnvs.length >= 2 && providerEnvs.length >= 2
 
     function reset() {
         setConsumerChoice(null)
@@ -72,10 +123,16 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
         onOpenChange(next)
     }
 
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         setAttempted(true)
-        if (Object.keys(problems).length > 0 || blocked || consumer === undefined || provider === undefined) return
+        if (
+            Object.keys(problems).length > 0 ||
+            blocked ||
+            consumer === undefined ||
+            provider === undefined
+        )
+            return
         apply(
             (current) =>
                 addBinding(current, {
@@ -101,7 +158,10 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
             onSubmit={submit}
             size="lg"
         >
-            <Field label="Calling service" error={attempted ? problems.consumer : undefined}>
+            <Field
+                label="Calling service"
+                error={attempted ? problems.consumer : undefined}
+            >
                 <Select
                     value={consumerId}
                     onValueChange={(value) => {
@@ -112,13 +172,38 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
                         setVariableEdit(null)
                         setConsumerEnv(ALL_ENVIRONMENTS)
                     }}
-                    options={[...state.services].sort((a, b) => pathOfNode(state, a.id).localeCompare(pathOfNode(state, b.id))).map((entry) => ({ value: entry.id, label: pathOfNode(state, entry.id) }))}
+                    options={[...state.services]
+                        .sort((a, b) =>
+                            pathOfNode(state, a.id).localeCompare(
+                                pathOfNode(state, b.id)
+                            )
+                        )
+                        .map((entry) => ({
+                            value: entry.id,
+                            label: pathOfNode(state, entry.id),
+                        }))}
                 />
             </Field>
             <Field label="Find a service to call" hideLabel>
-                <SearchInput value={query} onValueChange={setQuery} placeholder="Find a service to call" />
+                <SearchInput
+                    value={query}
+                    onValueChange={setQuery}
+                    placeholder="Find a service to call"
+                />
             </Field>
-            <Field label="Service to call" hint={providers.length === 0 ? 'No service matches, or none opens a port yet. Add a port to a service first.' : undefined} error={attempted && providerId === '' ? 'Choose the service to call.' : undefined}>
+            <Field
+                label="Service to call"
+                hint={
+                    providers.length === 0
+                        ? 'No service matches, or none opens a port yet. Add a port to a service first.'
+                        : undefined
+                }
+                error={
+                    attempted && providerId === ''
+                        ? 'Choose the service to call.'
+                        : undefined
+                }
+            >
                 <Select
                     value={providerId}
                     placeholder="Choose a service"
@@ -129,7 +214,10 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
                         setVariableEdit(null)
                         setProviderEnv(ALL_ENVIRONMENTS)
                     }}
-                    options={providers.map((entry) => ({ value: entry.service.id, label: entry.path }))}
+                    options={providers.map((entry) => ({
+                        value: entry.service.id,
+                        label: entry.path,
+                    }))}
                 />
             </Field>
             <Field label="Port" error={attempted ? problems.port : undefined}>
@@ -138,11 +226,17 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
                     placeholder="Choose a service first"
                     disabled={provider === undefined}
                     onValueChange={setPortChoice}
-                    options={ports.map((entry) => ({ value: entry.id, label: `${entry.name} · ${entry.protocol} ${String(entry.number)}` }))}
+                    options={ports.map((entry) => ({
+                        value: entry.id,
+                        label: `${entry.name} · ${entry.protocol} ${String(entry.number)}`,
+                    }))}
                 />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Name of the connection" error={attempted ? problems.alias : undefined}>
+                <Field
+                    label="Name of the connection"
+                    error={attempted ? problems.alias : undefined}
+                >
                     <TextInput
                         value={alias}
                         onChange={(event) => {
@@ -150,7 +244,12 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
                         }}
                     />
                 </Field>
-                <Field label="Variable" optional hint="Leave empty to connect without a variable." error={attempted ? problems.envVar : undefined}>
+                <Field
+                    label="Variable"
+                    optional
+                    hint="Leave empty to connect without a variable."
+                    error={attempted ? problems.envVar : undefined}
+                >
                     <TextInput
                         value={envVar}
                         mono
@@ -166,14 +265,32 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
                         <Select
                             value={consumerEnv}
                             onValueChange={setConsumerEnv}
-                            options={[{ value: ALL_ENVIRONMENTS, label: 'Every environment' }, ...consumerEnvs.map((entry) => ({ value: entry.name, label: entry.name }))]}
+                            options={[
+                                {
+                                    value: ALL_ENVIRONMENTS,
+                                    label: 'Every environment',
+                                },
+                                ...consumerEnvs.map((entry) => ({
+                                    value: entry.name,
+                                    label: entry.name,
+                                })),
+                            ]}
                         />
                     </Field>
                     <Field label="Called environment">
                         <Select
                             value={providerEnv}
                             onValueChange={setProviderEnv}
-                            options={[{ value: ALL_ENVIRONMENTS, label: 'Every environment' }, ...providerEnvs.map((entry) => ({ value: entry.name, label: entry.name }))]}
+                            options={[
+                                {
+                                    value: ALL_ENVIRONMENTS,
+                                    label: 'Every environment',
+                                },
+                                ...providerEnvs.map((entry) => ({
+                                    value: entry.name,
+                                    label: entry.name,
+                                })),
+                            ]}
                         />
                     </Field>
                 </div>
@@ -182,17 +299,37 @@ export function BindingSheet({ serviceId, open, onOpenChange }: { serviceId: str
             {provider === undefined ? null : (
                 <div className="space-y-3">
                     <div className="border-border bg-muted/40 rounded-lg border p-3">
-                        <p className="text-sm font-medium">{preview.variable === null ? `${consumer?.name ?? 'The service'} will reach ${provider.name} at` : `${consumer?.name ?? 'The service'} will receive`}</p>
-                        <p className="font-mono text-sm break-all">{preview.variable === null ? preview.internal : `${preview.variable.name} = ${preview.variable.value}`}</p>
+                        <p className="text-sm font-medium">
+                            {preview.variable === null
+                                ? `${consumer?.name ?? 'The service'} will reach ${provider.name} at`
+                                : `${consumer?.name ?? 'The service'} will receive`}
+                        </p>
+                        <p className="font-mono text-sm break-all">
+                            {preview.variable === null
+                                ? preview.internal
+                                : `${preview.variable.name} = ${preview.variable.value}`}
+                        </p>
                     </div>
                     {preview.crossing === null ? null : (
-                        <InlineAlert tone="warn" title={preview.crossing.kind === 'environment' ? 'This joins two environments' : 'This crosses a boundary'}>
-                            {preview.crossing.detail} Check that this is intended before binding.
+                        <InlineAlert
+                            tone="warn"
+                            title={
+                                preview.crossing.kind === 'environment'
+                                    ? 'This joins two environments'
+                                    : 'This crosses a boundary'
+                            }
+                        >
+                            {preview.crossing.detail} Check that this is
+                            intended before binding.
                         </InlineAlert>
                     )}
                     {blocked && preview.verdict !== null ? (
-                        <InlineAlert tone="danger" title="This port cannot be called yet">
-                            {preview.verdict.reason} Widen the port’s reach, or change the rules, then bind.
+                        <InlineAlert
+                            tone="danger"
+                            title="This port cannot be called yet"
+                        >
+                            {preview.verdict.reason} Widen the port’s reach, or
+                            change the rules, then bind.
                         </InlineAlert>
                     ) : null}
                 </div>

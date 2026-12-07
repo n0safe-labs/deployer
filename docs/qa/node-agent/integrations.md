@@ -48,13 +48,15 @@
 
 **Q**: (design decision, 2026-10-30) How does the new agent reach a node?
 
-**A**: As an image produced by the deployment, not by a compiled binary. `infra/docker/builder/node-agent/Dockerfile.svc-node-agent`
-prunes `@deployer/svc-node-agent` and runs it from source (a `tsconfig.json` discovery trap: the working directory must be
-the app's, or Nest decorators get the TC39 signature and the process dies at import). It installs `wireguard-tools` and
-`iproute2`, keeps `/var/lib/deployer/node-agent` as its volume, and is built by `build-svc-node-agent` in
-`docker-compose.services.dev-supervised.yml`, tagged `NODE_AGENT_IMAGE`. Nothing launches it yet: setup still starts
-the old agent, which is the only server of the enrollment/admission API. A test build boots the service, maps its
-routes and creates its local socket.
+**A**: As an image produced by the deployment, not by a compiled binary. The dev stack builds it from
+`infra/docker/builder/app/Dockerfile.app.dev` (`APP=@deployer/svc-node-agent`, `APP_DEPS_MODE=baked`), like every
+other dev app; prod uses `infra/docker/builder/node-agent/Dockerfile.svc-node-agent` for the host container.
+Both run `@deployer/svc-node-agent` from source (a `tsconfig.json` discovery trap: the working directory must be
+the app's, or Nest decorators get the TC39 signature and the process dies at import). The image installs
+`wireguard-tools` and `iproute2` and keeps `/var/lib/deployer/node-agent` as its volume; `build-svc-node-agent`
+tags it `NODE_AGENT_IMAGE`. The prod orchestrator starts the host container before founding the swarm; the
+compose-managed dev stack declares it as a service (`common/node-agent/docker-compose.config.yml`). It serves the
+enrollment/admission API and its local socket.
 
 
 ## The switch is `NODE_AGENT_IMAGE`

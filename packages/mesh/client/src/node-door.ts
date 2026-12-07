@@ -15,11 +15,7 @@ import type { ClientContext, ClientLink } from '@orpc/client'
 
 /** How this node's traffic reaches one peer (NET-061/NET-073). Absent on an agent that predates the field. */
 export type NodeDoorPeerPath =
-    | 'direct'
-    | 'relayed'
-    | 'unreachable'
-    | 'trying'
-    | 'unknown'
+    'direct' | 'relayed' | 'unreachable' | 'trying' | 'unknown'
 
 export type NodeDoorStatusPeer = {
     readonly nodeId: string
@@ -307,6 +303,15 @@ export const NODE_DOOR_SOCKET_ENV = 'NODE_AGENT_SOCKET'
 /** The label the API stamps on its own node's roster entry: the platform node id (`cluster_nodes.node_id`). */
 export const NODE_ID_LABEL = 'deployer.node-id'
 
+/**
+ * The label the agent stamps on its own roster entry: the engine's Swarm node id (`docker node ls`).
+ *
+ * Separate from `NODE_ID_LABEL` because it answers a different question: a Swarm task names its node by the ENGINE id,
+ * while a mesh member is named by the id its agent generated. Publishing both on the same roster entry is what lets a
+ * caller map a task's node to the agent that can read that node's containers.
+ */
+export const SWARM_NODE_ID_LABEL = 'deployer.swarm-node-id'
+
 /** A typed client over the new agent's node door. */
 export function nodeDoor(options: NodeDoorOptions = {}): NodeDoorClient {
     return {
@@ -333,7 +338,9 @@ export function nodeDoor(options: NodeDoorOptions = {}): NodeDoorClient {
             if (outcome.kind === 'absent') {
                 // No socket at all stays "no agent"; a socket that failed says how.
                 if (outcome.reason !== undefined) {
-                    throw new Error(`the mesh agent did not take the write: ${outcome.reason}`)
+                    throw new Error(
+                        `the mesh agent did not take the write: ${outcome.reason}`
+                    )
                 }
                 return null
             }

@@ -139,6 +139,9 @@ export function createSchemaBoundaryRule(
                 ImportDeclaration: (node) => check(node, node.specifiers),
                 // `type X = import("...").Y` and `typeof import("...").Y`
                 TSImportType: (node) => {
+                    // TSImportType is not part of ESLint's Rule.NodeListener types, so the
+                    // visitor parameter widens to `any` here; the shape is handled below.
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
                     const arg = node.argument as { value?: unknown } | undefined
                     if (arg === undefined) return
                     const qualifier = (

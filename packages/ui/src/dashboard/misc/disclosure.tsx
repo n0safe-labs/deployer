@@ -2,9 +2,10 @@
 
 import { ChevronDown } from 'lucide-react'
 import { Accordion as AccordionPrimitive, Collapsible } from 'radix-ui'
-import type { ReactNode } from 'react'
 
 import { cn } from '../lib/cn'
+
+import type { ReactNode } from 'react'
 
 const TRIGGER =
     'group flex w-full items-center justify-between gap-3 rounded-lg px-4 py-3 text-left text-sm font-medium hover:bg-muted'
@@ -39,7 +40,9 @@ export function Disclosure({
                 <span className="flex items-baseline gap-2">
                     {title}
                     {meta ? (
-                        <span className="text-muted-foreground font-normal">{meta}</span>
+                        <span className="text-muted-foreground font-normal">
+                            {meta}
+                        </span>
                     ) : null}
                 </span>
                 <ChevronDown

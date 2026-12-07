@@ -1,20 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-
-import { useMintKey, useRoleCatalogue } from '@/domains/access/hooks'
+import type { AccessApiKey, AccessRoleOption } from '@deployer/bff-contracts'
 import {
-    expiryPresets,
-    SCOPE_GROUPS,
-    scopeKey,
-    scopeSummary,
-    toggleScope,
-    type ExpiryPreset,
-} from '@/domains/access-extras/model'
-import { PreviewBadge } from '@/mocks/preview-note'
-
-import {
-    Checkbox,
     errorMessage,
     Field,
     FormSheet,
@@ -26,10 +13,8 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import type {
-    AccessApiKey,
-    AccessRoleOption,
-} from '@deployer/bff-contracts'
+import { useMintKey, useRoleCatalogue } from '@/domains/access/hooks'
+import { expiryPresets } from '@/domains/access-extras/model'
 
 /** `Tue 23 Dec 2026`: the day a key stops working, in the reader's own calendar. */
 function expiryDay(days: number): string {
@@ -46,9 +31,6 @@ function expiryDay(days: number): string {
  * Create an API key. The key acts as the person who creates it, limited to the role they pick (it
  * can never do more than the role allows, nor more than they can); it stops working on the day
  * they choose. The secret is shown once by the caller's dialog.
- *
- * Real: name, role ceiling, lifetime. Preview: the scope picker (the service has no per-key
- * scopes yet, gap S-5), so the chosen scopes are remembered in this tab only.
  */
 export function CreateKeySheet({
     roles,
@@ -60,18 +42,24 @@ export function CreateKeySheet({
     roles: readonly AccessRoleOption[]
     maxExpiryDays: number
     onClose: () => void
-    onMinted: (key: string, apiKey: AccessApiKey, scopes: readonly string[]) => void
+    onMinted: (key: string, apiKey: AccessApiKey) => void
 }) {
     const catalogue = useRoleCatalogue()
     const presets = expiryPresets(maxExpiryDays)
-    const [scopes, setScopes] = useState<string[]>([])
     // Least privilege first: the lowest-ranked role unless the person picks another.
-    const defaultRole = [...roles].sort((a, b) => a.rank - b.rank)[0]?.name ?? ''
+    const defaultRole =
+        [...roles].sort((a, b) => a.rank - b.rank)[0]?.name ?? ''
     const form = useFormState({
-        initial: { name: '', role: '', expiry: (presets[0]?.value ?? 'never') as ExpiryPreset },
+        initial: {
+            name: '',
+            role: '',
+            expiry: presets[0]?.value ?? 'never',
+        },
         rules: {
             name: [
-                rules.required('Name the key after what uses it, such as ci-deploy'),
+                rules.required(
+                    'Name the key after what uses it, such as ci-deploy'
+                ),
                 rules.maxLength(80, 'Use 80 characters or fewer'),
             ],
         },
@@ -85,7 +73,7 @@ export function CreateKeySheet({
         }),
     })
     const mint = useMintKey((key, apiKey) => {
-        onMinted(key, apiKey, scopes)
+        onMinted(key, apiKey)
         onClose()
     })
 
@@ -93,7 +81,9 @@ export function CreateKeySheet({
     const capabilities =
         catalogue.data?.roles.find((entry) => entry.name === chosenRole)
             ?.permissions ?? null
-    const chosenExpiry = presets.find((preset) => preset.value === form.values.expiry)
+    const chosenExpiry = presets.find(
+        (preset) => preset.value === form.values.expiry
+    )
 
     return (
         <FormSheet
@@ -105,7 +95,9 @@ export function CreateKeySheet({
             description="For a script or a CI job. The key is shown once, so copy it as soon as it is created."
             submitLabel="Create API key"
             onSubmit={form.submit((values) => {
-                const preset = presets.find((entry) => entry.value === values.expiry)
+                const preset = presets.find(
+                    (entry) => entry.value === values.expiry
+                )
                 mint.mutate({
                     name: values.name.trim(),
                     role: values.role || defaultRole,
@@ -137,7 +129,9 @@ export function CreateKeySheet({
                 >
                     <Select
                         value={chosenRole}
-                        onValueChange={(role) => form.set('role', role)}
+                        onValueChange={(role) => {
+                            form.set('role', role)
+                        }}
                         placeholder="Choose a role"
                         disabled={roles.length === 0}
                         options={roles.map((entry) => ({
@@ -169,8 +163,11 @@ export function CreateKeySheet({
                         aria-label="Expires"
                         value={form.values.expiry}
                         onValueChange={(value) => {
-                            const next = presets.find((preset) => preset.value === value)
-                            if (next !== undefined) form.set('expiry', next.value)
+                            const next = presets.find(
+                                (preset) => preset.value === value
+                            )
+                            if (next !== undefined)
+                                form.set('expiry', next.value)
                         }}
                         options={presets.map((preset) => ({
                             value: preset.value,
@@ -179,61 +176,21 @@ export function CreateKeySheet({
                     />
                 </Field>
                 {chosenExpiry?.value === 'never' ? (
-                    <InlineAlert tone="warn" title="A key that never expires is a standing risk">
-                        If it leaks, it works until someone notices. The identity service also
-                        caps every key at {String(maxExpiryDays)} days, so this key will
-                        still stop on {expiryDay(maxExpiryDays)}. Prefer 30 or 90 days and rotate
-                        the key on a schedule.
+                    <InlineAlert
+                        tone="warn"
+                        title="A key that never expires is a standing risk"
+                    >
+                        If it leaks, it works until someone notices. The
+                        identity service also caps every key at{' '}
+                        {String(maxExpiryDays)} days, so this key will still
+                        stop on {expiryDay(maxExpiryDays)}. Prefer 30 or 90 days
+                        and replace the key on a schedule.
                     </InlineAlert>
                 ) : null}
-                <fieldset className="space-y-2">
-                    <legend className="flex items-center gap-2 text-sm font-medium">
-                        Scopes
-                        <PreviewBadge />
-                    </legend>
-                    <p className="text-muted-foreground text-sm">
-                        Narrow what the key may touch, inside its role. Scopes are not enforced
-                        yet: the service limits a key by its role only, so this choice is kept
-                        in this tab until it ships.
-                    </p>
-                    <div className="border-border divide-border divide-y rounded-lg border">
-                        {SCOPE_GROUPS.map((group) => (
-                            <div
-                                key={group.resource}
-                                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
-                            >
-                                <span className="text-sm">{group.label}</span>
-                                <span className="flex items-center gap-4">
-                                    <Checkbox
-                                        label="Read"
-                                        aria-label={`${group.label}: read`}
-                                        checked={scopes.includes(scopeKey(group.resource, 'read'))}
-                                        onCheckedChange={(on) =>
-                                            setScopes((current) =>
-                                                toggleScope(current, group.resource, 'read', on)
-                                            )
-                                        }
-                                    />
-                                    <Checkbox
-                                        label="Write"
-                                        aria-label={`${group.label}: write`}
-                                        checked={scopes.includes(scopeKey(group.resource, 'write'))}
-                                        onCheckedChange={(on) =>
-                                            setScopes((current) =>
-                                                toggleScope(current, group.resource, 'write', on)
-                                            )
-                                        }
-                                    />
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                    <p className="text-muted-foreground text-xs">{scopeSummary(scopes)}</p>
-                </fieldset>
                 {roles.length === 0 ? (
                     <InlineAlert tone="warn" title="No role to offer">
-                        Either the role list could not be read or no role ranks below
-                        yours, so no key can be created from this account.
+                        Either the role list could not be read or no role ranks
+                        below yours, so no key can be created from this account.
                     </InlineAlert>
                 ) : null}
             </div>

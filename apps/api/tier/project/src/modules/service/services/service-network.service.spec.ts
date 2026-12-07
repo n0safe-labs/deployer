@@ -2,13 +2,16 @@ import { Context, Effect, Exit, Cause, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { HttpRequest } from '@n0safe-labs/effect-core'
+
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+
 import { ProjectDb } from '@/core/database/project-db'
+import { ProjectInvalid } from '@/modules/project/domain/project.errors'
+import { ProjectStore } from '@/modules/project/repositories/project.repository'
+
 import { DatabasePort } from '@project/core/database/database.port'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
-import { ProjectInvalid } from '@/modules/project/domain/project.errors'
-import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ServiceStore } from '../repositories/service.repository'
 
 import { ServiceNetworkServiceImpl } from './service-network.service'

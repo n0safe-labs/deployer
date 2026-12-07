@@ -3,16 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TimeoutError } from '@n0safe-labs/errors'
 
-import type Docker from 'dockerode'
-
 import { DockerNotFound, DockerEngine } from '@deployer/docker'
 import { SwarmCluster } from '@deployer/swarm'
 
-import { RuntimeConflict } from '../../../core/runtime.errors'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../core/database/runtime-db'
+import { RuntimeConflict } from '../../../core/runtime.errors'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
@@ -24,6 +22,7 @@ import type {
     RuntimeExecutionInput,
     RuntimeExecutionResult,
 } from '../runtime-runner.interface'
+import type Docker from 'dockerode'
 
 const baseInput: RuntimeExecutionInput = {
     deployment: {
@@ -392,7 +391,11 @@ describe('SwarmRuntimeRunner', () => {
         )
 
         const spec = swarmServices.create.mock
-            .calls[0]?.[0] as Docker.ServiceSpec
+            .calls[0]?.[0] as Docker.ServiceSpec & {
+            TaskTemplate?: Docker.TaskSpec & {
+                StopGracePeriod?: number
+            }
+        }
         expect(spec.TaskTemplate?.Resources).toEqual({
             Limits: {
                 NanoCPUs: 2_000_000_000,

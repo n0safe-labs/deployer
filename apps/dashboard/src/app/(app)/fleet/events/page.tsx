@@ -4,18 +4,6 @@ import { ChevronDown, Download } from 'lucide-react'
 import { useState } from 'react'
 
 import {
-    useFleetSwarmEvents,
-    type FleetEngineEvent,
-} from '@/domains/fleet/swarm-hooks'
-import {
-    EVENT_TYPES,
-    filterSummary,
-    toggleValue,
-} from '@/domains/swarm/model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Badge,
     Button,
     Checkbox,
@@ -37,6 +25,14 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import {
+    useFleetSwarmEvents,
+    type FleetEngineEvent,
+} from '@/domains/fleet/swarm-hooks'
+import { EVENT_TYPES, filterSummary, toggleValue } from '@/domains/swarm/model'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../_components/fleet-tabs'
 
 const LIST = {
@@ -47,7 +43,9 @@ const LIST = {
 }
 
 function download(name: string, text: string) {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }))
+    const url = URL.createObjectURL(
+        new Blob([text], { type: 'application/json;charset=utf-8' })
+    )
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = name
@@ -57,13 +55,34 @@ function download(name: string, text: string) {
     URL.revokeObjectURL(url)
 }
 
-function clock(iso: string): string {
-    return iso.slice(11, 19)
+function summarize(event: FleetEngineEvent): string {
+    const pairs = Object.entries(event.attributes).map(
+        ([key, value]) => `${key}=${value}`
+    )
+    return pairs.length === 0 ? (event.message ?? '—') : pairs.join(', ')
 }
 
-function summarize(event: FleetEngineEvent): string {
-    const pairs = Object.entries(event.attributes).map(([key, value]) => `${key}=${value}`)
-    return pairs.length === 0 ? (event.message ?? '—') : pairs.join(', ')
+const STATUS_LABEL: Record<string, string> = {
+    queued: 'Queued',
+    running: 'Running',
+    completed: 'Completed',
+    error: 'Error',
+    info: 'Info',
+}
+
+const SEVERITY_LABEL: Record<FleetEngineEvent['severity'], string> = {
+    info: 'Info',
+    warning: 'Warning',
+    error: 'Error',
+}
+
+/** The engine's status is a free string; known values get their label, anything else is at least capitalised. */
+function statusLabel(status: string): string {
+    const known = STATUS_LABEL[status]
+    if (known !== undefined) return known
+    return status === ''
+        ? '—'
+        : status.charAt(0).toUpperCase() + status.slice(1)
 }
 
 function FilterPopover({
@@ -80,7 +99,11 @@ function FilterPopover({
     return (
         <Popover>
             <PopoverTrigger asChild>
-                <Button variant="secondary" size="sm" aria-label={`Filter by ${noun}`}>
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={`Filter by ${noun}`}
+                >
                     {filterSummary(selected, noun)}
                     <ChevronDown aria-hidden className="size-4" />
                 </Button>
@@ -91,13 +114,19 @@ function FilterPopover({
                         Show {noun}s
                     </legend>
                     {options.length === 0 ? (
-                        <p className="text-muted-foreground text-sm">No {noun}s seen yet.</p>
+                        <p className="text-muted-foreground text-sm">
+                            No {noun}s seen yet.
+                        </p>
                     ) : (
                         options.map((option) => (
                             <Checkbox
                                 key={option}
                                 checked={selected.includes(option)}
-                                onCheckedChange={() => onChange(toggleValue(selected, option, options))}
+                                onCheckedChange={() => {
+                                    onChange(
+                                        toggleValue(selected, option, options)
+                                    )
+                                }}
                                 label={option}
                             />
                         ))
@@ -108,7 +137,9 @@ function FilterPopover({
                         size="sm"
                         variant="quiet"
                         disabled={selected.length === 0}
-                        onClick={() => onChange([])}
+                        onClick={() => {
+                            onChange([])
+                        }}
                     >
                         Show all {noun}s
                     </Button>
@@ -141,14 +172,14 @@ export default function FleetEventsPage() {
                         variant="secondary"
                         iconStart={<Download aria-hidden />}
                         disabled={rows.length === 0}
-                        onClick={() =>
+                        onClick={() => {
                             download(
                                 `engine-events-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`,
                                 JSON.stringify(rows, null, 2)
                             )
-                        }
+                        }}
                     >
-                        Export
+                        Export page
                     </Button>
                 }
             />
@@ -157,7 +188,9 @@ export default function FleetEventsPage() {
                 caption="Engine events, newest first"
                 rows={rows}
                 getRowId={(event) => event.id}
-                onRowClick={(event) => setOpen(event)}
+                onRowClick={(event) => {
+                    setOpen(event)
+                }}
                 columns={[
                     {
                         id: 'time',
@@ -166,29 +199,36 @@ export default function FleetEventsPage() {
                         cell: (event) => (
                             <button
                                 type="button"
-                                className="rounded-md font-mono text-xs hover:underline"
+                                className="rounded-md hover:underline"
                                 aria-label={`Open event: ${event.source} ${event.action} ${event.actorName ?? event.actorId ?? ''}`}
                                 onClick={(click) => {
                                     click.stopPropagation()
                                     setOpen(event)
                                 }}
                             >
-                                {clock(event.at)}
+                                <Time value={event.at} />
                             </button>
                         ),
                     },
-                    { id: 'type', header: 'Type', cell: (event) => <Badge>{event.source}</Badge> },
+                    {
+                        id: 'type',
+                        header: 'Type',
+                        cell: (event) => <Badge>{event.source}</Badge>,
+                    },
                     {
                         id: 'action',
                         header: 'Action',
                         cell: (event) => (
-                            <span className="font-mono text-xs">{event.action}</span>
+                            <span className="font-mono text-xs">
+                                {event.action}
+                            </span>
                         ),
                     },
                     {
                         id: 'actor',
                         header: 'Actor',
-                        cell: (event) => event.actorName ?? event.actorId ?? '—',
+                        cell: (event) =>
+                            event.actorName ?? event.actorId ?? '—',
                     },
                     {
                         id: 'attributes',
@@ -208,14 +248,18 @@ export default function FleetEventsPage() {
                             aria-label="Search events"
                             placeholder="Search by action"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={200}
                         />
                         <FilterPopover
                             noun="type"
                             options={EVENT_TYPES}
                             selected={state.types}
-                            onChange={(types) => set({ types })}
+                            onChange={(types) => {
+                                set({ types })
+                            }}
                         />
                     </div>
                 }
@@ -227,7 +271,10 @@ export default function FleetEventsPage() {
                 }
                 error={
                     query.isError && !data ? (
-                        <ReadError what="the events" onRetry={() => void query.refetch()} />
+                        <ReadError
+                            what="the events"
+                            onRetry={() => void query.refetch()}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -253,13 +300,19 @@ export default function FleetEventsPage() {
                         <Pagination
                             offset={state.offset}
                             limit={state.limit}
-                            {...(data?.total == null ? { count: rows.length } : { total: data.total })}
-                            onOffsetChange={(offset) => set({ offset })}
-                            onLimitChange={(limit) => set({ limit, offset: 0 })}
+                            {...(data?.total == null
+                                ? { count: rows.length }
+                                : { total: data.total })}
+                            onOffsetChange={(offset) => {
+                                set({ offset })
+                            }}
+                            onLimitChange={(limit) => {
+                                set({ limit, offset: 0 })
+                            }}
                         />
                         <p className="text-muted-foreground px-4 pb-3 text-sm">
-                            Events are this node&apos;s engine only: fleet-wide, node-tagged
-                            collection is not served yet.
+                            Events are this node&apos;s engine only: fleet-wide,
+                            node-tagged collection is not served yet.
                         </p>
                     </div>
                 }
@@ -275,24 +328,45 @@ export default function FleetEventsPage() {
                     <SheetContent
                         size="lg"
                         title={`${open.source} ${open.action}`}
-                        description={open.actorName ?? open.actorId ?? 'Unknown actor'}
+                        description={
+                            open.actorName ?? open.actorId ?? 'Unknown actor'
+                        }
                     >
                         <div className="space-y-6">
                             <KeyValueList
                                 items={[
-                                    { label: 'Time', value: <Time value={open.at} mode="absolute" /> },
+                                    {
+                                        label: 'Time',
+                                        value: (
+                                            <Time
+                                                value={open.at}
+                                                mode="absolute"
+                                            />
+                                        ),
+                                    },
                                     { label: 'Source', value: open.source },
                                     { label: 'Action', value: open.action },
-                                    { label: 'Status', value: open.status },
-                                    { label: 'Severity', value: open.severity },
+                                    {
+                                        label: 'Status',
+                                        value: statusLabel(open.status),
+                                    },
+                                    {
+                                        label: 'Severity',
+                                        value: SEVERITY_LABEL[open.severity],
+                                    },
                                     { label: 'Actor', value: open.actorName },
-                                    { label: 'Actor id', value: open.actorId, mono: true },
+                                    {
+                                        label: 'Actor id',
+                                        value: open.actorId,
+                                        mono: true,
+                                    },
                                     { label: 'Message', value: open.message },
                                 ]}
                             />
                             <CodeBlock
                                 label="Event attributes"
                                 code={JSON.stringify(open.attributes, null, 2)}
+                                lang="json"
                                 maxHeight="24rem"
                             />
                         </div>

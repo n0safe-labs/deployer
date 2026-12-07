@@ -84,5 +84,5 @@ Deliberately still boundaries, not tags:
 4. `EffectRuntime` remains only in `EffectRuntimeModule` (the owner), `createModuleContext` internals, and the health
    service's `scopeReport()` migration report.
 
-Current counts: `rg "EffectRuntime" apps/api/services` → comments plus `EffectRuntimeModule` and that one `scopeReport()`
+Current counts: `rg "EffectRuntime" apps/api/tier` → comments plus `EffectRuntimeModule` and that one `scopeReport()`
 call; zero injections.

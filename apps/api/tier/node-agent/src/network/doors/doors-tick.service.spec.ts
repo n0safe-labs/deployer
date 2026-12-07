@@ -125,8 +125,6 @@ describe('DoorsTick', () => {
         )
     })
 
-
-
     it('accepts a versioned door image', async () => {
         const { result, converge } = run(
             JSON.stringify({ ...SETTING, image: 'nginx:1.27-alpine' }),

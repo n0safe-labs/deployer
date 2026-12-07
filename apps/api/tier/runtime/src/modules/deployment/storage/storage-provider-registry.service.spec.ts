@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
@@ -23,7 +24,7 @@ describe('StorageProviderRegistry', () => {
         }
     }
 
-    it('should default to local storage provider when no storage config is provided', async () => {
+    it('defaults to a named volume when no storage config is provided', async () => {
         const registry = createRegistry()
         const input: DeploymentTriggerInput = {
             serviceId: 'e6f5987e-7f79-4f40-9a14-42daf132f7ef',
@@ -39,7 +40,7 @@ describe('StorageProviderRegistry', () => {
         const binding = await registry.resolveStorageBinding(input)
 
         expect(binding).toMatchObject({
-            storageType: 'local',
+            storageType: 'volume',
             autoRedeployOnUpdate: false,
             updateStrategy: 'manual_update_button',
             mountPath: '/workspace/storage',

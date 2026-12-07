@@ -14,14 +14,19 @@
  * screen says "Not reported" and disables the action instead of seeding a size.
  */
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
+
+import type {
+    ServiceBuildOverview,
+    ServiceBuildSaveInput,
+} from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { normalizeBuilder } from './model'
 
-import type { ServiceBuildOverview, ServiceBuildSaveInput } from '@deployer/bff-contracts'
 import type { BuildConfig } from './model'
 
 /** The screen's editable model over the values the service row stores. */

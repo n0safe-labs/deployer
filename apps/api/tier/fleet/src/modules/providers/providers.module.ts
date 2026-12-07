@@ -69,9 +69,14 @@ import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
 import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
 
 import { CustomSourceProviderService } from './code/custom/services/custom-source-provider.service'
+import {
+    BITBUCKET_CONTROLLERS,
+    BITBUCKET_PROVIDERS,
+} from './code/bitbucket/bitbucket.wiring'
 import { GitHubAppsController } from './code/github/controllers/github-account.controller'
 import { GithubDeploymentRulesController } from './code/github/controllers/github-deployment-rules.controller'
 import { GithubWebhooksController } from './code/github/controllers/github.webhooks.controller'
+import { PreviewController } from './code/github/controllers/preview.controller'
 import {
     PreviewLifecycleEventService,
     PreviewLifecycleEventServiceImpl,
@@ -90,10 +95,6 @@ import {
     startPreviewTtlCleanup,
 } from './code/github/services/preview-ttl-cleanup.service'
 import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency.service'
-import {
-    BITBUCKET_CONTROLLERS,
-    BITBUCKET_PROVIDERS,
-} from './code/bitbucket/bitbucket.wiring'
 import { GiteaAppsController } from './code/gitea/controllers/gitea-account.controller'
 import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
 import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
@@ -117,10 +118,6 @@ import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudfla
 import { CloudflareDomainService } from './dns/cloudflare/services/cloudflare-domain.service'
 import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel.service'
 import { DnsProvidersController } from './dns/shared/controllers/dns-providers.controller'
-import { PreviewController } from './code/github/controllers/preview.controller'
-import { RegistriesController } from './registry/controllers/registries.controller'
-import { RegistriesStore } from './registry/repositories/registries.repository'
-import { RegistriesService } from './registry/services/registries.service'
 import { DnsProviderRegistryService } from './dns/shared/dns-provider-registry.service'
 import { DnsProvidersStore } from './dns/shared/repositories/dns-providers.repository'
 import { CloudflaredSettings } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
@@ -128,6 +125,9 @@ import {
     CloudflareTunnelEdge,
     edgeProviderOver,
 } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider'
+import { RegistriesController } from './registry/controllers/registries.controller'
+import { RegistriesStore } from './registry/repositories/registries.repository'
+import { RegistriesService } from './registry/services/registries.service'
 
 // `GithubWebhookDispatchService` injects `DomainRoutingService`, which
 // `CoreDomainModule` owns — without this import the module cannot be constructed.
@@ -160,10 +160,10 @@ export class ProvidersModule extends createModuleContext(
             GitlabAppsController,
             GiteaAppsController,
             GiteaRepositoriesController,
+            GithubWebhooksController,
+            GitlabWebhooksController,
             GiteaWebhooksController,
             ...BITBUCKET_CONTROLLERS,
-            GitlabWebhooksController,
-            GithubWebhooksController,
             GithubDeploymentRulesController,
             PreviewController,
             DnsProvidersController,
@@ -270,6 +270,7 @@ export class ProvidersModule extends createModuleContext(
             { provide: GithubAppsStore, useValue: GithubAppsStore.live },
             { provide: GitlabAppsStore, useValue: GitlabAppsStore.live },
             { provide: GiteaAppsStore, useValue: GiteaAppsStore.live },
+            // The Gitea HTTP client: account validation and repository browsing.
             { provide: GiteaApi, useClass: GiteaApi.live },
             {
                 provide: PreviewEnvironmentStore,

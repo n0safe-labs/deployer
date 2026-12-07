@@ -2,11 +2,11 @@
 
 import { useEffect } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-
 import { Button, MonoId, PageFrame } from '@deployer/ui/dashboard'
 
-export type RouteErrorProps = {
+import { AppLink } from '@/lib/app-link'
+
+export interface RouteErrorProps {
     error: Error & { digest?: string }
     reset: () => void
 }
@@ -43,8 +43,9 @@ export function RouteError({
                     The {area} could not be shown
                 </h1>
                 <p className="text-muted-foreground">
-                    Something failed while drawing this screen. Your data is not affected. Try again;
-                    if it keeps failing, check that the API is reachable or reload the page.
+                    Something failed while drawing this screen. Your data is not
+                    affected. Try again; if it keeps failing, check that the API
+                    is reachable or reload the page.
                 </p>
             </div>
             {error.digest ? (
@@ -65,7 +66,11 @@ export function RouteError({
     )
 
     if (fullPage) {
-        return <main className="grid min-h-dvh place-items-center p-4">{body}</main>
+        return (
+            <main className="grid min-h-dvh place-items-center p-4">
+                {body}
+            </main>
+        )
     }
     return <PageFrame>{body}</PageFrame>
 }

@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -31,9 +32,9 @@ describe('mesh DNS wire', () => {
         })
         const answer = encodeDnsAnswer(query, ['10.88.0.2'], dnsRcode.noerror)
         expect(answer).not.toBeNull()
-        expect(answerCount(answer as Buffer)).toBe(1)
-        expect(rcodeOf(answer as Buffer)).toBe(dnsRcode.noerror)
-        expect(addressesOf(answer as Buffer, 1)).toEqual(['10.88.0.2'])
+        expect(answerCount(answer!)).toBe(1)
+        expect(rcodeOf(answer!)).toBe(dnsRcode.noerror)
+        expect(addressesOf(answer!, 1)).toEqual(['10.88.0.2'])
     })
 
     it('answers NXDOMAIN with no records', () => {
@@ -41,7 +42,7 @@ describe('mesh DNS wire', () => {
             encodeDnsQuery('missing.mesh', 7),
             [],
             dnsRcode.nxdomain
-        ) as Buffer
+        )!
 
         expect(rcodeOf(answer)).toBe(dnsRcode.nxdomain)
         expect(answerCount(answer)).toBe(0)

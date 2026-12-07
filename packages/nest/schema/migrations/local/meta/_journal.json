@@ -113,6 +113,20 @@
             "when": 1794005668803,
             "tag": "0015_clever_leper_queen",
             "breakpoints": true
+        },
+        {
+            "idx": 16,
+            "version": "6",
+            "when": 1794100000000,
+            "tag": "0016_setup_run",
+            "breakpoints": true
+        },
+        {
+            "idx": 17,
+            "version": "6",
+            "when": 1794200000000,
+            "tag": "0017_upgrade_run",
+            "breakpoints": true
         }
     ]
 }

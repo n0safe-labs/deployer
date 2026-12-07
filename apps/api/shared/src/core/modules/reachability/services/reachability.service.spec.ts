@@ -1,11 +1,12 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
+import { provideTo } from '@n0safe-labs/effect-core'
+
 import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import { provideTo } from '@n0safe-labs/effect-core'
 import { NodeConfigRepository } from '@deployer/node-state'
 
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'

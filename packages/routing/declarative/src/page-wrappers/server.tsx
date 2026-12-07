@@ -331,10 +331,7 @@ export function createPage<
         const searchParams = schemas.search.parse(
             coerceSearchParams(
                 schemas.search,
-                rawSearchParams as Record<
-                    string,
-                    string | string[] | undefined
-                >
+                rawSearchParams as Record<string, string | string[] | undefined>
             )
         )
         const route = createServerRouteHelpers(params, searchParams, runtime)

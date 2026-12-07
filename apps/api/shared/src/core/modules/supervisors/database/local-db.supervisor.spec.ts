@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LocalDb } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 
+import {
+    ManagedServices,
+    deactivatedSupervisor,
+    selectManagedSupervisor,
+} from '../../managed-services'
 import { harness, testBus } from '../supervisor-test-harness'
 
 import {
@@ -34,7 +39,14 @@ function makeSupervisor(
     const env = {
         get: vi.fn((key: string) => values[key]),
     } as unknown as EnvService
-    return harness(makeLocalDbRegistration({ db, env, bus: testBus() }))
+    const managed = new ManagedServices.live(env)
+    const registration = makeLocalDbRegistration({ db, bus: testBus() })
+    return harness(
+        selectManagedSupervisor(managed, 'localDb', {
+            deployment: deactivatedSupervisor(registration),
+            platform: registration,
+        })
+    )
 }
 
 describe('local-db supervisor registration', () => {

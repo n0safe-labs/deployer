@@ -3,16 +3,6 @@
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 
-import { useServiceEnvironments } from '@/domains/services/hooks'
-import { useProjectContext, useProjectGroups } from '@/domains/tree/use-project-groups'
-import { ReleasePlanList } from '@/domains/source/components/release-plan-list'
-import { useTriggerRelease } from '@/domains/releases/hooks'
-import { useProjectTopology } from '@/domains/topology/store'
-import { composeNeedsReview } from '@/domains/topology/compose-source'
-import { readComposeSnapshot } from '@/domains/topology/components/compose-review'
-import { recordServiceComposeCheck } from '@/domains/topology/state'
-import { AppLink } from '@/lib/app-link'
-
 import {
     errorMessage,
     Field,
@@ -22,8 +12,20 @@ import {
     Select,
     TextInput,
     useFormState,
-    type FormSpec,
 } from '@deployer/ui/dashboard'
+
+import { useTriggerRelease } from '@/domains/releases/hooks'
+import { useServiceEnvironments } from '@/domains/services/hooks'
+import { ReleasePlanList } from '@/domains/source/components/release-plan-list'
+import { readComposeSnapshot } from '@/domains/topology/components/compose-review'
+import { composeNeedsReview } from '@/domains/topology/compose-source'
+import { recordServiceComposeCheck } from '@/domains/topology/state'
+import { useProjectTopology } from '@/domains/topology/store'
+import {
+    useProjectContext,
+    useProjectGroups,
+} from '@/domains/tree/use-project-groups'
+import { AppLink } from '@/lib/app-link'
 
 /** Services that deploy a saved container image: they have no branch or commit to choose. */
 const IMAGE_PROVIDERS = new Set(['container-registry', 'artifact-bundle'])
@@ -48,6 +50,7 @@ export function NewReleaseSheet({
 }) {
     const router = useRouter()
     const projects = useProjectGroups()
+    // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
     type Values = {
         projectId: string
         serviceId: string
@@ -115,18 +118,32 @@ export function NewReleaseSheet({
     })
 
     const chosenProject = form.values.projectId
-    const topology = useProjectTopology(chosenProject === '' ? '__none__' : chosenProject)
-    const chosenCompose = topology.state.services.find((entry) => entry.serviceId === form.values.serviceId)?.compose
+    const topology = useProjectTopology(
+        chosenProject === '' ? '__none__' : chosenProject
+    )
+    const chosenCompose = topology.state.services.find(
+        (entry) => entry.serviceId === form.values.serviceId
+    )?.compose
     const blockedByCompose = composeNeedsReview(chosenCompose)
     // A release is checked against the file now, not just against the last page that looked.
     useEffect(() => {
         if (chosenCompose === undefined) return
-        if (chosenCompose.checkedAt !== null && Date.now() - Date.parse(chosenCompose.checkedAt) < 60_000) return
+        if (
+            chosenCompose.checkedAt !== null &&
+            Date.now() - Date.parse(chosenCompose.checkedAt) < 60_000
+        )
+            return
         let cancelled = false
         void readComposeSnapshot(chosenCompose)
             .then((snapshot) => {
                 if (cancelled) return
-                topology.apply((state) => recordServiceComposeCheck(state, form.values.serviceId, snapshot))
+                topology.apply((state) =>
+                    recordServiceComposeCheck(
+                        state,
+                        form.values.serviceId,
+                        snapshot
+                    )
+                )
             })
             .catch(() => {
                 // The stored state is the last known truth; the submit gate uses it.
@@ -136,7 +153,12 @@ export function NewReleaseSheet({
         }
         // The selected service and its compose identity are the trigger.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [chosenCompose?.appId, chosenCompose?.path, chosenCompose?.branch, form.values.serviceId])
+    }, [
+        chosenCompose?.appId,
+        chosenCompose?.path,
+        chosenCompose?.branch,
+        form.values.serviceId,
+    ])
     const context = useProjectContext(chosenProject)
     // Environments are the SERVICE's project environments, not the tree's declarations: the
     // release API resolves this id against the project's environment rows, and a declaration id
@@ -209,20 +231,23 @@ export function NewReleaseSheet({
         >
             <div className="space-y-4">
                 {blockedByCompose && chosenCompose !== undefined ? (
-                    <InlineAlert tone="warn" title="The compose file changed since it was reviewed">
-                        A release waits until someone reviews how the service should follow{' '}
+                    <InlineAlert
+                        tone="warn"
+                        title="The compose file changed since it was reviewed"
+                    >
+                        A release waits until someone reviews how the service
+                        should follow{' '}
                         <span className="font-mono">{chosenCompose.path}</span>.{' '}
-                        <AppLink href={`/services/${form.values.serviceId}#compose-source`} className="underline">
+                        <AppLink
+                            href={`/services/${form.values.serviceId}#compose-source`}
+                            className="underline"
+                        >
                             Review the change
                         </AppLink>
                         .
                     </InlineAlert>
                 ) : null}
-                <Field
-                    label="Group"
-                    error={form.error('projectId')}
-                    required
-                >
+                <Field label="Group" error={form.error('projectId')} required>
                     <Select
                         value={chosenProject}
                         onValueChange={(next) => {
@@ -254,7 +279,9 @@ export function NewReleaseSheet({
                         label="Service"
                         error={form.error('serviceId')}
                         hint={
-                            chosenProject !== '' && !pending && services.length === 0
+                            chosenProject !== '' &&
+                            !pending &&
+                            services.length === 0
                                 ? 'This group has no service yet. Add one from the group page.'
                                 : undefined
                         }
@@ -266,7 +293,9 @@ export function NewReleaseSheet({
                                 form.setValues({
                                     serviceId: next,
                                     serviceProvider:
-                                        services.find((service) => service.id === next)?.providerId ?? '',
+                                        services.find(
+                                            (service) => service.id === next
+                                        )?.providerId ?? '',
                                     branch: '',
                                     commitSha: '',
                                 })
@@ -293,7 +322,9 @@ export function NewReleaseSheet({
                         label="Environment"
                         error={form.error('environmentId')}
                         hint={
-                            chosenProject !== '' && !pending && environments.length === 0
+                            chosenProject !== '' &&
+                            !pending &&
+                            environments.length === 0
                                 ? "This group has no active environment. Declare one in the group's environments."
                                 : undefined
                         }
@@ -301,9 +332,9 @@ export function NewReleaseSheet({
                     >
                         <Select
                             value={environmentId}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 form.set('environmentId', next)
-                            }
+                            }}
                             disabled={
                                 chosenProject === '' ||
                                 environments.length === 0
@@ -352,7 +383,10 @@ export function NewReleaseSheet({
                     </>
                 ) : null}
                 {selectedService !== undefined && chosenProject !== '' ? (
-                    <ReleasePlanList projectId={chosenProject} serviceId={selectedService.id} />
+                    <ReleasePlanList
+                        projectId={chosenProject}
+                        serviceId={selectedService.id}
+                    />
                 ) : null}
                 {selectedService !== undefined && isImage ? (
                     <p className="text-muted-foreground text-sm">

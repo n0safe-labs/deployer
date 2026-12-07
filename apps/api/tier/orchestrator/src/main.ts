@@ -42,9 +42,7 @@ void bootstrapApiServer({
         // not answer". Non-fatal: provisioning still attaches on a fresh install.
         try {
             await app
-                .get<ApiServiceProvisioner['Service']>(
-                    ApiServiceProvisioner
-                )
+                .get<ApiServiceProvisioner['Service']>(ApiServiceProvisioner)
                 .ensureSelfOnOverlay()
         } catch (error: unknown) {
             console.error(

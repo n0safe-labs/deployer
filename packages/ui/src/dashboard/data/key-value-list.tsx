@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react'
-
 import { cn } from '../lib/cn'
 
 import { MonoId } from './mono-id'
+
+import type { ReactNode } from 'react'
 
 export interface KeyValueItem {
     label: string
@@ -45,12 +45,20 @@ export function KeyValueList({
                             key={item.label}
                             className="grid gap-0.5 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)] sm:gap-4"
                         >
-                            <dt className="text-muted-foreground">{item.label}</dt>
+                            <dt className="text-muted-foreground">
+                                {item.label}
+                            </dt>
                             <dd className="min-w-0 break-words">
                                 {missing ? (
-                                    <span className="text-muted-foreground">{empty}</span>
-                                ) : item.mono && typeof item.value === 'string' ? (
-                                    <MonoId value={item.value} label={item.label.toLowerCase()} />
+                                    <span className="text-muted-foreground">
+                                        {empty}
+                                    </span>
+                                ) : item.mono &&
+                                  typeof item.value === 'string' ? (
+                                    <MonoId
+                                        value={item.value}
+                                        label={item.label.toLowerCase()}
+                                    />
                                 ) : (
                                     item.value
                                 )}

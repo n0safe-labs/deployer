@@ -8,11 +8,18 @@
  * silently drops half of a file. A real YAML library can replace this behind the same function.
  */
 
-export type YamlValue = string | number | boolean | null | YamlValue[] | { [key: string]: YamlValue }
+import { textValue } from '@/lib/text'
+
+export type YamlValue =
+    | string
+    | number
+    | boolean
+    | null
+    | YamlValue[]
+    | { [key: string]: YamlValue }
 
 export type YamlResult =
-    | { ok: true; value: YamlValue }
-    | { ok: false; error: string; line: number }
+    { ok: true; value: YamlValue } | { ok: false; error: string; line: number }
 
 interface Line {
     indent: number
@@ -35,15 +42,21 @@ export function parseYaml(source: string): YamlResult {
         const lines = toLines(source)
         if (lines.length === 0) return { ok: true, value: null }
         const state = { lines, index: 0 }
-        const first = lines[0] as Line
+        const first = lines[0]
+        if (first === undefined) return { ok: true, value: null }
         const value = parseBlock(state, first.indent)
         if (state.index < lines.length) {
-            const rest = lines[state.index] as Line
-            throw new YamlError('This line is indented differently from the lines above it.', rest.no)
+            const rest = lines[state.index]
+            if (rest !== undefined)
+                throw new YamlError(
+                    'This line is indented differently from the lines above it.',
+                    rest.no
+                )
         }
         return { ok: true, value }
     } catch (error) {
-        if (error instanceof YamlError) return { ok: false, error: error.message, line: error.line }
+        if (error instanceof YamlError)
+            return { ok: false, error: error.message, line: error.line }
         throw error
     }
 }
@@ -56,7 +69,10 @@ function stripComment(text: string): string {
             if (char === quote) quote = null
         } else if (char === '"' || char === "'") {
             quote = char
-        } else if (char === '#' && (index === 0 || /\s/.test(text[index - 1] ?? ''))) {
+        } else if (
+            char === '#' &&
+            (index === 0 || /\s/.test(text[index - 1] ?? ''))
+        ) {
             return text.slice(0, index)
         }
     }
@@ -70,11 +86,18 @@ function toLines(source: string): Line[] {
         const original = raw[index] ?? ''
         if (/^---\s*$/.test(original) && out.length === 0) continue
         if (/^---\s*$/.test(original) || /^\.\.\.\s*$/.test(original)) {
-            throw new YamlError('Several YAML documents in one file are not supported.', index + 1)
+            throw new YamlError(
+                'Several YAML documents in one file are not supported.',
+                index + 1
+            )
         }
         const text = stripComment(original).trimEnd()
         if (text.trim() === '') continue
-        out.push({ indent: text.length - text.trimStart().length, text: text.trimStart(), no: index + 1 })
+        out.push({
+            indent: text.length - text.trimStart().length,
+            text: text.trimStart(),
+            no: index + 1,
+        })
     }
     return out
 }
@@ -87,24 +110,38 @@ interface State {
 function parseBlock(state: State, indent: number): YamlValue {
     const line = state.lines[state.index]
     if (!line) return null
-    if (line.text === '-' || line.text.startsWith('- ')) return parseSequence(state, indent)
+    if (line.text === '-' || line.text.startsWith('- '))
+        return parseSequence(state, indent)
     return parseMapping(state, indent)
 }
 
 function parseSequence(state: State, indent: number): YamlValue[] {
     const items: YamlValue[] = []
     while (state.index < state.lines.length) {
-        const line = state.lines[state.index] as Line
-        if (line.indent !== indent || !(line.text === '-' || line.text.startsWith('- '))) break
+        const line = state.lines[state.index]
+        if (line === undefined) break
+        if (
+            line.indent !== indent ||
+            !(line.text === '-' || line.text.startsWith('- '))
+        )
+            break
         const rest = line.text === '-' ? '' : line.text.slice(2).trimStart()
         const offset = line.text.length - rest.length
         if (rest === '') {
             state.index += 1
             const next = state.lines[state.index]
-            items.push(next && next.indent > indent ? parseBlock(state, next.indent) : null)
+            items.push(
+                next && next.indent > indent
+                    ? parseBlock(state, next.indent)
+                    : null
+            )
         } else if (looksLikeKey(rest)) {
             // `- key: value` starts a map whose other keys sit at the column of `key`.
-            state.lines[state.index] = { indent: indent + offset, text: rest, no: line.no }
+            state.lines[state.index] = {
+                indent: indent + offset,
+                text: rest,
+                no: line.no,
+            }
             items.push(parseMapping(state, indent + offset))
         } else {
             state.index += 1
@@ -115,7 +152,8 @@ function parseSequence(state: State, indent: number): YamlValue[] {
 }
 
 function looksLikeKey(text: string): boolean {
-    if (/^["'[{]/.test(text)) return /^(["'])(?:(?!\1).)*\1\s*:(\s|$)/.test(text)
+    if (/^["'[{]/.test(text))
+        return /^(["'])(?:(?!\1).)*\1\s*:(\s|$)/.test(text)
     return /^[^\s:#][^:]*:(\s|$)/.test(text)
 }
 
@@ -127,24 +165,41 @@ function splitKey(text: string, no: number): { key: string; rest: string } {
     return { key: (match[1] ?? '').trim(), rest: (match[2] ?? '').trim() }
 }
 
-function parseMapping(state: State, indent: number): { [key: string]: YamlValue } {
-    const map: { [key: string]: YamlValue } = {}
+function parseMapping(state: State, indent: number): Record<string, YamlValue> {
+    const map: Record<string, YamlValue> = {}
     while (state.index < state.lines.length) {
-        const line = state.lines[state.index] as Line
+        const line = state.lines[state.index]
+        if (line === undefined) break
         if (line.indent < indent) break
-        if (line.indent > indent) throw new YamlError('This line is indented more than the keys above it.', line.no)
+        if (line.indent > indent)
+            throw new YamlError(
+                'This line is indented more than the keys above it.',
+                line.no
+            )
         if (line.text === '-' || line.text.startsWith('- ')) break
-        if (/^<<\s*:/.test(line.text)) throw new YamlError('Merge keys (<<) are not supported.', line.no)
+        if (/^<<\s*:/.test(line.text))
+            throw new YamlError('Merge keys (<<) are not supported.', line.no)
         const { key, rest } = splitKey(line.text, line.no)
         state.index += 1
         if (rest === '') {
             const next = state.lines[state.index]
-            if (next && next.indent > indent) map[key] = parseBlock(state, next.indent)
-            else if (next && next.indent === indent && (next.text === '-' || next.text.startsWith('- '))) {
+            if (next && next.indent > indent)
+                map[key] = parseBlock(state, next.indent)
+            else if (
+                next?.indent === indent &&
+                (next.text === '-' || next.text.startsWith('- '))
+            ) {
                 map[key] = parseSequence(state, indent)
             } else map[key] = null
-        } else if (rest === '|' || rest === '>' || rest === '|-' || rest === '>-' || rest === '|+' || rest === '>+') {
-            map[key] = parseTextBlock(state, indent, rest.startsWith('>'), line.no)
+        } else if (
+            rest === '|' ||
+            rest === '>' ||
+            rest === '|-' ||
+            rest === '>-' ||
+            rest === '|+' ||
+            rest === '>+'
+        ) {
+            map[key] = parseTextBlock(state, indent, rest.startsWith('>'))
         } else {
             map[key] = parseScalarOrFlow(rest, line.no)
         }
@@ -152,18 +207,20 @@ function parseMapping(state: State, indent: number): { [key: string]: YamlValue 
     return map
 }
 
-function parseTextBlock(state: State, indent: number, folded: boolean, no: number): string {
+function parseTextBlock(state: State, indent: number, folded: boolean): string {
     const parts: string[] = []
     let blockIndent = -1
     while (state.index < state.lines.length) {
-        const line = state.lines[state.index] as Line
+        const line = state.lines[state.index]
+        if (line === undefined) break
         if (line.indent <= indent) break
         if (blockIndent === -1) blockIndent = line.indent
-        parts.push(`${' '.repeat(Math.max(0, line.indent - blockIndent))}${line.text}`)
+        parts.push(
+            `${' '.repeat(Math.max(0, line.indent - blockIndent))}${line.text}`
+        )
         state.index += 1
     }
     if (parts.length === 0 && blockIndent === -1) {
-        void no
         return ''
     }
     return folded ? parts.join(' ') : parts.join('\n')
@@ -175,10 +232,15 @@ function parseScalarOrFlow(text: string, no: number): YamlValue {
     if (text.startsWith('&') || text.startsWith('*')) {
         throw new YamlError('Anchors and aliases (&, *) are not supported.', no)
     }
-    if (text.startsWith('!')) throw new YamlError('YAML tags are not supported.', no)
+    if (text.startsWith('!'))
+        throw new YamlError('YAML tags are not supported.', no)
     if (text.startsWith('[') || text.startsWith('{')) {
         const parsed = parseFlow(text, 0, no)
-        if (text.slice(parsed.end).trim() !== '') throw new YamlError('Unexpected text after the closing bracket.', no)
+        if (text.slice(parsed.end).trim() !== '')
+            throw new YamlError(
+                'Unexpected text after the closing bracket.',
+                no
+            )
         return parsed.value
     }
     return parseScalar(text)
@@ -192,21 +254,35 @@ export function parseScalar(raw: string): YamlValue {
     if (/^-?\d+$/.test(text) && text.length < 16) return Number(text)
     if (/^-?\d*\.\d+$/.test(text)) return Number(text)
     const double = /^"((?:[^"\\]|\\.)*)"$/.exec(text)
-    if (double) return (double[1] ?? '').replace(/\\(["\\nrt])/g, (_, char: string) => (char === 'n' ? '\n' : char === 'r' ? '\r' : char === 't' ? '\t' : char))
+    if (double)
+        return (double[1] ?? '').replace(/\\(["\\nrt])/g, (_, char: string) =>
+            char === 'n'
+                ? '\n'
+                : char === 'r'
+                  ? '\r'
+                  : char === 't'
+                    ? '\t'
+                    : char
+        )
     const single = /^'((?:[^']|'')*)'$/.exec(text)
     if (single) return (single[1] ?? '').replace(/''/g, "'")
     return text
 }
 
-function parseFlow(text: string, start: number, no: number): { value: YamlValue; end: number } {
+function parseFlow(
+    text: string,
+    start: number,
+    no: number
+): { value: YamlValue; end: number } {
     const open = text[start]
     const close = open === '[' ? ']' : '}'
     const items: YamlValue[] = []
-    const map: { [key: string]: YamlValue } = {}
+    const map: Record<string, YamlValue> = {}
     let index = start + 1
     for (;;) {
         while (index < text.length && /\s/.test(text[index] ?? '')) index += 1
-        if (index >= text.length) throw new YamlError('A bracket is never closed.', no)
+        if (index >= text.length)
+            throw new YamlError('A bracket is never closed.', no)
         if (text[index] === close) {
             return { value: open === '[' ? items : map, end: index + 1 }
         }
@@ -221,21 +297,28 @@ function parseFlow(text: string, start: number, no: number): { value: YamlValue;
         } else {
             const keyPart = parseFlowItem(text, index, no, [':', ',', close])
             index = keyPart.end
-            while (index < text.length && /\s/.test(text[index] ?? '')) index += 1
+            while (index < text.length && /\s/.test(text[index] ?? ''))
+                index += 1
             if (text[index] === ':') {
                 index += 1
-                while (index < text.length && /\s/.test(text[index] ?? '')) index += 1
+                while (index < text.length && /\s/.test(text[index] ?? ''))
+                    index += 1
                 const valuePart = parseFlowItem(text, index, no, [',', close])
-                map[String(keyPart.value)] = valuePart.value
+                map[textValue(keyPart.value)] = valuePart.value
                 index = valuePart.end
             } else {
-                map[String(keyPart.value)] = null
+                map[textValue(keyPart.value)] = null
             }
         }
     }
 }
 
-function parseFlowItem(text: string, start: number, no: number, stops: string[]): { value: YamlValue; end: number } {
+function parseFlowItem(
+    text: string,
+    start: number,
+    no: number,
+    stops: string[]
+): { value: YamlValue; end: number } {
     const char = text[start]
     if (char === '[' || char === '{') return parseFlow(text, start, no)
     if (char === '"' || char === "'") {
@@ -247,7 +330,10 @@ function parseFlowItem(text: string, start: number, no: number, stops: string[])
                 else break
             } else index += 1
         }
-        return { value: parseScalar(text.slice(start, index + 1)), end: index + 1 }
+        return {
+            value: parseScalar(text.slice(start, index + 1)),
+            end: index + 1,
+        }
     }
     let index = start
     while (index < text.length && !stops.includes(text[index] ?? '')) index += 1

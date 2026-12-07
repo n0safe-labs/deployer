@@ -115,10 +115,7 @@ class MeteringServiceImpl {
                 runtimeMeteringContract
             )
             const projects = clients.effectFor('project', projectContract)
-            const analytics = clients.effectFor(
-                'identity',
-                analyticsContract
-            )
+            const analytics = clients.effectFor('identity', analyticsContract)
             const outcomes = newOutcomes<MeteringSource>()
 
             const [read, projectPage, projectMetrics, serviceMetrics] =
@@ -234,9 +231,7 @@ class MeteringServiceImpl {
                         serviceId: bucket.serviceId,
                         serviceName,
                         environment: bucket.environment,
-                        cpuHours: round(
-                            toCpuHours(usage.cpuCoreSeconds)
-                        ),
+                        cpuHours: round(toCpuHours(usage.cpuCoreSeconds)),
                         memoryGibHours: round(
                             toMemoryGibHours(usage.memoryByteSeconds)
                         ),
@@ -253,28 +248,21 @@ class MeteringServiceImpl {
                 (project) => {
                     const row = project as ProjectRow
                     const settings = row.settings ?? {}
-                    const usage =
-                        byProject.get(row.id) ?? emptyUsage()
+                    const usage = byProject.get(row.id) ?? emptyUsage()
                     const release = projectReleases.get(row.name)
                     return {
                         projectId: row.id,
                         projectName: row.name,
                         maxCpuLimit: stringOrNull(settings.maxCpuLimit),
-                        maxMemoryLimit: stringOrNull(
-                            settings.maxMemoryLimit
-                        ),
+                        maxMemoryLimit: stringOrNull(settings.maxMemoryLimit),
                         maxReplicasPerService: numberOrNull(
                             settings.maxReplicasPerService
                         ),
-                        maxStorageBytes: numberOrNull(
-                            settings.maxStorageBytes
-                        ),
+                        maxStorageBytes: numberOrNull(settings.maxStorageBytes),
                         maxServicesPerProject:
                             numberOrNull(settings.maxServicesPerProject) ?? 20,
                         currentServices: row._count.services,
-                        cpuHours: round(
-                            toCpuHours(usage.cpuCoreSeconds)
-                        ),
+                        cpuHours: round(toCpuHours(usage.cpuCoreSeconds)),
                         memoryGibHours: round(
                             toMemoryGibHours(usage.memoryByteSeconds)
                         ),
@@ -301,10 +289,7 @@ class MeteringServiceImpl {
                           )
                         : null,
                     egress: measured
-                        ? seriesFor(
-                              buckets,
-                              (bucket) => bucket.networkTxBytes
-                          )
+                        ? seriesFor(buckets, (bucket) => bucket.networkTxBytes)
                         : null,
                 },
                 groups,
@@ -331,14 +316,12 @@ class MeteringServiceImpl {
                 ...(input.maxReplicasPerService === undefined
                     ? {}
                     : {
-                          maxReplicasPerService:
-                              input.maxReplicasPerService,
+                          maxReplicasPerService: input.maxReplicasPerService,
                       }),
                 ...(input.maxServicesPerProject === undefined
                     ? {}
                     : {
-                          maxServicesPerProject:
-                              input.maxServicesPerProject,
+                          maxServicesPerProject: input.maxServicesPerProject,
                       }),
                 ...(input.maxStorageBytes === undefined
                     ? {}
@@ -352,8 +335,7 @@ class MeteringServiceImpl {
                 projectId: input.projectId,
                 maxCpuLimit: saved.maxCpuLimit ?? null,
                 maxMemoryLimit: saved.maxMemoryLimit ?? null,
-                maxReplicasPerService:
-                    saved.maxReplicasPerService ?? null,
+                maxReplicasPerService: saved.maxReplicasPerService ?? null,
                 maxStorageBytes: saved.maxStorageBytes ?? null,
                 maxServicesPerProject: saved.maxServicesPerProject,
             }
@@ -367,9 +349,7 @@ function stringOrNull(value: unknown): string | null {
 }
 
 function numberOrNull(value: unknown): number | null {
-    return typeof value === 'number' && Number.isFinite(value)
-        ? value
-        : null
+    return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 export type MeteringServiceShape = MeteringServiceImpl

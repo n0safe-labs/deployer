@@ -99,6 +99,19 @@ export class MeshRelayLoop extends domainError('MeshRelayLoop', 'validation')<{
     }
 }
 
+/** A log stream pinned to another node could not be opened: the node's agent refused, or the link failed. */
+export class MeshLogForwardFailed extends domainError(
+    'MeshLogForwardFailed',
+    'dependency_missing'
+)<{
+    readonly nodeId: string
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return `The logs of node ${this.nodeId} could not be read: ${this.reason}`
+    }
+}
+
 /** This node's roster authority does not let it perform the operation (IDEA-004). */
 export class MeshNotAuthorized extends domainError(
     'MeshNotAuthorized',

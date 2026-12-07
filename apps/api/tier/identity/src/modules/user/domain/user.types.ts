@@ -43,6 +43,18 @@ export type SelfApiKey = {
 /** One session as an operator sees it. No token, by construction. */
 export type UserSessionRow = SelfSession
 
+/**
+ * One account's real sign-in security facts.
+ *
+ * `lastActiveAt` is the newest session `updatedAt` (or `createdAt` before the first update), not a
+ * derived "online" flag; `null` means the account has no session row.
+ */
+export type UserSecurityRow = {
+    readonly userId: string
+    readonly twoFactorEnabled: boolean
+    readonly lastActiveAt: Date | null
+}
+
 export type SelfExportData = {
     readonly sessions: SelfSession[]
     readonly apiKeys: SelfApiKey[]

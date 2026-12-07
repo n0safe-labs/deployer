@@ -6,13 +6,13 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/orpc', () => ({ orpc: {}, orpcClient: {} }))
 vi.mock('@/lib/use-mutation-toast', () => ({ useMutationToast: vi.fn() }))
 
+import type { ServiceRuntimeOverview } from '@deployer/bff-contracts'
+
 import {
     draftFromOverview,
     draftToSaveBody,
     validateRuntimeDraft,
 } from './runtime-hooks'
-
-import type { ServiceRuntimeOverview } from '@deployer/bff-contracts'
 
 function overview(): ServiceRuntimeOverview {
     return {

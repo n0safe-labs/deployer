@@ -21,6 +21,8 @@ import { SwarmCluster } from '@deployer/swarm'
 import { RuntimeConflict } from '../../core/runtime.errors'
 import { ComposeRuntimeRunner } from '../runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '../runners/docker/docker-runtime-runner.service'
+import { KubernetesRuntimeRunner } from '../runners/kubernetes/kubernetes-runtime-runner.service'
+import { NomadRuntimeRunner } from '../runners/nomad/nomad-runtime-runner.service'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
 import { SwarmRuntimeRunner } from '../runners/swarm/swarm-runtime-runner.service'
 import { provideTo, run } from '../runners/testing'
@@ -133,6 +135,11 @@ const registry = provideTo(new RuntimeRunnerRegistry.live(), (effect) =>
             ComposeRuntimeRunner,
             fakeRunner('docker_compose') as never
         ),
+        Effect.provideService(
+            KubernetesRuntimeRunner,
+            fakeRunner('kubernetes') as never
+        ),
+        Effect.provideService(NomadRuntimeRunner, fakeRunner('nomad') as never),
         Effect.provideService(DockerEngine, {} as never),
         Effect.provideService(SwarmCluster, {
             assertClusterReady: () => Effect.fail(new Error('no swarm')),
@@ -152,7 +159,7 @@ describe('runner vocabulary parity (DEPLOY-123)', () => {
         ).toEqual([...RUNTIME_RUNNER_KINDS].sort())
     })
 
-    it('accepts every runner kind the registry dispatches, including swarm and static', () => {
+    it('accepts every runner kind the registry dispatches, including swarm, static, kubernetes and nomad', () => {
         for (const kind of RUNTIME_RUNNER_KINDS) {
             const parsed = deploymentTriggerInputSchema.safeParse({
                 serviceId: '00000000-0000-4000-8000-000000000001',
@@ -165,7 +172,7 @@ describe('runner vocabulary parity (DEPLOY-123)', () => {
         expect(
             deploymentTriggerInputSchema.safeParse({
                 serviceId: '00000000-0000-4000-8000-000000000001',
-                execution: { runner: 'kubernetes' },
+                execution: { runner: 'worker-runtime' },
             }).success
         ).toBe(false)
     })
@@ -199,7 +206,10 @@ describe('builder catalog parity (DEPLOY-123)', () => {
                 ...moduleSource.matchAll(
                     /new BuildpackFamilyBuilderStrategy\(\s*'([a-z]+)'/g
                 ),
-            ].map((match) => match[1] as string),
+            ].map((match) => match[1]!),
+            ...(moduleSource.includes('new StaticSiteBuilderStrategy(')
+                ? ['static']
+                : []),
         ].sort()
 
         // `external` deploys an image built elsewhere: it has no build strategy, and
@@ -293,7 +303,7 @@ describe('contract error reachability (DEPLOY-123)', () => {
             ...new Set(
                 contractModules.flatMap(({ source }) =>
                     [...source.matchAll(/\be\('([A-Z_]+)'\)/g)].map(
-                        (match) => match[1] as string
+                        (match) => match[1]!
                     )
                 )
             ),

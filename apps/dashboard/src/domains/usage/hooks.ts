@@ -1,11 +1,12 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import type { UsageRange } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * Data hooks for the Usage screen. The screen reads everything in one call (consumption,
@@ -95,8 +96,7 @@ export function useDeleteSchedule() {
     return useMutationToast({
         label: 'Remove schedule',
         success: 'Schedule removed',
-        mutationFn: (id: string) =>
-            orpcClient.usage.scheduleDelete({ id }),
+        mutationFn: (id: string) => orpcClient.usage.scheduleDelete({ id }),
         invalidate: USAGE,
     })
 }

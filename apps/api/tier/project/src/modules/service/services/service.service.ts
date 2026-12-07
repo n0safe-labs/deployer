@@ -65,6 +65,7 @@ import {
     defaultProviderConfig,
     defaultRunnerConfig,
 } from './service-config-defaults'
+import { refusedServiceConfigFields } from './service-config-refusals'
 import {
     describeServiceConfigIssues,
     builderConfigIssues,
@@ -76,7 +77,6 @@ import {
     topologyIssues,
 } from './service-config-validation'
 import { resolveDependencyGraph } from './service-dependency-graph'
-import { refusedServiceConfigFields } from './service-config-refusals'
 import {
     emptyEffectiveConfig,
     foldServiceChain,
@@ -265,7 +265,7 @@ function projectResourcePolicy(
         const value = settings?.[key]
         return typeof value === 'string' && value.trim() !== '' ? value : null
     }
-    const max = settings?.['maxServicesPerProject']
+    const max = settings?.maxServicesPerProject
     return {
         maxServices:
             typeof max === 'number' && Number.isFinite(max) && max > 0
@@ -370,11 +370,11 @@ function resolveCreatePayload(
         // resolver already marks it; refusing here makes it actionable at the
         // write, with the numbers the operator set.
         if (
-            resolvedRuntimeConfiguration.effective.constraints
-                .resourcesWithinProjectLimits === false
+            !resolvedRuntimeConfiguration.effective.constraints
+                .resourcesWithinProjectLimits
         ) {
-            const cpu = projectSettings?.['defaultCpuLimit']
-            const memory = projectSettings?.['defaultMemoryLimit']
+            const cpu = projectSettings?.defaultCpuLimit
+            const memory = projectSettings?.defaultMemoryLimit
             const limits = [
                 typeof cpu === 'string' ? `CPU ${cpu}` : null,
                 typeof memory === 'string' ? `memory ${memory}` : null,

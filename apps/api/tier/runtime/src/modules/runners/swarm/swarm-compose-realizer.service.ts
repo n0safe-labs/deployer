@@ -25,6 +25,8 @@
 import { Context, Effect } from 'effect'
 import { parse } from 'yaml'
 
+import { AppError } from '@n0safe-labs/errors'
+
 import type {
     ComposeCompatibilityIssue,
     ComposeCompatibilityReport,
@@ -35,6 +37,8 @@ import type {
     ComposeRealizationPlan,
     ComposeServiceModel,
     ComposeCompatibilitySeverity,
+    DockerodeConfigSummary,
+    DockerodeSecretSummary,
     SwarmServiceSpecInput,
 } from '@deployer/contracts-entities'
 import {
@@ -46,7 +50,6 @@ import {
     toDockerServiceSpec,
     type DockerError,
 } from '@deployer/docker'
-import { AppError } from '@n0safe-labs/errors'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
@@ -801,13 +804,17 @@ function executeComposePlan(
         const existingSecrets = new Set(
             plan.secrets.length === 0
                 ? []
-                : (yield* swarmSecrets.list().pipe(
-                      Effect.catch((error) =>
-                          Effect.logWarning(
-                              `Could not list Swarm secrets: ${String(error)}`
-                          ).pipe(Effect.as([]))
-                      )
-                  )).map((secret) => secret.Spec.Name)
+                : (yield* swarmSecrets
+                      .list()
+                      .pipe(
+                          Effect.catch((error) =>
+                              Effect.logWarning(
+                                  `Could not list Swarm secrets: ${String(error)}`
+                              ).pipe(Effect.as([]))
+                          )
+                      )).map(
+                      (secret: DockerodeSecretSummary) => secret.Spec.Name
+                  )
         )
         for (const secret of plan.secrets) {
             if (!existingSecrets.has(secret.name)) {
@@ -825,13 +832,17 @@ function executeComposePlan(
         const existingConfigs = new Set(
             plan.configs.length === 0
                 ? []
-                : (yield* swarmConfigs.list().pipe(
-                      Effect.catch((error) =>
-                          Effect.logWarning(
-                              `Could not list Swarm configs: ${String(error)}`
-                          ).pipe(Effect.as([]))
-                      )
-                  )).map((config) => config.Spec.Name)
+                : (yield* swarmConfigs
+                      .list()
+                      .pipe(
+                          Effect.catch((error) =>
+                              Effect.logWarning(
+                                  `Could not list Swarm configs: ${String(error)}`
+                              ).pipe(Effect.as([]))
+                          )
+                      )).map(
+                      (config: DockerodeConfigSummary) => config.Spec.Name
+                  )
         )
         for (const config of plan.configs) {
             if (!existingConfigs.has(config.name)) {

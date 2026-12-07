@@ -392,10 +392,11 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                     node: string
                 ) => {
                     let stopped = false
+                    const isStopped = (): boolean => stopped
                     let current: AsyncIterator<unknown> | undefined
 
                     const run = Effect.gen(function* () {
-                        while (!stopped) {
+                        while (!isStopped()) {
                             yield* Effect.tryPromise({
                                 try: async () => {
                                     current = (await callNode(
@@ -406,7 +407,7 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                                     )) as AsyncIterator<unknown>
                                     for (
                                         let step = await current.next();
-                                        !step.done && !stopped;
+                                        !step.done && !isStopped();
                                         step = await current.next()
                                     ) {
                                         Queue.offerUnsafe(
@@ -420,7 +421,7 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                                 catch: () => undefined,
                             }).pipe(Effect.catch(() => Effect.void))
 
-                            if (!stopped) {
+                            if (!isStopped()) {
                                 yield* Effect.sleep(
                                     Duration.millis(EVENTS_RECONNECT_MS)
                                 )
@@ -452,7 +453,7 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                         // keep going, and the rest is for the next round.
                         catch: () => undefined,
                     }).pipe(
-                        Effect.map((result) => new Set(result ?? [])),
+                        Effect.map((result) => new Set(result)),
                         Effect.orElseSucceed(() => new Set<string>())
                     )
 

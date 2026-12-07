@@ -4,7 +4,9 @@ import { planSettingsImpact } from './settings-impact'
 
 import type { SavedServiceConfig } from './deployment-request-resolution'
 
-const service = (overrides: Partial<SavedServiceConfig> = {}): SavedServiceConfig => ({
+const service = (
+    overrides: Partial<SavedServiceConfig> = {}
+): SavedServiceConfig => ({
     providerId: 'github',
     providerConfig: {
         dockerfilePath: 'Dockerfile',
@@ -30,7 +32,10 @@ const service = (overrides: Partial<SavedServiceConfig> = {}): SavedServiceConfi
     ...overrides,
 })
 
-const severities = (patch: { set: Record<string, unknown>; unset?: string[] }) =>
+const severities = (patch: {
+    set: Record<string, unknown>
+    unset?: string[]
+}) =>
     planSettingsImpact({
         service: service(),
         set: patch.set,
@@ -39,13 +44,15 @@ const severities = (patch: { set: Record<string, unknown>; unset?: string[] }) =
 
 describe('planSettingsImpact', () => {
     it('reports a replicas change as a scale', () => {
-        expect(severities({ set: { 'runtime.replicas': 3 } })).toEqual(['scale'])
+        expect(severities({ set: { 'runtime.replicas': 3 } })).toEqual([
+            'scale',
+        ])
     })
 
     it('reports a CPU change as a rollout from the resolved runner options', () => {
-        expect(
-            severities({ set: { 'runtime.cpuCores': 2 } })
-        ).toContain('rollout')
+        expect(severities({ set: { 'runtime.cpuCores': 2 } })).toContain(
+            'rollout'
+        )
     })
 
     it('reports a health-path change as a rollout', () => {
@@ -56,7 +63,9 @@ describe('planSettingsImpact', () => {
 
     it('reports no workload change for a Dockerfile path (the build is not the workload)', () => {
         expect(
-            severities({ set: { 'build.dockerfilePath': 'docker/Dockerfile.web' } })
+            severities({
+                set: { 'build.dockerfilePath': 'docker/Dockerfile.web' },
+            })
         ).toEqual(['noop'])
     })
 
@@ -94,7 +103,11 @@ describe('planSettingsImpact', () => {
             severities({
                 set: {
                     'runtime.placement.constraints': [
-                        { key: 'node.labels.zone', operator: 'eq', value: 'eu-west' },
+                        {
+                            key: 'node.labels.zone',
+                            operator: 'eq',
+                            value: 'eu-west',
+                        },
                     ],
                 },
             })

@@ -1,6 +1,7 @@
 import { Context, Effect, Stream } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
+
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 import { platformTraefikContainerName } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'
 import type { NodeNetworkConfigData } from '@deployer/shared/core/modules/reachability/services/node-network-config.mapper'
@@ -218,24 +219,24 @@ export class NodeReachabilityService extends Context.Service<
                 return yield* egress
                     .operator({ url: url.replace(/\/$/, '') })
                     .pipe(
-                    Effect.map((resp) => ({
-                        url,
-                        reachable: isRouted(resp.status),
-                        latencyMs: Date.now() - start,
-                        statusCode: resp.status,
-                        error: isRouted(resp.status)
-                            ? undefined
-                            : `HTTP ${String(resp.status)}`,
-                    })),
-                    Effect.catch((err) =>
-                        Effect.succeed({
+                        Effect.map((resp) => ({
                             url,
-                            reachable: false,
+                            reachable: isRouted(resp.status),
                             latencyMs: Date.now() - start,
-                            error: describe(err, 'Connection failed'),
-                        })
+                            statusCode: resp.status,
+                            error: isRouted(resp.status)
+                                ? undefined
+                                : `HTTP ${String(resp.status)}`,
+                        })),
+                        Effect.catch((err) =>
+                            Effect.succeed({
+                                url,
+                                reachable: false,
+                                latencyMs: Date.now() - start,
+                                error: describe(err, 'Connection failed'),
+                            })
+                        )
                     )
-                )
             })
         }
 

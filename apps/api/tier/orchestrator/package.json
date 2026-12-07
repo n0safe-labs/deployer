@@ -13,7 +13,9 @@
         "dev": "bun --bun --watch src/main.ts",
         "test": "bun --bun vitest run",
         "build": "bun --bun run type-check",
-        "prod": "bun --bun src/main.ts"
+        "prod": "bun --bun src/main.ts",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
     },
     "dependencies": {
         "@nestjs/common": "catalog:api:nest",
@@ -27,11 +29,14 @@
         "@deployer/contracts-entities": "*",
         "@deployer/docker": "*",
         "@deployer/mesh-client": "*",
+        "@deployer/nest-schema": "*",
         "@deployer/node-agent-container": "*",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
         "@deployer/shared": "*",
+        "@deployer/supervision": "*",
         "@deployer/orchestrator-contracts": "*",
+        "@deployer/platform-supervisors": "*",
         "@deployer/mesh-service": "*",
         "@deployer/env": "*",
         "@deployer/nest-effect": "*",
@@ -46,7 +51,9 @@
         "@n0safe-labs/logger": "^1.0.0",
         "effect": "catalog:effect",
         "express": "catalog:api:nest",
-        "zod": "catalog:utils"
+        "zod": "catalog:utils",
+        "drizzle-orm": "catalog:database",
+        "@deployer/setup-contracts": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

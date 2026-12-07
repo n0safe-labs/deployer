@@ -295,5 +295,6 @@
         "drizzle-orm": "catalog:database",
         "@tanstack/react-query": "catalog:tanstack"
     },
-    "module": "./dist/production/esm/index.mjs"
+    "module": "./dist/production/esm/index.mjs",
+    "private": true
 }

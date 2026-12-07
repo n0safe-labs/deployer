@@ -2,11 +2,6 @@
 
 import { useState } from 'react'
 
-import { PasswordInput } from '@/components/password-input'
-import { codesText } from '@/domains/settings/format'
-import { useTwoFactor } from '@/domains/settings/hooks'
-import { useSession } from '@/lib/auth'
-
 import {
     Button,
     CodeBlock,
@@ -20,6 +15,11 @@ import {
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { PasswordInput } from '@/components/password-input'
+import { codesText } from '@/domains/settings/format'
+import { useTwoFactor } from '@/domains/settings/hooks'
+import { useSession } from '@/lib/auth'
 
 /** The base32 secret inside an `otpauth://` address, for typing into an app by hand. */
 function setupKey(uri: string): string | null {
@@ -79,7 +79,8 @@ export function TwoFactorPanel() {
                 <div>
                     <p className="font-medium">Two-factor authentication</p>
                     <p className="text-muted-foreground">
-                        A code from an authenticator app on top of your password.
+                        A code from an authenticator app on top of your
+                        password.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -186,8 +187,8 @@ export function TwoFactorPanel() {
                                 >
                                     open the setup link
                                 </a>
-                                . Otherwise choose “enter a setup key” in the app and
-                                type the key below.
+                                . Otherwise choose “enter a setup key” in the
+                                app and type the key below.
                             </p>
                             {setupKey(tf.totpUri) !== null ? (
                                 <CodeBlock

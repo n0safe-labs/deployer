@@ -11,10 +11,11 @@
  */
 import { Context, Effect, Result } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { PlatformRole } from '@deployer/auth'
 import type { RedeployStatus } from '@deployer/runtime-contracts/modules/deployment/redeploy'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
@@ -26,9 +27,9 @@ import {
     hashEnvironmentVariables,
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
-import { applySettingsToSavedService } from './settings-to-service-config'
 import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
 import { DeploymentService } from './deployment.service'
+import { applySettingsToSavedService } from './settings-to-service-config'
 
 export type DeploymentRedeployStatusInput = {
     serviceId: string
@@ -277,7 +278,7 @@ export class DeploymentRedeployStatusService extends Context.Service<
                     truncated: diff.truncated,
                     reason:
                         diff.changes.length > 0
-                            ? `Saved configuration differs from the deployment in force (${diff.changes.length}${diff.truncated ? '+' : ''} change${diff.changes.length === 1 && !diff.truncated ? '' : 's'})`
+                            ? `Saved configuration differs from the deployment in force (${String(diff.changes.length)}${diff.truncated ? '+' : ''} change${diff.changes.length === 1 && !diff.truncated ? '' : 's'})`
                             : 'Saved configuration differs from the deployment in force',
                 }
             })

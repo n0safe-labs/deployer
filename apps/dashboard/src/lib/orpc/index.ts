@@ -1,7 +1,10 @@
 import { createORPCClient } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi/fetch'
-import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
+
+import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
+
+import { browserApiOrigin } from '@/lib/api-url'
 
 import { appContract, type AppContract } from './app-contract'
 
@@ -17,7 +20,6 @@ import type { RouterContractClient } from '@orpc/contract'
  *
  * No batching, deliberately: the API handles one procedure per request.
  */
-import { browserApiOrigin } from '@/lib/api-url'
 
 const origin = browserApiOrigin()
 

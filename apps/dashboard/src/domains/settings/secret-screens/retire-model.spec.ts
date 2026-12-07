@@ -22,15 +22,21 @@ describe('retireBlock', () => {
     })
 
     it('blocks while values are still sealed under the generation', () => {
-        expect(retireBlock(2, { pending: false, failed: false, data })).toEqual({
-            kind: 'sealed',
-            rows: 3,
-        })
+        expect(retireBlock(2, { pending: false, failed: false, data })).toEqual(
+            {
+                kind: 'sealed',
+                rows: 3,
+            }
+        )
     })
 
     it('allows a generation with nothing left, or one that is not in the count', () => {
-        expect(retireBlock(1, { pending: false, failed: false, data })).toBeNull()
-        expect(retireBlock(9, { pending: false, failed: false, data })).toBeNull()
+        expect(
+            retireBlock(1, { pending: false, failed: false, data })
+        ).toBeNull()
+        expect(
+            retireBlock(9, { pending: false, failed: false, data })
+        ).toBeNull()
     })
 })
 

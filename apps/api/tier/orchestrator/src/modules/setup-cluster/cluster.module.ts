@@ -32,8 +32,8 @@ import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { ClusterOrchestratorService } from './services/cluster-orchestrator.service'
-import { SetupPreflightService } from './services/setup-preflight.service'
 import { NodeAgentLauncherService } from './services/node-agent-launcher.service'
+import { SetupPreflightService } from './services/setup-preflight.service'
 import { SwarmBootstrapService } from './services/swarm-bootstrap.service'
 
 /**
@@ -191,7 +191,9 @@ export class SetupClusterModule extends createModuleContext({
         {
             provide: SetupPreflightService,
             useFactory: (
-                ...deps: ConstructorParameters<typeof SetupPreflightService.live>
+                ...deps: ConstructorParameters<
+                    typeof SetupPreflightService.live
+                >
             ) => new SetupPreflightService.live(...deps),
             inject: [DockerEngine, LocalNodeConfig, EnvService],
         },

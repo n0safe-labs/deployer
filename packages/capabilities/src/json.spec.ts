@@ -39,7 +39,9 @@ describe('containsSettingValue', () => {
             ])
         ).toBe(true)
         expect(containsSettingValue(inherited, [])).toBe(false)
-        expect(containsSettingValue(inherited, [{ name: 'PORT', value: '4000' }])).toBe(false)
+        expect(
+            containsSettingValue(inherited, [{ name: 'PORT', value: '4000' }])
+        ).toBe(false)
     })
 })
 

@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 
-import type { ConfigResourceType } from './repositories/config-history.repository'
 import { ConfigHistoryService } from './services/config-history.service'
+
+import type { ConfigResourceType } from './repositories/config-history.repository'
 
 /**
  * Append a dashboard config revision (PROJ-029), AFTER the write so the

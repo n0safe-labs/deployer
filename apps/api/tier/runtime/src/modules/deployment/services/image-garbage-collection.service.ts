@@ -14,12 +14,11 @@
  * and deleting deployment rows (FEAT-050 owns row retention). The policy is read
  * from `service.deploymentRetention.maxImages`, default 5.
  */
+import { Logger } from '@nestjs/common'
 import { Context, Effect, Option, Schedule } from 'effect'
 
 import { DockerEngine, splitImageReference } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
-
-import { Logger } from '@nestjs/common'
 
 import { attempt } from '../../../core/effects'
 import { createImageRepository } from '../builders/deployment-artifact-builder.service'
@@ -72,9 +71,7 @@ export class ImageGarbageCollectionService extends Context.Service<
                 const repositoryOption = yield* Effect.serviceOption(
                     DeploymentRepositoryPort
                 )
-                const repository = repositoryOption.pipe(
-                    Option.filter((value) => value != null)
-                )
+                const repository = repositoryOption
                 if (Option.isNone(repository)) {
                     yield* Effect.logWarning(
                         'Image GC skipped: no deployment repository is wired on this host'
@@ -141,7 +138,7 @@ export class ImageGarbageCollectionService extends Context.Service<
                 const tagsByRepository = new Map<string, string[]>()
                 for (const image of engineImages) {
                     if (running.imageIds.has(image.Id)) continue
-                    for (const tag of image.RepoTags ?? []) {
+                    for (const tag of image.RepoTags) {
                         const { repository } = splitImageReference(tag)
                         const tags = tagsByRepository.get(repository) ?? []
                         tags.push(tag)

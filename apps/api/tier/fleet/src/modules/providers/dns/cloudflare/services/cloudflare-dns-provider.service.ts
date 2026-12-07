@@ -15,7 +15,11 @@ import { Context, Effect } from 'effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { attempt } from '@/core/effects'
-import { FleetConflict, FleetInvalid, FleetUpstreamFailed } from '@/core/fleet.errors'
+import {
+    FleetConflict,
+    FleetInvalid,
+    FleetUpstreamFailed,
+} from '@/core/fleet.errors'
 
 import {
     CloudflareAppService,
@@ -42,7 +46,6 @@ const PROVIDER_TYPE = 'cloudflare'
 function isSupportedRecordType(type: string): type is SupportedRecordType {
     return ['A', 'AAAA', 'CNAME', 'TXT', 'NS'].includes(type)
 }
-
 
 /**
  * Safety cap for a full-zone read: a reconcile that walks every record of a huge zone must stop
@@ -298,7 +301,7 @@ export class CloudflareDnsProviderService extends Context.Service<
                           id: zone.id,
                           name: zone.name,
                           status: zone.status ?? 'unknown',
-                          nameServers: zone.name_servers ?? [],
+                          nameServers: zone.name_servers,
                       }
             })
         }
@@ -420,10 +423,13 @@ export class CloudflareDnsProviderService extends Context.Service<
                                 : typeof error === 'object' &&
                                     error !== null &&
                                     'message' in error &&
-                                    typeof (error as { message: unknown }).message === 'string'
+                                    typeof error.message === 'string'
                                   ? (error as { message: string }).message
                                   : String(error)
-                        const duplicate = /already exists|8105[37]|record with the same/i.test(message)
+                        const duplicate =
+                            /already exists|8105[37]|record with the same/i.test(
+                                message
+                            )
                         return Effect.fail(
                             duplicate
                                 ? new FleetConflict({

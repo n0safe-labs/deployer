@@ -34,6 +34,8 @@
 import { Cause, Context, Effect } from 'effect'
 import z from 'zod/v4'
 
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
+
 import {
     ingressExposure,
     ingressLanesSchema,
@@ -47,7 +49,6 @@ import type {
     UpdateIngressInput,
 } from '@deployer/fleet-contracts/modules/reachability/contracts'
 import type { NodeDoorStatus, NodeDoorView } from '@deployer/mesh-client'
-import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
 import {
@@ -137,7 +138,6 @@ type IngressEdgePorts =
     | IngressLanesService
     | RequirementsOf<IngressLanesServiceShape>
     | EdgeProviderRegistry
-    | ClusterSettings
     | PublicEdgeService
     | RequirementsOf<PublicEdgeServiceShape>
     | NodeAgentPort
@@ -336,7 +336,11 @@ export class IngressEdgeService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const settings = yield* ClusterSettings
                 return yield* settings
-                    .read(INGRESS_EDGE_FAILURE, edgeFailureSchema.nullable(), null)
+                    .read(
+                        INGRESS_EDGE_FAILURE,
+                        edgeFailureSchema.nullable(),
+                        null
+                    )
                     .pipe(Effect.catch(() => Effect.succeed(null)))
             })
         }
@@ -530,7 +534,9 @@ export class IngressEdgeService extends Context.Service<
                                 member.stale !== true
                         ).length,
                         // A paused lane serves nothing, so it carries no joining node either.
-                        publicPath: publicLaneServing(lanes) ? publicPath : null,
+                        publicPath: publicLaneServing(lanes)
+                            ? publicPath
+                            : null,
                     }),
                 } satisfies IngressState
             })
@@ -777,8 +783,7 @@ function toMeshView(
     const peers = status?.peers ?? []
     const members = (view?.agents ?? []).map((agent) => {
         const peer =
-            peers.find((candidate) => candidate.nodeId === agent.nodeId) ??
-            null
+            peers.find((candidate) => candidate.nodeId === agent.nodeId) ?? null
         const self = agent.nodeId === view?.self.nodeId
         // A member learned through someone else has no `lastSeenAt`; one that answered long ago is stale. Both stay
         // listed, but neither is reported as active just because the roster names it.
@@ -802,8 +807,7 @@ function toMeshView(
                 path: deriveMeshLink({
                     self,
                     // `path` is the agent's explicit state; `relayed` is what an agent that predates it reports.
-                    relayed:
-                        peer?.path === 'relayed' || peer?.relayed === true,
+                    relayed: peer?.path === 'relayed' || peer?.relayed === true,
                     hasOverlay: agent.overlay !== null,
                     latestHandshakeAt: peer?.latestHandshakeAt ?? null,
                     now,
@@ -818,8 +822,9 @@ function toMeshView(
     })
     // The last time this agent heard from any other member: the roster's own freshness, not a fabricated clock.
     const seen = members
-        .filter((member) => !member.self && member.lastSeenAt !== null)
-        .map((member) => member.lastSeenAt as string)
+        .filter((member) => !member.self)
+        .map((member) => member.lastSeenAt)
+        .filter((value): value is string => value !== null)
         .sort()
     const lastGossipAt = seen.at(-1) ?? null
     const lastError =

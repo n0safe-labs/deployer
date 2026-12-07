@@ -34,16 +34,16 @@ Twelve checks, derived from `docs/architecture/effect-migration-roadmap.md`,
 
 | Shard | C1 TAG | C2 HOST | C3 PROC | C4 REQ | C5 ERR | C6 INT | C7 GLOB | C8 SHAPE | C9 LOG | C10 TYPE | Status |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `apps/api/services/health` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 3 | ✅ | **done** |
-| `apps/api/services/node-agent` | ✅ | ✅ | ✅ | ✅ | ⚠️ 3 | ⚠️ 6 | ✅ | ⚠️ 1 flat | ⚠️ 18 | ⚠️ 3 | near-done |
-| `apps/api/services/project` | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 1 | ✅ | ✅ | ⚠️ 2 | ⚠️ 2 | near-done |
-| `apps/api/services/identity` | ⚠️ 2 | ✅ | ✅ | ✅ | ⚠️ 10 | ⚠️ 7 | ✅ | ⚠️ 8 flat | ⚠️ 2 | ✅ | near-done |
-| `apps/api/services/fleet` | ⚠️ 2 | ✅ | ❌ 12 | ❌ flat ctx | ⚠️ 1 | ⚠️ 2 | ✅ | ⚠️ | ⚠️ 1 | ✅ | partial |
-| `apps/api/services/runtime` | ❌ 45 | ✅ | ❌ 60+17 | ✅ | ⚠️ 2 | ⚠️ 13 | ✅ | ❌ layer-first | ⚠️ 2 | ⚠️ 6 | **largest gap** |
+| `apps/api/tier/health` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 3 | ✅ | **done** |
+| `apps/api/tier/node-agent` | ✅ | ✅ | ✅ | ✅ | ⚠️ 3 | ⚠️ 6 | ✅ | ⚠️ 1 flat | ⚠️ 18 | ⚠️ 3 | near-done |
+| `apps/api/tier/project` | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ 1 | ✅ | ✅ | ⚠️ 2 | ⚠️ 2 | near-done |
+| `apps/api/tier/identity` | ⚠️ 2 | ✅ | ✅ | ✅ | ⚠️ 10 | ⚠️ 7 | ✅ | ⚠️ 8 flat | ⚠️ 2 | ✅ | near-done |
+| `apps/api/tier/fleet` | ⚠️ 2 | ✅ | ❌ 12 | ❌ flat ctx | ⚠️ 1 | ⚠️ 2 | ✅ | ⚠️ | ⚠️ 1 | ✅ | partial |
+| `apps/api/tier/runtime` | ❌ 45 | ✅ | ❌ 60+17 | ✅ | ⚠️ 2 | ⚠️ 13 | ✅ | ❌ layer-first | ⚠️ 2 | ⚠️ 6 | **largest gap** |
 | `apps/api/shared` | ❌ 81 | ✅ (0 inject) | ⚠️ 8 | n/a | ⚠️ 29 | ⚠️ 14 | ⚠️ 11 | ⚠️ 25 pure-Nest modules | ⚠️ 3 | ⚠️ 21 | **largest gap** |
-| `apps/api/bff` | ⚠️ 6 | ✅ | ❌ 343 `.handler` | ❌ none | ⚠️ 4 | ⚠️ 1 | ✅ | ⚠️ | ⚠️ 4 | ✅ | **0 `.effect()`** |
+| `apps/api/tier/bff` | ⚠️ 6 | ✅ | ❌ 343 `.handler` | ❌ none | ⚠️ 4 | ⚠️ 1 | ✅ | ⚠️ | ⚠️ 4 | ✅ | **0 `.effect()`** |
 | `apps/setup` | ❌ 13 | ⚠️ 20 raw runs | ❌ 13 `.handler` | ✅ | ⚠️ 10 | ⚠️ | ✅ | ⚠️ 5 pure-Nest modules | ⚠️ 4 | ✅ | partial |
-| `apps/web` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | ✅ | ✅ (2 raw fetch) |
+| `apps/dashboard` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | ✅ | ✅ (2 raw fetch) |
 | `apps/doc` | — | — | — | — | — | — | — | — | — | — | ❌ 15 pages teach the old pattern |
 | `packages/**` | 17 EN / 6 EN⁻ / 3 NC | — | — | — | — | — | — | — | — | — | 6 partial, 3 Nest-coupled, 12 without Test layer |
 | gates / CI | — | — | — | — | — | — | — | — | — | — | **7 of 12 checks have no gate** |
@@ -57,7 +57,7 @@ second authorization surface, and C1/C3/C5/C9/C10 are gated per app (see §12).
 
 ---
 
-## 2. `apps/api/bff` — the single biggest violation
+## 2. `apps/api/tier/bff` — the single biggest violation
 
 ### 2.1 The delegation module: 284 verbatim pass-through handlers
 
@@ -67,7 +67,7 @@ layer has 323 procedures in 22 files with no `implement().handler()` left. The t
 is the historical measurement that motivated the change; `generated-delegation.spec.ts`
 now fails if the generator regresses to `.handler()`.
 
-`apps/api/bff/src/modules/delegation/generated/**` — 21 files. Every method is literally
+`apps/api/tier/bff/src/modules/delegation/generated/**` — 21 files. Every method is literally
 `implement(<contract>.<op>).handler(({ input }) => this.client.<op>(input))`.
 The target architecture calls this a design smell by name: "The BFF is not a proxy."
 
@@ -137,7 +137,7 @@ Legitimately Nest (7 CLI commands + `ServiceClientRegistry` + `ServiceAuthContex
 
 ---
 
-## 3. `apps/api/services/runtime` — the largest service gap
+## 3. `apps/api/tier/runtime` — the largest service gap
 
 ### 3.1 `@Injectable()` holding domain state/rules — 45 classes
 
@@ -216,7 +216,7 @@ Legitimately Nest (7 CLI commands + `ServiceClientRegistry` + `ServiceAuthContex
 
 ---
 
-## 4. `apps/api/services/fleet`
+## 4. `apps/api/tier/fleet`
 
 | Finding | Detail |
 |---|---|
@@ -232,7 +232,7 @@ Legitimately Nest (7 CLI commands + `ServiceClientRegistry` + `ServiceAuthContex
 
 ---
 
-## 5. `apps/api/services/identity`
+## 5. `apps/api/tier/identity`
 
 | Finding | Detail |
 |---|---|
@@ -246,7 +246,7 @@ Legitimately Nest (7 CLI commands + `ServiceClientRegistry` + `ServiceAuthContex
 
 ---
 
-## 6. `apps/api/services/project` and `node-agent`
+## 6. `apps/api/tier/project` and `node-agent`
 
 ### project (closest to done)
 
@@ -451,9 +451,9 @@ Correct lifetime providers: `config/database/local-database.module.ts:42`, `modu
 
 ---
 
-## 9. `apps/web` and `apps/doc`
+## 9. `apps/dashboard` and `apps/doc`
 
-`apps/web` is **not** in scope for the Effect migration and is compliant: 109 files import `@/lib/orpc`,
+`apps/dashboard` is **not** in scope for the Effect migration and is compliant: 109 files import `@/lib/orpc`,
 18 `domains/*/endpoints.ts`, 0 hardcoded route `href`s, 0 `fetch("/api`. Three ORPC bypasses to fix:
 
 - `src/lib/platform/app-instance.server.ts:77,93` — hand-rolled `fetch` to `/platform/app-instances/register` and `/heartbeat`.
@@ -521,7 +521,7 @@ Legend: **EN** effect-native (tags + layers) · **EN⁻** Effect code, no tag ·
 | `packages/swarm` | `@deployer/swarm` | yes | no | 7 | EN |
 | `packages/system-metrics` | `@deployer/system-metrics` | yes | no | 1 | EN |
 | `packages/transport/orpc` | `@deployer/orpc-utils` | no | no | — | PT |
-| `packages/ui/base` | `@n0safe-labs/ui` | no | no | — | N/A |
+| `packages/ui` | `@n0safe-labs/ui` | no | no | — | N/A |
 | `packages/utils/{errors,provider-schema,type-guards,vite-assets}` | — | no | no | — | PT |
 | `packages/utils/use-safe-query-param-states-from-zod` | — | no | no | — | N/A |
 
@@ -574,7 +574,7 @@ Exported surface (`src/index.ts`): `collectEffectLayer`, `EffectRuntime`, `Effec
 - `@deployer/nest-mesh` — declarative mesh transport (`MeshController`, `declareProcedures`, `MeshRouterResolver`,
   `MeshTransportModule`). Framework-adjacent **by construction** (Nest `DiscoveryService` + `Type`). It also carries
   one Effect tag (`MeshRouterResolver extends Context.Service`, `mesh-router.resolver.ts:41`).
-  Consumers: `apps/api/services/node-agent` (10 files). No Effect replacement exists; not on the roadmap's delete list.
+  Consumers: `apps/api/tier/node-agent` (10 files). No Effect replacement exists; not on the roadmap's delete list.
 - `@deployer/nest-schema` — 5.9k LOC of Drizzle tables, codecs, migrations, table ownership. Roadmap: *rename only*.
   Consumers: 40+ files across `apps/api/**` plus `packages/node-state` (`local-database.ts:8`, `nodes/*.repository.ts:3-5`).
   Blocker: the single `@nestjs/common` `Logger` import at `codecs/codec-registry.ts:3`.
@@ -638,9 +638,9 @@ The prior audit's claim ("only 3 `.errors()` sites, all in `mesh/`") is **stale*
 
 `.errors(meshDomainErrorContracts(e))` is used in only 2 places: `fleet/modules/mesh/enrollment.ts:21,29`.
 
-Legacy locations are gone: `apps/api/src/` and `packages/contracts/api/` no longer exist.
+Legacy locations are gone: `apps/api/src/` and `packages/contracts/<service>/` no longer exist.
 Drift remains in three divergent router compositions with no gate keeping them aligned:
-`apps/api/bff/src/orpc/app-contract.ts:36`, `apps/api/shared/src/core/orpc/app-contract.ts:23`,
+`apps/api/tier/bff/src/orpc/app-contract.ts:36`, `apps/api/shared/src/core/orpc/app-contract.ts:23`,
 `apps/setup/src/views/lib/app-contract.ts:21`.
 
 ---
@@ -654,7 +654,7 @@ Drift remains in three divergent router compositions with no gate keeping them a
 | C3 `procedure().effect()`, no `implement()` | ✅ | `effectConventions()` on in health/identity/project/fleet/runtime/BFF/shared/setup; the generated `*.delegation.ts` files now emit `procedure().effect()` too |
 | C4 `assertRequirementsMet` at every root | ⚠️ | 7/7 apps call it; fleet resolves `contextFor(controller)` instead of the flat `host.context()` (2026-11-04). No automated check |
 | C5 no `throw new Error` | ✅ in 4 apps | `effectConventions()` bans it in `**/services/**` (repositories are exempt: their throw is the `Effect.tryPromise` boundary that becomes `RepositoryFailure`) |
-| C6 `AbortSignal` in `tryPromise` | ⚠️ | `check:abort-signal` reports 77 blocks (64 apps, 13 packages); both gates are script-only until the backlog clears |
+| C6 `AbortSignal` in `tryPromise` | ⚠️ | `check:abort-signal` reports 191 known blocks across 110 files; it is a ratchet (`.abort-signal-baseline.json`) and runs in CI, so new bare `tryPromise` sites fail |
 | C7 no global augmentation / singletons | ❌ | nothing |
 | C8 feature-first shape | ❌ | nothing |
 | C9 no `console.*` | ✅ in 4 apps | `effectConventions()` — `no-console` for `src/**`, exempting `main.ts` (boot) and tests |
@@ -671,7 +671,7 @@ Drift remains in three divergent router compositions with no gate keeping them a
 | Package subpath imports resolve | ✅ | `check-package-subpath-imports.ts`; fixed the undeclared `@deployer/auth/mail` export |
 | BFF ↔ web service-surface parity | ✅ | `check-service-surface-parity.py` in the CI `checks` job |
 | Swarm paths never shell out | ✅ | `check-swarm-cli-lock.sh` scans the current `packages/swarm`, `packages/docker/src/engine/swarm`, `packages/platform-supervisors/src/swarm-*` and runtime `runners/swarm`; wired into CI |
-| — | ✅ deleted | `check-contract.ts` (dead import of `packages/contracts/api/src`) removed |
+| — | ✅ deleted | `check-contract.ts` (dead import of `packages/contracts/<service>/src`) removed |
 
 Wiring facts:
 
@@ -688,14 +688,14 @@ Wiring facts:
 | Scope | unit specs | e2e |
 |---|---:|---|
 | `apps/api/shared` | 81 | — |
-| `apps/api/services/runtime` | 74 | 6 |
-| `apps/api/services/node-agent` | 49 | **0** |
-| `apps/api/services/fleet` | 35 | 2 |
-| `apps/api/services/identity` | 18 | 3 |
-| `apps/api/services/project` | 10 | 3 |
-| `apps/api/bff` | 6 | 4 |
-| `apps/api/services/health` | 3 | 2 |
-| `apps/web` | 63 | 1 |
+| `apps/api/tier/runtime` | 74 | 6 |
+| `apps/api/tier/node-agent` | 49 | **0** |
+| `apps/api/tier/fleet` | 35 | 2 |
+| `apps/api/tier/identity` | 18 | 3 |
+| `apps/api/tier/project` | 10 | 3 |
+| `apps/api/tier/bff` | 6 | 4 |
+| `apps/api/tier/health` | 3 | 2 |
+| `apps/dashboard` | 63 | 1 |
 | `apps/setup` | 16 | 0 |
 | `apps/doc` | **0** | 0 |
 | `packages/**` | 172 | — |
@@ -710,15 +710,15 @@ Ordered by leverage: unblocking first, then volume, then hygiene.
 
 | # | Target | Why | Size |
 |---|---|---|---|
-| 1 | **`apps/api/bff/src/modules/delegation/generated/**`** — 284 pass-through handlers | The single largest violation and the one the target names explicitly. Deleting it unblocks everything else in the BFF. | XL |
-| 2 | **`apps/api/services/runtime/modules/deployment`** — 33 `@Injectable`, 50 legacy handlers, layer-first shape | `DeploymentService` 1244 LOC / 7 state maps; `DeploymentQueueLifecycleService` alone has 20 `runPromiseUnwrapped`. | XL |
+| 1 | **`apps/api/tier/bff/src/modules/delegation/generated/**`** — 284 pass-through handlers | The single largest violation and the one the target names explicitly. Deleting it unblocks everything else in the BFF. | XL |
+| 2 | **`apps/api/tier/runtime/modules/deployment`** — 33 `@Injectable`, 50 legacy handlers, layer-first shape | `DeploymentService` 1244 LOC / 7 state maps; `DeploymentQueueLifecycleService` alone has 20 `runPromiseUnwrapped`. | XL |
 | 3 | **`apps/api/shared/src/core/modules/traefik`** — 12 `@Injectable` + the shared `events/`, `setup/`, `domain/`, `database/`, `platform-ingress/` modules | 81 classes; the roadmap's own order-1 item. | XL |
-| 4 | **`apps/api/services/runtime/modules/docker`** — facade + legacy router | `DockerRepository` 700 LOC / 12 ports / 9 unwrapped runs; 2 pure pass-through repositories to delete; `node-router.ts` on `implement()` (17 sites). | L |
+| 4 | **`apps/api/tier/runtime/modules/docker`** — facade + legacy router | `DockerRepository` 700 LOC / 12 ports / 9 unwrapped runs; 2 pure pass-through repositories to delete; `node-router.ts` on `implement()` (17 sites). | L |
 | 5 | **`packages/nest/effect`** — kill `collect-effect-layer.ts`, split the package | P11 violation still live (`effect-runtime.ts:223`); the promised 5-way split has not happened; `Authz` is misplaced. | L |
 | 6 | **`packages/database`** — become a real `Db<Owner>` tag + Live/Test layer | Two competing implementations (`makeDatabaseHandle`, `effect-infra/db/pg-db.ts:51`), neither a tag. | L |
 | 7 | **Repo-wide `AbortSignal` / `acquireRelease`** | 75 bare `Effect.tryPromise`, 0 `fromAbortable` outside `packages/effect`, 0 scopes. The helper already exists and is unused. | L |
 | 8 | **`apps/setup`** — 13 domain services, 13 legacy handlers | Onboarding owner; the roadmap's order-2 item. | L |
-| 9 | **`apps/api/services/fleet`** — wire `contextFor`, migrate `enrollment`/`mesh-view`/`platform` | Only service on the flat context; 12 legacy handlers; 7 dead services. | M |
+| 9 | **`apps/api/tier/fleet`** — wire `contextFor`, migrate `enrollment`/`mesh-view`/`platform` | Only service on the flat context; 12 legacy handlers; 7 dead services. | M |
 | 10 | **`packages/nest/schema`** — drop the one `@nestjs/common` import, rename to `@deployer/schema` | Unblocks the "no `nest-*` package" rule and the `node-state` dependency smell. 40+ mechanical edits. | M |
 | 11 | **Test layers for the 12 Effect packages that have none** | Only 5 of 17 ship a fake; three naming conventions. | L |
 | 12 | **`packages/events` + `packages/service-client`** — add tags, delete the class face | `makeEventJournal` and `ServiceClientRegistry` are untagged; `base-client.ts:14` still teaches `@Injectable()`. | M |

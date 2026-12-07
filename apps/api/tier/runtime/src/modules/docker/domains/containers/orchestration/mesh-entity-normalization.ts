@@ -4,13 +4,14 @@
  */
 import { createHash } from 'node:crypto'
 
+import { isRecord, nonEmptyString } from '@n0safe-labs/type-guards'
+
 import {
     dockerContainerSchema,
     dockerImageSchema,
     type DockerContainer,
     type DockerImage,
 } from '@deployer/contracts-entities'
-import { isRecord, nonEmptyString } from '@n0safe-labs/type-guards'
 
 export const DEPLOYMENT_ENVIRONMENTS = new Set([
     'production',
@@ -252,7 +253,7 @@ export function normalizeEnvironment(
     return DEPLOYMENT_ENVIRONMENTS.has(
         normalized as 'production' | 'staging' | 'preview' | 'development'
     )
-        ? (normalized as DockerContainer['environment'])
+        ? normalized
         : null
 }
 

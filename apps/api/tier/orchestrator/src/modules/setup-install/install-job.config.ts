@@ -70,7 +70,8 @@ export function parseInstallJobConfig(
     source: EnvSource = process.env
 ): InstallJobConfig {
     const image = present(source.DEPLOYER_INSTALL_IMAGE)
-    if (image === null) throw new InstallJobConfigError(['DEPLOYER_INSTALL_IMAGE'])
+    if (image === null)
+        throw new InstallJobConfigError(['DEPLOYER_INSTALL_IMAGE'])
 
     return {
         image,

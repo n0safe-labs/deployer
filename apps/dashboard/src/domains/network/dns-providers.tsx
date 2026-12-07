@@ -2,8 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-
+import type { NetworkDnsProvider } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -22,6 +21,8 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { AppLink } from '@/lib/app-link'
+
 import {
     useCreateDnsProvider,
     useNetworkDnsProviders,
@@ -30,10 +31,17 @@ import {
     useUpdateDnsProvider,
     useVerifyDnsProvider,
 } from './hooks'
-import { CAPABILITY_LABEL, PROVIDER_KINDS, accountNameProblem, capabilitiesOf, kindOf, providerHref, type ProviderKindInfo } from './provider-model'
+import {
+    CAPABILITY_LABEL,
+    PROVIDER_KINDS,
+    accountNameProblem,
+    capabilitiesOf,
+    kindOf,
+    providerHref,
+    type ProviderKindInfo,
+} from './provider-model'
 
 import type { ProviderUsage } from './provider/provider-usage'
-import type { NetworkDnsProvider } from '@deployer/bff-contracts'
 
 /**
  * The flows that change a provider account, as sheets and one confirmation. The pages decide where
@@ -47,11 +55,19 @@ const TOKEN_NEVER_SHOWN =
 type Step = 'choose' | 'connect' | 'done'
 
 /** What the token check said, in a word and in what it means for the account. */
-function tokenResult(provider: NetworkDnsProvider): { tone: 'live' | 'fault' | 'idle'; word: string; meaning: string } {
+function tokenResult(provider: NetworkDnsProvider): {
+    tone: 'live' | 'fault' | 'idle'
+    word: string
+    meaning: string
+} {
     const label = kindOf(provider).label
     switch (provider.tokenState) {
         case 'accepted':
-            return { tone: 'live', word: 'Token accepted', meaning: `${label} accepted the token. The account is ready to use.` }
+            return {
+                tone: 'live',
+                word: 'Token accepted',
+                meaning: `${label} accepted the token. The account is ready to use.`,
+            }
         case 'rejected':
             return {
                 tone: 'fault',
@@ -67,14 +83,26 @@ function tokenResult(provider: NetworkDnsProvider): { tone: 'live' | 'fault' | '
     }
 }
 
-function KindCard({ kind, onChoose }: { kind: ProviderKindInfo; onChoose?: () => void }) {
+function KindCard({
+    kind,
+    onChoose,
+}: {
+    kind: ProviderKindInfo
+    onChoose?: () => void
+}) {
     const body = (
         <>
             <span className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-display text-lg font-semibold">{kind.label}</span>
-                <Badge>{kind.available ? 'Available' : 'Not available yet'}</Badge>
+                <span className="font-display text-lg font-semibold">
+                    {kind.label}
+                </span>
+                <Badge>
+                    {kind.available ? 'Available' : 'Not available yet'}
+                </Badge>
             </span>
-            <span className="text-muted-foreground mt-1 block text-sm">{kind.blurb}</span>
+            <span className="text-muted-foreground mt-1 block text-sm">
+                {kind.blurb}
+            </span>
             {kind.gives.length > 0 ? (
                 <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">
                     {kind.gives.map((line) => (
@@ -82,7 +110,11 @@ function KindCard({ kind, onChoose }: { kind: ProviderKindInfo; onChoose?: () =>
                     ))}
                 </ul>
             ) : null}
-            {kind.available ? <span className="mt-3 block text-sm font-medium">Choose {kind.label}</span> : null}
+            {kind.available ? (
+                <span className="mt-3 block text-sm font-medium">
+                    Choose {kind.label}
+                </span>
+            ) : null}
         </>
     )
     if (kind.available && onChoose !== undefined) {
@@ -96,7 +128,11 @@ function KindCard({ kind, onChoose }: { kind: ProviderKindInfo; onChoose?: () =>
             </button>
         )
     }
-    return <div className="bg-card border-border block w-full rounded-lg border p-4 opacity-70">{body}</div>
+    return (
+        <div className="bg-card border-border block w-full rounded-lg border p-4 opacity-70">
+            {body}
+        </div>
+    )
 }
 
 /**
@@ -112,16 +148,23 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
     const providers = useNetworkDnsProviders()
     const create = useCreateDnsProvider()
     const verify = useVerifyDnsProvider()
-    const existingNames = providers.data?.providers.map((entry) => entry.name) ?? []
-    const namesKnown = providers.data !== undefined && providers.data.notChecked.length === 0
+    const existingNames =
+        providers.data?.providers.map((entry) => entry.name) ?? []
+    const namesKnown = providers.data?.notChecked.length === 0
 
     const form = useFormState({
         initial: { name: '', apiToken: '' },
         rules: {
-            name: [(value: string) => accountNameProblem(value, existingNames) ?? undefined],
+            name: [
+                (value: string) =>
+                    accountNameProblem(value, existingNames) ?? undefined,
+            ],
             apiToken: [
                 rules.required('Enter the API token'),
-                (value: string) => (/\s/.test(value.trim()) ? 'The token has a space or a line break inside it. Copy it again from the provider' : undefined),
+                (value: string) =>
+                    /\s/.test(value.trim())
+                        ? 'The token has a space or a line break inside it. Copy it again from the provider'
+                        : undefined,
             ],
         },
     })
@@ -140,7 +183,12 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
         setStep('choose')
     }
 
-    const title = step === 'choose' ? 'Add a provider' : step === 'connect' && kind !== undefined ? `Add a ${kind.label} account` : 'Account added'
+    const title =
+        step === 'choose'
+            ? 'Add a provider'
+            : step === 'connect' && kind !== undefined
+              ? `Add a ${kind.label} account`
+              : 'Account added'
     const description =
         step === 'choose'
             ? 'Step 1 of 2. Choose the provider to connect.'
@@ -164,7 +212,11 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                 >
                     Back
                 </Button>
-                <Button type="submit" variant="primary" loading={create.pending}>
+                <Button
+                    type="submit"
+                    variant="primary"
+                    loading={create.pending}
+                >
                     Verify the token and add the account
                 </Button>
             </>
@@ -177,7 +229,10 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                 </Button>
                 {created === null ? null : (
                     <Button asChild variant="primary">
-                        <AppLink href={providerHref(created.id)} onClick={onClose}>
+                        <AppLink
+                            href={providerHref(created.id)}
+                            onClick={onClose}
+                        >
                             Open the account
                         </AppLink>
                     </Button>
@@ -204,7 +259,11 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                           onSubmit: form.submit((values) => {
                               if (kind === undefined) return
                               create.mutate(
-                                  { name: values.name.trim(), providerType: kind.type, apiToken: values.apiToken.trim() },
+                                  {
+                                      name: values.name.trim(),
+                                      providerType: kind.type,
+                                      apiToken: values.apiToken.trim(),
+                                  },
                                   {
                                       onSuccess: (provider) => {
                                           form.reset()
@@ -240,7 +299,9 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
 
                 {step === 'connect' && kind !== undefined ? (
                     <div className="space-y-4">
-                        <p className="text-muted-foreground text-sm">{kind.blurb}</p>
+                        <p className="text-muted-foreground text-sm">
+                            {kind.blurb}
+                        </p>
                         <Field
                             label="Account name"
                             hint={
@@ -251,9 +312,18 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                             error={form.error('name')}
                             required
                         >
-                            <TextInput {...form.bind('name')} autoComplete="off" maxLength={128} />
+                            <TextInput
+                                {...form.bind('name')}
+                                autoComplete="off"
+                                maxLength={128}
+                            />
                         </Field>
-                        <Field label="API token" hint={`Create it in your ${kind.label} dashboard, then paste it here.`} error={form.error('apiToken')} required>
+                        <Field
+                            label="API token"
+                            hint={`Create it in your ${kind.label} dashboard, then paste it here.`}
+                            error={form.error('apiToken')}
+                            required
+                        >
                             <TextInput
                                 {...form.bind('apiToken')}
                                 type={showToken ? 'text' : 'password'}
@@ -276,7 +346,9 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                         </Button>
                         {kind.tokenNeeds.length > 0 ? (
                             <div>
-                                <p className="text-sm font-medium">This token needs</p>
+                                <p className="text-sm font-medium">
+                                    This token needs
+                                </p>
                                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
                                     {kind.tokenNeeds.map((need) => (
                                         <li key={need}>{need}</li>
@@ -284,25 +356,42 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                                 </ul>
                             </div>
                         ) : null}
-                        <InlineAlert tone="info" title="The token is never shown again">
-                            {TOKEN_NEVER_SHOWN} If {kind.label} rejects the token, nothing is saved.
+                        <InlineAlert
+                            tone="info"
+                            title="The token is never shown again"
+                        >
+                            {TOKEN_NEVER_SHOWN} If {kind.label} rejects the
+                            token, nothing is saved.
                         </InlineAlert>
                         {create.error ? (
-                            <InlineAlert tone="danger" title="The account was not added">
+                            <InlineAlert
+                                tone="danger"
+                                title="The account was not added"
+                            >
                                 {errorMessage(create.error)}
                             </InlineAlert>
                         ) : null}
                     </div>
                 ) : null}
 
-                {step === 'done' && created !== null && shown !== null && result !== null ? (
+                {step === 'done' &&
+                created !== null &&
+                shown !== null &&
+                result !== null ? (
                     <div className="space-y-4">
                         <p>
-                            <span className="font-medium">{result.name}</span> is added as a {kindOf(result).label} account.
+                            <span className="font-medium">{result.name}</span>{' '}
+                            is added as a {kindOf(result).label} account.
                         </p>
-                        <div className="space-y-1" role="status" aria-live="polite">
+                        <div
+                            className="space-y-1"
+                            role="status"
+                            aria-live="polite"
+                        >
                             <StatusMark tone={shown.tone} word={shown.word} />
-                            <p className="text-muted-foreground text-sm">{shown.meaning}</p>
+                            <p className="text-muted-foreground text-sm">
+                                {shown.meaning}
+                            </p>
                             {result.checkedAt === null ? null : (
                                 <p className="text-muted-foreground text-sm">
                                     Checked <Time value={result.checkedAt} />
@@ -320,11 +409,20 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                             </Button>
                         ) : null}
                         {result.tokenState === 'rejected' ? (
-                            <p className="text-sm">Open the account to replace the token.</p>
+                            <p className="text-sm">
+                                Open the account to replace the token.
+                            </p>
                         ) : null}
                         {capabilitiesOf(result).length > 0 ? (
                             <p className="text-muted-foreground text-sm">
-                                It can be used for: {capabilitiesOf(result).map((capability) => CAPABILITY_LABEL[capability]).join(', ')}.
+                                It can be used for:{' '}
+                                {capabilitiesOf(result)
+                                    .map(
+                                        (capability) =>
+                                            CAPABILITY_LABEL[capability]
+                                    )
+                                    .join(', ')}
+                                .
                             </p>
                         ) : null}
                     </div>
@@ -334,7 +432,13 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
     )
 }
 
-export function AddProviderSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function AddProviderSheet({
+    open,
+    onOpenChange,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
     if (!open) return null
     return (
         <AddProviderFlow
@@ -378,8 +482,17 @@ export function ReplaceTokenSheet({
             })}
             error={replace.error ? errorMessage(replace.error) : undefined}
         >
-            <Field label="New API token" error={form.error('apiToken')} required>
-                <TextInput {...form.bind('apiToken')} type="password" autoComplete="off" mono />
+            <Field
+                label="New API token"
+                error={form.error('apiToken')}
+                required
+            >
+                <TextInput
+                    {...form.bind('apiToken')}
+                    type="password"
+                    autoComplete="off"
+                    mono
+                />
             </Field>
             <InlineAlert tone="info" title="The token is never shown again">
                 {TOKEN_NEVER_SHOWN}
@@ -464,7 +577,9 @@ const SHOWN = 5
 
 function names(paths: readonly string[]): string {
     const shown = paths.slice(0, SHOWN).join(', ')
-    return paths.length > SHOWN ? `${shown} and ${String(paths.length - SHOWN)} more` : shown
+    return paths.length > SHOWN
+        ? `${shown} and ${String(paths.length - SHOWN)} more`
+        : shown
 }
 
 /**
@@ -491,9 +606,13 @@ export function RemoveProviderDialog({
     const kind = kindOf(provider)
     const lines: string[] = []
     if (carriesEdge === true) {
-        lines.push('The public lane runs on a tunnel of this account. Removing the account takes the public lane down.')
+        lines.push(
+            'The public lane runs on a tunnel of this account. Removing the account takes the public lane down.'
+        )
     } else if (carriesEdge === null) {
-        lines.push('Whether the public lane runs on this account could not be checked.')
+        lines.push(
+            'Whether the public lane runs on this account could not be checked.'
+        )
     }
     if (usage === null) {
         lines.push('Which groups use this account could not be checked.')
@@ -509,7 +628,8 @@ export function RemoveProviderDialog({
             )
         }
     }
-    if (lines.length === 0) lines.push('Nothing else is known to depend on this account.')
+    if (lines.length === 0)
+        lines.push('Nothing else is known to depend on this account.')
 
     return (
         <ConfirmDialog

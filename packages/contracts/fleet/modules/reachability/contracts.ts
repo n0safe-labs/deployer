@@ -229,9 +229,7 @@ export const ingressStateSchema = z.object({
          * One state for the mesh itself: `unavailable` when the agent did not answer, `degraded` when it answered but
          * the overlay is not up or a member went stale, `healthy` otherwise. Absent on an older server.
          */
-        health: z
-            .enum(['healthy', 'degraded', 'unavailable'])
-            .optional(),
+        health: z.enum(['healthy', 'degraded', 'unavailable']).optional(),
         clusterId: z.string().nullable(),
         cidr: z.string().nullable(),
         address: z.string().nullable(),
@@ -501,8 +499,6 @@ export const getIngressContract = ingressOps
     .output(ingressStateSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
-
-
 
 /**
  * Change the lanes.

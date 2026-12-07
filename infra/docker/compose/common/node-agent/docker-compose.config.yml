@@ -1,0 +1,88 @@
+# =====================================================================
+# The per-node mesh agent as a COMPOSE SERVICE — the compose-managed dev stack.
+#
+# ── WHY THIS IS A COMPOSE SERVICE HERE ─────────────────────────────────
+# In the compose-managed dev stack the agent is a service of the project: it
+# starts with the stack, `docker compose logs` / `ps` / `restart` see it, the
+# tier gates on it instead of racing a socket, and the platform's launchers
+# ADOPT it (they recognise `com.docker.compose.project` and never replace it).
+#
+# ── WHAT IT STILL DOES THAT A NORMAL CONTAINER DOES NOT ────────────────
+# It runs on the HOST network, as root, with exactly the five capabilities
+# WireGuard needs, and it is the process that creates the `deployer-mesh`
+# interface BEFORE Swarm binds it. That is why it cannot be scheduled by the
+# platform in this stack: the agent must exist before the thing that would
+# schedule it.
+#
+# ── MULTI-NODE ─────────────────────────────────────────────────────────
+# A compose service runs on ONE host. In a multi-node swarm each node needs
+# its own agent, so the correct owner there is the `node-local` GLOBAL service
+# (`NODE_AGENT_SWARM_MODE=true`). The compose-managed dev stack keeps that flag off;
+# the two shapes are mutually exclusive (one owner of the socket/interface).
+# =====================================================================
+services:
+  node-agent:
+    profiles: ["all", "dashboard", "services", "api", "setup"]
+    image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+    pull_policy: never
+    container_name: deployer-node-agent
+    # The shared dev image's default CMD is `bun run dev` (watch). The agent runs
+    # its real entrypoint; the image already sets the package as its WORKDIR.
+    command: ["bun", "--bun", "src/main.ts"]
+    # The name is a contract (`NODE_AGENT_CONTAINER_NAME`): the launcher, the
+    # rollout and every tier's door client resolve the agent by it, so it is
+    # never project-prefixed.
+    network_mode: host
+    # `cap_add` only fills the bounding set; any other uid runs with an empty
+    # effective set and the WireGuard interface is never created.
+    user: "0"
+    cap_drop: [ALL]
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
+    security_opt: ["no-new-privileges=true"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    restart: unless-stopped
+    labels:
+      # The marker the platform reads to know the container is its agent.
+      deployer.platform.role: node-agent
+    depends_on:
+      # The image is the producer's job; the agent is its only consumer.
+      build-svc-node-agent:
+        condition: service_completed_successfully
+    volumes:
+      - deployer-node-agent-data:/var/lib/deployer/node-agent
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # Mirrors `nodeAgentContainerEnv`; the identity, keys and roster live in
+      # the data volume, so a recreate keeps the node id.
+      NODE_ENV: ${NODE_ENV:-development}
+      HOME: /tmp
+      NODE_AGENT_DATA_DIR: /var/lib/deployer/node-agent
+      NODE_AGENT_SOCKET: /run/deployer-node/agent.sock
+      NODE_AGENT_ADMIN_SOCKET: /run/deployer-node-admin/admin.sock
+      NODE_AGENT_SOCKET_UID: "1001"
+      NODE_AGENT_SOCKET_GID: "1001"
+      NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: "true"
+      MESH_AGENT_DATAPLANE: wireguard
+      MESH_WIREGUARD_PORT: "51820"
+      NODE_AGENT_DOOR_IMAGE: ${DEPLOYER_DOOR_IMAGE:-nginx:1.27-alpine}
+      NODE_AGENT_VERSION: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      # No `NODE_AGENT_SANDBOX`: it is the marker the PLATFORM compares to decide
+      # whether to replace its own container, and compose owns this one.
+    healthcheck:
+      # Same probe as `nodeAgentHealthcheck`: the peer door binds the node's LAN
+      # address, so loopback never answers. `$$` is compose's escape for a
+      # literal `$`: the shell inside the container expands them.
+      test: ["CMD-SHELL", "for h in $$(ip -4 -o addr show scope global | awk '{print $$4}' | cut -d/ -f1); do wget -qO- \"http://$$h:3106/health\" >/dev/null 2>&1 && exit 0; done; exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

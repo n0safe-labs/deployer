@@ -6,10 +6,7 @@ import { useState } from 'react'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
-import {
-    FormField,
-    fieldIds,
-} from '@deployer/ui/components/setup/form-field'
+import { FormField, fieldIds } from '@deployer/ui/components/setup/form-field'
 import { StepHeader } from '@deployer/ui/components/setup/step-layout'
 import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 

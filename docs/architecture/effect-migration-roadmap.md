@@ -22,7 +22,7 @@ exposes the `Observable`.
    `make<Service>(deps)` factories, layers, typed `domainError`s and `Test`/fake layers. No Nest import.
 2. **Typed failures**, never `throw`; Promise APIs enter through `fromAbortable` so interruption
    aborts the work.
-3. **Nest provides the tag directly, in the module that owns it**, as `apps/api/services/health` does:
+3. **Nest provides the tag directly, in the module that owns it**, as `apps/api/tier/health` does:
    `{ provide: Tag, useValue: Tag.live }`. The service is a constant whose collaborators are yielded when a
    method runs (`serviceOver`), so there is no root layer list, no exported `make<X>` and no `Live` layer
    for Nest. Real construction (a pool-bound handle, an event bus) is a `useFactory` provider; lifetime work
@@ -80,7 +80,7 @@ pairs, and `bootstrapApiServer` accepts only a root whose set is empty. Visibili
 |---|---|---|---|---|
 | 0 | RxJS event services in `apps/api/shared` (`core/modules/events/base`) | medium | events | stay RxJS by design (streaming/observability); fleet/runtime still `runPromiseUnwrapped` swarm and docker Effects at their edges |
 | 1 | `apps/api/shared` modules | large | everything | traefik, mesh, platform-ingress, setup, supervisors' bodies (Promise inside the Effect framework today), global database |
-| 2 | `apps/setup`, `apps/api/bff` wiring | | | after the shared modules |
+| 2 | `apps/setup`, `apps/api/tier/bff` wiring | | | after the shared modules |
 | n/a | `nest-schema` | 5.9k | all | Drizzle table definitions and migrations are data, not Nest logic; it only needs renaming |
 
 ### Requirement-module rollout (endpoint requirements)

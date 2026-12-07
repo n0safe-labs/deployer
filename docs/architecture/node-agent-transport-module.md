@@ -116,7 +116,7 @@ packages/nest/mesh/                    @deployer/nest-mesh
   src/mesh-transport.module.ts         forRoot(options) (resolver + service token)
   src/index.ts
 
-apps/api/services/node-agent/src/
+apps/api/tier/node-agent/src/
   modules/mesh/controllers/access.controller.ts       (was MeshAccessController)
   modules/mesh/controllers/directory.controller.ts
   modules/mesh/controllers/relay.controller.ts
@@ -138,7 +138,7 @@ apps/api/services/node-agent/src/
 | admin | unix socket, mode 0600, own volume | `admin` (peer router + every `node` procedure) | every procedure the agent serves locally |
 
 The service door is an **allowlist**, not the local router minus a few: a procedure is reachable from a service container
-only by being named in `serviceProcedures` (`apps/api/services/node-agent/src/transport/service-door.ts`). What it names:
+only by being named in `serviceProcedures` (`apps/api/tier/node-agent/src/transport/service-door.ts`). What it names:
 `directory.*`, `relay.call`, `access.verify`, `roster.check`, `roster.setting`, `roster.view`, `node.labels`,
 `node.settings`, `node.state`, `node.status`. What it does not: `roster.credential`, `roster.rotate`, `roster.token`,
 `roster.join`, `roster.block`/`unblock`, `roster.exchange` and `node.configure` — those live on the admin door only

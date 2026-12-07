@@ -7,7 +7,7 @@ boundary between a producer (a service, or the BFF) and its consumers.
 
 | Package | Owner | Serves |
 |---|---|---|
-| `@/` | — | Entity (Zod) schemas. The lowest layer; no routers. |
+| `@deployer/contracts-entities` | — | Entity (Zod) schemas. The lowest layer; no routers. |
 | `@deployer/contracts-common` | — | Schemas shared across domains (environments, providers, runners). |
 | `@deployer/identity-contracts` | `svc-identity` | `user`, `push`, `analytics` |
 | `@deployer/project-contracts` | `svc-project` | `project`, `service`, `domain` |
@@ -15,7 +15,9 @@ boundary between a producer (a service, or the BFF) and its consumers.
 | `@deployer/fleet-contracts` | `svc-fleet` | `cluster`, `nodes`, `providers`, `provider-schema`, `reachability`, `mesh`, `platform`, `events` |
 | `@deployer/health-contracts` | `svc-health` | `health` |
 | `@deployer/node-agent-contracts` | `svc-node-agent` | `mesh/directory` (internal: never composed into the BFF router) |
-| `@deployer/bff-contracts` | `svc-bff` | `setup`, `test`, `template` — the procedures the BFF owns outright |
+| `@deployer/orchestrator-contracts` | `svc-orchestrator` | setup/upgrade orchestration |
+| `@deployer/setup-contracts` | `svc-orchestrator` | setup session, relay and security envelopes |
+| `@deployer/bff-contracts` | `svc-bff` | `setup`, `test`, `template` — the BFF's screen contract; `template` is served by `svc-project` and delegated by the BFF |
 
 ## Dependency direction (no cycles)
 
@@ -23,13 +25,13 @@ boundary between a producer (a service, or the BFF) and its consumers.
 contracts-entities  ->  <service>-contracts  ->  bff-contracts
 ```
 
-A service imports **only its own** contract package. `apps/api/services/identity/src`
+A service imports **only its own** contract package. `apps/api/tier/identity/src`
 importing `@deployer/fleet-contracts` would mean the identity service is coupled to a
 surface it does not serve — that is the coupling this split exists to remove.
 
 The BFF is the one exception, by design: it composes every service's contract into its
 public router, so it depends on all of them. See
-`apps/api/bff/src/orpc/app-contract.ts`.
+`apps/api/tier/bff/src/orpc/app-contract.ts`.
 
 ## Why the packages are split
 
@@ -55,9 +57,8 @@ Consumers that need the full surface compose it locally, where `declaration` is 
 
 | Consumer | Composition |
 |---|---|
-| `apps/api/bff` | `src/orpc/app-contract.ts` |
-| `apps/web` | `src/lib/orpc/app-contract.ts` |
-| `apps/setup` (retiring) | `src/views/lib/app-contract.ts` |
+| `apps/api/tier/bff` | `src/orpc/app-contract.ts` |
+| `apps/dashboard` | `src/lib/orpc/app-contract.ts` |
 
 Application code that needs ONE contract (controllers, services) imports that
 module's contract directly — never a composed router.
@@ -66,7 +67,7 @@ module's contract directly — never a composed router.
 
 1. Add it to the module in the owning service's package (e.g.
    `packages/contracts/identity/modules/user/`).
-2. Implement it in that service (`apps/api/services/identity/`). A controller binds the
+2. Implement it in that service (`apps/api/tier/identity/`). A controller binds the
    contract with `@Implement`; the service holds the rule.
 3. Add it to the BFF's composed router if it should be publicly reachable.
 4. Update `docs/ORPC-TYPE-CONTRACTS.md`.

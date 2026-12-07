@@ -36,9 +36,15 @@ export function shortcutGroups(): readonly ShortcutGroup[] {
             id: 'general',
             title: 'Anywhere',
             items: [
-                { keys: ['⌘', 'K'], label: 'Open the command palette (Ctrl K on Windows and Linux)' },
+                {
+                    keys: ['⌘', 'K'],
+                    label: 'Open the command palette (Ctrl K on Windows and Linux)',
+                },
                 { keys: ['?'], label: 'Show keyboard shortcuts' },
-                { keys: ['Esc'], label: 'Close a dialog, menu or sheet; clear a search box' },
+                {
+                    keys: ['Esc'],
+                    label: 'Close a dialog, menu or sheet; clear a search box',
+                },
             ],
         },
         { id: 'navigation', title: 'Go to a section', items: goTo },
@@ -47,10 +53,22 @@ export function shortcutGroups(): readonly ShortcutGroup[] {
             title: 'In lists and forms',
             items: [
                 { keys: ['Tab'], label: 'Move to the next control' },
-                { keys: ['Shift', 'Tab'], label: 'Move to the previous control' },
-                { keys: ['↑', '↓'], label: 'Move between options in a menu, tab bar or segmented control' },
-                { keys: ['Enter'], label: 'Activate the focused link or button' },
-                { keys: ['Space'], label: 'Toggle the focused switch or checkbox' },
+                {
+                    keys: ['Shift', 'Tab'],
+                    label: 'Move to the previous control',
+                },
+                {
+                    keys: ['↑', '↓'],
+                    label: 'Move between options in a menu, tab bar or segmented control',
+                },
+                {
+                    keys: ['Enter'],
+                    label: 'Activate the focused link or button',
+                },
+                {
+                    keys: ['Space'],
+                    label: 'Toggle the focused switch or checkbox',
+                },
             ],
         },
     ]

@@ -38,7 +38,9 @@ export function SetupShell({ children }: { children: ReactNode }) {
                     <header className="bg-card border-border flex h-14 items-center justify-between gap-4 border-b px-4 lg:hidden">
                         <p className="flex items-center gap-3">
                             <Logo className="h-5" />
-                            <span className="text-muted-foreground">First-run setup</span>
+                            <span className="text-muted-foreground">
+                                First-run setup
+                            </span>
                         </p>
                         <ThemeToggle />
                     </header>
@@ -123,7 +125,9 @@ function Sign() {
                                         ) : (
                                             <span
                                                 aria-current={
-                                                    state === 'current' ? 'step' : undefined
+                                                    state === 'current'
+                                                        ? 'step'
+                                                        : undefined
                                                 }
                                                 className={cn(
                                                     'font-display block text-2xl leading-7',
@@ -149,8 +153,8 @@ function Sign() {
             </div>
 
             <p className="max-w-[34ch] text-sm leading-5 text-[var(--sidebar-foreground)]/60">
-                The installer printed a one-time link when this service started. Only the browser
-                that opened it can start the install.
+                The installer printed a one-time link when this service started.
+                Only the browser that opened it can start the install.
             </p>
         </aside>
     )
@@ -163,11 +167,11 @@ function Station({ state }: { state: 'done' | 'current' | 'ahead' }) {
             aria-hidden
             className={cn(
                 'absolute top-[0.4375rem] left-0 block size-4 rounded-full border-2',
-                state === 'done' &&
-                    'border-[var(--live)] bg-[var(--live)]',
+                state === 'done' && 'border-[var(--live)] bg-[var(--live)]',
                 state === 'current' &&
                     'border-[var(--sidebar-primary)] bg-transparent shadow-[0_0_0_4px_color-mix(in_srgb,var(--sidebar-primary)_18%,transparent)]',
-                state === 'ahead' && 'border-[var(--sidebar-foreground)]/35 bg-transparent'
+                state === 'ahead' &&
+                    'border-[var(--sidebar-foreground)]/35 bg-transparent'
             )}
         />
     )

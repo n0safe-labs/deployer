@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DockerNotFound } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
+import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 
 import { BootstrapIngressService } from './bootstrap-ingress.service'
 
@@ -45,7 +46,11 @@ function makeService(
 
     const docker = {} as unknown as DockerEngineShape
 
-    const service = new BootstrapIngressService.live(docker, env)
+    const service = new BootstrapIngressService.live(
+        docker,
+        env,
+        new ManagedServices.live(env)
+    )
 
     // `inspect()` returning a value models "the bootstrap container exists".
     vi.spyOn(
@@ -128,14 +133,22 @@ describe('BootstrapIngressService.releaseEntryPort', () => {
  */
 describe('BootstrapIngressService.waitForSwarmIngressRunning', () => {
     function makeProbe(tasks: unknown[], portAnswers = false) {
-        const env = { get: vi.fn(() => '') } as unknown as EnvService
+        const env = {
+            get: vi.fn((key: string) =>
+                key.startsWith('MANAGED_') ? undefined : ''
+            ),
+        } as unknown as EnvService
         const docker = {
             swarmServices: {
                 inspect: () => Effect.succeed({ ID: 'svc' }),
                 listTasks: () => Effect.succeed(tasks),
             },
         } as unknown as DockerEngineShape
-        const service = new BootstrapIngressService.live(docker, env)
+        const service = new BootstrapIngressService.live(
+            docker,
+            env,
+            new ManagedServices.live(env)
+        )
         vi.spyOn(
             service as unknown as { portAnswers(ms: number): Promise<boolean> },
             'portAnswers'
@@ -186,7 +199,11 @@ describe('BootstrapIngressService.waitForSwarmIngressRunning', () => {
      * fault worth an ERROR log on every run.
      */
     it("treats a missing service as 'not promoted yet', not as a fault", async () => {
-        const env = { get: vi.fn(() => '') } as unknown as EnvService
+        const env = {
+            get: vi.fn((key: string) =>
+                key.startsWith('MANAGED_') ? undefined : ''
+            ),
+        } as unknown as EnvService
         const listTasks = vi.fn(() => Effect.succeed([]))
         const docker = {
             swarmServices: {
@@ -197,7 +214,11 @@ describe('BootstrapIngressService.waitForSwarmIngressRunning', () => {
                 listTasks,
             },
         } as unknown as DockerEngineShape
-        const service = new BootstrapIngressService.live(docker, env)
+        const service = new BootstrapIngressService.live(
+            docker,
+            env,
+            new ManagedServices.live(env)
+        )
         vi.spyOn(
             service as unknown as { portAnswers(ms: number): Promise<boolean> },
             'portAnswers'

@@ -20,12 +20,7 @@ import { existsSync, readFileSync, statfsSync } from 'node:fs'
  */
 
 export type SetupPreflightCheckId =
-    | 'docker'
-    | 'ports'
-    | 'wireguard'
-    | 'memory'
-    | 'disk'
-    | 'already-installed'
+    'docker' | 'ports' | 'wireguard' | 'memory' | 'disk' | 'already-installed'
 
 export type SetupPreflightCheck = {
     readonly id: SetupPreflightCheckId
@@ -41,7 +36,6 @@ export type SetupPreflightReport = {
     checks: SetupPreflightCheck[]
     readonly checkedAt: Date
 }
-
 
 /** Ports the platform needs on the host. */
 export const SETUP_REQUIRED_PORTS = [80, 443, 2377, 7946, 4789, 51820] as const
@@ -69,10 +63,12 @@ export type SetupPreflightProbe = {
      * `null` when the daemon did not answer — the check is then `skipped`
      * rather than `ok`, because an unread list is not evidence of free ports.
      */
-    readonly publishedPorts: readonly {
-        readonly port: number
-        readonly container: string
-    }[] | null
+    readonly publishedPorts:
+        | readonly {
+              readonly port: number
+              readonly container: string
+          }[]
+        | null
     /** Whether the host kernel exposes the WireGuard module; `null` when unknowable. */
     readonly wireguardModule: boolean | null
     /** Host memory in MB; `null` when it could not be read. */
@@ -252,8 +248,8 @@ function installedCheck(alreadyInstalled: boolean | null): SetupPreflightCheck {
         return check(
             'already-installed',
             'skipped',
-            'this node\'s setup record could not be read',
-            'Check `node_config` on the node\'s data volume before continuing; a configured node must not be set up again.'
+            "this node's setup record could not be read",
+            "Check `node_config` on the node's data volume before continuing; a configured node must not be set up again."
         )
     }
     return alreadyInstalled
@@ -293,17 +289,18 @@ const MANAGED_LABEL = 'deployer.managed'
  * nothing": a port is only ever forgiven on positive evidence.
  */
 function ownComposeProject(
-    containers: ReadonlyArray<{
-        readonly Id?: string | undefined
-        readonly Labels?: Readonly<Record<string, string>> | undefined
-    }> | null,
+    containers:
+        | readonly {
+              readonly Id?: string | undefined
+              readonly Labels?: Readonly<Record<string, string>> | undefined
+          }[]
+        | null,
     selfContainerId: string | undefined
 ): string | undefined {
     if (containers === null || selfContainerId === undefined) return undefined
     if (selfContainerId.length < 12) return undefined
-    const matches = containers.filter(
-        (container) =>
-            container.Id !== undefined && container.Id.startsWith(selfContainerId)
+    const matches = containers.filter((container) =>
+        container.Id?.startsWith(selfContainerId)
     )
     if (matches.length !== 1) return undefined
     return matches[0]?.Labels?.[COMPOSE_PROJECT_LABEL]
@@ -343,7 +340,10 @@ export function setupPreflightProbeFrom(input: {
      */
     readonly selfContainerId?: string | undefined
 }): SetupPreflightProbe {
-    const ownProject = ownComposeProject(input.containers, input.selfContainerId)
+    const ownProject = ownComposeProject(
+        input.containers,
+        input.selfContainerId
+    )
     const publishedPorts =
         input.containers === null
             ? null
@@ -457,4 +457,3 @@ function diskFreeGb(path: string): number | null {
         return null
     }
 }
-

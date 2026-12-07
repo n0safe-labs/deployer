@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { committedShare, matchesPresence, presenceCounts, viewNodes } from './nodes-model'
-
 import type { FleetNode } from '@deployer/bff-contracts'
+
+import {
+    committedShare,
+    matchesPresence,
+    presenceCounts,
+    viewNodes,
+} from './nodes-model'
 
 function node(over: Partial<FleetNode>): FleetNode {
     return {
@@ -48,26 +53,48 @@ describe('nodes model', () => {
         expect(counts.live).toBe(2)
         expect(counts.down).toBe(1)
         expect(counts.drained).toBe(1)
-        expect(nodes.filter((n) => matchesPresence(n, 'live'))).toHaveLength(counts.live)
+        expect(nodes.filter((n) => matchesPresence(n, 'live'))).toHaveLength(
+            counts.live
+        )
     })
 
     it('keeps the server order without a sort and filters by text', () => {
-        expect(viewNodes(nodes, { q: '', presence: 'all', sort: null }).map((n) => n.id)).toEqual([
-            'a',
-            'b',
-            'c',
-        ])
-        expect(viewNodes(nodes, { q: 'RAV', presence: 'all', sort: null }).map((n) => n.id)).toEqual(['b'])
+        expect(
+            viewNodes(nodes, { q: '', presence: 'all', sort: null }).map(
+                (n) => n.id
+            )
+        ).toEqual(['a', 'b', 'c'])
+        expect(
+            viewNodes(nodes, { q: 'RAV', presence: 'all', sort: null }).map(
+                (n) => n.id
+            )
+        ).toEqual(['b'])
     })
 
     it('sorts missing values last in both directions', () => {
         const rows = [
-            node({ id: 'x', ceilingCpuMillicores: 1000, committedCpuMillicores: 500 }),
+            node({
+                id: 'x',
+                ceilingCpuMillicores: 1000,
+                committedCpuMillicores: 500,
+            }),
             node({ id: 'y' }),
-            node({ id: 'z', ceilingCpuMillicores: 1000, committedCpuMillicores: 100 }),
+            node({
+                id: 'z',
+                ceilingCpuMillicores: 1000,
+                committedCpuMillicores: 100,
+            }),
         ]
-        const asc = viewNodes(rows, { q: '', presence: 'all', sort: { id: 'committed', direction: 'asc' } })
-        const desc = viewNodes(rows, { q: '', presence: 'all', sort: { id: 'committed', direction: 'desc' } })
+        const asc = viewNodes(rows, {
+            q: '',
+            presence: 'all',
+            sort: { id: 'committed', direction: 'asc' },
+        })
+        const desc = viewNodes(rows, {
+            q: '',
+            presence: 'all',
+            sort: { id: 'committed', direction: 'desc' },
+        })
         expect(asc.map((n) => n.id)).toEqual(['z', 'x', 'y'])
         expect(desc.map((n) => n.id)).toEqual(['x', 'z', 'y'])
     })

@@ -197,7 +197,9 @@ export const networkTeardownPreviewSchema = z.object({
     /** DNS records removed. */
     dnsNames: z.array(z.string()),
 })
-export type NetworkTeardownPreview = z.output<typeof networkTeardownPreviewSchema>
+export type NetworkTeardownPreview = z.output<
+    typeof networkTeardownPreviewSchema
+>
 
 // ─── Overview (the lanes page) ────────────────────────────────────────────
 
@@ -316,8 +318,6 @@ export const networkDomainQuerySchema = z.object({
     domain: z.string().min(3).max(253),
 })
 export type NetworkDomainQuery = z.output<typeof networkDomainQuerySchema>
-
-
 
 export const networkDnsRecordTypeSchema = z.enum(['A', 'AAAA', 'CNAME', 'TXT'])
 export type NetworkDnsRecordType = z.output<typeof networkDnsRecordTypeSchema>
@@ -634,7 +634,10 @@ const dnsProvidersOps = standard.zod(
     networkDnsProvidersSchema,
     'networkDnsProviders'
 )
-const dnsProviderOps = standard.zod(networkDnsProviderSchema, 'networkDnsProvider')
+const dnsProviderOps = standard.zod(
+    networkDnsProviderSchema,
+    'networkDnsProvider'
+)
 const dnsZonesOps = standard.zod(networkDnsZonesSchema, 'networkDnsZones')
 const dnsRecordsOps = standard.zod(networkDnsRecordsSchema, 'networkDnsRecords')
 const dnsRecordOps = standard.zod(networkDnsRecordSchema, 'networkDnsRecord')

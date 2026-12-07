@@ -3,6 +3,7 @@ import { meshNodeContract } from '../node'
 import { meshAccessContract } from './access'
 import { meshDirectoryContract } from './directory'
 import { meshImagesContract } from './images'
+import { meshLogsContract } from './logs'
 import { meshRelayContract } from './relay'
 import { meshRosterContract } from './roster'
 
@@ -15,6 +16,7 @@ export const nodeAgentContract = {
     access: meshAccessContract,
     directory: meshDirectoryContract,
     images: meshImagesContract,
+    logs: meshLogsContract,
     node: meshNodeContract,
     relay: meshRelayContract,
     roster: meshRosterContract,
@@ -26,6 +28,7 @@ export * from './access'
 export * from './directory'
 export * from './errors'
 export * from './images'
+export * from './logs'
 export * from './transport'
 export * from './relay'
 export * from './roster'

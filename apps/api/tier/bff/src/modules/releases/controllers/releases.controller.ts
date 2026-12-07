@@ -5,8 +5,8 @@ import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
-import { recordDeployTrigger } from '../../platform-audit/services/platform-audit.recorded-events'
 
+import { recordDeployTrigger } from '../../platform-audit/services/platform-audit.recorded-events'
 import { ReleaseInsightsService } from '../services/release-insights.service'
 import { ReleasePreviewsService } from '../services/release-previews.service'
 import { ReleasesService } from '../services/releases.service'
@@ -118,7 +118,7 @@ export class ReleasesController {
                     serviceId: input.serviceId,
                     releaseId: started.releaseId,
                     actorUserId: user.id,
-                    actorLabel: user.name?.trim() || user.email || user.id,
+                    actorLabel: user.name.trim() || user.email || user.id,
                     path: '/releases',
                 })
                 return started

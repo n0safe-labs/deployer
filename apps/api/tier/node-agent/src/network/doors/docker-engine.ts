@@ -12,6 +12,8 @@
 import Docker from 'dockerode'
 import { Context, Data, Effect } from 'effect'
 
+import { framesOfPayload, logFrames, type LogFrame } from './log-frames'
+
 export type ContainerSummary = {
     readonly id: string
     readonly running: boolean
@@ -20,6 +22,21 @@ export type ContainerSummary = {
     readonly networks: string[]
     /** Container ports (`80/tcp`) the engine currently publishes on the host. */
     readonly publishedPorts: string[]
+}
+
+/** The fields a log selector needs from the engine's container list. */
+export type ContainerLogSummary = {
+    readonly id: string
+    /** Names as the engine reports them, without the leading slash. */
+    readonly names: readonly string[]
+    readonly labels: Record<string, string>
+    readonly running: boolean
+}
+
+export type ContainerLogOptions = {
+    readonly tail?: number
+    readonly follow?: boolean
+    readonly since?: string
 }
 
 /** The engine refused a call (`status`), or the socket itself failed (`status` 0). */
@@ -32,6 +49,21 @@ export type DockerEngineShape = {
     readonly inspectContainer: (
         name: string
     ) => Effect.Effect<ContainerSummary | null, DockerEngineError>
+    /** Every container of this engine (`all: true`), reduced to what a log selector reads. */
+    readonly listContainers: () => Effect.Effect<
+        ContainerLogSummary[],
+        DockerEngineError
+    >
+    /**
+     * One container's output as tagged lines. A failed call fails the Effect; a stream that ends closes the iterator. The
+     * caller's `return` destroys the engine stream.
+     */
+    readonly containerLogs: (
+        idOrName: string,
+        options?: ContainerLogOptions
+    ) => Effect.Effect<AsyncIterable<LogFrame>, DockerEngineError>
+    /** The engine's own Swarm node id, or null when it is not a Swarm member. */
+    readonly swarmNodeId: () => Effect.Effect<string | null, DockerEngineError>
     readonly createContainer: (
         name: string,
         spec: Record<string, unknown>
@@ -101,6 +133,18 @@ const optional = <A>(
         () => Effect.succeed(null)
     )
 
+const isAsyncChunks = (value: unknown): value is AsyncIterable<unknown> =>
+    typeof value === 'object' && value !== null && Symbol.asyncIterator in value
+
+/** The frames of a payload the engine answered inline, as an iterator like the followed form. */
+async function* inlineFrames(
+    frames: readonly LogFrame[]
+): AsyncGenerator<LogFrame> {
+    // Async to match the streamed form's iterator, even when the engine answered everything at once.
+    await Promise.resolve()
+    yield* frames
+}
+
 /** Engine client over the socket dockerode opens. */
 export const SocketDockerEngine = {
     /** Build the engine for one socket path; the module reads it from `DockerSocket`. */
@@ -134,6 +178,73 @@ export const SocketDockerEngine = {
                                       .map(([port]) => port),
                                   /* eslint-enable @typescript-eslint/no-unnecessary-condition */
                               }
+                ),
+
+            listContainers: () =>
+                Effect.map(
+                    attempt(() => client.listContainers({ all: true })),
+                    (containers): ContainerLogSummary[] =>
+                        containers.map((container) => ({
+                            id: container.Id,
+                            /* eslint-disable @typescript-eslint/no-unnecessary-condition --
+                               dockerode types Names/Labels as always present; the engine omits them for a container
+                               created before labels existed, so the guards keep the selector total. */
+                            names: (container.Names ?? []).map((name) =>
+                                name.replace(/^\//, '')
+                            ),
+                            labels: container.Labels ?? {},
+                            /* eslint-enable @typescript-eslint/no-unnecessary-condition */
+                            running: container.State === 'running',
+                        }))
+                ),
+
+            containerLogs: (idOrName, options = {}) =>
+                attempt(async () => {
+                    const raw: unknown = await (
+                        client.getContainer(idOrName).logs as (
+                            opts: Record<string, unknown>
+                        ) => Promise<unknown>
+                    )({
+                        stdout: true,
+                        stderr: true,
+                        tail: options.tail ?? 200,
+                        follow: options.follow === true,
+                        ...(options.since === undefined
+                            ? {}
+                            : { since: options.since }),
+                    })
+                    if (
+                        typeof raw === 'string' ||
+                        Buffer.isBuffer(raw) ||
+                        raw instanceof Uint8Array
+                    ) {
+                        const payload =
+                            typeof raw === 'string'
+                                ? Buffer.from(raw, 'utf8')
+                                : Buffer.from(raw)
+                        return inlineFrames(framesOfPayload(payload))
+                    }
+                    if (!isAsyncChunks(raw)) {
+                        throw new Error(
+                            'container.logs() returned an unexpected non-stream value'
+                        )
+                    }
+                    return logFrames(raw)
+                }),
+
+            swarmNodeId: () =>
+                Effect.map(
+                    attempt(() => client.info()),
+                    (info): string | null => {
+                        // dockerode types `info()` as an untyped object: the Swarm section is absent on a standalone
+                        // engine and `NodeID` is absent on an engine that has not joined yet.
+                        const swarm = (info as { Swarm?: { NodeID?: unknown } })
+                            .Swarm
+                        return typeof swarm?.NodeID === 'string' &&
+                            swarm.NodeID.length > 0
+                            ? swarm.NodeID
+                            : null
+                    }
                 ),
 
             createContainer: (name, spec) =>

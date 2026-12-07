@@ -23,17 +23,17 @@
 import { Check, Network, Sparkles, Waypoints } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { cn } from '@n0safe-labs/ui/lib/utils'
+
 import type {
     SwarmConfigView,
     SwarmParticipationInput,
     SwarmNodePolicy,
     SwarmParticipationMode,
 } from '@deployer/contracts-entities'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { cn } from '@n0safe-labs/ui/lib/utils'
-
 import { InfoTip, Tip } from '@deployer/ui/components/setup/info-tip'
 
 export type SwarmParticipationContext = 'founding' | 'joining' | 'edit'

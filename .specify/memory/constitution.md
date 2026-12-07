@@ -20,13 +20,13 @@ make this monorepo maintainable, scalable, and type-safe across full-stack devel
 
 All API communication MUST use ORPC contracts as the single source of truth for types. Contracts
 are defined in `packages/api-contracts/index.ts`, implemented in `apps/api/src/`, and consumed as
-generated React Query hooks in `apps/web/src/`.
+generated React Query hooks in `apps/dashboard/src/`.
 
 **Rules:**
 - ✅ All endpoints MUST define ORPC contracts before implementation
 - ✅ API implementation MUST satisfy contract types
 - ❌ NO traditional REST decorators or manual fetch calls in frontend code
-- ✅ Contract changes propagate automatically to frontend via code generation (`bun run web -- generate`)
+- ✅ Contract changes propagate automatically to the dashboard through the typed oRPC client (no code generation step)
 - ✅ Type mismatches caught at compile-time, never at runtime
 
 **Rationale:** Eliminates category of bugs where frontend/backend types drift; ensures all API
@@ -38,12 +38,12 @@ changes are immediately reflected in TypeScript inference; provides auto-complet
 
 All dependencies between packages and apps MUST flow through Turborepo workspace references (`"*"`),
 with clear separation of concerns: shared packages (`packages/`) provide reusable infrastructure;
-feature modules live in `apps/api/src/modules/`; frontend lives in `apps/web/`.
+feature modules live in `apps/api/tier/<app>/src/modules/`; frontend lives in `apps/dashboard/`.
 
 **Rules:**
 - ✅ Internal packages referenced as workspace `"*"` in `package.json`
 - ✅ Core modules in `apps/api/src/core/modules/` export services ONLY (no HTTP endpoints)
-- ✅ Feature modules in `apps/api/src/modules/` implement HTTP endpoints + domain logic
+- ✅ Feature modules in `apps/api/tier/<app>/src/modules/` implement HTTP endpoints + domain logic
 - ✅ Core modules CANNOT import feature modules (dependency inversion enforced)
 - ✅ Shared UI components live in `packages/ui/` as Shadcn components
 - ✅ All test configurations inherit from `@deployer/config-vitest`
@@ -95,7 +95,7 @@ are generated as type-safe Link components and fetch functions, eliminating manu
 
 **Rules:**
 - ✅ Every route has `route.info.ts` with metadata (`page` / `layout` flags, `params`, `search`)
-- ✅ Routes regenerated after structural changes: `bun run web -- dr:build`
+- ✅ Routes are App Router files; verify with `bun run @deployer/dashboard -- build` after a structural change
 - ✅ All navigation uses `<Route.Link>` components, never raw `<a href>` tags
 - ✅ API calls use generated fetch functions with typed parameters, never manual `fetch()`
 - ✅ URL state is declared in `route.info.ts` and read through the validated route props; list filters go through `useListQuery`
@@ -115,7 +115,7 @@ follows Shadcn's curated library; styling uses Tailwind CSS from shared config.
 - ✅ All components built on Radix UI primitives + Tailwind
 - ✅ Tailwind config shared from `packages/tailwind-config/`
 - ✅ Theme configuration centralized in UI package
-- ✅ App-specific overrides allowed in `apps/web/components/` or `apps/api/public/`
+- ✅ App-specific overrides allowed in `apps/dashboard/src/components/` or `apps/api/public/`
 
 **Rationale:** Shadcn components provide accessibility baseline; Tailwind ensures visual consistency;
 shared config prevents style drift; component reuse reduces bundle size and maintenance burden.

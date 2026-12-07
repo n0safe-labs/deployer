@@ -10,14 +10,13 @@ import {
     ProjectInvalid,
     ResourceNotFound,
 } from '../domain/project.errors'
+import { refuse } from '../project-effects'
+import { ProjectStore } from '../repositories/project.repository'
 import {
     VariableGroupStore,
     type VariableGroupAggregate,
     type VariableGroupVariableWrite,
 } from '../repositories/variable-group.repository'
-import { ProjectStore } from '../repositories/project.repository'
-
-import { refuse } from '../project-effects'
 
 import { assertProjectAccess } from './project-access'
 

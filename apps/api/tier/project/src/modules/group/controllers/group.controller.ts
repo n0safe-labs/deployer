@@ -2,16 +2,16 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { groupContract } from '@deployer/project-contracts'
 import { accessSelf, procedure } from '@deployer/nest-effect'
+import { groupContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
+import { ProjectInvalid as GroupInvalid } from '../../project/domain/project.errors'
 import { GroupStore } from '../repositories/group.repository'
 import { GroupDependenciesService } from '../services/group-dependencies.service'
 import { GroupSettingsService } from '../services/group-settings.service'
-import { ProjectInvalid as GroupInvalid } from '../../project/domain/project.errors'
 import { getSettingsSchema } from '../settings-schema.service'
 
 const DELEGATED =
@@ -65,7 +65,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.apply(actorFromContext(context).userId, input)
+                return yield* store.apply(
+                    actorFromContext(context).userId,
+                    input
+                )
             })
     }
 
@@ -76,7 +79,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.create(actorFromContext(context).userId, input)
+                return yield* store.create(
+                    actorFromContext(context).userId,
+                    input
+                )
             })
     }
 
@@ -87,7 +93,11 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.update(actorFromContext(context).userId, input.params.groupId, input.body ?? {})
+                return yield* store.update(
+                    actorFromContext(context).userId,
+                    input.params.groupId,
+                    input.body ?? {}
+                )
             })
     }
 
@@ -98,7 +108,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.remove(actorFromContext(context).userId, input.params.groupId)
+                return yield* store.remove(
+                    actorFromContext(context).userId,
+                    input.params.groupId
+                )
             })
     }
 
@@ -109,7 +122,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.setSetting(actorFromContext(context).userId, input)
+                return yield* store.setSetting(
+                    actorFromContext(context).userId,
+                    input
+                )
             })
     }
 
@@ -120,7 +136,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.resetSetting(actorFromContext(context).userId, input.params.settingId)
+                return yield* store.resetSetting(
+                    actorFromContext(context).userId,
+                    input.params.settingId
+                )
             })
     }
 
@@ -131,7 +150,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.declareEnvironment(actorFromContext(context).userId, input)
+                return yield* store.declareEnvironment(
+                    actorFromContext(context).userId,
+                    input
+                )
             })
     }
 
@@ -142,7 +164,11 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.updateEnvironment(actorFromContext(context).userId, input.params.environmentId, input.body)
+                return yield* store.updateEnvironment(
+                    actorFromContext(context).userId,
+                    input.params.environmentId,
+                    input.body
+                )
             })
     }
 
@@ -153,7 +179,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.removeEnvironment(actorFromContext(context).userId, input.params.environmentId)
+                return yield* store.removeEnvironment(
+                    actorFromContext(context).userId,
+                    input.params.environmentId
+                )
             })
     }
 
@@ -164,7 +193,10 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.setBlueprint(actorFromContext(context).userId, input)
+                return yield* store.setBlueprint(
+                    actorFromContext(context).userId,
+                    input
+                )
             })
     }
 
@@ -175,7 +207,11 @@ export class GroupController {
             .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
             .effect(function* ({ context, input }) {
                 const store = yield* GroupStore
-                return yield* store.moveService(actorFromContext(context).userId, input.serviceId, input.groupId)
+                return yield* store.moveService(
+                    actorFromContext(context).userId,
+                    input.serviceId,
+                    input.groupId
+                )
             })
     }
 
@@ -208,11 +244,10 @@ export class GroupController {
                     actorFromContext(context).userId,
                     input.params.groupId,
                     {
-                        dependsOnGroupId:
-                            input.body?.dependsOnGroupId ?? null,
+                        dependsOnGroupId: input.body.dependsOnGroupId ?? null,
                         dependsOnServiceId:
-                            input.body?.dependsOnServiceId ?? null,
-                        isRequired: input.body?.isRequired ?? true,
+                            input.body.dependsOnServiceId ?? null,
+                        isRequired: input.body.isRequired ?? true,
                     }
                 )
             })
@@ -286,16 +321,13 @@ export class GroupController {
                     actorFromContext(context).userId,
                     input.params.groupId,
                     {
-                        set: (input.body?.set ?? {}) as Record<
-                            string,
-                            unknown
-                        >,
-                        unset: input.body?.unset ?? [],
-                        enforced: input.body?.enforced ?? false,
-                        ...(input.body?.envKind === undefined
+                        set: input.body.set ?? {},
+                        unset: input.body.unset ?? [],
+                        enforced: input.body.enforced ?? false,
+                        ...(input.body.envKind === undefined
                             ? {}
                             : { envKind: input.body.envKind }),
-                        ...(input.body?.expectedEtag === undefined
+                        ...(input.body.expectedEtag === undefined
                             ? {}
                             : { expectedEtag: input.body.expectedEtag }),
                     }
@@ -313,7 +345,7 @@ export class GroupController {
                 return yield* settings.explain(
                     actorFromContext(context).userId,
                     input.params.groupId,
-                    input.query?.key ?? ''
+                    input.query.key ?? ''
                 )
             })
     }

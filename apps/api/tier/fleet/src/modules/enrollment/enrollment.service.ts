@@ -1,12 +1,14 @@
 import { Context, Effect } from 'effect'
 
+import { domainError } from '@n0safe-labs/effect-core'
+
 import type {
     MeshEnrollmentDescribeResult,
     MeshEnrollmentEnrollInput,
     MeshEnrollmentEnrollResult,
 } from '@deployer/contracts-entities'
-import { domainError } from '@n0safe-labs/effect-core'
 import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import type { SwarmJoinGrantPorts } from '@deployer/swarm'
 
 import {
     FleetConfig,
@@ -36,8 +38,6 @@ export class FleetNotSetUp extends domainError(
         return this.reason
     }
 }
-
-import type { SwarmJoinGrantPorts } from '@deployer/swarm'
 
 export type EnrollmentShape = {
     readonly describe: (

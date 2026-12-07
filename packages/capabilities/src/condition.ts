@@ -110,7 +110,11 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
         z.object({ any: z.array(conditionSchema) }),
         z.object({ not: conditionSchema }),
         z.object({ op: z.enum(['eq', 'ne']), ...keyRef, value: jsonSchema }),
-        z.object({ op: z.literal('in'), ...keyRef, values: z.array(jsonSchema) }),
+        z.object({
+            op: z.literal('in'),
+            ...keyRef,
+            values: z.array(jsonSchema),
+        }),
         z.object({
             op: z.enum(['set', 'unset', 'truthy', 'falsy']),
             ...keyRef,

@@ -52,7 +52,10 @@ export function MeshPanel() {
                 ) : !data?.available ? (
                     <StatusMark tone="idle" word="No agent answered" />
                 ) : swarm !== null ? (
-                    <StatusMark tone="live" word={`In a swarm of ${String(swarm.nodes)}`} />
+                    <StatusMark
+                        tone="live"
+                        word={`In a swarm of ${String(swarm.nodes)}`}
+                    />
                 ) : (
                     <StatusMark tone="idle" word="Standalone" />
                 )}
@@ -82,8 +85,8 @@ export function MeshPanel() {
 
             {data !== undefined && !data.available ? (
                 <p className="text-muted-foreground">
-                    No mesh agent answered on this node, so it runs standalone. Start the agent to
-                    join a swarm.
+                    No mesh agent answered on this node, so it runs standalone.
+                    Start the agent to join a swarm.
                 </p>
             ) : null}
 
@@ -92,24 +95,46 @@ export function MeshPanel() {
                     <KeyValueList
                         items={[
                             { label: 'Agent', value: data.agentId, mono: true },
-                            { label: 'Interface', value: data.interfaceUp ? 'Up' : 'Down' },
-                            { label: 'Mesh address', value: data.meshAddress, mono: true },
-                            { label: 'Platform node', value: data.nodeId, mono: true, hidden: data.nodeId === null },
+                            {
+                                label: 'Interface',
+                                value: data.interfaceUp ? 'Up' : 'Down',
+                            },
+                            {
+                                label: 'Mesh address',
+                                value: data.meshAddress,
+                                mono: true,
+                            },
+                            {
+                                label: 'Platform node',
+                                value: data.nodeId,
+                                mono: true,
+                                hidden: data.nodeId === null,
+                            },
                         ]}
                     />
                     {swarm === null ? (
                         <p className="text-muted-foreground">
-                            Not in a swarm yet. Join one below with an invite from another node.
+                            Not in a swarm yet. Join one below with an invite
+                            from another node.
                         </p>
                     ) : (
                         <ul className="space-y-1.5">
                             {swarm.peers.map((peer) => (
-                                <li key={peer.nodeId} className="flex flex-wrap items-center gap-x-3">
+                                <li
+                                    key={peer.nodeId}
+                                    className="flex flex-wrap items-center gap-x-3"
+                                >
                                     <StatusMark
                                         tone={peer.handshake ? 'live' : 'idle'}
-                                        word={peer.handshake ? 'Handshake done' : 'No handshake yet'}
+                                        word={
+                                            peer.handshake
+                                                ? 'Handshake done'
+                                                : 'No handshake yet'
+                                        }
                                     />
-                                    <span className="font-mono break-all">{peer.nodeId}</span>
+                                    <span className="font-mono break-all">
+                                        {peer.nodeId}
+                                    </span>
                                     <span className="text-muted-foreground">
                                         {peer.meshAddress ?? 'no address'}
                                     </span>
@@ -121,7 +146,10 @@ export function MeshPanel() {
             ) : null}
 
             <div className="border-border space-y-3 border-t pt-4">
-                <Field label="Join a swarm" hint="Paste an invite token from another node.">
+                <Field
+                    label="Join a swarm"
+                    hint="Paste an invite token from another node."
+                >
                     <TextInput
                         mono
                         value={token}
@@ -146,16 +174,24 @@ export function MeshPanel() {
                 {joined?.joined ? (
                     <InlineAlert tone="info" title="Joined">
                         This node learned {joined.agents.length}{' '}
-                        {joined.agents.length === 1 ? 'agent' : 'agents'} from the swarm.
+                        {joined.agents.length === 1 ? 'agent' : 'agents'} from
+                        the swarm.
                     </InlineAlert>
                 ) : null}
                 {joined !== undefined && !joined.joined ? (
-                    <InlineAlert tone="danger" title="The swarm refused this invite">
-                        {joined.reason ?? 'No reason was given. Check the token and try again.'}
+                    <InlineAlert
+                        tone="danger"
+                        title="The swarm refused this invite"
+                    >
+                        {joined.reason ??
+                            'No reason was given. Check the token and try again.'}
                     </InlineAlert>
                 ) : null}
                 {join.isError ? (
-                    <InlineAlert tone="danger" title="Could not reach the mesh agent">
+                    <InlineAlert
+                        tone="danger"
+                        title="Could not reach the mesh agent"
+                    >
                         {getErrorMessage(join.error)}
                     </InlineAlert>
                 ) : null}
@@ -166,7 +202,8 @@ export function MeshPanel() {
                     <div>
                         <p className="font-medium">Invite another node</p>
                         <p className="text-muted-foreground">
-                            One use, and it expires on the agent’s default schedule.
+                            One use, and it expires on the agent’s default
+                            schedule.
                         </p>
                     </div>
                     <Button
@@ -184,11 +221,15 @@ export function MeshPanel() {
                 ) : null}
                 {issue.data !== undefined && invite === null ? (
                     <InlineAlert tone="warn" title="No invite was issued">
-                        This node’s mesh agent is not answering. Check that it is running, then try again.
+                        This node’s mesh agent is not answering. Check that it
+                        is running, then try again.
                     </InlineAlert>
                 ) : null}
                 {issue.isError ? (
-                    <InlineAlert tone="danger" title="Could not create an invite">
+                    <InlineAlert
+                        tone="danger"
+                        title="Could not create an invite"
+                    >
                         {getErrorMessage(issue.error)}
                     </InlineAlert>
                 ) : null}

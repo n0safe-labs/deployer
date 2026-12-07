@@ -4,11 +4,28 @@ import {
     Copy,
     DatabaseBackup,
     Download,
-    Play,
     RefreshCw,
     ShieldCheck,
 } from 'lucide-react'
 import { useState } from 'react'
+
+import type { BackupsItem } from '@deployer/bff-contracts'
+import {
+    Button,
+    ConfirmDialog,
+    DataTable,
+    EmptyState,
+    InlineAlert,
+    KeyValueList,
+    PageFrame,
+    PageHeader,
+    Panel,
+    ReadError,
+    StatusMark,
+    Time,
+    formatBytes,
+    type DataTableColumn,
+} from '@deployer/ui/dashboard'
 
 import {
     useBackups,
@@ -31,25 +48,6 @@ import {
     shortChecksum,
     totalBackupBytes,
 } from '@/domains/backups/model'
-
-import {
-    Button,
-    ConfirmDialog,
-    DataTable,
-    EmptyState,
-    InlineAlert,
-    KeyValueList,
-    PageFrame,
-    PageHeader,
-    Panel,
-    ReadError,
-    StatusMark,
-    Time,
-    formatBytes,
-    type DataTableColumn,
-} from '@deployer/ui/dashboard'
-
-import type { BackupsItem } from '@deployer/bff-contracts'
 
 const columns: DataTableColumn<BackupsItem>[] = [
     {
@@ -325,14 +323,13 @@ export default function BackupsPage() {
                                 },
                                 {
                                     label: 'Destination health',
-                                    value:
-                                        destination?.configured === true
-                                            ? destination.healthy === true
-                                                ? 'Healthy'
-                                                : destination.healthy === false
-                                                  ? `Unreachable: ${destination.reason ?? 'the health check failed'}`
-                                                  : 'Not checked yet'
-                                            : (destination?.reason ?? null),
+                                    value: destination?.configured
+                                        ? destination.healthy === true
+                                            ? 'Healthy'
+                                            : destination.healthy === false
+                                              ? `Unreachable: ${destination.reason ?? 'the health check failed'}`
+                                              : 'Not checked yet'
+                                        : (destination?.reason ?? null),
                                 },
                                 {
                                     label: 'Secondary destination',
@@ -351,18 +348,16 @@ export default function BackupsPage() {
                                 },
                                 {
                                     label: 'Secondary health',
-                                    value:
-                                        query.data?.secondaryDestination
-                                            .configured === true
-                                            ? query.data.secondaryDestination
-                                                  .healthy === true
-                                                ? 'Healthy'
-                                                : query.data
-                                                        .secondaryDestination
-                                                        .healthy === false
-                                                  ? `Unreachable: ${query.data.secondaryDestination.reason ?? 'the health check failed'}`
-                                                  : 'Not checked yet'
-                                            : null,
+                                    value: query.data?.secondaryDestination
+                                        .configured
+                                        ? query.data.secondaryDestination
+                                              .healthy === true
+                                            ? 'Healthy'
+                                            : query.data.secondaryDestination
+                                                    .healthy === false
+                                              ? `Unreachable: ${query.data.secondaryDestination.reason ?? 'the health check failed'}`
+                                              : 'Not checked yet'
+                                        : null,
                                 },
                                 {
                                     label: 'Copy spread',
@@ -408,10 +403,9 @@ export default function BackupsPage() {
                                             download.pending,
                                     },
                                     ...(backup.source === 'local' &&
-                                    ((destination?.configured === true &&
+                                    ((destination?.configured &&
                                         backup.remote.status !== 'ok') ||
-                                        (secondaryDestination?.configured ===
-                                            true &&
+                                        (secondaryDestination?.configured &&
                                             backup.secondary.status !== 'ok'))
                                         ? [
                                               {

@@ -5,8 +5,6 @@ import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeDoorClient } from '@deployer/mesh-client'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
-import type { NodeNetworkConfigRepositoryShape } from '../reachability/repositories/node-network-config.repository'
-
 import {
     isDockerSocketMissing,
     NodeAgentBootstrap,
@@ -14,6 +12,7 @@ import {
 } from './node-agent-bootstrap.service'
 
 import type { ClusterSettingsShape } from './cluster-settings'
+import type { NodeNetworkConfigRepositoryShape } from '../reachability/repositories/node-network-config.repository'
 
 function build(setupState: string) {
     const labels = vi.fn(() => Promise.resolve({}))
@@ -98,8 +97,7 @@ describe('declared public address (NET-057)', () => {
         const docker = {
             containers: {
                 // No container of ours yet: the pass creates one, which is where the env is decided.
-                inspect: () =>
-                    Effect.fail({ _tag: 'DockerNotFound' as const }),
+                inspect: () => Effect.fail({ _tag: 'DockerNotFound' as const }),
                 create: (input: { name: string; Env: string[] }) =>
                     Effect.sync(() => {
                         created.push({ name: input.name, env: input.Env })
@@ -118,7 +116,8 @@ describe('declared public address (NET-057)', () => {
         const shape = new NodeAgentBootstrap.live(
             docker,
             {
-                find: () => Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
+                find: () =>
+                    Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
             } as unknown as NodeConfigRepositoryShape,
             {
                 findByNodeId: () => Effect.succeed(options.row),
@@ -220,7 +219,11 @@ describe('supervisesNodeAgent (who owns the agent container)', () => {
     })
 
     it('stands down only when told "false", in any case and with stray spaces', () => {
-        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: 'false' })).toBe(false)
-        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: ' False ' })).toBe(false)
+        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: 'false' })).toBe(
+            false
+        )
+        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: ' False ' })).toBe(
+            false
+        )
     })
 })

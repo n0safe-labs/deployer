@@ -187,10 +187,31 @@ class AccessDirectoryServiceImpl {
                 { concurrency: 'unbounded' }
             )
 
+            // The security facts are per listed id, so this read depends on the page above. An
+            // empty page has nothing to look up and reports no missing source.
+            const security =
+                page.data.length === 0
+                    ? null
+                    : yield* optional(
+                          sections,
+                          'security',
+                          identity.effect.user.security({
+                              userIds: page.data.map((entry) => entry.id),
+                          })
+                      )
+
             const catalogue = roles ?? []
+            const securityById = new Map(
+                (security?.data ?? []).map((entry) => [entry.userId, entry])
+            )
             const users: AccessUsers = {
                 items: page.data.map((user) =>
-                    toUserRow(user, catalogue, viewerId)
+                    toUserRow(
+                        user,
+                        catalogue,
+                        viewerId,
+                        securityById.get(user.id) ?? null
+                    )
                 ),
                 total: page.meta.total,
                 limit: page.meta.limit,

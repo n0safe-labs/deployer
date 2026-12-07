@@ -1,8 +1,21 @@
-import { groupById, groupPathOfService, pathOfGroup, pathOfService, serviceById } from '../../tree/path'
-import { hasValue, resolveSetting, validateWrite } from '../../tree/settings'
-import { groupDomainsHref, isWithinZone, normalizeHost, zoneStatus, type ZoneStatusModel, type ZoneTone } from '../zones/zone-model'
-
 import type { NetworkHostnameCheck } from '@deployer/bff-contracts'
+
+import {
+    groupById,
+    groupPathOfService,
+    pathOfGroup,
+    pathOfService,
+    serviceById,
+} from '../../tree/path'
+import { hasValue, resolveSetting, validateWrite } from '../../tree/settings'
+import {
+    groupDomainsHref,
+    isWithinZone,
+    normalizeHost,
+    zoneStatus,
+    type ZoneStatusModel,
+    type ZoneTone,
+} from '../zones/zone-model'
 
 import type { TreeState } from '../../tree/types'
 
@@ -50,7 +63,10 @@ function stringValue(value: unknown): string {
  * a domain, a node that set another one is listed under the enforced one. A setting that only
  * narrows (no value) names no domain. Platform domain first, then by name.
  */
-export function domainsInUse(state: TreeState, publicDomain: string | null): DomainInUse[] {
+export function domainsInUse(
+    state: TreeState,
+    publicDomain: string | null
+): DomainInUse[] {
     const byDomain = new Map<string, DomainInUse>()
     const take = (domain: string): DomainInUse => {
         const found = byDomain.get(domain)
@@ -60,11 +76,19 @@ export function domainsInUse(state: TreeState, publicDomain: string | null): Dom
         return created
     }
 
-    const platformDomain = publicDomain === null ? '' : normalizeHost(publicDomain)
+    const platformDomain =
+        publicDomain === null ? '' : normalizeHost(publicDomain)
     if (platformDomain !== '') {
         const row = take(platformDomain)
         row.platform = true
-        row.users.push({ nodeId: PLATFORM_USER_ID, kind: 'platform', name: 'The platform', path: '', href: null, dnsProvider: null })
+        row.users.push({
+            nodeId: PLATFORM_USER_ID,
+            kind: 'platform',
+            name: 'The platform',
+            path: '',
+            href: null,
+            dnsProvider: null,
+        })
     }
 
     const seen = new Set<string>()
@@ -73,17 +97,30 @@ export function domainsInUse(state: TreeState, publicDomain: string | null): Dom
         const own = stringValue(entry.value)
         if (own === '') continue
         const group = groupById(state, entry.nodeId)
-        const service = group === undefined ? serviceById(state, entry.nodeId) : undefined
+        const service =
+            group === undefined ? serviceById(state, entry.nodeId) : undefined
         if (group === undefined && service === undefined) continue
         const resolved = resolveSetting(state, entry.nodeId, 'domains.domain')
-        const effective = resolved === null ? own : stringValue(resolved.value) || own
+        const effective =
+            resolved === null ? own : stringValue(resolved.value) || own
         if (seen.has(entry.nodeId)) continue
         seen.add(entry.nodeId)
-        const path = group !== undefined ? pathOfGroup(state, group.id) : pathOfService(state, entry.nodeId)
+        const path =
+            group !== undefined
+                ? pathOfGroup(state, group.id)
+                : pathOfService(state, entry.nodeId)
         if (path === '') continue
-        const groupPath = group !== undefined ? path : groupPathOfService(state, entry.nodeId)
-        const provider = resolveSetting(state, entry.nodeId, 'domains.dnsProvider')
-        const providerValue = provider !== null && typeof provider.value === 'string' ? provider.value.trim() : ''
+        const groupPath =
+            group !== undefined ? path : groupPathOfService(state, entry.nodeId)
+        const provider = resolveSetting(
+            state,
+            entry.nodeId,
+            'domains.dnsProvider'
+        )
+        const providerValue =
+            provider !== null && typeof provider.value === 'string'
+                ? provider.value.trim()
+                : ''
         take(effective).users.push({
             nodeId: entry.nodeId,
             kind: group !== undefined ? 'group' : 'service',
@@ -117,17 +154,28 @@ export interface ZoneLite {
 }
 
 /** The zone a name belongs to: the one with the longest name that is the domain or above it. */
-export function zoneFor<T extends { name: string }>(domain: string, zones: readonly T[]): T | undefined {
+export function zoneFor<T extends { name: string }>(
+    domain: string,
+    zones: readonly T[]
+): T | undefined {
     let best: T | undefined
     for (const zone of zones) {
         if (!isWithinZone(domain, zone.name)) continue
-        if (best === undefined || normalizeHost(zone.name).length > normalizeHost(best.name).length) best = zone
+        if (
+            best === undefined ||
+            normalizeHost(zone.name).length > normalizeHost(best.name).length
+        )
+            best = zone
     }
     return best
 }
 
 /** Why a DNS account cannot be written to a node, or null when it can (the same check every tree writer uses). */
-export function dnsProviderProblem(state: TreeState, nodeId: string, providerId: string): string | null {
+export function dnsProviderProblem(
+    state: TreeState,
+    nodeId: string,
+    providerId: string
+): string | null {
     return validateWrite(state, nodeId, 'domains.dnsProvider', providerId)
 }
 
@@ -153,16 +201,41 @@ export interface Assessment {
     needsAction: boolean
 }
 
-export function assessDomain(row: DomainInUse, zones: readonly ZoneLite[], providerId: string): Assessment {
+export function assessDomain(
+    row: DomainInUse,
+    zones: readonly ZoneLite[],
+    providerId: string
+): Assessment {
     const zone = zoneFor(row.domain, zones) ?? null
     if (zone === null) {
-        return { relation: 'no-zone', zone: null, zoneStatus: null, gaps: [], answered: false, unresolved: true, needsAction: true }
+        return {
+            relation: 'no-zone',
+            zone: null,
+            zoneStatus: null,
+            gaps: [],
+            answered: false,
+            unresolved: true,
+            needsAction: true,
+        }
     }
     const status = zoneStatus(zone.status)
-    const relation: Relation = normalizeHost(zone.name) === normalizeHost(row.domain) ? 'own-zone' : 'inside-zone'
-    const gaps = row.users.filter((user) => user.kind !== 'platform' && user.dnsProvider !== providerId)
+    const relation: Relation =
+        normalizeHost(zone.name) === normalizeHost(row.domain)
+            ? 'own-zone'
+            : 'inside-zone'
+    const gaps = row.users.filter(
+        (user) => user.kind !== 'platform' && user.dnsProvider !== providerId
+    )
     const answered = status.tone === 'live'
-    return { relation, zone, zoneStatus: status, gaps, answered, unresolved: false, needsAction: !answered || gaps.length > 0 }
+    return {
+        relation,
+        zone,
+        zoneStatus: status,
+        gaps,
+        answered,
+        unresolved: false,
+        needsAction: !answered || gaps.length > 0,
+    }
 }
 
 export interface DomainState {
@@ -173,7 +246,10 @@ export interface DomainState {
 }
 
 /** The state of a domain in this account, in a word and a sentence. Tone and word always travel together. */
-export function stateOf(assessment: Assessment, providerLabel: string): DomainState {
+export function stateOf(
+    assessment: Assessment,
+    providerLabel: string
+): DomainState {
     const { zone } = assessment
     if (assessment.relation === 'no-zone' || zone === null) {
         return {
@@ -187,12 +263,22 @@ export function stateOf(assessment: Assessment, providerLabel: string): DomainSt
         return {
             tone: status.tone,
             word: `Zone ${status.word.toLowerCase()}`,
-            detail: status.hint ?? `The zone ${zone.name} is not active, so it may not answer yet.`,
+            detail:
+                status.hint ??
+                `The zone ${zone.name} is not active, so it may not answer yet.`,
         }
     }
     return assessment.relation === 'own-zone'
-        ? { tone: 'live', word: 'This account answers', detail: `It has the zone ${zone.name}.` }
-        : { tone: 'live', word: 'Answered by a parent zone', detail: `Its records can be written in the zone ${zone.name} of this account.` }
+        ? {
+              tone: 'live',
+              word: 'This account answers',
+              detail: `It has the zone ${zone.name}.`,
+          }
+        : {
+              tone: 'live',
+              word: 'Answered by a parent zone',
+              detail: `Its records can be written in the zone ${zone.name} of this account.`,
+          }
 }
 
 // ─── Summary, filter, search ──────────────────────────────────────────────
@@ -211,30 +297,47 @@ export interface DomainSummary {
     action: number
 }
 
-export function assessAll(rows: readonly DomainInUse[], zones: readonly ZoneLite[], providerId: string): DomainEntry[] {
-    return rows.map((row) => ({ row, assessment: assessDomain(row, zones, providerId) }))
+export function assessAll(
+    rows: readonly DomainInUse[],
+    zones: readonly ZoneLite[],
+    providerId: string
+): DomainEntry[] {
+    return rows.map((row) => ({
+        row,
+        assessment: assessDomain(row, zones, providerId),
+    }))
 }
 
 export function summarise(entries: readonly DomainEntry[]): DomainSummary {
     return {
         total: entries.length,
         answered: entries.filter((entry) => entry.assessment.answered).length,
-        unresolved: entries.filter((entry) => entry.assessment.unresolved).length,
+        unresolved: entries.filter((entry) => entry.assessment.unresolved)
+            .length,
         action: entries.filter((entry) => entry.assessment.needsAction).length,
     }
 }
 
 /** Entries matching the filter and whose domain, or whose users' names and paths, contain the text. */
-export function filterDomains(entries: readonly DomainEntry[], filter: DomainFilter, query: string): DomainEntry[] {
+export function filterDomains(
+    entries: readonly DomainEntry[],
+    filter: DomainFilter,
+    query: string
+): DomainEntry[] {
     const text = query.trim().toLowerCase()
     return entries.filter((entry) => {
         if (filter === 'answered' && !entry.assessment.answered) return false
-        if (filter === 'unresolved' && !entry.assessment.unresolved) return false
+        if (filter === 'unresolved' && !entry.assessment.unresolved)
+            return false
         if (filter === 'action' && !entry.assessment.needsAction) return false
         if (text === '') return true
         return (
             entry.row.domain.includes(text) ||
-            entry.row.users.some((user) => user.name.toLowerCase().includes(text) || user.path.toLowerCase().includes(text))
+            entry.row.users.some(
+                (user) =>
+                    user.name.toLowerCase().includes(text) ||
+                    user.path.toLowerCase().includes(text)
+            )
         )
     })
 }
@@ -251,12 +354,26 @@ export interface CheckModel {
  * What a hostname check found. A check that could not run is "Not checked", never "does not
  * resolve"; HTTP is only reported when the check ran.
  */
-export function describeCheck(check: Pick<NetworkHostnameCheck, 'outcome' | 'resolvedIps' | 'httpReachable' | 'httpStatusCode' | 'dnsMatch' | 'expectedIp' | 'detail'>): CheckModel {
+export function describeCheck(
+    check: Pick<
+        NetworkHostnameCheck,
+        | 'outcome'
+        | 'resolvedIps'
+        | 'httpReachable'
+        | 'httpStatusCode'
+        | 'dnsMatch'
+        | 'expectedIp'
+        | 'detail'
+    >
+): CheckModel {
     if (check.outcome === 'notChecked') {
         return {
             tone: 'idle',
             word: 'Not checked',
-            detail: check.detail === null || check.detail === '' ? 'The check could not run.' : check.detail,
+            detail:
+                check.detail === null || check.detail === ''
+                    ? 'The check could not run.'
+                    : check.detail,
         }
     }
     const http =
@@ -266,7 +383,11 @@ export function describeCheck(check: Pick<NetworkHostnameCheck, 'outcome' | 'res
               ? `Answers over HTTP${check.httpStatusCode === null ? '' : ` (${String(check.httpStatusCode)})`}.`
               : 'Does not answer over HTTP.'
     if (check.resolvedIps.length === 0) {
-        return { tone: 'fault', word: 'Does not resolve', detail: `No address was found for this name. ${http}` }
+        return {
+            tone: 'fault',
+            word: 'Does not resolve',
+            detail: `No address was found for this name. ${http}`,
+        }
     }
     const ips = check.resolvedIps.join(', ')
     if (check.dnsMatch === false) {

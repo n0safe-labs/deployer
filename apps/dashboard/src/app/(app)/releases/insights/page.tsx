@@ -1,17 +1,6 @@
 'use client'
 
-import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
-import { useReleaseInsights } from '@/domains/releases/hooks'
-import {
-    changeSentence,
-    percentLabel,
-    RANGE_OPTIONS,
-    RANGE_VALUES,
-    rangeWords,
-} from '@/domains/releases/models'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { ReleaseInsights } from '@deployer/bff-contracts'
 import {
     DataTable,
     Duration,
@@ -29,7 +18,18 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import type { ReleaseInsights } from '@deployer/bff-contracts'
+import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import { useReleaseInsights } from '@/domains/releases/hooks'
+import {
+    changeSentence,
+    percentLabel,
+    RANGE_OPTIONS,
+    RANGE_VALUES,
+    rangeWords,
+} from '@/domains/releases/models'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import type { ReactNode } from 'react'
 
 const VIEW = {
@@ -73,7 +73,11 @@ export default function InsightsPage() {
                     <SegmentedControl
                         aria-label="Time range"
                         value={state.range}
-                        onValueChange={(range) => set({ range: range as (typeof RANGE_VALUES)[number] })}
+                        onValueChange={(range) => {
+                            set({
+                                range: range as (typeof RANGE_VALUES)[number],
+                            })
+                        }}
                         options={RANGE_OPTIONS}
                     />
                 }
@@ -123,7 +127,8 @@ export default function InsightsPage() {
     const totals = data.totals
     const previous = data.previous
     const rate = percentLabel(totals.successRate)
-    const previousRate = previous === null ? null : percentLabel(previous.successRate)
+    const previousRate =
+        previous === null ? null : percentLabel(previous.successRate)
 
     const bucketColumns: DataTableColumn<Bucket>[] = [
         {
@@ -132,8 +137,19 @@ export default function InsightsPage() {
             primary: true,
             cell: (row) => <Time value={row.at} mode="absolute" />,
         },
-        { id: 'releases', header: 'Releases', align: 'end', cell: (row) => <Num value={row.releases} /> },
-        { id: 'rollbacks', header: 'Rollbacks', align: 'end', hideBelow: 'sm', cell: (row) => <Num value={row.rollbacks} /> },
+        {
+            id: 'releases',
+            header: 'Releases',
+            align: 'end',
+            cell: (row) => <Num value={row.releases} />,
+        },
+        {
+            id: 'rollbacks',
+            header: 'Rollbacks',
+            align: 'end',
+            hideBelow: 'sm',
+            cell: (row) => <Num value={row.rollbacks} />,
+        },
         {
             id: 'success',
             header: 'Succeeded',
@@ -143,14 +159,39 @@ export default function InsightsPage() {
     ]
 
     const serviceColumns: DataTableColumn<Service>[] = [
-        { id: 'label', header: 'Service', primary: true, cell: (row) => row.label },
-        { id: 'releases', header: 'Releases', align: 'end', cell: (row) => <Num value={row.releases} /> },
-        { id: 'rollbacks', header: 'Rollbacks', align: 'end', cell: (row) => <Num value={row.rollbacks} /> },
+        {
+            id: 'label',
+            header: 'Service',
+            primary: true,
+            cell: (row) => row.label,
+        },
+        {
+            id: 'releases',
+            header: 'Releases',
+            align: 'end',
+            cell: (row) => <Num value={row.releases} />,
+        },
+        {
+            id: 'rollbacks',
+            header: 'Rollbacks',
+            align: 'end',
+            cell: (row) => <Num value={row.rollbacks} />,
+        },
     ]
 
     const reasonColumns: DataTableColumn<Reason>[] = [
-        { id: 'reason', header: 'Reason', primary: true, cell: (row) => row.reason },
-        { id: 'count', header: 'Releases', align: 'end', cell: (row) => <Num value={row.count} /> },
+        {
+            id: 'reason',
+            header: 'Reason',
+            primary: true,
+            cell: (row) => row.reason,
+        },
+        {
+            id: 'count',
+            header: 'Releases',
+            align: 'end',
+            cell: (row) => <Num value={row.count} />,
+        },
     ]
 
     const sparkValues = data.series.map((bucket) => bucket.releases)
@@ -163,7 +204,11 @@ export default function InsightsPage() {
                 <Stat
                     label={`Releases in ${rangeWords(data.range)}`}
                     value={<Num value={totals.releases} />}
-                    note={changeSentence(totals.releases, previous === null ? null : previous.releases, data.range)}
+                    note={changeSentence(
+                        totals.releases,
+                        previous === null ? null : previous.releases,
+                        data.range
+                    )}
                 />
                 <Stat
                     label="Succeeded"
@@ -179,14 +224,15 @@ export default function InsightsPage() {
                 <Stat
                     label="Rollbacks"
                     value={<Num value={totals.rollbacks} />}
-                    note={changeSentence(totals.rollbacks, previous === null ? null : previous.rollbacks, data.range)}
+                    note={changeSentence(
+                        totals.rollbacks,
+                        previous === null ? null : previous.rollbacks,
+                        data.range
+                    )}
                 />
             </Grid>
 
-            <Panel
-                title="Releases over time"
-                padded
-            >
+            <Panel title="Releases over time" padded>
                 <div className="space-y-3">
                     <Sparkline
                         values={sparkValues}
@@ -203,7 +249,8 @@ export default function InsightsPage() {
                         ) : (
                             <>
                                 A successful release took about{' '}
-                                <Duration ms={totals.averageDurationMs} /> on average.
+                                <Duration ms={totals.averageDurationMs} /> on
+                                average.
                             </>
                         )}
                     </p>

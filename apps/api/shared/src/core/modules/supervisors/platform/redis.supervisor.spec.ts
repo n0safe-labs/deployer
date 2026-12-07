@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
+import { ManagedServices } from '../../managed-services'
 import { harness, testBus } from '../supervisor-test-harness'
 
 import { makeRedisRegistration } from './redis.supervisor'
@@ -15,7 +16,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         DEPLOYER_REDIS_IMAGE: 'redis:7-alpine',
         ...overrides,
     }
-    // Only reads are needed; `splitManagedEnv` reads the flat `MANAGED_REDIS_*` keys through `get`.
+    // Only reads are needed; `ManagedServices` parses the flat `MANAGED_REDIS_*` keys through `get`.
     return { get: vi.fn((key: string) => values[key]) } as unknown as EnvService
 }
 
@@ -33,9 +34,11 @@ function makeSupervisor(envOverrides: Partial<Record<string, unknown>> = {}) {
         },
     }
     const dockerService = engine as unknown as DockerEngineShape
+    const env = makeEnv(envOverrides)
     const { registration, redis } = makeRedisRegistration({
         engine: dockerService,
-        env: makeEnv(envOverrides),
+        env,
+        managed: new ManagedServices.live(env),
         bus: testBus(),
     })
     return {

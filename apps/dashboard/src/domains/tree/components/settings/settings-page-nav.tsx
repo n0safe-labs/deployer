@@ -12,15 +12,33 @@ export interface PageEntry {
 }
 
 /** The overview first, then one entry per visible page. */
-export function pageEntries(pages: readonly VisiblePage[], setHere: ReadonlyMap<string, number>): PageEntry[] {
-    return [{ id: OVERVIEW_PAGE, label: 'Overview', setHere: 0 }, ...pages.map((page) => ({ id: page.id, label: page.label, setHere: setHere.get(page.id) ?? 0 }))]
+export function pageEntries(
+    pages: readonly VisiblePage[],
+    setHere: ReadonlyMap<string, number>
+): PageEntry[] {
+    return [
+        { id: OVERVIEW_PAGE, label: 'Overview', setHere: 0 },
+        ...pages.map((page) => ({
+            id: page.id,
+            label: page.label,
+            setHere: setHere.get(page.id) ?? 0,
+        })),
+    ]
 }
 
 /**
  * The pages of the settings, one visible at a time: a plain list at the left from `lg`, a Select on
  * a phone. It is navigation, not a disclosure: nothing expands.
  */
-export function SettingsPageNav({ entries, current, onSelect }: { entries: readonly PageEntry[]; current: string; onSelect: (id: string) => void }) {
+export function SettingsPageNav({
+    entries,
+    current,
+    onSelect,
+}: {
+    entries: readonly PageEntry[]
+    current: string
+    onSelect: (id: string) => void
+}) {
     return (
         <>
             <nav aria-label="Settings pages" className="hidden lg:block">
@@ -37,14 +55,21 @@ export function SettingsPageNav({ entries, current, onSelect }: { entries: reado
                                     }}
                                     className={cn(
                                         'flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border-l-2 px-3 text-left text-sm',
-                                        selected ? 'border-l-live bg-muted text-foreground font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground border-l-transparent'
+                                        selected
+                                            ? 'border-l-live bg-muted text-foreground font-medium'
+                                            : 'text-muted-foreground hover:bg-muted hover:text-foreground border-l-transparent'
                                     )}
                                 >
-                                    <span className="min-w-0 truncate">{entry.label}</span>
+                                    <span className="min-w-0 truncate">
+                                        {entry.label}
+                                    </span>
                                     {entry.setHere > 0 ? (
                                         <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                                             {entry.setHere}
-                                            <span className="sr-only"> set here</span>
+                                            <span className="sr-only">
+                                                {' '}
+                                                set here
+                                            </span>
                                         </span>
                                     ) : null}
                                 </button>
@@ -58,7 +83,13 @@ export function SettingsPageNav({ entries, current, onSelect }: { entries: reado
                     aria-label="Settings page"
                     value={current}
                     onValueChange={onSelect}
-                    options={entries.map((entry) => ({ value: entry.id, label: entry.setHere > 0 ? `${entry.label} (${String(entry.setHere)} set here)` : entry.label }))}
+                    options={entries.map((entry) => ({
+                        value: entry.id,
+                        label:
+                            entry.setHere > 0
+                                ? `${entry.label} (${String(entry.setHere)} set here)`
+                                : entry.label,
+                    }))}
                     className="w-full"
                 />
             </div>

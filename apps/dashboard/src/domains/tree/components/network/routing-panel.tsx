@@ -4,10 +4,25 @@ import { ArrowDown, ArrowRight, Plus } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 
-import { Button, CodeBlock, Disclosure, EmptyState, Panel, Section, StatusMark } from '@deployer/ui/dashboard'
+import {
+    Button,
+    CodeBlock,
+    Disclosure,
+    EmptyState,
+    Panel,
+    Section,
+    StatusMark,
+} from '@deployer/ui/dashboard'
 
 import { pathOfNode } from '../../path'
-import { exposePreview, routeCards, routeSetup, settingsHref, type ExposePreview, type SetupItem } from '../../routing'
+import {
+    exposePreview,
+    routeCards,
+    routeSetup,
+    settingsHref,
+    type ExposePreview,
+    type SetupItem,
+} from '../../routing'
 import { useTree } from '../../store'
 import { traefikConfig } from '../../traefik'
 
@@ -19,7 +34,8 @@ function BeforeAfter({ preview }: { preview: ExposePreview }) {
     return (
         <div className="space-y-3">
             <p className="font-medium">
-                Expose port {preview.port} of {preview.serviceName} <span aria-hidden>→</span> <span className="sr-only">to </span>
+                Expose port {preview.port} of {preview.serviceName}{' '}
+                <span aria-hidden>→</span> <span className="sr-only">to </span>
                 <span className="font-mono break-all">{preview.host}</span>
             </p>
             <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
@@ -28,14 +44,28 @@ function BeforeAfter({ preview }: { preview: ExposePreview }) {
                     <p className="font-mono">
                         {preview.serviceName}:{preview.port}
                     </p>
-                    <p className="text-muted-foreground text-sm">Only services inside can call it.</p>
+                    <p className="text-muted-foreground text-sm">
+                        Only services inside can call it.
+                    </p>
                 </div>
-                <ArrowRight aria-hidden className="text-muted-foreground mx-auto hidden size-5 sm:block" />
-                <ArrowDown aria-hidden className="text-muted-foreground mx-auto size-5 sm:hidden" />
+                <ArrowRight
+                    aria-hidden
+                    className="text-muted-foreground mx-auto hidden size-5 sm:block"
+                />
+                <ArrowDown
+                    aria-hidden
+                    className="text-muted-foreground mx-auto size-5 sm:hidden"
+                />
                 <div className="border-foreground rounded-lg border border-dashed p-3">
                     <p className="text-muted-foreground text-sm">After</p>
-                    <p className="font-mono break-all">https://{preview.host}</p>
-                    <p className="text-muted-foreground text-sm">{preview.domain === null ? 'Anyone on the internet, once a domain is set.' : 'Anyone on the internet, with an automatic certificate.'}</p>
+                    <p className="font-mono break-all">
+                        https://{preview.host}
+                    </p>
+                    <p className="text-muted-foreground text-sm">
+                        {preview.domain === null
+                            ? 'Anyone on the internet, once a domain is set.'
+                            : 'Anyone on the internet, with an automatic certificate.'}
+                    </p>
                 </div>
             </div>
         </div>
@@ -43,21 +73,37 @@ function BeforeAfter({ preview }: { preview: ExposePreview }) {
 }
 
 /** What a public route still needs, one row each, with a button to the setting that fixes it. */
-function SetupRows({ items, path }: { items: readonly SetupItem[]; path: string }) {
+function SetupRows({
+    items,
+    path,
+}: {
+    items: readonly SetupItem[]
+    path: string
+}) {
     return (
         <ul className="divide-border border-border divide-y rounded-lg border">
             {items.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3">
+                <li
+                    key={item.id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3"
+                >
                     <div className="min-w-0 flex-1">
                         <p className="flex flex-wrap items-center gap-2 font-medium">
                             {item.label}
-                            <StatusMark tone={item.met ? 'live' : 'idle'} word={item.met ? 'Set' : 'Missing'} />
+                            <StatusMark
+                                tone={item.met ? 'live' : 'idle'}
+                                word={item.met ? 'Set' : 'Missing'}
+                            />
                         </p>
-                        <p className="text-muted-foreground text-sm">{item.detail}</p>
+                        <p className="text-muted-foreground text-sm">
+                            {item.detail}
+                        </p>
                     </div>
                     {item.met ? null : (
                         <Button size="sm" asChild>
-                            <Link href={settingsHref(path, item.page)}>{item.action}</Link>
+                            <Link href={settingsHref(path, item.page)}>
+                                {item.action}
+                            </Link>
                         </Button>
                     )}
                 </li>
@@ -85,7 +131,13 @@ export function RoutingPanel({ groupId }: { groupId: string }) {
                     description="A public port gets an address, a certificate and a backend. Each part says which setting decided it."
                     actions={
                         cards.length === 0 ? null : (
-                            <Button size="sm" iconStart={<Plus aria-hidden />} onClick={() => { setOpen(true) }}>
+                            <Button
+                                size="sm"
+                                iconStart={<Plus aria-hidden />}
+                                onClick={() => {
+                                    setOpen(true)
+                                }}
+                            >
                                 Expose another port
                             </Button>
                         )
@@ -93,16 +145,29 @@ export function RoutingPanel({ groupId }: { groupId: string }) {
                 >
                     {cards.length === 0 ? (
                         preview === null ? (
-                            <EmptyState title="No service in this group yet" hint="Add a service first. Then you can expose one of its ports to the internet." />
+                            <EmptyState
+                                title="No service in this group yet"
+                                hint="Add a service first. Then you can expose one of its ports to the internet."
+                            />
                         ) : (
                             <div className="space-y-6 p-4">
                                 <Section title="What would happen" as="h3">
                                     <BeforeAfter preview={preview} />
                                 </Section>
-                                <Section title="What a public route needs" as="h3" description="A public port needs a domain, and a DNS provider to write its records.">
+                                <Section
+                                    title="What a public route needs"
+                                    as="h3"
+                                    description="A public port needs a domain, and a DNS provider to write its records."
+                                >
                                     <SetupRows items={setup} path={path} />
                                 </Section>
-                                <Button variant="primary" iconStart={<Plus aria-hidden />} onClick={() => { setOpen(true) }}>
+                                <Button
+                                    variant="primary"
+                                    iconStart={<Plus aria-hidden />}
+                                    onClick={() => {
+                                        setOpen(true)
+                                    }}
+                                >
                                     Expose a port
                                 </Button>
                             </div>
@@ -124,11 +189,20 @@ export function RoutingPanel({ groupId }: { groupId: string }) {
                 ) : null}
                 {cards.length === 0 ? null : (
                     <Disclosure title="Show as Traefik configuration">
-                        <CodeBlock label="Traefik configuration" code={traefikConfig(state, groupId)} />
+                        <CodeBlock
+                            label="Traefik configuration"
+                            code={traefikConfig(state, groupId)}
+                            lang="yaml"
+                        />
                     </Disclosure>
                 )}
             </div>
-            <ExposePortSheet groupId={groupId} open={open} onOpenChange={setOpen} intent="expose" />
+            <ExposePortSheet
+                groupId={groupId}
+                open={open}
+                onOpenChange={setOpen}
+                intent="expose"
+            />
         </>
     )
 }

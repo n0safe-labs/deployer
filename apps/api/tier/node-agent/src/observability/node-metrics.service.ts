@@ -1,18 +1,16 @@
 import { Context, Effect } from 'effect'
 
+import { AgentStore } from '../local/agent-store'
 import { AgentLoad } from '../modules/mesh/services/agent-load.service'
 import { NodeAgents } from '../modules/mesh/services/node-agents.service'
 import {
     type RelayCounters,
     RelayMetrics,
 } from '../modules/mesh/services/relay-metrics.service'
-import { AgentStore } from '../local/agent-store'
 import { DockerEngine } from '../network/doors/docker-engine'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-} from '../network/wireguard.service'
+import { HostCommands } from '../network/host-commands.port'
+import { WireguardPaths } from '../network/wireguard-paths.port'
+import { WireguardDriver } from '../network/wireguard.service'
 
 import {
     AgentMetrics,
@@ -87,7 +85,9 @@ export class NodeMetrics extends Context.Service<
                     '# HELP node_agent_audit_events_total Signed audit entries appended, by kind.',
                     '# TYPE node_agent_audit_events_total counter',
                     ...(
-                        Object.values(AUDIT_COUNTERS) as readonly MetricCounter[]
+                        Object.values(
+                            AUDIT_COUNTERS
+                        ) as readonly MetricCounter[]
                     ).map(
                         (counter) =>
                             `node_agent_audit_events_total{kind="${counter}"} ${String(audit[counter])}`

@@ -3,20 +3,19 @@
  * `ps` output and timestamped log lines, and recognising recoverable exec errors. No engine and no Nest, so they
  * are tested on plain strings.
  */
-import type { DockerEngineShape } from '@deployer/docker'
+import path from 'node:path'
 
 import { PubSub } from 'effect'
 
-import type { ExecShape } from '@deployer/docker'
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     dockerFileEntrySchema,
     type DockerFileEntry,
     type DockerTerminalProfile,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
-
-import path from 'node:path'
+import type { DockerEngineShape, ExecShape } from '@deployer/docker'
 
 export type TerminalSessionEvent = {
     sessionId: string

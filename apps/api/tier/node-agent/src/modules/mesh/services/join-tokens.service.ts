@@ -24,13 +24,10 @@ import {
 } from '../../../local/swarm-credential'
 import { WireguardTick } from '../../../network/wireguard-tick.service'
 import { MeshJoinRejected } from '../mesh.errors'
-import {
-    DEFAULT_OPERATOR_SCOPE,
-    normalizeScope,
-} from '../rules/admission'
+import { DEFAULT_OPERATOR_SCOPE, normalizeScope } from '../rules/admission'
 
 import { MeshClock } from './mesh-clock.service'
-import type { GossipDeps } from './roster-gossip.service'
+import { NodeIdentity } from './node-identity.service'
 import {
     AdvertisedAddress,
     GossipSettings,
@@ -40,9 +37,9 @@ import {
 import type { AgentLinkFactory } from './agent-link-factory.service'
 import type { MeshDirectory } from './directory.service'
 import type { NodeAgents } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
 import type { PendingSeeds } from './pending-seeds.service'
 import type { RosterAuthority } from './roster-authority.service'
+import type { GossipDeps } from './roster-gossip.service'
 import type { NodeLabels } from '../../node/services/node-labels.service'
 import type { MeshDirectoryRepository } from '../repositories/directory.repository'
 
@@ -109,9 +106,7 @@ export type JoinTokensShape = {
      * gossips with it at once. The credential is installed before the first connection, so that connection already
      * carries it.
      */
-    readonly redeem: (
-        token: string
-    ) => Effect.Effect<
+    readonly redeem: (token: string) => Effect.Effect<
         {
             readonly reached: boolean
             readonly learned: boolean
@@ -157,10 +152,7 @@ const signingSecrets = (
 const ADMISSION_TIMEOUT_MS = 5_000
 
 /** The slice of `fetch` this service drives; a spec can pass a narrower mock. */
-type FetchLike = (
-    input: string,
-    init?: RequestInit
-) => Promise<Response>
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 /**
  * Redeems a token over the issuer's HTTP surface (F-10): the token carries no secret, so the credential is handed over
@@ -219,7 +211,8 @@ export class JoinTokens extends Context.Service<JoinTokens, JoinTokensShape>()(
                 const advertised = yield* AdvertisedAddress
                 const self = yield* NodeIdentity
 
-                const requested = typeof input === 'number' ? input : input.ttlMs
+                const requested =
+                    typeof input === 'number' ? input : input.ttlMs
                 // The contract already caps this; clamping here too means a caller that bypasses it (a test, a future
                 // CLI) cannot mint a grant that outlives the policy.
                 const ttlMs = Math.min(
@@ -329,7 +322,9 @@ export class JoinTokens extends Context.Service<JoinTokens, JoinTokensShape>()(
                 // A spent or revoked token admits nothing, so it describes nothing either.
                 const refused = yield* store
                     .joinTokenRejection(verified.claims.jti, now)
-                    .pipe(Effect.catch(() => Effect.succeed('revoked' as const)))
+                    .pipe(
+                        Effect.catch(() => Effect.succeed('revoked' as const))
+                    )
                 if (refused !== undefined) {
                     return { admission: null, address: null }
                 }
@@ -382,10 +377,7 @@ export class JoinTokens extends Context.Service<JoinTokens, JoinTokensShape>()(
                 if (blocked.includes(input.nodeId)) {
                     return yield* new MeshJoinRejected({ reason: 'blocked' })
                 }
-                const refused = yield* store.joinTokenRejection(
-                    claims.jti,
-                    now
-                )
+                const refused = yield* store.joinTokenRejection(claims.jti, now)
                 if (refused !== undefined) {
                     return yield* new MeshJoinRejected({ reason: refused })
                 }
@@ -449,7 +441,9 @@ export class JoinTokens extends Context.Service<JoinTokens, JoinTokensShape>()(
                     self.nodeId
                 )
                 if (secret.swarmId !== claims.swarmId) {
-                    return yield* new MeshJoinRejected({ reason: 'wrong-swarm' })
+                    return yield* new MeshJoinRejected({
+                        reason: 'wrong-swarm',
+                    })
                 }
                 yield* credential.install(secret.secret, secret.swarmId)
                 yield* store.addSeed(claims.address)

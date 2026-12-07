@@ -55,9 +55,9 @@ export class SessionResolver extends Context.Service<
                         return session
                     if (typeof session.session.id !== 'string') return session
 
-                    const keyRole = await readApiKeyRole(session.session.id).catch(
-                        () => null
-                    )
+                    const keyRole = await readApiKeyRole(
+                        session.session.id
+                    ).catch(() => null)
                     const capped = cappedApiKeyRole(
                         session.user.role ?? null,
                         keyRole

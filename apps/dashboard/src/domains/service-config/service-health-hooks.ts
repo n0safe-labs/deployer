@@ -9,9 +9,10 @@
  * platform does not store is reported as such by the payload, never drawn from a seed.
  */
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 /** The declared check, current container health and recent deployment outcomes. */
 export function useServiceHealth(serviceId: string) {

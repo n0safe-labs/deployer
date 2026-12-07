@@ -19,7 +19,8 @@ export const DEFAULT_DASHBOARD_URL = 'http://web.deployer.localhost'
  */
 export function resolveDashboardUrl(configured: string | undefined): string {
     const candidate = configured?.trim()
-    if (candidate === undefined || candidate === '') return DEFAULT_DASHBOARD_URL
+    if (candidate === undefined || candidate === '')
+        return DEFAULT_DASHBOARD_URL
     try {
         const url = new URL(candidate)
         if (url.protocol !== 'http:' && url.protocol !== 'https:') {

@@ -2,15 +2,6 @@
 
 import { useState } from 'react'
 
-import { describeUserAgent } from '@/domains/settings/format'
-import {
-    useRevokeOtherSessions,
-    useRevokeSession,
-    useSessions,
-    type SessionRow,
-} from '@/domains/settings/hooks'
-import { useSession } from '@/lib/auth'
-
 import {
     Badge,
     Button,
@@ -22,6 +13,15 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { describeUserAgent } from '@/domains/settings/format'
+import {
+    useRevokeOtherSessions,
+    useRevokeSession,
+    useSessions,
+    type SessionRow,
+} from '@/domains/settings/hooks'
+import { useSession } from '@/lib/auth'
+
 /** Every device that holds a session for this account, and the way to sign each out. */
 export function SessionsPanel() {
     const query = useSessions()
@@ -31,15 +31,15 @@ export function SessionsPanel() {
     const [target, setTarget] = useState<SessionRow | null>(null)
     const [othersOpen, setOthersOpen] = useState(false)
 
-    const currentId = (session as { session?: { id?: string } } | null)
-        ?.session?.id
+    const currentId = (session as { session?: { id?: string } } | null)?.session
+        ?.id
     const rows = query.data ?? []
     const others = rows.filter((row) => row.id !== currentId)
 
     return (
         <Panel
             title="Signed-in devices"
-            meta={query.data ? `${String(rows.length)}` : undefined}
+            meta={query.data ? String(rows.length) : undefined}
             description="Every device that can reach this account, not only this browser."
             actions={
                 <Button

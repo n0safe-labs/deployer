@@ -2,7 +2,9 @@
 
 import { Check } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { Button, cn, Sheet, SheetContent } from '@deployer/ui/dashboard'
 
 import { useCreateServiceInGroup } from '@/domains/services/hooks'
 import { useSourceConnections } from '@/domains/source/hooks'
@@ -11,6 +13,7 @@ import {
     emptySource,
     needsBuild,
     providerKind,
+    sourceFromImage,
     type BuilderKind,
 } from '@/domains/source/model'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
@@ -36,8 +39,6 @@ import {
     treeId,
 } from '@/domains/tree/state'
 import { useTree } from '@/domains/tree/store'
-
-import { Button, cn, Sheet, SheetContent } from '@deployer/ui/dashboard'
 
 import { addCreatedService } from '../../create'
 import {
@@ -237,10 +238,13 @@ export function CreateServiceSheet({
     open,
     onOpenChange,
     groupId,
+    initialImage,
 }: {
     open: boolean
     onOpenChange: (open: boolean) => void
     groupId?: string
+    /** FEAT-042: an image chosen in the registry browser, prefilled as the first component. */
+    initialImage?: string | null
 }) {
     const { state, apply } = useTree()
     const router = useRouter()
@@ -259,6 +263,8 @@ export function CreateServiceSheet({
     const submitted = useRef<Submitted | null>(null)
     /** Per draft: what it started with and what the group last gave it, to tell an edit from a default. */
     const tracked = useRef<Record<string, Tracked>>({})
+    /** The image already prefilled for this opening; a re-render must not overwrite edits. */
+    const prefilled = useRef<string | null>(null)
 
     const fallback = useMemo(() => {
         const rootId = rootGroup(state)?.id
@@ -312,6 +318,42 @@ export function CreateServiceSheet({
         ...stackProblems(drafts, links),
     ]
     const quick = launch?.kind === 'app' || launch?.kind === 'template'
+
+    /**
+     * FEAT-042: an image picked in the registry browser starts a normal "app" draft with that
+     * image as its source, at the name step. It runs once per image so a re-render after the
+     * person edits the source does not reset it.
+     */
+    useEffect(() => {
+        if (!open) {
+            prefilled.current = null
+            return
+        }
+        if (
+            initialImage === null ||
+            initialImage === undefined ||
+            initialImage === '' ||
+            launch !== null ||
+            prefilled.current === initialImage
+        ) {
+            return
+        }
+        const defaults = groupDefaults(state, group)
+        const started = draftsFor({ kind: 'app' }).map((entry) =>
+            startDraft(
+                { ...entry, source: sourceFromImage(initialImage) },
+                defaults
+            )
+        )
+        tracked.current = Object.fromEntries(
+            started.map((entry) => [entry.draft.key, entry.tracked])
+        )
+        prefilled.current = initialImage
+        setLaunch({ kind: 'app' })
+        setDrafts(started.map((entry) => entry.draft))
+        setLinks([])
+        setStep('name')
+    }, [group, initialImage, launch, open, state])
 
     const manifest = renderManifest({
         name: name.trim(),

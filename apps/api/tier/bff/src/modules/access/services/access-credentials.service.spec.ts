@@ -42,14 +42,12 @@ function makeService(
                 role: 'operator',
             })
         )
-    const service = provideTo(
-        new AccessCredentialsService.live(),
-        (effect) =>
-            effect.pipe(
-                Effect.provideService(IdentityReadsPort, {
-                    effect: { invitation: { preview, accept } },
-                } as unknown as IdentityReadsPort['Service'])
-            )
+    const service = provideTo(new AccessCredentialsService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(IdentityReadsPort, {
+                effect: { invitation: { preview, accept } },
+            } as unknown as IdentityReadsPort['Service'])
+        )
     )
     return { service, preview, accept }
 }
@@ -62,7 +60,9 @@ describe('previewInvitation', () => {
             service.previewInvitation('t'.repeat(43))
         )
 
-        expect(preview).toHaveBeenCalledWith({ query: { token: 't'.repeat(43) } })
+        expect(preview).toHaveBeenCalledWith({
+            query: { token: 't'.repeat(43) },
+        })
         expect(answer).toEqual({
             email: 'new@example.com',
             role: 'operator',

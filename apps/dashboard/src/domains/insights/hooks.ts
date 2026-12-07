@@ -2,37 +2,16 @@
 
 import { useMemo } from 'react'
 
+import { useReleaseInsights } from '@/domains/releases/hooks'
 import { orpc } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { useReleaseInsights } from '@/domains/releases/hooks'
-import { useMockQuery } from '@/mocks/use-mock'
-
-import { activityDays, resourceHistory, type ResourceHistory } from './model'
+import { activityDays } from './model'
 
 /**
- * Hooks for the screens that mix real data with sample data. Real procedures are used wherever
- * one answers; only resource history has no backend yet and runs on the mock layer.
+ * Hooks for the Board and the release page. Every read here is a real procedure; a screen that
+ * needs a series the runtime does not record says so instead of generating one.
  */
-
-/** Anchors are rounded so a 15 s refetch of the real reading does not regenerate the sample. */
-function bucket(value: number | null): number | null {
-    return value === null ? null : Math.round(value / 5) * 5
-}
-
-/** The last hour of CPU and memory (percent) for a scope. Sample data. */
-export function useResourceHistory(
-    scope: string,
-    anchor: { cpu: number | null; memory: number | null }
-) {
-    const cpu = bucket(anchor.cpu)
-    const memory = bucket(anchor.memory)
-    return useMockQuery<ResourceHistory>(
-        ['resource-history', scope, cpu, memory],
-        () => resourceHistory(scope, { cpu, memory }),
-        { refetchInterval: 120_000 }
-    )
-}
 
 /** The 14-day strip, from the real release insights (30 days read, last 14 shown). */
 export function useReleaseActivity(days = 14) {
@@ -43,7 +22,7 @@ export function useReleaseActivity(days = 14) {
         [series, days]
     )
     const unread = query.isError && query.data === undefined
-    const notChecked = query.data?.notChecked.includes('analytics') === true
+    const notChecked = query.data?.notChecked.includes('analytics')
     return { query, rows, unread, notChecked }
 }
 

@@ -18,9 +18,7 @@ const member = (
     overlay: meshAddress === null ? null : { meshAddress },
 })
 
-const setting = (
-    overrides: Partial<MeshDnsSetting> = {}
-): MeshDnsSetting => ({
+const setting = (overrides: Partial<MeshDnsSetting> = {}): MeshDnsSetting => ({
     memberDomain: 'mesh',
     domains: ['deployer.internal', 'apps.example.com'],
     wildcard: ['10.88.0.9'],
@@ -177,10 +175,7 @@ describe('mesh DNS missing names', () => {
     })
 
     it('returns NXDOMAIN for an unlisted name in a served domain when no wildcard covers it', () => {
-        const plan = planMeshDns(
-            [],
-            setting({ wildcard: [], hosts: [] })
-        )
+        const plan = planMeshDns([], setting({ wildcard: [], hosts: [] }))
 
         expect(lookupMeshDns(plan, 'missing.deployer.internal')).toEqual({
             status: 'nxdomain',

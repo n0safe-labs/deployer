@@ -43,7 +43,8 @@ export function contentError(
             ? 'A TXT record is at most 2048 characters'
             : undefined
     }
-    if (/\s/.test(trimmed)) return `A ${type} record takes one value, with no spaces`
+    if (/\s/.test(trimmed))
+        return `A ${type} record takes one value, with no spaces`
     if (type === 'A') {
         return isIpv4(trimmed)
             ? undefined
@@ -67,7 +68,9 @@ export function isIpv4(value: string): boolean {
     const octets = value.split('.')
     return (
         octets.length === 4 &&
-        octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255)
+        octets.every(
+            (octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255
+        )
     )
 }
 
@@ -103,13 +106,15 @@ export function isHostname(value: string): boolean {
     if (host === '' || host.length > 253) return false
     return host
         .split('.')
-        .every((label) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/i.test(label))
+        .every((label) =>
+            /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/i.test(label)
+        )
 }
 
 /** The domain rule the lane contract applies, mirrored so a typo never reaches the mutation. */
 const DOMAIN = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/
 
-export function domainError(value: string): string | undefined {
+export function domainValidationError(value: string): string | undefined {
     const trimmed = value.trim()
     if (trimmed === '') return 'Enter the public domain'
     if (trimmed.length > 253) return 'A domain is at most 253 characters'
@@ -139,7 +144,9 @@ export function editBody(
     if (type === undefined) return null
     const ttl = change.ttl ?? (record.ttl === 1 ? undefined : record.ttl)
     const proxied =
-        type === 'TXT' ? undefined : (change.proxied ?? record.proxied ?? undefined)
+        type === 'TXT'
+            ? undefined
+            : (change.proxied ?? record.proxied ?? undefined)
     return {
         type,
         name: record.name,
@@ -152,7 +159,12 @@ export function editBody(
 // ─── Adoption ─────────────────────────────────────────────────────────────
 
 export type AdoptionStep =
-    | { kind: 'create'; type: NetworkDnsRecordType; name: string; content: string }
+    | {
+          kind: 'create'
+          type: NetworkDnsRecordType
+          name: string
+          content: string
+      }
     | {
           kind: 'update'
           id: string

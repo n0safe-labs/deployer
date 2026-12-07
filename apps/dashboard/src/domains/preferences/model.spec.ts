@@ -33,7 +33,11 @@ describe('parsePreferences', () => {
     })
 
     it('replaces only the invalid fields', () => {
-        const out = parsePreferences({ density: 'huge', timeMode: 'absolute', landing: '/nope' })
+        const out = parsePreferences({
+            density: 'huge',
+            timeMode: 'absolute',
+            landing: '/nope',
+        })
         expect(out.density).toBe('comfortable')
         expect(out.timeMode).toBe('absolute')
         expect(out.landing).toBe('/')
@@ -58,7 +62,9 @@ describe('parsePreferences', () => {
 describe('isDefaultPreferences', () => {
     it('is true for the defaults and false after a change', () => {
         expect(isDefaultPreferences({ ...DEFAULT_PREFERENCES })).toBe(true)
-        expect(isDefaultPreferences({ ...DEFAULT_PREFERENCES, timeZone: 'utc' })).toBe(false)
+        expect(
+            isDefaultPreferences({ ...DEFAULT_PREFERENCES, timeZone: 'utc' })
+        ).toBe(false)
     })
 })
 
@@ -75,7 +81,10 @@ describe('locale and time formatting', () => {
     })
 
     it('formats in UTC when asked', () => {
-        const out = formatAbsolute('2026-03-04T23:30:00Z', { timeZone: 'utc', locale: 'en-US' })
+        const out = formatAbsolute('2026-03-04T23:30:00Z', {
+            timeZone: 'utc',
+            locale: 'en-US',
+        })
         expect(out).toContain('Mar 4, 2026')
     })
 

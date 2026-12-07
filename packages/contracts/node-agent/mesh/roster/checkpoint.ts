@@ -48,6 +48,8 @@ export const rosterCheckpointSchema = rosterCheckpointBodySchema.extend({
 export type RosterCheckpointSetting = z.infer<
     typeof rosterCheckpointSettingSchema
 >
-export type RosterCheckpointMember = z.infer<typeof rosterCheckpointMemberSchema>
+export type RosterCheckpointMember = z.infer<
+    typeof rosterCheckpointMemberSchema
+>
 export type RosterCheckpointBody = z.infer<typeof rosterCheckpointBodySchema>
 export type RosterCheckpoint = z.infer<typeof rosterCheckpointSchema>

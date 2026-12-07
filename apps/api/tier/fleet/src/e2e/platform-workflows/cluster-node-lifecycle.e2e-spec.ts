@@ -28,8 +28,8 @@ import {
  *   cluster is provided by the harness — a skipped case is a promise, a missing one
  *   is a blind spot.
  */
-const MUTATE = process.env['DEPLOYER_E2E_SWARM_MUTATE'] === '1'
-const MULTI_NODE = process.env['DEPLOYER_E2E_SWARM_MULTI_NODE'] === '1'
+const MUTATE = process.env.DEPLOYER_E2E_SWARM_MUTATE === '1'
+const MULTI_NODE = process.env.DEPLOYER_E2E_SWARM_MULTI_NODE === '1'
 
 type NodeRow = {
     nodeId: string
@@ -73,7 +73,7 @@ describe('cluster node lifecycle e2e', () => {
 
         const master = response.body as { nodeId?: string } | null
         // A swarm with a leader answers with it; a transient election answers null.
-        if (master && master.nodeId !== undefined) {
+        if (master?.nodeId !== undefined) {
             expect(nodes.map((node) => node.nodeId)).toContain(master.nodeId)
         }
     })
@@ -86,8 +86,11 @@ describe('cluster node lifecycle e2e', () => {
             return
         }
 
+        const manager = managers[0]
+        if (manager === undefined) throw new Error('expected a manager node')
+
         const response = await context.http
-            .post(`/cluster/nodes/${managers[0]?.nodeId}/demote`)
+            .post(`/cluster/nodes/${manager.nodeId}/demote`)
             .set('cookie', admin.cookie)
             .send({})
 
@@ -111,17 +114,17 @@ describe('cluster node lifecycle e2e', () => {
         'drains the local node and re-activates it',
         async () => {
             const local = nodes.find((node) => node.isMaster) ?? nodes[0]
-            expect(local).toBeDefined()
+            if (local === undefined) throw new Error('no node in the roster')
 
             const drained = await context.http
-                .post(`/cluster/nodes/${local?.nodeId}/drain`)
+                .post(`/cluster/nodes/${local.nodeId}/drain`)
                 .set('cookie', admin.cookie)
                 .send({})
                 .expect(201)
             expect((drained.body as NodeRow).availability).toBe('drain')
 
             const activated = await context.http
-                .post(`/cluster/nodes/${local?.nodeId}/activate`)
+                .post(`/cluster/nodes/${local.nodeId}/activate`)
                 .set('cookie', admin.cookie)
                 .send({})
                 .expect(201)

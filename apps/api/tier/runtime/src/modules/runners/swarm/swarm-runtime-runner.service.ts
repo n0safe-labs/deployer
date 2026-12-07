@@ -15,7 +15,7 @@
 
 import { Context, Effect, Exit } from 'effect'
 
-import type Docker from 'dockerode'
+import { AppError, TimeoutError } from '@n0safe-labs/errors'
 
 import type {
     DockerodeServiceSummary,
@@ -33,7 +33,6 @@ import {
     type DockerEngineShape,
 } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
-import { AppError, TimeoutError } from '@n0safe-labs/errors'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
@@ -67,6 +66,7 @@ import type {
     DeploymentRuntimeRunner,
     RuntimeExecutionInput,
 } from '../runtime-runner.interface'
+import type Docker from 'dockerode'
 
 const RUNNER_TYPE = 'swarm' as const
 
@@ -442,8 +442,12 @@ export class SwarmRuntimeRunner extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 yield* this.assertClusterReady(cluster, docker)
                 yield* Effect.try({
-                    try: () =>
-                        assertSingleContainerRunnerSupportsPod(input, RUNNER_TYPE),
+                    try: () => {
+                        assertSingleContainerRunnerSupportsPod(
+                            input,
+                            RUNNER_TYPE
+                        )
+                    },
                     catch: (cause) => cause,
                 })
 

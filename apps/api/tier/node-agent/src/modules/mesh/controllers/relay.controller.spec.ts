@@ -73,7 +73,9 @@ describe('RelayController over the wire', () => {
         ]
         expect(method).toEqual(['logs', 'list'])
         expect(args).toEqual({ id: 1 })
-        expect(callOptions.context.headers.traceparent).toMatch(/^00-[0-9a-f]{32}-/)
+        expect(callOptions.context.headers.traceparent).toMatch(
+            /^00-[0-9a-f]{32}-/
+        )
     })
 
     it("streams a replica's stream element by element", async () => {
@@ -192,7 +194,9 @@ describe('headerOf', () => {
 
     it('answers undefined for a missing header or no request at all', () => {
         expect(headerOf({ headers: {} }, 'traceparent')).toBeUndefined()
-        expect(headerOf({ headers: new Headers() }, 'traceparent')).toBeUndefined()
+        expect(
+            headerOf({ headers: new Headers() }, 'traceparent')
+        ).toBeUndefined()
         expect(headerOf(undefined, 'traceparent')).toBeUndefined()
     })
 })

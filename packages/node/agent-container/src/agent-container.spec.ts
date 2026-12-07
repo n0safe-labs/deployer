@@ -59,7 +59,7 @@ describe('peer door binding (F-04)', () => {
         expect(env).toContain('NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true')
     })
 
-    it("states the plaintext door explicitly, and forwards the address the deployment named", () => {
+    it('states the plaintext door explicitly, and forwards the address the deployment named', () => {
         expect(
             nodeAgentContainerEnv({
                 bindAddress: '10.88.4.2',
@@ -108,20 +108,34 @@ describe('declared public address (NET-057)', () => {
         env.filter((entry) => entry.startsWith('MESH_DECLARED_ADDRESSES='))
 
     it("carries the operator's declaration so the agent can advertise it", () => {
-        expect(declaredEntries(nodeAgentContainerEnv({ declaredAddress: '203.0.113.7' }))).toEqual([
-            'MESH_DECLARED_ADDRESSES=203.0.113.7',
-        ])
+        expect(
+            declaredEntries(
+                nodeAgentContainerEnv({ declaredAddress: '203.0.113.7' })
+            )
+        ).toEqual(['MESH_DECLARED_ADDRESSES=203.0.113.7'])
     })
 
     it('omits the variable when nothing was declared, so the agent keeps its LAN and STUN candidates', () => {
         expect(declaredEntries(nodeAgentContainerEnv({}))).toEqual([])
-        expect(declaredEntries(nodeAgentContainerEnv({ declaredAddress: null }))).toEqual([])
-        expect(declaredEntries(nodeAgentContainerEnv({ declaredAddress: '  ' }))).toEqual([])
+        expect(
+            declaredEntries(nodeAgentContainerEnv({ declaredAddress: null }))
+        ).toEqual([])
+        expect(
+            declaredEntries(nodeAgentContainerEnv({ declaredAddress: '  ' }))
+        ).toEqual([])
     })
 
     it('refuses what WireGuard cannot dial: a hostname or a malformed address is not an endpoint', () => {
-        expect(declaredEntries(nodeAgentContainerEnv({ declaredAddress: 'node.example.com' }))).toEqual([])
-        expect(declaredEntries(nodeAgentContainerEnv({ declaredAddress: '300.1.1.1' }))).toEqual([])
+        expect(
+            declaredEntries(
+                nodeAgentContainerEnv({ declaredAddress: 'node.example.com' })
+            )
+        ).toEqual([])
+        expect(
+            declaredEntries(
+                nodeAgentContainerEnv({ declaredAddress: '300.1.1.1' })
+            )
+        ).toEqual([])
     })
 
     it('reads the address kind off a node_network_config row, so a hostname row never becomes an endpoint', () => {
@@ -142,7 +156,9 @@ describe('declared public address (NET-057)', () => {
 
     it('changes the env when the declaration changes, which is what makes the agent get replaced', () => {
         expect(
-            declaredEntries(nodeAgentContainerEnv({ declaredAddress: '203.0.113.7' }))
+            declaredEntries(
+                nodeAgentContainerEnv({ declaredAddress: '203.0.113.7' })
+            )
         ).not.toEqual(declaredEntries(nodeAgentContainerEnv({})))
     })
 })
@@ -180,7 +196,8 @@ it('stamps the image as the agent build, so a rollout can compare members', () =
     expect(nodeAgentContainerEnv({})).toContain('NODE_AGENT_VERSION=')
 })
 
-it("mounts the agent's own data volume and the shared run volume under the shared container name", () => {    const spec = nodeAgentContainerSpec({ image: 'agent:v2' }) as {
+it("mounts the agent's own data volume and the shared run volume under the shared container name", () => {
+    const spec = nodeAgentContainerSpec({ image: 'agent:v2' }) as {
         Env: string[]
         HostConfig: { Binds: string[] }
     }
@@ -280,7 +297,9 @@ describe('hardening (F-05)', () => {
         expect(host().Tmpfs).toEqual({
             [NODE_AGENT_TMPFS_DIR]: expect.stringContaining('noexec'),
         })
-        expect(nodeAgentContainerEnv({})).toContain(`HOME=${NODE_AGENT_TMPFS_DIR}`)
+        expect(nodeAgentContainerEnv({})).toContain(
+            `HOME=${NODE_AGENT_TMPFS_DIR}`
+        )
     })
 
     it('caps memory, CPU and processes', () => {
@@ -343,7 +362,9 @@ describe('NODE_AGENT_ADVERTISE_URL (what the creating process stamps on the agen
         process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
         expect(
             advertised(
-                nodeAgentContainerEnv({ advertiseUrl: 'ws://node-a:3106/mesh/ws' })
+                nodeAgentContainerEnv({
+                    advertiseUrl: 'ws://node-a:3106/mesh/ws',
+                })
             )
         ).toBe('MESH_ADVERTISE_URL=ws://node-a:3106/mesh/ws')
     })
@@ -357,8 +378,7 @@ describe('NODE_AGENT_ADVERTISE_URL (what the creating process stamps on the agen
 describe('ensureNodeAgentContainer: a healthy agent is left alone', () => {
     const options = { image: 'agent:1' }
     /** The env a container created from this spec really has: the spec's own, not a second computation of it. */
-    const createdEnv = () =>
-        nodeAgentContainerSpec(options).Env as string[]
+    const createdEnv = () => nodeAgentContainerSpec(options).Env as string[]
     const original = process.env.NODE_AGENT_ADVERTISE_URL
     afterEach(() => {
         if (original === undefined) delete process.env.NODE_AGENT_ADVERTISE_URL
@@ -451,10 +471,7 @@ describe('ensureNodeAgentContainer: a healthy agent is left alone', () => {
 
     it('keeps it when an optional variable is wanted and already there', async () => {
         process.env.NODE_AGENT_ADVERTISE_URL = 'ws://10.0.0.5:3106/mesh/ws'
-        const { engine, calls } = fakeEngine([
-            ...createdEnv(),
-            ...INHERITED,
-        ])
+        const { engine, calls } = fakeEngine([...createdEnv(), ...INHERITED])
         await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
             'running'
         )

@@ -136,11 +136,15 @@ class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
         const local = this.findLocal()
         return this.records === null
             ? local
-            : this.records.read().pipe(
-                  Effect.flatMap((row) =>
-                      row === null ? local : this.completeFromLocal(row, local)
+            : this.records
+                  .read()
+                  .pipe(
+                      Effect.flatMap((row) =>
+                          row === null
+                              ? local
+                              : this.completeFromLocal(row, local)
+                      )
                   )
-              )
     }
 
     /**
@@ -172,8 +176,7 @@ class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
                       ...row,
                       databaseUrl: file.databaseUrl,
                       databaseProvisioning:
-                          row.databaseProvisioning ??
-                          file.databaseProvisioning,
+                          row.databaseProvisioning ?? file.databaseProvisioning,
                   }
         )
     }

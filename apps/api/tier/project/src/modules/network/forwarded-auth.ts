@@ -1,5 +1,6 @@
-import { HttpRequest, headerOf } from '@n0safe-labs/effect-core'
 import { Effect } from 'effect'
+
+import { HttpRequest, headerOf } from '@n0safe-labs/effect-core'
 
 /** The credentials a fan-out leg presents to the peer. */
 export type ForwardedAuthHeaders = Readonly<Record<string, string>>

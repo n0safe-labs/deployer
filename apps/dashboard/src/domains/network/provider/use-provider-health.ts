@@ -2,9 +2,20 @@
 
 import { errorMessage } from '@deployer/ui/dashboard'
 
-import { useNetworkDnsZones, useNetworkOverview, useNetworkTunnels } from '../hooks'
+import {
+    useNetworkDnsZones,
+    useNetworkOverview,
+    useNetworkTunnels,
+} from '../hooks'
 
-import { capabilityChecks, findingsOf, type CapabilityCheck, type Finding, type ProviderFacts, type Source } from './provider-findings'
+import {
+    capabilityChecks,
+    findingsOf,
+    type CapabilityCheck,
+    type Finding,
+    type ProviderFacts,
+    type Source,
+} from './provider-findings'
 
 interface QueryLike<T> {
     data: T | undefined
@@ -15,7 +26,8 @@ interface QueryLike<T> {
 /** A query as a source: data when there is data (even stale), an error when there is none and it failed. */
 export function toSource<T>(query: QueryLike<T>): Source<T> {
     if (query.data !== undefined) return { state: 'ready', data: query.data }
-    if (query.isError) return { state: 'error', message: errorMessage(query.error) }
+    if (query.isError)
+        return { state: 'error', message: errorMessage(query.error) }
     return { state: 'loading' }
 }
 
@@ -43,7 +55,10 @@ export function useProviderHealth(provider: ProviderFacts): ProviderHealth {
     return {
         findings: findingsOf({ provider, tunnels, zones, overview }),
         checks: capabilityChecks({ provider, tunnels, zones }),
-        settled: tunnels.state !== 'loading' && zones.state !== 'loading' && overview.state !== 'loading',
+        settled:
+            tunnels.state !== 'loading' &&
+            zones.state !== 'loading' &&
+            overview.state !== 'loading',
         refetch: () => {
             void tunnelsQuery.refetch()
             void zonesQuery.refetch()

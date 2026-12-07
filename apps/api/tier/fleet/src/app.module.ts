@@ -9,9 +9,11 @@ import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { MeshCoreModule } from '@deployer/shared/core/modules/mesh/mesh-core.module'
-import { SupervisorsPlatformModule } from '@deployer/shared/core/modules/supervisors/platform/platform-supervisors.module'
+import { SupervisorsModule } from '@deployer/shared/core/modules/supervision/index'
+import { EdgeConnectorHandoffModule } from '@deployer/shared/core/modules/supervisors/platform/edge-connector-handoff.module'
 import { SwarmInventoryModule } from '@deployer/shared/core/modules/swarm/swarm-inventory.module'
 import {
     DEPENDENCIES,
@@ -30,6 +32,11 @@ import { EventsModule } from './modules/events/events.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
+import { PlatformModule } from './modules/platform/platform.module'
+import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
+import { ProvidersModule } from './modules/providers/providers.module'
+import { ReachabilityModule } from './modules/reachability/reachability.module'
+import { SecretsModule } from './modules/secrets/secrets.module'
 
 // ── THE NODE INVENTORY: WHAT MAKES `/nodes/servers` NON-EMPTY ──────────────
 // `SwarmInventoryModule` owns `NodeInventoryService`, the only writer of the
@@ -54,12 +61,6 @@ import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 //
 // Fleet owns the inventory: it already hosts `MeshCoreModule`, and
 // `clusterNodes` is in its own repository (`FleetRepository`).
-
-import { PlatformModule } from './modules/platform/platform.module'
-import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
-import { ProvidersModule } from './modules/providers/providers.module'
-import { ReachabilityModule } from './modules/reachability/reachability.module'
-import { SecretsModule } from './modules/secrets/secrets.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -87,6 +88,7 @@ export class FleetServiceModule extends createModuleContext({
         EnvModule,
         AppLifecycleModule.forRoot(),
         DatabaseModule,
+        CoreDockerModule,
         // The authz gate decides from the `roles` table; without this it falls back to the code table
         // and would refuse every custom role (`SEC-062`, `SEC-055`).
         RoleCatalogueModule,
@@ -129,10 +131,11 @@ export class FleetServiceModule extends createModuleContext({
         EffectRuntimeModule,
         // Fleet receives the webhooks; runtime owns deployments, so fleet reaches it by contract.
         ServiceClientModule.forRoot(),
-        // Platform supervisors: fleet owns the public edge's connector handoff and the platform's
-        // managed processes. It was only imported by the bootstrap/setup path, so a compose stack
-        // could create the tunnel and the lanes but never publish `edge-connector.spec`.
-        SupervisorsPlatformModule,
+        // The orchestrator is the supervisor host. Fleet ONLY contributes the
+        // edge-connector handoff supervisor, because this compose stack mounts the
+        // handoff volume here; it deactivates itself when that directory is unset.
+        SupervisorsModule.forRoot(),
+        EdgeConnectorHandoffModule,
 
         ClusterModule,
         CloudModule,

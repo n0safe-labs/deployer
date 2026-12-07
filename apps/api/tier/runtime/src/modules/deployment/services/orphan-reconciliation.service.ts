@@ -6,15 +6,12 @@
  * removing, which is what the manual procedure defaults to. DNS routes are not
  * touched here: they belong to fleet's domain module.
  */
+import { Logger } from '@nestjs/common'
 import { Context, Effect, Schedule } from 'effect'
 
 import type { DockerodeServiceSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
-
-import type Docker from 'dockerode'
-
-import { Logger } from '@nestjs/common'
 
 import { attempt } from '../../../core/effects'
 import { DeploymentRepositoryPort } from '../deployment.ports'
@@ -24,6 +21,8 @@ import {
     toManagedResource,
     type ManagedResource,
 } from './orphan-resource.policy'
+
+import type Docker from 'dockerode'
 
 export const ORPHAN_RECONCILE_INTERVAL_MS = 6 * 60 * 60 * 1000 // 6 hours
 
@@ -68,7 +67,7 @@ export class OrphanReconciliationService extends Context.Service<
                                 .map((container) =>
                                     toManagedResource({
                                         name:
-                                            container.Names?.[0]?.replace(
+                                            container.Names[0]?.replace(
                                                 /^\//,
                                                 ''
                                             ) ?? container.Id,

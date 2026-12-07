@@ -15,9 +15,28 @@ Platform services (global Postgres, Redis, local SQLite, Traefik, the public edg
 database service primitive, managed web) are either **supervised as SWARM SERVICES** (the default)
 or **deployment-managed** (`MANAGED_<SERVICE>_ENABLED=true`: compose or the operator owns the
 process and the supervisor only wires networks). The flags and their `MANAGED_<SERVICE>_<KEY>`
-reach-config live in the shared `@deployer/env` schema (`packages/config/env/src/index.ts`);
-`splitManagedEnv` turns the flat variables into the nested `managed[service].key` / `.enabled`
-shape.
+reach-config live in the shared `@deployer/env` schema (`packages/config/env/src/index.ts`).
+
+`ManagedServices` (`core/modules/managed-services`, a global `Context.Service`) is the ONE place
+that calls `splitManagedEnv`. It exposes `runtimeFor(service)` (`'deployment' | 'platform'`),
+`isDeployment(service)`, `configFor(service)` and `isFullyManaged()`. Do not inject the flat flags,
+call `splitManagedEnv` in a service, or add a `MANAGED_*` provider token: inject `ManagedServices`.
+
+### Ownership and provider substitution
+
+Provider selection happens at the COMPOSITION ROOT, not inside a service:
+
+- a regular capability has one implementation per runtime, resolved by
+  `selectManaged(managed, service, { deployment, platform })` (an exhaustive record lookup, not a
+  boolean branch). The Traefik ingress publisher is the reference: the deployment implementation
+  writes the shared file volume, the platform implementation is a no-op because Swarm polls HTTP.
+- a supervisor has one registration per runtime, resolved by
+  `selectManagedSupervisor(managed, service, { deployment, platform })` in the module's `build`
+  function. The deployment branch is `deactivatedSupervisor(real)` (valid supervisor, `activate`
+  returns null, never registered); the platform branch is the real registration.
+- individual `make…Registration` functions MUST NOT read `MANAGED_*` or decide whether to register.
+  They build the supervisor and its config; the module chooses. `managed.configFor` may be passed to
+  a supervisor that registers in both modes (Redis uses it to resolve its link-only runtime).
 
 **There is no plain-container runtime.** Each supervisor declares a `scope`, and
 `resolveSupervisorRuntime` maps it to a swarm mode:
@@ -36,12 +55,13 @@ instead of spawning a second, container-based copy of its process.
 The node's **mesh agent** and its **doors** are not supervised services by default: the agent is a plain
 host-network container (it must exist before Swarm, which binds its mesh address), started by setup
 or by `NodeAgentBootstrapService`, and it runs the doors itself. In the compose-managed dev stack it is a
-compose service instead (`node-agent` in `docker-compose.services.dev.yml`): the launchers recognise it by
-the `com.docker.compose.project` label and ADOPT it without ever replacing it, so compose owns its image
-and env. Opt-in (`NODE_AGENT_SWARM_MODE=true`) it IS supervised — `node-agent/node-agent.supervisor.ts` runs
-it as a `node-local` GLOBAL service and the two launchers skip their container, so one node never has two
-owners of the socket/interface. See `docs/edge-mesh-architecture.md` and
-`docs/architecture/node-agent-service.md`.
+compose service instead (`node-agent` in `common/node-agent/docker-compose.config.yml`, included by
+`docker-compose.services.dev.yml`): the launchers recognise it by the `com.docker.compose.project` label and
+ADOPT it without ever replacing it, so compose owns its image and env. The prod compose stack keeps the
+pre-Swarm container shape (setup starts it before founding the swarm). Opt-in
+(`NODE_AGENT_SWARM_MODE=true`) it IS supervised — `node-agent/node-agent.supervisor.ts` runs it as a
+`node-local` GLOBAL service and the two launchers skip their container, so one node never has two owners of
+the socket/interface. See `docs/edge-mesh-architecture.md` and `docs/architecture/node-agent-service.md`.
 
 Swarm service specs need three things beyond the obvious fields; getting them wrong breaks
 node-local services:
@@ -55,6 +75,27 @@ node-local services:
 The global Postgres spec lives in `@deployer/docker` (`buildPostgresSpec` / `PostgresProvisioner`), ONE builder shared by setup and
 the global-db supervisor, so the two cannot drift into two different databases.
 
+### Who hosts the supervisors under swarm
+
+The **orchestrator** is the supervisor host for a swarm-managed node. Its
+`BootstrapModule` imports `SupervisorsModule.forRoot({ leader: ControlPlaneLeaderService })`,
+`SupervisorsPlatformModule` and `SupervisorsDatabaseModule`, runs the boot pipeline
+(global migrations + optional default admin), and converges `SWARM_APP_WIRING` and the
+global Postgres supervisor before the database guard waits. The BFF only consumes
+platform services; it does not host supervisors.
+
+`SupervisorsDatabaseModule` must stay imported there: without it the global-db,
+local-db and database-service supervisors are not registered, and the boot pipeline's
+`convergeNow(GLOBAL_DB_SUPERVISOR_ID)` is a no-op.
+
+`fleet` contributes ONE supervisor: `EdgeConnectorHandoffModule`, because the
+compose stack mounts the connector handoff volume there. It deactivates itself when
+`MANAGED_EDGE_CONNECTOR_HANDOFF_DIR` is unset, so a swarm stack has no fleet-side
+supervisor. Everything else — including the managed-web supervisor — lives in the
+orchestrator. Fleet's managed-web console keeps the state/tunnel logic and asks the
+orchestrator for the supervisor state and converge action through
+`ManagedWebSupervisorPort` (an RPC over the orchestrator contract).
+
 ### Rules when touching supervisors (`src/core/modules/supervisors/`)
 
 - A supervisor is a `SupervisorSpec` in `@deployer/platform-supervisors` plus a `make…Registration`
@@ -65,8 +106,8 @@ the global-db supervisor, so the two cannot drift into two different databases.
 - A supervisor NEVER spawns a plain container: its spec declares a `scope` and reconciles a swarm
   service. `swarm-only-supervision.acceptance.spec.ts` guards this.
 - A `true` `MANAGED_<SERVICE>_ENABLED` MUST skip the supervisor entirely (no registration, no spawn,
-  no convergence): return `null` from the registration's `activate` after reading
-  `splitManagedEnv(env).<service>.enabled`.
+  no convergence): the module selects `deactivatedSupervisor(real)` for the `deployment` runtime.
+  Never re-add the check inside `activate`.
 - Other code converges or inspects a supervisor through the orchestrator tag
   (`convergeNow(id)`, `getById(id)`), using the exported id constants, never a class reference.
 - The global Postgres URL comes from `node_config.databaseUrl`, WRITTEN BY SETUP
@@ -76,24 +117,27 @@ the global-db supervisor, so the two cannot drift into two different databases.
 - **The API tier is the only reader of `node_config` during onboarding.** Setup is the only writer,
   which is what makes sharing the SQLite volume safe with no lock.
 - Compose-managed declarations and the `MANAGED_*_ENABLED` wiring live in the compose files per
-  profile: `infra/docker/compose/docker-compose.services.dev.yml` (compose-managed),
-  `docker-compose.services.dev-supervised.yml` and `docker-compose.prod.yml` (platform-owned).
+  profile: `infra/docker/compose/docker-compose.services.dev.yml` (compose-managed)
+  and `docker-compose.prod.yml` (platform-owned).
   Shared networks and volumes are centralised there.
 - Full model: `apps/doc/content/docs/deployment/api-centric-deployment-architecture.mdx`
   ("Compose-managed platform services", "WireGuard: private mesh overlay", "Database service
   primitive").
 
-## Effect services in Nest: provide the tag, do not wrap it
+## Effect services in Nest: the tag carries its implementation
 
 There is no `nest-effect` host layer and no Promise face over a package service. A feature package
-exports a `Context.Service` tag and a `make<X>(deps)` factory; the module provides it with
-`{ provide: Tag, useFactory: make<X>, inject: [...] }`, and callers `@Inject(Tag)` the shape and run its
-Effects (`runPromiseUnwrapped` / `runSyncUnwrapped` at a Promise edge, `yield*` in Effect code).
+exports a `Context.Service` tag whose `static readonly live` is the implementation class; the module
+provides it with `{ provide: Tag, useClass: Tag.live }` (or `useFactory: (…) => new Tag.live({ … })`
+when it owns constructor state), and callers `@Inject(Tag)` the shape and run its Effects
+(`runPromiseUnwrapped` / `runSyncUnwrapped` at a Promise edge, `yield*` in Effect code). The class
+yields its collaborators inside the operation that needs them. **There is no `make<X>(deps)` service
+factory, no `Ports` record and no forwarding shape** — those are the banned patterns in
+`docs/architecture/service-implementation-rule.md`.
 Examples: `AppLifecycle`, `SystemMetrics`, `NodeConfigRepository`, `LocalDatabase`, `DockerEngine`,
-`ScannerPool`, `PostgresProvisioner`, the `Swarm*` services (`makeSwarmServices`), the
-`SupervisorOrchestrator`. Process-lifetime work (closing a handle, a background fiber) lives in a small
-provider next to the tag. RxJS stays the streaming/observability surface (`core/modules/events/base`,
-`SupervisorEventBus`).
+`ScannerPool`, `PostgresProvisioner`, the `Swarm*` services, the `SupervisorOrchestrator`.
+Process-lifetime work (closing a handle, a background fiber) lives in a small provider next to the
+tag. RxJS stays the streaming/observability surface (`core/modules/events/base`, `SupervisorEventBus`).
 
 ## Edge providers (plugins)
 

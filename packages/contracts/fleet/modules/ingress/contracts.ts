@@ -1,5 +1,6 @@
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import z from 'zod/v4'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     createIngressRouteSchema,
@@ -146,7 +147,6 @@ export const previewIngressContract = previewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-
 export * from './schemas'
 
 const chainOps = standard.zod(middlewareChainSchema, 'middlewareChain')
@@ -226,7 +226,6 @@ export const ingressChainContract = {
 
 export type IngressChainContract = typeof ingressChainContract
 
-
 const routeOps = standard.zod(ingressRouteSchema, 'ingressRoute')
 
 export const listIngressRoutesContract = routeOps
@@ -276,9 +275,7 @@ const compiledOps = standard.zod(ingressCompiledSchema, 'ingressCompiled')
 export const getIngressCompiledContract = compiledOps
     .list()
     .path('/ingress/compiled')
-    .input((b) =>
-        b.query(z.object({ envKind: z.string().min(1) }))
-    )
+    .input((b) => b.query(z.object({ envKind: z.string().min(1) })))
     .output(ingressCompiledSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

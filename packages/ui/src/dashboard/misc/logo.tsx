@@ -9,7 +9,11 @@ import { cn } from '../lib/cn'
 export type LogoTone = 'auto' | 'on-ink'
 
 const COLORS = {
-    auto: { stem: 'var(--foreground)', bowl: 'var(--live)', word: 'var(--foreground)' },
+    auto: {
+        stem: 'var(--foreground)',
+        bowl: 'var(--live)',
+        word: 'var(--foreground)',
+    },
     'on-ink': { stem: '#F7F8F5', bowl: '#4FA596', word: '#F7F8F5' },
 } as const
 
@@ -22,12 +26,16 @@ interface BrandProps {
 
 function labelProps(title: string | null) {
     return title === null
-        ? ({ 'aria-hidden': true as const })
-        : ({ role: 'img' as const, 'aria-label': title })
+        ? { 'aria-hidden': true as const }
+        : { role: 'img' as const, 'aria-label': title }
 }
 
 /** The D alone: the app icon's letter. Size it with a height class (`h-6`); the width follows. */
-export function Mark({ tone = 'auto', className, title = 'Deployer' }: BrandProps) {
+export function Mark({
+    tone = 'auto',
+    className,
+    title = 'Deployer',
+}: BrandProps) {
     const c = COLORS[tone]
     return (
         <svg
@@ -35,14 +43,27 @@ export function Mark({ tone = 'auto', className, title = 'Deployer' }: BrandProp
             className={cn('block h-6 w-auto shrink-0', className)}
             {...labelProps(title)}
         >
-            <g style={{ fill: c.stem }}><rect x="0" y="0" width="48" height="232"/></g>
-            <g style={{ stroke: c.bowl }}><path d="M48,24 H108 A64,64 0 0 1 172,88 V144 A64,64 0 0 1 108,208 H48" fill="none" strokeWidth="48" strokeLinecap="butt"/></g>
+            <g style={{ fill: c.stem }}>
+                <rect x="0" y="0" width="48" height="232" />
+            </g>
+            <g style={{ stroke: c.bowl }}>
+                <path
+                    d="M48,24 H108 A64,64 0 0 1 172,88 V144 A64,64 0 0 1 108,208 H48"
+                    fill="none"
+                    strokeWidth="48"
+                    strokeLinecap="butt"
+                />
+            </g>
         </svg>
     )
 }
 
 /** DEPLOYER in drawn signage capitals, with the two-tone D. Size it with a height class. */
-export function Logo({ tone = 'auto', className, title = 'Deployer' }: BrandProps) {
+export function Logo({
+    tone = 'auto',
+    className,
+    title = 'Deployer',
+}: BrandProps) {
     const c = COLORS[tone]
     return (
         <svg
@@ -50,14 +71,95 @@ export function Logo({ tone = 'auto', className, title = 'Deployer' }: BrandProp
             className={cn('block h-6 w-auto shrink-0', className)}
             {...labelProps(title)}
         >
-            <g transform="translate(0 0)"><g style={{ fill: c.stem }}><rect x="0" y="0" width="17" height="100"/></g><g style={{ stroke: c.bowl }}><path d="M17,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V76.5 A15,15 0 0 1 32.5,91.5 H17" fill="none" strokeWidth="17" strokeLinecap="butt"/></g></g>
-            <g transform="translate(67 0)"><g fill="none" style={{ stroke: c.word }} strokeWidth="17" strokeLinejoin="miter" strokeLinecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H56 M8.5,50.0 H50 M8.5,91.5 H56"/></g></g>
-            <g transform="translate(134 0)"><g fill="none" style={{ stroke: c.word }} strokeWidth="17" strokeLinejoin="miter" strokeLinecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V40 A15,15 0 0 1 32.5,55 H8.5"/></g></g>
-            <g transform="translate(201 0)"><g fill="none" style={{ stroke: c.word }} strokeWidth="17" strokeLinejoin="miter" strokeLinecap="butt"><path d="M8.5,0 V100 M8.5,91.5 H54"/></g></g>
-            <g transform="translate(266 0)"><g fill="none" style={{ stroke: c.word }} strokeWidth="17" strokeLinejoin="miter" strokeLinecap="butt"><path d="M23.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V76.5 A15,15 0 0 1 32.5,91.5 H23.5 A15,15 0 0 1 8.5,76.5 V23.5 A15,15 0 0 1 23.5,8.5 Z"/></g></g>
-            <g transform="translate(333 0)"><polygon style={{ fill: c.word }} points="0,0 20,0 28.0,18 36,0 56,0 36.5,52 36.5,100 19.5,100 19.5,52"/></g>
-            <g transform="translate(400 0)"><g fill="none" style={{ stroke: c.word }} strokeWidth="17" strokeLinejoin="miter" strokeLinecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H56 M8.5,50.0 H50 M8.5,91.5 H56"/></g></g>
-            <g transform="translate(467 0)"><g fill="none" style={{ stroke: c.word }} strokeWidth="17" strokeLinejoin="miter" strokeLinecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V40 A15,15 0 0 1 32.5,55 H8.5"/></g><polygon style={{ fill: c.word }} points="22.4,51 42.4,51 56,100 36,100"/></g>
+            <g transform="translate(0 0)">
+                <g style={{ fill: c.stem }}>
+                    <rect x="0" y="0" width="17" height="100" />
+                </g>
+                <g style={{ stroke: c.bowl }}>
+                    <path
+                        d="M17,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V76.5 A15,15 0 0 1 32.5,91.5 H17"
+                        fill="none"
+                        strokeWidth="17"
+                        strokeLinecap="butt"
+                    />
+                </g>
+            </g>
+            <g transform="translate(67 0)">
+                <g
+                    fill="none"
+                    style={{ stroke: c.word }}
+                    strokeWidth="17"
+                    strokeLinejoin="miter"
+                    strokeLinecap="butt"
+                >
+                    <path d="M8.5,0 V100 M8.5,8.5 H56 M8.5,50.0 H50 M8.5,91.5 H56" />
+                </g>
+            </g>
+            <g transform="translate(134 0)">
+                <g
+                    fill="none"
+                    style={{ stroke: c.word }}
+                    strokeWidth="17"
+                    strokeLinejoin="miter"
+                    strokeLinecap="butt"
+                >
+                    <path d="M8.5,0 V100 M8.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V40 A15,15 0 0 1 32.5,55 H8.5" />
+                </g>
+            </g>
+            <g transform="translate(201 0)">
+                <g
+                    fill="none"
+                    style={{ stroke: c.word }}
+                    strokeWidth="17"
+                    strokeLinejoin="miter"
+                    strokeLinecap="butt"
+                >
+                    <path d="M8.5,0 V100 M8.5,91.5 H54" />
+                </g>
+            </g>
+            <g transform="translate(266 0)">
+                <g
+                    fill="none"
+                    style={{ stroke: c.word }}
+                    strokeWidth="17"
+                    strokeLinejoin="miter"
+                    strokeLinecap="butt"
+                >
+                    <path d="M23.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V76.5 A15,15 0 0 1 32.5,91.5 H23.5 A15,15 0 0 1 8.5,76.5 V23.5 A15,15 0 0 1 23.5,8.5 Z" />
+                </g>
+            </g>
+            <g transform="translate(333 0)">
+                <polygon
+                    style={{ fill: c.word }}
+                    points="0,0 20,0 28.0,18 36,0 56,0 36.5,52 36.5,100 19.5,100 19.5,52"
+                />
+            </g>
+            <g transform="translate(400 0)">
+                <g
+                    fill="none"
+                    style={{ stroke: c.word }}
+                    strokeWidth="17"
+                    strokeLinejoin="miter"
+                    strokeLinecap="butt"
+                >
+                    <path d="M8.5,0 V100 M8.5,8.5 H56 M8.5,50.0 H50 M8.5,91.5 H56" />
+                </g>
+            </g>
+            <g transform="translate(467 0)">
+                <g
+                    fill="none"
+                    style={{ stroke: c.word }}
+                    strokeWidth="17"
+                    strokeLinejoin="miter"
+                    strokeLinecap="butt"
+                >
+                    <path d="M8.5,0 V100 M8.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V40 A15,15 0 0 1 32.5,55 H8.5" />
+                </g>
+                <polygon
+                    style={{ fill: c.word }}
+                    points="22.4,51 42.4,51 56,100 36,100"
+                />
+            </g>
         </svg>
     )
 }

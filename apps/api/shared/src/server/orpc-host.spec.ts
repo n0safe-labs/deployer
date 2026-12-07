@@ -116,11 +116,12 @@ describe('createOrpcModule extraContext', () => {
     })
 
     it('appends the app-contributed oRPC interceptors', async () => {
-        const marker = async () => ({
-            status: 200,
-            headers: {},
-            body: undefined,
-        })
+        const marker = () =>
+            Promise.resolve({
+                status: 200,
+                headers: {},
+                body: undefined,
+            })
         const resolve = vi.fn(() => [marker])
         const factory = configFactory({
             interceptors: { inject: [], resolve },

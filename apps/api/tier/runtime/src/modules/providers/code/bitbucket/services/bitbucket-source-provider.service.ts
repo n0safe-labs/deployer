@@ -1,7 +1,6 @@
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
-import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
@@ -111,9 +110,7 @@ export class BitbucketSourceProviderImpl implements CodeProviderShape {
                 })
             return checkout
         })
-        return resolve as unknown as ReturnType<
-            CodeProviderShape['resolveSourceCheckout']
-        >
+        return resolve
     }
 }
 

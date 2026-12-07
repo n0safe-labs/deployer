@@ -39,9 +39,7 @@ export const siblingOriginsForHost = (
     protocol: string
 ): string[] => {
     const scheme = protocol.endsWith(':') ? protocol : `${protocol}:`
-    return siblingHostnamesForHost(hostname).map(
-        (host) => `${scheme}//${host}`
-    )
+    return siblingHostnamesForHost(hostname).map((host) => `${scheme}//${host}`)
 }
 
 /** `siblingOriginsForHost` for a URL or an `Origin` header value. */

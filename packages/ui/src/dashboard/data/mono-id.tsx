@@ -30,7 +30,12 @@ export function MonoId({
     const length = typeof short === 'number' ? short : 8
     const shown = short ? shortId(value, length) : value
     return (
-        <span className={cn('inline-flex min-w-0 max-w-full items-center gap-0.5', className)}>
+        <span
+            className={cn(
+                'inline-flex min-w-0 max-w-full items-center gap-0.5',
+                className
+            )}
+        >
             <code title={value} className="min-w-0 truncate font-mono text-sm">
                 {shown}
             </code>

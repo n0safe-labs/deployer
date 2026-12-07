@@ -15,10 +15,7 @@ export class ApiKeyForbidden extends domainError(
 }
 
 /** The requested role or lifetime is not usable. */
-export class ApiKeyInvalid extends domainError(
-    'ApiKeyInvalid',
-    'validation'
-)<{
+export class ApiKeyInvalid extends domainError('ApiKeyInvalid', 'validation')<{
     readonly reason: string
 }>() {
     override publicMessage() {
@@ -26,10 +23,7 @@ export class ApiKeyInvalid extends domainError(
     }
 }
 
-export class ApiKeyNotFound extends domainError(
-    'ApiKeyNotFound',
-    'not_found'
-)<{
+export class ApiKeyNotFound extends domainError('ApiKeyNotFound', 'not_found')<{
     readonly id: string
 }>() {
     override publicData() {
@@ -48,7 +42,4 @@ export class ApiKeyRepositoryFailure extends Data.TaggedError(
 }> {}
 
 export type ApiKeyFailure =
-    | ApiKeyForbidden
-    | ApiKeyInvalid
-    | ApiKeyNotFound
-    | ApiKeyRepositoryFailure
+    ApiKeyForbidden | ApiKeyInvalid | ApiKeyNotFound | ApiKeyRepositoryFailure

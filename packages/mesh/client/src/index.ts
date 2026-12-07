@@ -1,5 +1,14 @@
 export { createMeshClient } from './mesh-client'
 export {
+    nodeLogDoor,
+    nodeLogDoorFromEnv,
+    type NodeLogAgent,
+    type NodeLogDoor,
+    type NodeLogEvent,
+    type NodeLogRequest,
+    type NodeLogRoster,
+} from './node-logs'
+export {
     ReplicaDialRefused,
     grantFollowingLink,
     type GrantLinkOptions,
@@ -56,6 +65,7 @@ export {
 export {
     NODE_DOOR_SOCKET_ENV,
     NODE_ID_LABEL,
+    SWARM_NODE_ID_LABEL,
     nodeDoor,
     nodeDoorFromEnv,
     type NodeDoorAgent,

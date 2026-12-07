@@ -59,9 +59,7 @@ describe('cache-key environment', () => {
     }
 
     it('is set identically in the builder image and the compose service', () => {
-        const image = readEnvOf(
-            'infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev'
-        )
+        const image = readEnvOf('infra/docker/builder/app/Dockerfile.app.dev')
         const service = readEnvOf(
             'infra/docker/compose/common/dependency-builder/docker-compose.config.dev.yml'
         )
@@ -90,8 +88,7 @@ describe('cache-key environment', () => {
  * `cache-key environment` block above.
  */
 describe('bake graph parity', () => {
-    const DOCKERFILE =
-        'infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev'
+    const DOCKERFILE = 'infra/docker/builder/app/Dockerfile.app.dev'
     const SERVICE =
         'infra/docker/compose/common/dependency-builder/docker-compose.config.dev.yml'
 

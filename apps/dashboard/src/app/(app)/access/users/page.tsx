@@ -3,14 +3,6 @@
 import { useState } from 'react'
 
 import {
-    useAccessCapabilities,
-    usePeople,
-} from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Button,
     DataTable,
     EmptyState,
@@ -24,6 +16,11 @@ import {
     Time,
     Badge,
 } from '@deployer/ui/dashboard'
+
+import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { InviteSheet } from '../_components/invite-sheet'
 import {
@@ -77,7 +74,8 @@ export default function PeoplePage() {
         )
     }
 
-    const filtered = state.q !== '' || state.role !== '' || state.status !== 'all'
+    const filtered =
+        state.q !== '' || state.role !== '' || state.status !== 'all'
     const roleOptions = [
         { value: 'all-roles', label: 'All roles' },
         ...(data?.roles ?? []).map((role) => ({
@@ -94,7 +92,8 @@ export default function PeoplePage() {
                     sources={data.notChecked}
                     onRetry={() => void query.refetch()}
                 >
-                    Role names show as their stored slug until the role list can be read.
+                    Role names show as their stored slug until the role list can
+                    be read.
                 </NotChecked>
             ) : null}
             <DataTable
@@ -126,7 +125,9 @@ export default function PeoplePage() {
                         sortable: true,
                         hideBelow: 'sm',
                         cell: (row) => (
-                            <span className="text-muted-foreground">{row.email}</span>
+                            <span className="text-muted-foreground">
+                                {row.email}
+                            </span>
                         ),
                     },
                     {
@@ -154,7 +155,9 @@ export default function PeoplePage() {
                     },
                 ]}
                 sort={sort}
-                onSortChange={(next) => set({ sort: next })}
+                onSortChange={(next) => {
+                    set({ sort: next })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -162,27 +165,36 @@ export default function PeoplePage() {
                             aria-label="Search people"
                             placeholder="Search name or email"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <div className="w-48">
                             <Select
                                 aria-label="Role"
-                                value={state.role === '' ? 'all-roles' : state.role}
-                                onValueChange={(role) =>
-                                    set({ role: role === 'all-roles' ? '' : role })
+                                value={
+                                    state.role === '' ? 'all-roles' : state.role
                                 }
+                                onValueChange={(role) => {
+                                    set({
+                                        role: role === 'all-roles' ? '' : role,
+                                    })
+                                }}
                                 options={roleOptions}
                             />
                         </div>
                         <SegmentedControl
                             aria-label="Account state"
                             value={state.status}
-                            onValueChange={(status) =>
+                            onValueChange={(status) => {
                                 set({
-                                    status: status === 'suspended' ? 'suspended' : 'all',
+                                    status:
+                                        status === 'suspended'
+                                            ? 'suspended'
+                                            : 'all',
                                 })
-                            }
+                            }}
                             options={[
                                 { value: 'all', label: 'Everyone' },
                                 { value: 'suspended', label: 'Suspended' },
@@ -192,7 +204,9 @@ export default function PeoplePage() {
                             <Button
                                 variant="primary"
                                 className="ml-auto"
-                                onClick={() => setInviting(true)}
+                                onClick={() => {
+                                    setInviting(true)
+                                }}
                             >
                                 Invite a person
                             </Button>
@@ -213,7 +227,9 @@ export default function PeoplePage() {
                         <EmptyState
                             title="No one matches"
                             hint="Change the search or the filters to see more people."
-                            action={<Button onClick={reset}>Clear filters</Button>}
+                            action={
+                                <Button onClick={reset}>Clear filters</Button>
+                            }
                         />
                     ) : (
                         <EmptyState
@@ -223,7 +239,9 @@ export default function PeoplePage() {
                                 caps.can('user:create') ? (
                                     <Button
                                         variant="primary"
-                                        onClick={() => setInviting(true)}
+                                        onClick={() => {
+                                            setInviting(true)
+                                        }}
                                     >
                                         Invite a person
                                     </Button>
@@ -238,7 +256,9 @@ export default function PeoplePage() {
                         person: row,
                         caps,
                         blocked,
-                        onAction: (action) => setTarget({ person: row, action }),
+                        onAction: (action) => {
+                            setTarget({ person: row, action })
+                        },
                     }).map((item, index) =>
                         index === 0 ? { ...item, separatorBefore: true } : item
                     ),
@@ -251,17 +271,30 @@ export default function PeoplePage() {
                         limit={state.limit}
                         total={data?.total}
                         disabled={query.isFetching}
-                        onOffsetChange={(offset) => set({ offset })}
-                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
                     />
                 }
             />
             <PersonActionDialogs
                 target={target}
-                onClose={() => setTarget(null)}
-                onRemoved={() => setTarget(null)}
+                onClose={() => {
+                    setTarget(null)
+                }}
+                onRemoved={() => {
+                    setTarget(null)
+                }}
             />
-            <InviteSheet open={inviting} onClose={() => setInviting(false)} />
+            <InviteSheet
+                open={inviting}
+                onClose={() => {
+                    setInviting(false)
+                }}
+            />
         </>
     )
 }

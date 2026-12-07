@@ -19,6 +19,7 @@ import {
 
 import { OrchestratorDomainModule } from './modules/orchestrator/orchestrator.module'
 import { SetupClusterModule } from './modules/setup-cluster/cluster.module'
+import { SetupEngineModule } from './modules/setup-engine/setup-engine.module'
 import { HandoverModule } from './modules/setup-handover/handover.module'
 import { SetupHealthModule } from './modules/setup-health/setup-health.module'
 import { SetupIngressModule } from './modules/setup-ingress/setup-ingress.module'
@@ -91,6 +92,10 @@ export class OrchestratorServiceModule extends createModuleContext({
         // The only module that STARTS the setup side effects. Everything it
         // imports is inert until `SetupSessionService.start()` is called.
         SetupSessionModule,
+        // The contract-first setup engine: journal + revisioned session on top
+        // of the same gate/cluster/handover pipeline. The wizard module stays
+        // registered during the transition.
+        SetupEngineModule,
         OrchestratorDomainModule,
     ],
 }) {}

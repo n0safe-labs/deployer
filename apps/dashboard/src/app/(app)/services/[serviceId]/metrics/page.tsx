@@ -1,19 +1,11 @@
 'use client'
 
-import { useServiceRoute } from '../_components/params'
 import { useMemo } from 'react'
-
-import { MetricChart } from '@/components/charts/metric-chart'
-import {
-    latestSamplesByContainer,
-    useServiceMetrics,
-} from '@/domains/service-config/observability-hooks'
 
 import type {
     ServiceObservabilityContainerMetrics,
     ServiceObservabilitySample,
 } from '@deployer/bff-contracts'
-
 import {
     Button,
     DataTable,
@@ -27,10 +19,19 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { MetricChart } from '@/components/charts/metric-chart'
+import {
+    latestSamplesByContainer,
+    useServiceMetrics,
+} from '@/domains/service-config/observability-hooks'
+
+import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
 
-const pct = (value: number) => `${(Math.round(value * 10) / 10).toLocaleString('en-US')}%`
-const kib = (value: number) => `${Math.round(value).toLocaleString('en-US')} KiB`
+const pct = (value: number) =>
+    `${(Math.round(value * 10) / 10).toLocaleString('en-US')}%`
+const kib = (value: number) =>
+    `${Math.round(value).toLocaleString('en-US')} KiB`
 
 type ContainerRow = ServiceObservabilityContainerMetrics & {
     live: ServiceObservabilitySample | null
@@ -39,9 +40,15 @@ type ContainerRow = ServiceObservabilityContainerMetrics & {
 function statusMark(status: ContainerRow['status']) {
     if (status === 'running') return <StatusMark tone="live" word="Running" />
     if (status === 'paused') return <StatusMark tone="idle" word="Paused" />
-    if (status === 'restarting') return <StatusMark tone="motion" word="Restarting" />
+    if (status === 'restarting')
+        return <StatusMark tone="motion" word="Restarting" />
     if (status === 'exited' || status === 'dead')
-        return <StatusMark tone="fault" word={status === 'exited' ? 'Exited' : 'Dead'} />
+        return (
+            <StatusMark
+                tone="fault"
+                word={status === 'exited' ? 'Exited' : 'Dead'}
+            />
+        )
     return <StatusMark tone="idle" word="Created" />
 }
 
@@ -68,7 +75,9 @@ function MetricsView({ serviceId }: { serviceId: string }) {
             id: 'name',
             header: 'Container',
             primary: true,
-            cell: (row) => <span className="font-mono text-sm">{row.name}</span>,
+            cell: (row) => (
+                <span className="font-mono text-sm">{row.name}</span>
+            ),
         },
         {
             id: 'state',
@@ -101,7 +110,9 @@ function MetricsView({ serviceId }: { serviceId: string }) {
             header: 'Restarts',
             align: 'end',
             hideBelow: 'md',
-            cell: (row) => <span className="tabular-nums">{row.restartCount}</span>,
+            cell: (row) => (
+                <span className="tabular-nums">{row.restartCount}</span>
+            ),
         },
         {
             id: 'started',
@@ -121,23 +132,27 @@ function MetricsView({ serviceId }: { serviceId: string }) {
         return metrics.loading ? (
             <SkeletonCard lines={8} />
         ) : (
-            <ReadError what="the live container metrics" onRetry={metrics.refetch} />
+            <ReadError
+                what="the live container metrics"
+                onRetry={metrics.refetch}
+            />
         )
     }
 
     const history = metrics.history
     const lastIndex = history.times.length - 1
-    const live = lastIndex >= 0
-        ? {
-              at: history.times[lastIndex] ?? '',
-              cpu: history.cpu[lastIndex] ?? 0,
-              memory: history.memory[lastIndex] ?? 0,
-              networkRxKb: history.networkIn[lastIndex] ?? 0,
-              networkTxKb: history.networkOut[lastIndex] ?? 0,
-              ioReadKb: history.ioRead[lastIndex] ?? 0,
-              ioWriteKb: history.ioWrite[lastIndex] ?? 0,
-          }
-        : null
+    const live =
+        lastIndex >= 0
+            ? {
+                  at: history.times[lastIndex] ?? '',
+                  cpu: history.cpu[lastIndex] ?? 0,
+                  memory: history.memory[lastIndex] ?? 0,
+                  networkRxKb: history.networkIn[lastIndex] ?? 0,
+                  networkTxKb: history.networkOut[lastIndex] ?? 0,
+                  ioReadKb: history.ioRead[lastIndex] ?? 0,
+                  ioWriteKb: history.ioWrite[lastIndex] ?? 0,
+              }
+            : null
     const aggregate = live ?? snapshot.aggregate
     const unavailable = [...snapshot.notChecked, ...snapshot.denied]
 
@@ -145,7 +160,8 @@ function MetricsView({ serviceId }: { serviceId: string }) {
         <>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-muted-foreground text-xs">
-                    Live window since this view opened. Samples before that are not stored.
+                    Live window since this view opened. Samples before that are
+                    not stored.
                     {unavailable.length > 0
                         ? ` Not read: ${unavailable.join(', ')}.`
                         : ''}
@@ -169,7 +185,11 @@ function MetricsView({ serviceId }: { serviceId: string }) {
             <Panel
                 title="Now"
                 meta="Latest sample in the live window"
-                actions={<span className="text-muted-foreground text-xs">Since this read</span>}
+                actions={
+                    <span className="text-muted-foreground text-xs">
+                        Since this read
+                    </span>
+                }
                 padded
             >
                 <KeyValueList
@@ -211,7 +231,14 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                     <MetricChart
                         title="CPU use since this view opened"
                         times={history.times}
-                        series={[{ id: 'cpu', label: 'CPU', values: history.cpu, tone: 'live' }]}
+                        series={[
+                            {
+                                id: 'cpu',
+                                label: 'CPU',
+                                values: history.cpu,
+                                tone: 'live',
+                            },
+                        ]}
                         format={pct}
                     />
                 </Panel>
@@ -219,7 +246,14 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                     <MetricChart
                         title="Memory share since this view opened"
                         times={history.times}
-                        series={[{ id: 'memory', label: 'Memory', values: history.memory, tone: 'live' }]}
+                        series={[
+                            {
+                                id: 'memory',
+                                label: 'Memory',
+                                values: history.memory,
+                                tone: 'live',
+                            },
+                        ]}
                         format={pct}
                         max={100}
                         filled={false}
@@ -230,8 +264,18 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                         title="Network since this view opened"
                         times={history.times}
                         series={[
-                            { id: 'in', label: 'Received', values: history.networkIn, tone: 'live' },
-                            { id: 'out', label: 'Sent', values: history.networkOut, tone: 'idle' },
+                            {
+                                id: 'in',
+                                label: 'Received',
+                                values: history.networkIn,
+                                tone: 'live',
+                            },
+                            {
+                                id: 'out',
+                                label: 'Sent',
+                                values: history.networkOut,
+                                tone: 'idle',
+                            },
                         ]}
                         format={kib}
                         filled={false}
@@ -242,8 +286,18 @@ function MetricsView({ serviceId }: { serviceId: string }) {
                         title="Block IO since this view opened"
                         times={history.times}
                         series={[
-                            { id: 'read', label: 'Read', values: history.ioRead, tone: 'live' },
-                            { id: 'write', label: 'Written', values: history.ioWrite, tone: 'idle' },
+                            {
+                                id: 'read',
+                                label: 'Read',
+                                values: history.ioRead,
+                                tone: 'live',
+                            },
+                            {
+                                id: 'write',
+                                label: 'Written',
+                                values: history.ioWrite,
+                                tone: 'idle',
+                            },
                         ]}
                         format={kib}
                         filled={false}

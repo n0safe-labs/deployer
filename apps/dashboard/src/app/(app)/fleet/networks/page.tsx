@@ -3,13 +3,6 @@
 import { useMemo } from 'react'
 
 import {
-    useFleetSwarmNetworks,
-    type FleetNetwork,
-} from '@/domains/fleet/swarm-hooks'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Badge,
     Button,
     DataTable,
@@ -23,6 +16,13 @@ import {
     SegmentedControl,
     Tooltip,
 } from '@deployer/ui/dashboard'
+
+import {
+    useFleetSwarmNetworks,
+    type FleetNetwork,
+} from '@/domains/fleet/swarm-hooks'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
@@ -65,7 +65,8 @@ export default function FleetNetworksPage() {
         })
     }, [data, state.q, state.driver, state.sort])
 
-    const selected = data?.items.find((network) => network.name === selectedName) ?? null
+    const selected =
+        data?.items.find((network) => network.name === selectedName) ?? null
     const notChecked = data?.notChecked ?? []
 
     return (
@@ -85,23 +86,6 @@ export default function FleetNetworksPage() {
             />
             <FleetTabs />
 
-            <Panel
-                title="Topology"
-                {...(data ? { meta: `${String(data.items.length)} networks` } : {})}
-            >
-                {data ? (
-                    <NetworkTopology
-                        networks={data.items}
-                        selected={selectedName}
-                        onSelect={(name) => set({ network: name })}
-                    />
-                ) : (
-                    <p className="text-muted-foreground px-4 py-6 text-sm" role="status">
-                        {query.isError ? 'The topology could not be read.' : 'Reading the networks'}
-                    </p>
-                )}
-            </Panel>
-
             <DataTable
                 caption="Docker networks"
                 rows={rows}
@@ -117,16 +101,30 @@ export default function FleetNetworksPage() {
                                 <button
                                     type="button"
                                     className="rounded-md text-left hover:underline"
-                                    onClick={() => set({ network: network.name })}
+                                    onClick={() => {
+                                        set({ network: network.name })
+                                    }}
                                 >
                                     {network.name}
                                 </button>
-                                {network.builtin ? <Badge>Built in</Badge> : null}
+                                {network.builtin ? (
+                                    <Badge>Built in</Badge>
+                                ) : null}
                             </span>
                         ),
                     },
-                    { id: 'driver', header: 'Driver', sortable: true, cell: (network) => network.driver },
-                    { id: 'scope', header: 'Scope', hideBelow: 'sm', cell: (network) => network.scope },
+                    {
+                        id: 'driver',
+                        header: 'Driver',
+                        sortable: true,
+                        cell: (network) => network.driver,
+                    },
+                    {
+                        id: 'scope',
+                        header: 'Scope',
+                        hideBelow: 'sm',
+                        cell: (network) => network.scope,
+                    },
                     {
                         id: 'attachable',
                         header: 'Attachable',
@@ -143,7 +141,9 @@ export default function FleetNetworksPage() {
                             ) : (
                                 <span className="font-mono text-xs">
                                     {network.subnet}
-                                    {network.gateway === null ? '' : ` via ${network.gateway}`}
+                                    {network.gateway === null
+                                        ? ''
+                                        : ` via ${network.gateway}`}
                                 </span>
                             ),
                     },
@@ -156,7 +156,9 @@ export default function FleetNetworksPage() {
                     },
                 ]}
                 sort={state.sort}
-                onSortChange={(sort) => set({ sort })}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -164,16 +166,26 @@ export default function FleetNetworksPage() {
                             aria-label="Search networks"
                             placeholder="Search by name or subnet"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <SegmentedControl
                             aria-label="Driver"
                             value={state.driver}
-                            onValueChange={(driver) => set({ driver: driver as (typeof DRIVERS)[number] })}
+                            onValueChange={(driver) => {
+                                set({
+                                    driver: driver as (typeof DRIVERS)[number],
+                                })
+                            }}
                             options={DRIVERS.map((driver) => ({
                                 value: driver,
-                                label: driver === 'all' ? 'All' : driver.charAt(0).toUpperCase() + driver.slice(1),
+                                label:
+                                    driver === 'all'
+                                        ? 'All'
+                                        : driver.charAt(0).toUpperCase() +
+                                          driver.slice(1),
                             }))}
                         />
                     </div>
@@ -186,7 +198,10 @@ export default function FleetNetworksPage() {
                 }
                 error={
                     query.isError && !data ? (
-                        <ReadError what="the networks" onRetry={() => void query.refetch()} />
+                        <ReadError
+                            what="the networks"
+                            onRetry={() => void query.refetch()}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -203,20 +218,52 @@ export default function FleetNetworksPage() {
                 footer={
                     notChecked.includes('containers') ? (
                         <p className="text-muted-foreground px-4 py-3 text-sm">
-                            The containers could not be read, so attachments show their ids.
+                            The containers could not be read, so attachments
+                            show their ids.
                         </p>
                     ) : undefined
                 }
                 rowActions={(network: FleetNetwork) => [
-                    { label: 'Inspect network', onSelect: () => set({ network: network.name }) },
+                    {
+                        label: 'Inspect network',
+                        onSelect: () => {
+                            set({ network: network.name })
+                        },
+                    },
                 ]}
                 rowActionsLabel={(network) => `Actions for ${network.name}`}
             />
 
+            <Panel
+                title="Topology"
+                description="How the networks and their container attachments connect on this node."
+                {...(data
+                    ? { meta: `${String(data.items.length)} networks` }
+                    : {})}
+            >
+                {data ? (
+                    <NetworkTopology
+                        networks={data.items}
+                        selected={selectedName}
+                        onSelect={(name) => {
+                            set({ network: name })
+                        }}
+                    />
+                ) : (
+                    <p className="text-muted-foreground px-4 py-6 text-sm">
+                        {query.isError
+                            ? 'The topology could not be read.'
+                            : 'Reading the networks'}
+                    </p>
+                )}
+            </Panel>
+
             {selected ? (
                 <NetworkSheet
                     network={selected}
-                    onClose={() => set({ network: '' })}
+                    onClose={() => {
+                        set({ network: '' })
+                    }}
                 />
             ) : null}
         </PageFrame>

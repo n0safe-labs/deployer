@@ -106,7 +106,15 @@ export interface InfraEdge {
     external: boolean
 }
 
-export type EventKind = 'release' | 'deploy' | 'scale' | 'incident' | 'config' | 'preview' | 'access' | 'alert'
+export type EventKind =
+    | 'release'
+    | 'deploy'
+    | 'scale'
+    | 'incident'
+    | 'config'
+    | 'preview'
+    | 'access'
+    | 'alert'
 export type EventSeverity = 'info' | 'warn' | 'danger'
 
 /** Something that happened to a node, shown on it and in the event rail. */
@@ -257,7 +265,11 @@ export interface SnapshotProject {
     bindings: SnapshotBinding[]
     tools: SnapshotTool[]
     /** Project-level network facts shown on the project node. */
-    network: { cidr: string; stance: 'allow-project' | 'deny-all'; mutualTls: boolean } | null
+    network: {
+        cidr: string
+        stance: 'allow-project' | 'deny-all'
+        mutualTls: boolean
+    } | null
 }
 
 export interface SnapshotProvider {
@@ -281,7 +293,14 @@ export interface InfraSnapshot {
     providers: SnapshotProvider[]
     externals: SnapshotExternal[]
     /** The platform's own services, shown under `_internal`; empty hides the branch. */
-    platform: { id: string; name: string; role: string; running: number; total: number; links: string[] }[]
+    platform: {
+        id: string
+        name: string
+        role: string
+        running: number
+        total: number
+        links: string[]
+    }[]
     events: InfraEvent[]
 }
 
@@ -300,7 +319,25 @@ export interface InfraFilters {
 }
 
 export const ALL_KINDS: readonly InfraKind[] = [
-    'organization', 'group', 'project', 'environment', 'instance', 'domain', 'service', 'database', 'worker', 'job', 'tool', 'router', 'lb', 'network', 'provider', 'external', 'platform', 'preview', 'component',
+    'organization',
+    'group',
+    'project',
+    'environment',
+    'instance',
+    'domain',
+    'service',
+    'database',
+    'worker',
+    'job',
+    'tool',
+    'router',
+    'lb',
+    'network',
+    'provider',
+    'external',
+    'platform',
+    'preview',
+    'component',
 ]
 
 export const DEFAULT_FILTERS: InfraFilters = {
@@ -325,7 +362,8 @@ export const nodeIds = {
     environment: (environmentId: string) => `env:${environmentId}`,
     domain: (domainId: string) => `domain:${domainId}`,
     /** A service as deployed in one environment. */
-    instance: (serviceId: string, environmentId: string) => `inst:${serviceId}@${environmentId}`,
+    instance: (serviceId: string, environmentId: string) =>
+        `inst:${serviceId}@${environmentId}`,
     /** A service that is not deployed to any environment yet. */
     unplaced: (serviceId: string) => `svc:${serviceId}`,
     tool: (toolId: string) => `tool:${toolId}`,
@@ -335,9 +373,14 @@ export const nodeIds = {
     /** A preview deployment. */
     preview: (previewId: string) => `preview:${previewId}`,
     /** One component of a service, as deployed in one environment. */
-    component: (serviceId: string, environmentId: string, componentId: string) => `comp:${serviceId}@${environmentId}:${componentId}`,
+    component: (
+        serviceId: string,
+        environmentId: string,
+        componentId: string
+    ) => `comp:${serviceId}@${environmentId}:${componentId}`,
     /** A copy or stub that belongs to one preview deployment. */
-    previewPart: (previewId: string, dependencyId: string) => `previewpart:${previewId}:${dependencyId}`,
+    previewPart: (previewId: string, dependencyId: string) =>
+        `previewpart:${previewId}:${dependencyId}`,
     router: (domainId: string) => `router:${domainId}`,
     lb: (domainId: string) => `lb:${domainId}`,
     network: (projectId: string) => `net:${projectId}`,
@@ -347,6 +390,8 @@ export const nodeIds = {
     /** A service addressed by its path in the tree (`northwind/storefront/shop`). */
     treeService: (path: string) => `treesvc:${path}`,
     /** One instance of a tree service (`shop@production`); `shared` when it has no environments. */
-    treeInstance: (path: string, environment: string) => `treeinst:${path}@${environment}`,
-    treeComponent: (path: string, environment: string, componentId: string) => `treecomp:${path}@${environment}:${componentId}`,
+    treeInstance: (path: string, environment: string) =>
+        `treeinst:${path}@${environment}`,
+    treeComponent: (path: string, environment: string, componentId: string) =>
+        `treecomp:${path}@${environment}:${componentId}`,
 } as const

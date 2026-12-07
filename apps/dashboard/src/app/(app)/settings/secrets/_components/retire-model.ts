@@ -14,17 +14,26 @@ export type RetireBlock =
  */
 export function retireBlock(
     generation: number,
-    stored: { pending: boolean; failed: boolean; data: SettingStoredSecrets | undefined }
+    stored: {
+        pending: boolean
+        failed: boolean
+        data: SettingStoredSecrets | undefined
+    }
 ): RetireBlock | null {
     if (stored.pending) return { kind: 'counting' }
-    if (stored.failed || stored.data === undefined) return { kind: 'unreadable' }
+    if (stored.failed || stored.data === undefined)
+        return { kind: 'unreadable' }
     const rows =
-        stored.data.byGeneration.find((entry) => entry.generation === generation)
-            ?.rows ?? 0
+        stored.data.byGeneration.find(
+            (entry) => entry.generation === generation
+        )?.rows ?? 0
     return rows > 0 ? { kind: 'sealed', rows } : null
 }
 
-export function retireBlockText(block: RetireBlock, generation: number): string {
+export function retireBlockText(
+    block: RetireBlock,
+    generation: number
+): string {
     switch (block.kind) {
         case 'counting':
             return 'Counting the stored values that are sealed under this generation.'

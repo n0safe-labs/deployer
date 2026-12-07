@@ -6,7 +6,6 @@ import {
     mergeEnvironmentUpdate,
     normalizeSecretKeys,
     normalizeVariableScopes,
-    recordSecretChanges,
     stripMaskedEnvValues,
 } from './env-secrets'
 

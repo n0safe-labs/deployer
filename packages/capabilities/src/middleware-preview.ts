@@ -89,9 +89,7 @@ function definitionScope(
                   ? scope.groupId
                   : null,
         serviceId:
-            definition.scopeKind === 'service'
-                ? definition.serviceId
-                : null,
+            definition.scopeKind === 'service' ? definition.serviceId : null,
         envKind: scope.envKind,
     }
 }

@@ -1,13 +1,12 @@
 import { Context, type Effect } from 'effect'
 
-import type { StoredKeyReport } from '@deployer/nest-schema/codecs/reseal'
-
 import type {
     DoorOutcome,
     NodeDoorFleetSecrets,
     NodeDoorSecretRetirement,
     NodeDoorSecretRotation,
 } from '@deployer/mesh-client'
+import type { StoredKeyReport } from '@deployer/nest-schema/codecs/reseal'
 
 /**
  * The one thing the secrets inventory needs from outside: this node's agent, asked for the fleet's secrets. Null is the agent

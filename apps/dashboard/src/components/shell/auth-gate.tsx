@@ -3,15 +3,21 @@
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
+import { Button } from '@deployer/ui/dashboard'
+
 import { BootScreen } from '@/components/states/boot-screen'
 import { getSession, useSession } from '@/lib/auth'
-
-import { Button } from '@deployer/ui/dashboard'
 
 type Verdict =
     | { state: 'checking' }
     | { state: 'out' }
     | { state: 'error'; detail: string }
+
+/** The fields the gate reads from Better Auth's `get-session` answer. */
+interface SessionAnswer {
+    data?: { session?: unknown } | null
+    error?: { status?: number; message?: string } | null
+}
 
 /** How long a session check may take before the gate says so instead of spinning. */
 const PATIENCE_MS = 8000
@@ -35,7 +41,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const check = useCallback(async () => {
         setVerdict({ state: 'checking' })
         setSlow(false)
-        let answer: Awaited<ReturnType<typeof getSession>>
+        let answer: SessionAnswer
         try {
             answer = await getSession()
         } catch (error) {
@@ -74,12 +80,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // The hook saying "no session" is not proof: on a hard load it reports null before its own
     // fetch lands. Only the direct answer above ends the visit.
     useEffect(() => {
-        if (session !== null && session !== undefined) return
+        if (session !== null) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the session check is an external read that starts after mount
         void check()
     }, [session, check, attempt])
 
     useEffect(() => {
-        if (session !== null && session !== undefined) return
+        if (session !== null) return
         const timer = setTimeout(() => {
             setSlow(true)
         }, PATIENCE_MS)
@@ -93,7 +100,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         router.replace(`/signin?next=${encodeURIComponent(pathname)}`)
     }, [verdict.state, router, pathname])
 
-    if (session !== null && session !== undefined) return <>{children}</>
+    if (session !== null) return <>{children}</>
 
     if (verdict.state === 'out') {
         return <BootScreen label="Redirecting to sign in" />

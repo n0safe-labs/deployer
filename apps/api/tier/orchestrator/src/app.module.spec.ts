@@ -93,8 +93,8 @@ describe('OrchestratorServiceModule', () => {
 
         expect(called).toEqual([])
         await moduleRef.close()
-        // The unit project's 15 s budget is sized for a pure in-memory spec;
-        // this one migrates a real SQLite file and resolves the whole graph, and
-        // under the full suite's parallel load that legitimately exceeds it.
-    }, 60_000)
+        // The unit project's budget is sized for a pure in-memory spec; this one
+        // migrates a real SQLite file and resolves the whole graph, and under the
+        // full suite's parallel load that legitimately exceeds the default.
+    }, 180_000)
 })

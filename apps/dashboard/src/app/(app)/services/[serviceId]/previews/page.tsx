@@ -1,17 +1,24 @@
 'use client'
 
-import { useServiceRoute } from '../_components/params'
-
-import { ServicePreviewsTab } from '@/domains/preview-mode/components/service-previews-tab'
+import { ServicePreviewsTab } from '@/domains/previews/components/service-previews-tab'
 
 import { ServiceFrame } from '../_components/service-frame'
 
 /**
- * The service's Previews tab. A preview is a mode of the service, not an environment: this page
- * edits how the service behaves when previewed, what it allows other previews to do with it,
- * lets you try a pull request against the policies, and lists the previews that exist.
+ * The service's Previews tab: the real preview deployments of this service, the effective preview
+ * policy inherited from the groups above, and a dry-run simulator. The policy, trigger rules and
+ * provides are edited on the owning group's Previews tab, where the `previews.*` rows live.
  */
 export default function ServicePreviewsPage() {
-    const { projectId, serviceId } = useServiceRoute()
-    return <ServiceFrame>{(service) => <ServicePreviewsTab projectId={projectId} serviceId={serviceId} serviceName={service.name} />}</ServiceFrame>
+    return (
+        <ServiceFrame>
+            {(service) => (
+                <ServicePreviewsTab
+                    projectId={service.projectId}
+                    serviceId={service.id}
+                    serviceName={service.name}
+                />
+            )}
+        </ServiceFrame>
+    )
 }

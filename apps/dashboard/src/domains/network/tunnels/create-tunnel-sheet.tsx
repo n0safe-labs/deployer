@@ -1,6 +1,12 @@
 'use client'
 
-import { Field, FormSheet, TextInput, errorMessage, useFormState } from '@deployer/ui/dashboard'
+import {
+    Field,
+    FormSheet,
+    TextInput,
+    errorMessage,
+    useFormState,
+} from '@deployer/ui/dashboard'
 
 import { useCreateTunnel } from '../hooks'
 
@@ -23,7 +29,9 @@ export function CreateTunnelSheet({
     const form = useFormState({
         initial: { name: '' },
         rules: {
-            name: [(value: string) => validateTunnelName(value.trim(), takenNames)],
+            name: [
+                (value: string) => validateTunnelName(value.trim(), takenNames),
+            ],
         },
     })
     return (
@@ -37,7 +45,10 @@ export function CreateTunnelSheet({
             submitLabel="Create the tunnel"
             pending={create.pending}
             onSubmit={form.submit((values) => {
-                create.mutate({ providerId, name: values.name.trim() }, { onSuccess: onClose })
+                create.mutate(
+                    { providerId, name: values.name.trim() },
+                    { onSuccess: onClose }
+                )
             })}
             error={create.error ? errorMessage(create.error) : undefined}
         >
@@ -47,7 +58,13 @@ export function CreateTunnelSheet({
                 error={form.error('name')}
                 required
             >
-                <TextInput {...form.bind('name')} mono autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                <TextInput
+                    {...form.bind('name')}
+                    mono
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                />
             </Field>
         </FormSheet>
     )

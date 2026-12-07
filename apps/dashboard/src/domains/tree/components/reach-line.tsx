@@ -5,9 +5,9 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 
 import { cn } from '@deployer/ui/dashboard'
 
-import type { VisibleEnvironment } from '../environments'
-
 import { TIER_GLYPH, TIER_LABEL } from './environments/kind'
+
+import type { VisibleEnvironment } from '../environments'
 
 /**
  * How far a group reaches, as a quiet line of facts under its header instead of a card: its
@@ -28,14 +28,21 @@ export function ReachLine({
 }) {
     const [copied, setCopied] = useState(false)
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-    useEffect(() => () => { clearTimeout(timer.current) }, [])
+    useEffect(
+        () => () => {
+            clearTimeout(timer.current)
+        },
+        []
+    )
 
     function copy() {
         try {
             void navigator.clipboard.writeText(internalName)
             setCopied(true)
             clearTimeout(timer.current)
-            timer.current = setTimeout(() => { setCopied(false) }, 1500)
+            timer.current = setTimeout(() => {
+                setCopied(false)
+            }, 1500)
         } catch {
             // Clipboard can be blocked; the name stays selectable.
         }
@@ -47,14 +54,20 @@ export function ReachLine({
                 <dt className="sr-only">Internal name</dt>
                 <Globe aria-hidden className="size-4 shrink-0" />
                 <dd className="flex min-w-0 items-center gap-1">
-                    <span className="text-foreground truncate font-mono text-xs select-all">{internalName}</span>
+                    <span className="text-foreground truncate font-mono text-xs select-all">
+                        {internalName}
+                    </span>
                     <button
                         type="button"
                         onClick={copy}
                         aria-label={copied ? 'Copied' : 'Copy internal name'}
                         className="hover:text-foreground focus-visible:outline-ring grid size-6 shrink-0 place-items-center rounded-md focus-visible:outline-2"
                     >
-                        {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+                        {copied ? (
+                            <Check aria-hidden className="size-3.5" />
+                        ) : (
+                            <Copy aria-hidden className="size-3.5" />
+                        )}
                     </button>
                 </dd>
             </div>
@@ -66,10 +79,15 @@ export function ReachLine({
                     {boundary === null ? (
                         'No boundary: everything can reach everything'
                     ) : boundary.here ? (
-                        <span className="text-foreground">This group is a boundary</span>
+                        <span className="text-foreground">
+                            This group is a boundary
+                        </span>
                     ) : (
                         <>
-                            Inside the boundary of <span className="text-foreground font-mono text-xs">{boundary.path}</span>
+                            Inside the boundary of{' '}
+                            <span className="text-foreground font-mono text-xs">
+                                {boundary.path}
+                            </span>
                         </>
                     )}
                 </dd>
@@ -81,17 +99,36 @@ export function ReachLine({
                     <dd>No environment yet</dd>
                 ) : (
                     <dd className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                        {environments.length === 1 ? <span className="text-muted-foreground">Runs in</span> : null}
+                        {environments.length === 1 ? (
+                            <span className="text-muted-foreground">
+                                Runs in
+                            </span>
+                        ) : null}
                         {environments.map((env, index) => {
                             const Glyph = TIER_GLYPH[env.tier]
                             return (
                                 <Fragment key={env.name}>
                                     {/* The chain of arrows only means something with two or more environments. */}
-                                    {index > 0 ? <ArrowRight aria-hidden className="size-3 shrink-0" /> : null}
-                                    <span className={cn('text-foreground inline-flex items-center gap-1')}>
-                                        <Glyph aria-hidden className="text-muted-foreground size-3.5" />
+                                    {index > 0 ? (
+                                        <ArrowRight
+                                            aria-hidden
+                                            className="size-3 shrink-0"
+                                        />
+                                    ) : null}
+                                    <span
+                                        className={cn(
+                                            'text-foreground inline-flex items-center gap-1'
+                                        )}
+                                    >
+                                        <Glyph
+                                            aria-hidden
+                                            className="text-muted-foreground size-3.5"
+                                        />
                                         {env.name}
-                                        <span className="sr-only"> ({TIER_LABEL[env.tier]})</span>
+                                        <span className="sr-only">
+                                            {' '}
+                                            ({TIER_LABEL[env.tier]})
+                                        </span>
                                     </span>
                                 </Fragment>
                             )

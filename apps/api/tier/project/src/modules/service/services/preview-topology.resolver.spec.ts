@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 
+import { resolvePreviewTopology } from './preview-topology.resolver'
+
 import type {
     TopologyContext,
     TopologyServiceRecord,
 } from './preview-topology.resolver'
-import { resolvePreviewTopology } from './preview-topology.resolver'
 
 const ctxOf = (
     services: TopologyServiceRecord[],

@@ -1,11 +1,17 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+    Suspense,
+    useCallback,
+    useEffect,
+    useState,
+    type ReactNode,
+} from 'react'
+
+import { SkeletonCard, useCommandShortcut } from '@deployer/ui/dashboard'
 
 import { ShortcutsDialog } from '@/domains/preferences/shortcuts-dialog'
 import { useTreeUndoShortcut } from '@/domains/tree/store'
-
-import { SkeletonCard, useCommandShortcut } from '@deployer/ui/dashboard'
 
 import { CommandMenu } from './command-menu'
 import { ShellHeader } from './header'
@@ -90,12 +96,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                     id="main"
                     className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-8 sm:py-8"
                 >
-                    <Suspense fallback={<SkeletonCard lines={4} />}>{children}</Suspense>
+                    <Suspense fallback={<SkeletonCard lines={4} />}>
+                        {children}
+                    </Suspense>
                 </main>
             </div>
 
             <CommandMenu open={searchOpen} onOpenChange={setSearchOpen} />
-            <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+            <ShortcutsDialog
+                open={shortcutsOpen}
+                onOpenChange={setShortcutsOpen}
+            />
         </div>
     )
 }

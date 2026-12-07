@@ -4,7 +4,7 @@ import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 
 import {
     contentError,
-    domainError,
+    domainValidationError,
     editBody,
     isHostname,
     isIpv4,
@@ -14,7 +14,9 @@ import {
     ttlLabel,
 } from './records'
 
-const record = (overrides: Partial<NetworkDnsRecord> = {}): NetworkDnsRecord => ({
+const record = (
+    overrides: Partial<NetworkDnsRecord> = {}
+): NetworkDnsRecord => ({
     id: 'r1',
     type: 'CNAME',
     name: 'apps.example.com',
@@ -37,7 +39,9 @@ describe('contentError', () => {
         expect(contentError('A', '203.0.113')).toContain('IPv4')
         expect(contentError('A', '999.0.0.1')).toContain('IPv4')
         expect(contentError('AAAA', '10.0.0.1')).toContain('IPv6')
-        expect(contentError('CNAME', 'https://example.com')).toContain('hostname')
+        expect(contentError('CNAME', 'https://example.com')).toContain(
+            'hostname'
+        )
         expect(contentError('CNAME', 'two words')).toContain('no spaces')
         expect(contentError('TXT', '   ')).toContain('Enter a value')
     })
@@ -93,7 +97,9 @@ describe('isHostname', () => {
 
 describe('contentError, stricter cases', () => {
     it('keeps an address out of a CNAME and a hostname out of an A record', () => {
-        expect(contentError('CNAME', '203.0.113.10')).toContain('not an address')
+        expect(contentError('CNAME', '203.0.113.10')).toContain(
+            'not an address'
+        )
         expect(contentError('A', 'example.com')).toContain('IPv4')
     })
 
@@ -103,12 +109,12 @@ describe('contentError, stricter cases', () => {
     })
 })
 
-describe('domainError', () => {
+describe('domainValidationError', () => {
     it('accepts a lowercase domain and rejects the rest', () => {
-        expect(domainError('apps.example.com')).toBeUndefined()
-        expect(domainError('')).toContain('Enter')
-        expect(domainError('Apps.Example.com')).toContain('lowercase')
-        expect(domainError('localhost')).toContain('lowercase')
+        expect(domainValidationError('apps.example.com')).toBeUndefined()
+        expect(domainValidationError('')).toContain('Enter')
+        expect(domainValidationError('Apps.Example.com')).toContain('lowercase')
+        expect(domainValidationError('localhost')).toContain('lowercase')
     })
 })
 

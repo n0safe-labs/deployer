@@ -486,9 +486,7 @@ describe('FleetService', () => {
             let stored: Record<string, unknown> = mkAdmissionRow({
                 requesterUserId: 'user-1',
             })
-            repo.findAdmissionRequest.mockImplementation(() =>
-                Promise.resolve(stored)
-            )
+            repo.findAdmissionRequest.mockImplementation(() => stored)
             repo.decideAdmissionRequestIfPending.mockImplementation(
                 (
                     _id: string,
@@ -497,14 +495,13 @@ describe('FleetService', () => {
                     _node: string | null,
                     reviewer: string
                 ) => {
-                    if (stored.status !== 'pending')
-                        return Promise.resolve(null)
+                    if (stored.status !== 'pending') return null
                     stored = {
                         ...stored,
                         status: decision,
                         reviewedByUserId: reviewer,
                     }
-                    return Promise.resolve(stored)
+                    return stored
                 }
             )
 
@@ -530,9 +527,7 @@ describe('FleetService', () => {
             ).toHaveLength(1)
             const loser = [first, second].find((r) => r.status === 'rejected')
             expect(loser?.status).toBe('rejected')
-            expect((loser as PromiseRejectedResult).reason).toBeInstanceOf(
-                FleetInvalid
-            )
+            expect(loser!.reason).toBeInstanceOf(FleetInvalid)
             expect(stored.status).toBe('approved')
             expect(stored.reviewedByUserId).toBe('admin-1')
         })
@@ -647,7 +642,7 @@ describe('FleetService', () => {
                             'alloc-1',
                     })
                     rows.set(String(values.serverNodeId), row)
-                    return Promise.resolve([row])
+                    return [row]
                 }
             )
 

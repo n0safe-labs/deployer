@@ -1,14 +1,10 @@
 'use client'
 
-import { useChangeNode } from '@/domains/fleet/hooks'
-import {
-    NODE_ACTION_COPY,
-    nodeActionConsequence,
-} from '@/domains/fleet/labels'
-
+import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
 import { ConfirmDialog } from '@deployer/ui/dashboard'
 
-import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
+import { useChangeNode } from '@/domains/fleet/hooks'
+import { NODE_ACTION_COPY, nodeActionConsequence } from '@/domains/fleet/labels'
 
 /**
  * One confirmation for the six node lifecycle actions. Mounted only while an action is pending
@@ -42,7 +38,9 @@ export function NodeActionDialog({
             {...(action === 'remove' ? { confirmPhrase: node.name } : {})}
             pending={change.pending}
             onConfirm={() =>
-                swarmNodeId === null ? undefined : change.mutateAsync(swarmNodeId)
+                swarmNodeId === null
+                    ? undefined
+                    : change.mutateAsync(swarmNodeId)
             }
         />
     )

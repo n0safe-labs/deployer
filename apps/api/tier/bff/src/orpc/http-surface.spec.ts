@@ -51,6 +51,17 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
     'GET /setup/post-setup/verification/stream',
     // The plain HTML "setup complete" page (not an oRPC procedure).
     'GET /setup/done',
+
+    // The platform readiness gate. The DIAGNOSTIC `/health/platform` is the
+    // `platform.health` procedure; `/ready` is the 503-until-green probe the
+    // orchestrator and Compose dial, and deliberately has no contract (a probe
+    // wants a status code, not a shape).
+    'GET /health/platform/ready',
+
+    // Prometheus scrape. Plain text by design; authenticates as an API key or
+    // session holding `analytics:read` and composes the same snapshot as the JSON
+    // summary. A contract procedure would advertise a JSON shape a scraper cannot use.
+    'GET /metrics',
 ]
 
 const srcRoot = path.resolve(import.meta.dirname, '..')

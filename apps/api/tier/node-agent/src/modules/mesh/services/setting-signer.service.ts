@@ -70,15 +70,16 @@ export class SettingSigner extends Context.Service<
                           generated.privateKey)
                     publicKey = stored
                         ? generated.publicKey
-                        : (yield* store.secret(PUBLIC_KEY_SECRET))
+                        : yield* store.secret(PUBLIC_KEY_SECRET)
                 }
                 const final = {
                     privateKey,
                     publicKey:
                         publicKey ??
-                        (createPublicKey(privateKey)
-                            .export({ type: 'spki', format: 'pem' })
-                            .toString()),
+                        createPublicKey(privateKey).export({
+                            type: 'spki',
+                            format: 'pem',
+                        }),
                 }
                 if (publicKey === undefined) {
                     yield* store.putSecret(PUBLIC_KEY_SECRET, final.publicKey)

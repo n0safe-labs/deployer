@@ -22,6 +22,7 @@ import {
     type SwarmBootstrapPorts,
 } from '@deployer/swarm'
 
+import { ApiEnvironment } from '../../../../config/env/env.module'
 import {
     DEPLOYER_VERSION,
     semverCompare,
@@ -33,8 +34,6 @@ import {
     type StepLog,
     SetupStepTracker,
 } from '../utils/setup-runner.utils'
-
-import { ApiEnvironment } from '../../../../config/env/env.module'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 

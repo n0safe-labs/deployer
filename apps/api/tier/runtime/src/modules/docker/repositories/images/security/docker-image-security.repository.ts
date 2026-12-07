@@ -16,6 +16,12 @@ export class DockerImageSecurityRepository {
         return this.dockerRepository.getPersistedImageSecurityScan(...args)
     }
 
+    listImageSecurityScanHistory(
+        ...args: Parameters<DockerRepository['listImageSecurityScanHistory']>
+    ): ReturnType<DockerRepository['listImageSecurityScanHistory']> {
+        return this.dockerRepository.listImageSecurityScanHistory(...args)
+    }
+
     ensureImageAutoScanEligibility(
         ...args: Parameters<DockerRepository['ensureImageAutoScanEligibility']>
     ): ReturnType<DockerRepository['ensureImageAutoScanEligibility']> {

@@ -164,8 +164,8 @@ export type GitlabMergeRequestAttributes = {
     target_project_id?: number | null
     title: string
     description?: string | null
-    state?: 'opened' | 'closed' | 'merged' | 'locked' | string
-    action?: GitlabMergeRequestAction | string
+    state?: string
+    action?: string
     url?: string
     draft?: boolean
     work_in_progress?: boolean

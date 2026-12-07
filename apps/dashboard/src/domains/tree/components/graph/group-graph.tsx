@@ -5,13 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button, EmptyState, Skeleton } from '@deployer/ui/dashboard'
 
-import { InfraCanvas, type InfraFocusRequest } from '@/domains/infra/components/infra-canvas'
+import {
+    InfraCanvas,
+    type InfraFocusRequest,
+} from '@/domains/infra/components/infra-canvas'
 import { scopeGraph } from '@/domains/infra/components/view-model'
 import { allowedNodes, expansionForMatches } from '@/domains/infra/expand'
-import { useTreeInfraGraph } from '@/domains/tree/use-tree-graph'
 import { nodeIds } from '@/domains/infra/types'
 import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/path'
 import { useTree } from '@/domains/tree/store'
+import { useTreeInfraGraph } from '@/domains/tree/use-tree-graph'
 
 import { GraphControls } from './graph-controls'
 import { GraphLegend } from './graph-legend'
@@ -52,7 +55,13 @@ function GraphSkeleton() {
  * search), remembers it per group for the session, and keeps the links list in step with the
  * selection.
  */
-export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddService: () => void }) {
+export function GroupGraph({
+    groupId,
+    onAddService,
+}: {
+    groupId: string
+    onAddService: () => void
+}) {
     const { state } = useTree()
     const graph = useTreeInfraGraph()
     const group = groupById(state, groupId)
@@ -76,12 +85,16 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
     useEffect(() => {
         let next = DEFAULT_GRAPH_VIEW
         try {
-            next = parseStoredView(window.sessionStorage.getItem(graphStorageKey(path))) ?? DEFAULT_GRAPH_VIEW
+            next =
+                parseStoredView(
+                    window.sessionStorage.getItem(graphStorageKey(path))
+                ) ?? DEFAULT_GRAPH_VIEW
         } catch {
             // Storage can be blocked: start from the calm view.
         }
         initialisedFor.current = null
         lastQuery.current = ''
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the view resets from sessionStorage when the project path changes
         setStored(next)
         setSelectedId(null)
         setFocus(null)
@@ -91,26 +104,48 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
     useEffect(() => {
         if (hydratedFor !== path) return
         try {
-            window.sessionStorage.setItem(graphStorageKey(path), serialiseView(stored))
+            window.sessionStorage.setItem(
+                graphStorageKey(path),
+                serialiseView(stored)
+            )
         } catch {
             // Not remembered; the view still works.
         }
     }, [hydratedFor, path, stored])
 
     // What the group really holds decides which choices make sense.
-    const present = useMemo(() => (graph === null ? [] : envKindsPresent(graph, rootId)), [graph, rootId])
-    const hasPreviews = useMemo(() => graph !== null && previewNodeIds(graph, rootId).length > 0, [graph, rootId])
+    const present = useMemo(
+        () => (graph === null ? [] : envKindsPresent(graph, rootId)),
+        [graph, rootId]
+    )
+    const hasPreviews = useMemo(
+        () => graph !== null && previewNodeIds(graph, rootId).length > 0,
+        [graph, rootId]
+    )
     const view = useMemo<GraphView>(
         () => ({
             ...stored,
-            lens: stored.lens !== 'all' && !present.includes(stored.lens) ? 'all' : stored.lens,
-            mode: stored.mode === 'previews' && !hasPreviews ? 'both' : stored.mode,
+            lens:
+                stored.lens !== 'all' && !present.includes(stored.lens)
+                    ? 'all'
+                    : stored.lens,
+            mode:
+                stored.mode === 'previews' && !hasPreviews
+                    ? 'both'
+                    : stored.mode,
         }),
         [stored, present, hasPreviews]
     )
     const filters = useMemo(() => filtersFor(view), [view])
-    const scoped = useMemo(() => (graph === null ? null : scopeGraph(graph, rootId)), [graph, rootId])
-    const highlight = useMemo(() => (graph === null ? null : previewHighlight(graph, rootId, view.mode)), [graph, rootId, view.mode])
+    const scoped = useMemo(
+        () => (graph === null ? null : scopeGraph(graph, rootId)),
+        [graph, rootId]
+    )
+    const highlight = useMemo(
+        () =>
+            graph === null ? null : previewHighlight(graph, rootId, view.mode),
+        [graph, rootId, view.mode]
+    )
 
     // The first time the graph exists: open what the level of detail asks for. Later, only what
     // is new gets opened, so what the person opened or closed by hand stays that way.
@@ -124,7 +159,9 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
             setFitNonce((value) => value + 1)
             return
         }
-        const fresh = graph.nodes.filter((node) => !seen.current.has(node.id)).map((node) => node.id)
+        const fresh = graph.nodes
+            .filter((node) => !seen.current.has(node.id))
+            .map((node) => node.id)
         if (fresh.length === 0) return
         for (const id of fresh) seen.current.add(id)
         const base = baseExpansion(graph, rootId, stored.detail)
@@ -144,14 +181,23 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
         }
         if (scoped === null || query === lastQuery.current) return
         lastQuery.current = query
-        const open = expansionForMatches(scoped, allowedNodes(scoped, filters).matches)
+        const open = expansionForMatches(
+            scoped,
+            allowedNodes(scoped, filters).matches
+        )
         setExpanded((current) => {
             const next = new Set(current)
             for (const id of open) next.add(id)
             return next
         })
     }, [scoped, filters, view.query])
-    const matchCount = useMemo(() => (scoped === null || view.query.trim() === '' ? null : allowedNodes(scoped, filters).matches.size), [scoped, filters, view.query])
+    const matchCount = useMemo(
+        () =>
+            scoped === null || view.query.trim() === ''
+                ? null
+                : allowedNodes(scoped, filters).matches.size,
+        [scoped, filters, view.query]
+    )
 
     const change = useCallback(
         (patch: Partial<GraphView>) => {
@@ -171,12 +217,22 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
             // A node hidden by the lens or the mode has to be let back in before it can be shown.
             setStored((current) => {
                 let next = current
-                if (node.envKind !== null && current.lens !== 'all' && current.lens !== node.envKind) next = { ...next, lens: 'all' }
-                if (node.previewId !== null && current.mode === 'long-lived') next = { ...next, mode: 'both' }
+                if (
+                    node.envKind !== null &&
+                    current.lens !== 'all' &&
+                    current.lens !== node.envKind
+                )
+                    next = { ...next, lens: 'all' }
+                if (node.previewId !== null && current.mode === 'long-lived')
+                    next = { ...next, mode: 'both' }
                 return next
             })
             nonce.current += 1
-            setFocus(edgeId === undefined ? { id, nonce: nonce.current } : { id, nonce: nonce.current, edgeId })
+            setFocus(
+                edgeId === undefined
+                    ? { id, nonce: nonce.current }
+                    : { id, nonce: nonce.current, edgeId }
+            )
         },
         [graph]
     )
@@ -192,7 +248,11 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
                     title="Add a service to see how things connect"
                     hint="The graph draws every service in this group and below, what each one calls, and where it runs. It is empty until there is a service."
                     action={
-                        <Button variant="primary" iconStart={<Plus aria-hidden />} onClick={onAddService}>
+                        <Button
+                            variant="primary"
+                            iconStart={<Plus aria-hidden />}
+                            onClick={onAddService}
+                        >
                             Add service
                         </Button>
                     }
@@ -213,7 +273,8 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
                     setFitNonce((value) => value + 1)
                 }}
                 onExpand={() => {
-                    if (scoped !== null) setExpanded(expandOneLevel(scoped, expanded, filters))
+                    if (scoped !== null)
+                        setExpanded(expandOneLevel(scoped, expanded, filters))
                     setFitNonce((value) => value + 1)
                 }}
                 onCollapse={() => {
@@ -232,7 +293,13 @@ export function GroupGraph({ groupId, onAddService }: { groupId: string; onAddSe
                         onFiltersChange={() => {
                             // The canvas only asks for this from its "Clear filters" button.
                             setStored(DEFAULT_GRAPH_VIEW)
-                            setExpanded(baseExpansion(graph, rootId, DEFAULT_GRAPH_VIEW.detail))
+                            setExpanded(
+                                baseExpansion(
+                                    graph,
+                                    rootId,
+                                    DEFAULT_GRAPH_VIEW.detail
+                                )
+                            )
                         }}
                         expanded={expanded}
                         onExpandedChange={setExpanded}

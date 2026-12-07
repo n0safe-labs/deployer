@@ -37,12 +37,22 @@ const base = (overrides: Partial<SettingSpec>): SettingSpec => ({
     ...overrides,
 })
 
-const codes = (specs: readonly SettingSpec[], values: Record<string, unknown>, facts: Partial<CapabilityFacts> = {}) =>
-    validateSettings({ specs, values: values as never, context: context(facts) }).map((issue) => issue.code)
+const codes = (
+    specs: readonly SettingSpec[],
+    values: Record<string, unknown>,
+    facts: Partial<CapabilityFacts> = {}
+) =>
+    validateSettings({
+        specs,
+        values: values as never,
+        context: context(facts),
+    }).map((issue) => issue.code)
 
 describe('validateSettings', () => {
     it('reports an undeclared key', () => {
-        expect(codes([base({})], { 'runtime.typo': 1 })).toContain('unknown-key')
+        expect(codes([base({})], { 'runtime.typo': 1 })).toContain(
+            'unknown-key'
+        )
     })
 
     it('checks the control type and range', () => {
@@ -75,14 +85,20 @@ describe('validateSettings', () => {
             binding: { consumer: 'none', reason: 'Nothing reads it.' },
         })
 
-        expect(codes([spec], { 'runtime.replicas': 2 })).toContain('not-settable')
+        expect(codes([spec], { 'runtime.replicas': 2 })).toContain(
+            'not-settable'
+        )
     })
 
     it('refuses a value the current runner cannot honour', () => {
         const spec = base({ supports: { runner: ['docker'] } })
 
-        expect(codes([spec], { 'runtime.replicas': 2 })).toContain('not-supported')
-        expect(codes([spec], { 'runtime.replicas': 2 }, { runner: 'docker' })).toEqual([])
+        expect(codes([spec], { 'runtime.replicas': 2 })).toContain(
+            'not-supported'
+        )
+        expect(
+            codes([spec], { 'runtime.replicas': 2 }, { runner: 'docker' })
+        ).toEqual([])
     })
 
     it('fails a cross-key check when its condition holds', () => {

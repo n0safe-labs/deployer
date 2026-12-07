@@ -28,14 +28,14 @@
  * to any node and must find the edge where it left it.
  */
 
-import type { Effect } from 'effect'
-
 import type {
     EdgeProviderDescriptor,
     EdgeStatus,
     PublicJoinPath,
     PublicLane,
 } from '@deployer/contracts-entities/entities/ingress/index'
+
+import type { Effect } from 'effect'
 
 /** What a provider may need to know about each node. */
 export type EdgeNodeFacts = {

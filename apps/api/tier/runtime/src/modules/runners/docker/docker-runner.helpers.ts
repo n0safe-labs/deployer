@@ -18,6 +18,26 @@ import type Docker from 'dockerode'
 const DEFAULT_TRAEFIK_SYNC_MAX_ATTEMPTS = 3
 const DEFAULT_RETRY_BASE_DELAY_MS = 250
 
+/** True when `value` contains a C0 control character or DEL. */
+function hasControlCharacter(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code <= 0x1f || code === 0x7f) return true
+    }
+    return false
+}
+
+/** True for control characters other than TAB, LF and CR (which shell commands accept). */
+function hasUnsupportedCommandControlCharacter(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code === 0x7f) return true
+        if (code > 0x1f) continue
+        if (code !== 0x09 && code !== 0x0a && code !== 0x0d) return true
+    }
+    return false
+}
+
 export function sanitizeExecutorLabels(
     labels: Record<string, string> | undefined
 ): Record<string, string> {
@@ -40,7 +60,7 @@ export function sanitizeExecutorLabels(
         if (!value || value.length > 512) {
             continue
         }
-        if (/[\u0000-\u001F\u007F]/.test(value)) {
+        if (hasControlCharacter(value)) {
             continue
         }
 
@@ -68,7 +88,7 @@ export function sanitizeStartupCommand(
         })
     }
 
-    if (/[\u0000\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(normalized)) {
+    if (hasUnsupportedCommandControlCharacter(normalized)) {
         throw new RuntimeInvalid({
             reason: 'Executor startup command contains unsupported control characters',
         })
@@ -91,7 +111,7 @@ export function sanitizeEnvironmentVariables(
             continue
         }
 
-        if (typeof rawValue !== 'string' || /[\u0000]/.test(rawValue)) {
+        if (typeof rawValue !== 'string' || rawValue.includes('\u0000')) {
             continue
         }
 

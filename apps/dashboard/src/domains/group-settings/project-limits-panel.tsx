@@ -20,7 +20,7 @@ import {
 /** The bounds the project service enforces; mirrored so the form refuses before the round-trip. */
 const MAX_SERVICES = { min: 1, max: 100 } as const
 
-type Draft = {
+interface Draft {
     maxServicesPerProject?: number
     defaultCpuLimit?: string
     defaultMemoryLimit?: string
@@ -111,12 +111,12 @@ export function ProjectLimitsPanel({
                         step={1}
                         disabled={readOnly}
                         ariaLabel="Maximum services"
-                        onChange={(next) =>
+                        onChange={(next) => {
                             setDraft((entries) => ({
                                 ...entries,
                                 maxServicesPerProject: next ?? Number.NaN,
                             }))
-                        }
+                        }}
                     />
                 </Field>
 
@@ -129,12 +129,12 @@ export function ProjectLimitsPanel({
                             value={cpu}
                             mono
                             disabled={readOnly}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setDraft((entries) => ({
                                     ...entries,
                                     defaultCpuLimit: event.target.value,
                                 }))
-                            }
+                            }}
                         />
                     </Field>
                     <Field
@@ -145,12 +145,12 @@ export function ProjectLimitsPanel({
                             value={memory}
                             mono
                             disabled={readOnly}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setDraft((entries) => ({
                                     ...entries,
                                     defaultMemoryLimit: event.target.value,
                                 }))
-                            }
+                            }}
                         />
                     </Field>
                 </div>

@@ -160,16 +160,14 @@ export type GithubWebhookDispatchServiceShape = {
         | PreviewRunRequirements
     >
     /** A push to a branch the service lists as a preview branch. */
-    readonly dispatchBranchEvent: (
-        input: {
-            branchName: string
-            commitSha: string
-            serviceId: string
-            repositoryUrl: string
-            deliveryId: string
-            payload?: unknown
-        }
-    ) => Effect.Effect<
+    readonly dispatchBranchEvent: (input: {
+        branchName: string
+        commitSha: string
+        serviceId: string
+        repositoryUrl: string
+        deliveryId: string
+        payload?: unknown
+    }) => Effect.Effect<
         PreviewDispatchResult,
         unknown,
         | NamingRequirements
@@ -214,13 +212,16 @@ export class GithubWebhookDispatchService extends Context.Service<
                 const urls = yield* routing.resolveServiceUrls(input.serviceId)
                 const primary = urls.find((u) => u.isPrimary) ?? urls[0]
                 const strategy =
-                    input.namingStrategy ?? (input.prNumber == null ? 'branch' : 'pr')
+                    input.namingStrategy ??
+                    (input.prNumber == null ? 'branch' : 'pr')
                 // A preview answers one label under the SHARED zone: its wildcard certificate
                 // (`*.sebille.dev`) cannot cover `preview-x.agent.sebille.dev`. When the service's
                 // domain is itself a subdomain, previews move to the zone above it.
                 const base = (domain: string): string => {
                     const labels = domain.split('.').filter(Boolean)
-                    return labels.length > 2 ? labels.slice(1).join('.') : domain
+                    return labels.length > 2
+                        ? labels.slice(1).join('.')
+                        : domain
                 }
                 const previewDomain =
                     primary?.domain === undefined ? null : base(primary.domain)
@@ -487,12 +488,13 @@ export class GithubWebhookDispatchService extends Context.Service<
                 const previous = yield* store.findActiveBySubdomain(
                     input.previewName
                 )
-                if (previous?.runId != null) {
+                const previousRunId = previous?.runId ?? null
+                if (previousRunId !== null) {
                     yield* recover(
-                        gateway.teardownPreviewRun(previous.runId),
+                        gateway.teardownPreviewRun(previousRunId),
                         (error) =>
                             Effect.logWarning(
-                                `Previous preview run ${previous.runId} could not be released: ${describeFailure(error)}`
+                                `Previous preview run ${previousRunId} could not be released: ${describeFailure(error)}`
                             )
                     )
                 }
@@ -699,7 +701,9 @@ export class GithubWebhookDispatchService extends Context.Service<
             repositoryUrl: string
             deliveryId: string
             payload?: unknown
-        }): ReturnType<GithubWebhookDispatchServiceShape['dispatchBranchEvent']> {
+        }): ReturnType<
+            GithubWebhookDispatchServiceShape['dispatchBranchEvent']
+        > {
             return Effect.gen({ self: this }, function* () {
                 const previewNaming = yield* this.previewNamingFor({
                     serviceId: input.serviceId,

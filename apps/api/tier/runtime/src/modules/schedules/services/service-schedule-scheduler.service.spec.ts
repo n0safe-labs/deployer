@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
+import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import {
     ServiceScheduleRepository,

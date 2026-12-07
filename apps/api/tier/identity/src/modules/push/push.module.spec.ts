@@ -7,7 +7,11 @@ import { Test } from '@nestjs/testing'
 import { Effect } from 'effect'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { EffectRuntime, EffectRuntimeModule } from '@deployer/nest-effect'
+import {
+    EffectHostModule,
+    EffectRuntime,
+    EffectRuntimeModule,
+} from '@deployer/nest-effect'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { ChannelAdapterRegistry } from '@deployer/shared/core/modules/notifications/index'
@@ -78,6 +82,7 @@ describe('PushDomainModule wiring', () => {
             imports: [
                 EnvModule,
                 DatabaseModule,
+                EffectHostModule,
                 EffectRuntimeModule,
                 FakeDatabaseModule,
                 PushDomainModule,

@@ -13,7 +13,9 @@ export const SERVICE_SETTINGS_VERSION = 1 as const
  * (`24-extensibility-program.md` §24.7.3, M5).
  */
 export const serviceSettingsV1Schema = z.object({
-    version: z.literal(SERVICE_SETTINGS_VERSION).default(SERVICE_SETTINGS_VERSION),
+    version: z
+        .literal(SERVICE_SETTINGS_VERSION)
+        .default(SERVICE_SETTINGS_VERSION),
     values: z.record(z.string(), jsonSchema).default({}),
     extra: z.record(z.string(), jsonSchema).default({}),
 })

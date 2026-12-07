@@ -136,7 +136,7 @@ export class ServiceTeardownService extends Context.Service<
         private removeSwarmServices(
             docker: DockerEngineShape,
             services: readonly DockerodeServiceSummary[]
-        ): Effect.Effect<string[], never, never> {
+        ): Effect.Effect<string[]> {
             return Effect.gen(function* () {
                 const removed: string[] = []
                 for (const service of services) {
@@ -165,7 +165,7 @@ export class ServiceTeardownService extends Context.Service<
                 readonly Id: string
                 readonly Names?: readonly string[] | null
             }[]
-        ): Effect.Effect<string[], never, never> {
+        ): Effect.Effect<string[]> {
             return Effect.gen(function* () {
                 const removed: string[] = []
                 for (const container of containers) {
@@ -207,7 +207,7 @@ export class ServiceTeardownService extends Context.Service<
                       }[]
                     | null
             }[]
-        ): Effect.Effect<string[], never, never> {
+        ): Effect.Effect<string[]> {
             const candidates = new Set<string>([
                 `deployer-storage-${scope.serviceId}`,
             ])
@@ -223,7 +223,7 @@ export class ServiceTeardownService extends Context.Service<
                     Effect.map(
                         (rows) =>
                             new Set(
-                                (rows ?? []).flatMap((volume) =>
+                                rows.flatMap((volume) =>
                                     volume.Name ? [volume.Name] : []
                                 )
                             )

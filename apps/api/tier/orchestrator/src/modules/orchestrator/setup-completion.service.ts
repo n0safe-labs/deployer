@@ -20,8 +20,17 @@ export class SetupStateNotPersisted extends domainError(
 }
 
 export type SetupCompletionShape = {
-    /** Write `setupState = 'setup_done'` over the wizard's persisted row. */
-    readonly markDone: () => Effect.Effect<void, SetupStateNotPersisted>
+    /**
+     * Write `setupState = 'setup_done'` over the wizard's persisted row.
+     *
+     * `configuredAt` is the durable "first configured" timestamp the dashboard
+     * and `deployer status` read. The install-job path used to set only
+     * `setupState`, leaving a configured node with no completion time; the
+     * timestamp is now written here, once, and preserved on later calls.
+     */
+    readonly markDone: (
+        configuredAt?: string
+    ) => Effect.Effect<void, SetupStateNotPersisted>
 }
 
 /**
@@ -39,7 +48,9 @@ export class SetupCompletionService extends Context.Service<
     static readonly live = class implements SetupCompletionShape {
         constructor(private readonly nodeConfig: NodeConfigRepositoryShape) {}
 
-        markDone(): Effect.Effect<void, SetupStateNotPersisted> {
+        markDone(
+            configuredAt?: string
+        ): Effect.Effect<void, SetupStateNotPersisted> {
             return Effect.gen({ self: this }, function* () {
                 const row = yield* this.nodeConfig.find().pipe(
                     Effect.mapError(
@@ -60,7 +71,14 @@ export class SetupCompletionService extends Context.Service<
 
                 const { id: _id, ...rest } = row
                 yield* this.nodeConfig
-                    .upsert({ ...rest, setupState: 'setup_done' })
+                    .upsert({
+                        ...rest,
+                        setupState: 'setup_done',
+                        configuredAt:
+                            row.configuredAt ??
+                            configuredAt ??
+                            new Date().toISOString(),
+                    })
                     .pipe(
                         Effect.mapError(
                             (error) =>

@@ -1,4 +1,8 @@
-import { createModuleContext, effectHostProvider, serviceLifecycle } from '@deployer/nest-effect'
+import {
+    createModuleContext,
+    effectHostProvider,
+    serviceLifecycle,
+} from '@deployer/nest-effect'
 import {
     SupervisorOrchestrator,
     type SupervisorOrchestratorShape,
@@ -13,6 +17,12 @@ import {
     type CoreEventStreamPoolServiceShape,
 } from '../events/base/index'
 import { EventsModule } from '../events/events.module'
+import {
+    ManagedServices,
+    ManagedServicesModule,
+    selectManaged,
+    type ManagedServicesShape,
+} from '../managed-services'
 import { CorePlatformIngressModule } from '../platform-ingress/platform-ingress.module'
 import { HostnameService } from '../platform-ingress/services/hostname.service'
 import { SupervisorsModule } from '../supervision/index'
@@ -21,17 +31,21 @@ import { TraefikIngressConfigController } from './controllers/traefik-ingress-co
 import { TraefikEventService } from './events/traefik-event.service'
 import { TraefikTemplateRepository } from './repositories/traefik-template.repository'
 import { TraefikRepository } from './repositories/traefik.repository'
+import {
+    ManagedIngressConfigPublisher,
+    NoopIngressConfigPublisher,
+} from './services/managed-ingress-config-publisher.service'
 import { TraefikConfigRefresher } from './services/traefik-config-refresher.service'
 import { TraefikFileSystemService } from './services/traefik-file-system.service'
 import { TraefikIngressConfigService } from './services/traefik-ingress-config.service'
-import type { TraefikIngressConfigServiceShape } from './services/traefik-ingress-config.service'
-import { ManagedIngressConfigPublisher } from './services/managed-ingress-config-publisher.service'
 import { TraefikMiddlewareLibraryService } from './services/traefik-middleware-library.service'
 import { TraefikSyncService } from './services/traefik-sync.service'
 import { TraefikTemplateService } from './services/traefik-template.service'
 import { TraefikValidationService } from './services/traefik-validation.service'
 import { TraefikVariableResolverService } from './services/traefik-variable-resolver.service'
 import { TraefikService } from './services/traefik.service'
+
+import type { TraefikIngressConfigServiceShape } from './services/traefik-ingress-config.service'
 
 /**
  * CORE MODULE: Traefik
@@ -58,6 +72,7 @@ export class TraefikCoreModule extends createModuleContext({
         // and the supervisor framework (orchestrator for process re-converge).
         CorePlatformIngressModule,
         CoreDockerModule,
+        ManagedServicesModule,
         // ── WHY THE EDGE MODULE IS IMPORTED (it is @Global, and still required) ──
         // `TraefikIngressConfigService` injects `EdgeProviderRegistry`. A `@Global`
         // module's providers are only registered once the module has been imported
@@ -125,15 +140,20 @@ export class TraefikCoreModule extends createModuleContext({
             inject: [EnvService, HostnameService],
         },
         {
-            // Compose/operator-owned ingress: publish the same config the HTTP endpoint
-            // serves into the shared file volume, so DB routes exist without a poller.
-            // (Swarm Traefik ignores it: it has no such volume and polls the endpoint.)
             provide: ManagedIngressConfigPublisher,
+            // Deployment-managed ingress writes the file; swarm Traefik polls the
+            // HTTP endpoint instead, so its implementation is a no-op.
             useFactory: (
+                managed: ManagedServicesShape,
                 env: EnvService,
                 config: TraefikIngressConfigServiceShape
-            ) => new ManagedIngressConfigPublisher.live(env, config),
-            inject: [EnvService, TraefikIngressConfigService],
+            ) =>
+                selectManaged(managed, 'traefik', {
+                    deployment: () =>
+                        new ManagedIngressConfigPublisher.live(env, config),
+                    platform: () => new NoopIngressConfigPublisher(),
+                }),
+            inject: [ManagedServices, EnvService, TraefikIngressConfigService],
         },
         serviceLifecycle(ManagedIngressConfigPublisher),
         {

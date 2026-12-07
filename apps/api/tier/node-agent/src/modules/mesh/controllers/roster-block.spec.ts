@@ -3,9 +3,8 @@ import '@orpc/effect/extensions/effect'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { MeshRosterView } from '@deployer/node-agent-contracts'
-
 import { effectContext } from '@deployer/nest-effect/testing'
+import type { MeshRosterView } from '@deployer/node-agent-contracts'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import { AgentStore } from '../../../local/agent-store'
@@ -104,7 +103,9 @@ describe('RosterController block (NET-007, NET-010)', () => {
         expect(result.blocked).toEqual(['target'])
         expect(await blocked(mesh)).toEqual(['target'])
         // A credential-bearing setting is gone; a cluster fact the node still needs is not.
-        expect(await readSetting(mesh, 'edge.cloudflare-tunnel')).toBeUndefined()
+        expect(
+            await readSetting(mesh, 'edge.cloudflare-tunnel')
+        ).toBeUndefined()
         expect(await readSetting(mesh, 'secret.db-password')).toBeUndefined()
         expect(await readSetting(mesh, 'node.doors')).toBe('{"v":1}')
         expect(
@@ -173,14 +174,12 @@ describe('RosterController block (NET-007, NET-010)', () => {
             joinTokenRejections: [],
         }
 
-        const answered = await mesh.run(
-            new RosterGossip.live().exchange(view)
-        )
+        const answered = await mesh.run(new RosterGossip.live().exchange(view))
 
         expect(
-            (
-                await mesh.run(new MeshDirectory.live().snapshot())
-            ).map((record) => record.replicaId)
+            (await mesh.run(new MeshDirectory.live().snapshot())).map(
+                (record) => record.replicaId
+            )
         ).toEqual(['runtime-target'])
         expect(await readSetting(mesh, 'node.doors')).toBeUndefined()
         // F-11: the blocked member gets no roster, no replica and no setting — only the entry that says it is blocked.
@@ -188,9 +187,7 @@ describe('RosterController block (NET-007, NET-010)', () => {
         expect(answered.agents).toEqual([])
         expect(answered.replicas).toEqual([])
         expect(answered.settings).toEqual([])
-        expect(answered.blocks.map((entry) => entry.nodeId)).toEqual([
-            'target',
-        ])
+        expect(answered.blocks.map((entry) => entry.nodeId)).toEqual(['target'])
     })
 
     it('lifts the block on unblock, and is idempotent', async () => {

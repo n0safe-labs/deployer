@@ -221,8 +221,10 @@ export function buildLaneTraefikConfig(
         const members = backend.weighted.filter((member) => member.weight > 0)
         if (members.length === 0) continue
         if (members.length === 1) {
+            const only = members[0]
+            if (only === undefined) continue
             services[name] = {
-                loadBalancer: { servers: [{ url: members[0]!.url }] },
+                loadBalancer: { servers: [{ url: only.url }] },
             }
             continue
         }

@@ -4,6 +4,7 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { NodeConfigSnapshot } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
 import type { NodeConfigSnapshotShape } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
@@ -38,6 +39,7 @@ import { PlatformDbBackupService } from './services/platform-db-backup.service'
  */
 export class DatabaseDomainModule extends createModuleContext({
     imports: [
+        CoreDockerModule,
         ProjectCoreModule,
         EnvModule,
         NodeStateModule,

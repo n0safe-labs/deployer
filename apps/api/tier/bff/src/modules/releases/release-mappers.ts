@@ -218,15 +218,15 @@ export function buildPhases(run: Deployment): ReleasePhase[] {
 export function readVerification(
     metadata: Deployment['metadata']
 ): ReleaseVerification | null {
-    const probe = metadata?.['healthProbe']
+    const probe = metadata?.healthProbe
     if (typeof probe !== 'object' || probe === null) return null
     const record = probe as Record<string, unknown>
-    const ok = record['ok']
-    const checkedAt = record['checkedAt']
+    const ok = record.ok
+    const checkedAt = record.checkedAt
     if (typeof ok !== 'boolean' || typeof checkedAt !== 'string') return null
-    const url = record['url']
-    const statusCode = record['statusCode']
-    const error = record['error']
+    const url = record.url
+    const statusCode = record.statusCode
+    const error = record.error
     return {
         url: typeof url === 'string' ? url : null,
         ok,
@@ -305,9 +305,7 @@ export function readContainerLifecycle(
 export function readSecurityScan(
     metadata: Deployment['metadata']
 ): ReleaseSecurityScan | null {
-    const parsed = releaseSecurityScanSchema.safeParse(
-        metadata?.['securityScan']
-    )
+    const parsed = releaseSecurityScanSchema.safeParse(metadata?.securityScan)
     return parsed.success ? parsed.data : null
 }
 
@@ -315,19 +313,19 @@ export function readSecurityScan(
 export function readAutoRollback(
     metadata: Deployment['metadata']
 ): ReleaseAutoRollback | null {
-    const raw = metadata?.['autoRollback']
+    const raw = metadata?.autoRollback
     if (!isRecord(raw)) return null
-    const status = raw['status']
+    const status = raw.status
     if (status !== 'completed' && status !== 'failed' && status !== 'skipped') {
         return null
     }
-    const recordedAt = raw['recordedAt']
+    const recordedAt = raw.recordedAt
     if (typeof recordedAt !== 'string') return null
-    const attempts = raw['attempts']
-    const reason = raw['reason']
-    const targetDeploymentId = raw['targetDeploymentId']
-    const containerImage = raw['containerImage']
-    const containerName = raw['containerName']
+    const attempts = raw.attempts
+    const reason = raw.reason
+    const targetDeploymentId = raw.targetDeploymentId
+    const containerImage = raw.containerImage
+    const containerName = raw.containerName
     return {
         status,
         attempts:
@@ -382,9 +380,9 @@ export function toDetailFields(
 
 /** The container the rollout created, when the run recorded one (a live panel reads its usage). */
 export function containerIdOf(run: Deployment): string | null {
-    const lifecycle = run.metadata?.['containerLifecycle']
+    const lifecycle = run.metadata?.containerLifecycle
     if (typeof lifecycle !== 'object' || lifecycle === null) return null
-    const id = (lifecycle as Record<string, unknown>)['containerId']
+    const id = (lifecycle as Record<string, unknown>).containerId
     return typeof id === 'string' && id.length > 0 ? id : null
 }
 

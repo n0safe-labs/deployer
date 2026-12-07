@@ -2,16 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 
-import { useBoard } from '@/domains/board/hooks'
-import { useFleetOverview } from '@/domains/fleet/hooks'
-import { ReleaseActivityPanel } from '@/domains/insights/components/release-activity-panel'
-import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
-import { SetupChecklist } from '@/domains/insights/components/setup-checklist'
-import { AppLink } from '@/lib/app-link'
-import { humanizeStamps } from '@/lib/humanize'
-
-import { NewReleaseSheet } from './releases/_components/new-release-sheet'
-
+import type { NeedsYou, Release } from '@deployer/bff-contracts'
 import {
     Button,
     DeploymentStatusMark,
@@ -25,7 +16,15 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { NeedsYou, Release } from '@deployer/bff-contracts'
+import { useBoard } from '@/domains/board/hooks'
+import { useFleetOverview } from '@/domains/fleet/hooks'
+import { ReleaseActivityPanel } from '@/domains/insights/components/release-activity-panel'
+import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
+import { SetupChecklist } from '@/domains/insights/components/setup-checklist'
+import { AppLink } from '@/lib/app-link'
+import { humanizeStamps } from '@/lib/humanize'
+
+import { NewReleaseSheet } from './releases/_components/new-release-sheet'
 
 const ROW =
     'grid items-center gap-x-4 gap-y-1 px-4 py-3 grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_96px_132px_112px]'

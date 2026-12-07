@@ -48,7 +48,12 @@ export function useUrlState<S extends UrlSchema>(
     return {
         state: readUrlState(schema, searchParams),
         set: (patch) => {
-            const search = buildSearch(schema, searchParams.toString(), patch, options)
+            const search = buildSearch(
+                schema,
+                searchParams.toString(),
+                patch,
+                options
+            )
             router.replace(withSearch(pathname, search), { scroll: false })
         },
         reset: () => {

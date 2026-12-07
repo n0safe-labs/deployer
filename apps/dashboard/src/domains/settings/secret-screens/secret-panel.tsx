@@ -1,5 +1,6 @@
 'use client'
 
+import type { SettingSecret, SettingSecretNode } from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
@@ -9,11 +10,6 @@ import {
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
-
-import type {
-    SettingSecret,
-    SettingSecretNode,
-} from '@deployer/bff-contracts'
 
 const STATUS = {
     current: { tone: 'live', word: 'Up to date' },
@@ -70,7 +66,9 @@ export function SecretPanel({
         >
             {onRetire !== null && secret.earlierGenerations.length > 0 ? (
                 <div className="border-border flex flex-wrap items-center gap-2 border-b px-4 py-3">
-                    <span className="text-muted-foreground">Still accepted:</span>
+                    <span className="text-muted-foreground">
+                        Still accepted:
+                    </span>
                     {secret.earlierGenerations.map((generation) => (
                         <Button
                             key={generation}

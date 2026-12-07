@@ -20,13 +20,23 @@ export function validateRegistry(
         if (order.has(spec.key)) problems.push(`duplicate key: ${spec.key}`)
         order.set(spec.key, spec.order ?? 0)
 
-        if (!SETTING_SECTIONS.includes(spec.section as (typeof SETTING_SECTIONS)[number])) {
+        if (
+            !SETTING_SECTIONS.includes(
+                spec.section as (typeof SETTING_SECTIONS)[number]
+            )
+        ) {
             problems.push(`${spec.key}: unknown section '${spec.section}'`)
         }
-        if (spec.binding.consumer === 'plan' && spec.binding.target === undefined) {
+        if (
+            spec.binding.consumer === 'plan' &&
+            spec.binding.target === undefined
+        ) {
             problems.push(`${spec.key}: a plan consumer must name its target`)
         }
-        if (spec.binding.consumer === 'none' && spec.binding.reason === undefined) {
+        if (
+            spec.binding.consumer === 'none' &&
+            spec.binding.reason === undefined
+        ) {
             problems.push(`${spec.key}: a no-consumer key must say why`)
         }
         if (spec.secret === true && spec.default !== undefined) {
@@ -36,7 +46,9 @@ export function validateRegistry(
             if (condition === undefined) continue
             for (const key of conditionKeys(condition)) {
                 if (!keys.has(key)) {
-                    problems.push(`${spec.key}: condition reads undeclared '${key}'`)
+                    problems.push(
+                        `${spec.key}: condition reads undeclared '${key}'`
+                    )
                 }
             }
         }
@@ -51,8 +63,12 @@ export function validateRegistry(
         }
         if (spec.defaultFrom !== undefined) {
             if (!keys.has(spec.defaultFrom)) {
-                problems.push(`${spec.key}: defaultFrom '${spec.defaultFrom}' is undeclared`)
-            } else if ((order.get(spec.defaultFrom) ?? 0) >= (spec.order ?? 0)) {
+                problems.push(
+                    `${spec.key}: defaultFrom '${spec.defaultFrom}' is undeclared`
+                )
+            } else if (
+                (order.get(spec.defaultFrom) ?? 0) >= (spec.order ?? 0)
+            ) {
                 problems.push(
                     `${spec.key}: defaultFrom '${spec.defaultFrom}' must have a lower order`
                 )

@@ -1,6 +1,6 @@
 # Duplication audit — 2026-11-01
 
-Scope: every app (`apps/api/services/*`, `apps/api/bff`, `apps/setup`) and every package. Four independent read-only
+Scope: every app (`apps/api/tier/*`, `apps/api/tier/bff`, `apps/setup`) and every package. Four independent read-only
 sweeps (pure helpers, Nest/Effect plumbing, infra clients, domain rules), then the three cheapest high-value extractions
 were implemented and verified. Everything else is ranked below as backlog.
 
@@ -33,7 +33,7 @@ project 181, runtime 528/530 (the two known docker/scanner e2e).
    `exitCodeForState`) has **zero callers**; the live contract is
    `bff/src/cli/commands/node-startup-check.command.ts:89-213`, and the two disagree on what `1` means. Either delete
    the shared table or make the CLI call it.
-4. **Preview naming (web vs API)** — `apps/web/.../previewUrl.ts:16` re-implements the preview hostname with
+4. **Preview naming (web vs API)** — `apps/dashboard/.../previewUrl.ts:16` re-implements the preview hostname with
    `Math.imul` hashing and the `branch` strategy, while the server
    (`shared/.../preview-naming.service.ts:56`) uses `sha256(seed).slice(0,7)` and rejects `pr` without a number. The page
    renders a URL that does not match the deployed host. Fix by returning the host from the API rather than recomputing it.

@@ -16,8 +16,8 @@ import { Context, Effect } from 'effect'
 
 import type { ProjectRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
     RuntimeForbidden,
@@ -116,7 +116,7 @@ export class ContainerTenancy extends Context.Service<
                 if (!inspected.found) return
 
                 const labels: Record<string, string> =
-                    inspected.info.Config.Labels ?? {}
+                    inspected.info.Config.Labels
                 const projectId = labels['deployer.project_id']
                 if (!projectId) {
                     return yield* new RuntimeForbidden({

@@ -9,8 +9,8 @@ import {
     OVERLAY_SELF_SECRET,
 } from '../../../network/overlay'
 import { NodeLabels } from '../../node/services/node-labels.service'
-import { nextStamp } from '../rules/roster-clock'
 import { verifyCheckpoint } from '../rules/roster-checkpoint'
+import { nextStamp } from '../rules/roster-clock'
 import {
     meshFixture,
     replicaRecord,
@@ -135,7 +135,9 @@ describe('RosterGossip', () => {
     })
 
     it('refuses an unsigned setting and says who sent it (F-01)', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+            /* empty */
+        })
         try {
             const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
             const a = meshFixture({
@@ -165,7 +167,9 @@ describe('RosterGossip', () => {
     })
 
     it('rejects a setting tampered with after signing (F-01)', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+            /* empty */
+        })
         try {
             const b = meshFixture({ nodeId: 'B', advertise: 'ws://b' })
             const a = meshFixture({
@@ -233,24 +237,20 @@ describe('RosterGossip', () => {
         // B learned A's key from A's own entry, and will verify A's settings against exactly this one.
         expect(
             await b.run(
-                Effect.flatMap(NodeAgents, (agents) =>
-                    agents.signingKeyOf('A')
-                )
+                Effect.flatMap(NodeAgents, (agents) => agents.signingKeyOf('A'))
             )
         ).toBe(key)
     })
 
     it('converges concurrent writers to one value, whatever the gossip order (NET-049)', async () => {
         const converge = async (order: 'a-first' | 'b-first') => {
-            let a!: ReturnType<typeof meshFixture>
-            let b!: ReturnType<typeof meshFixture>
-            b = meshFixture({
+            const b: ReturnType<typeof meshFixture> = meshFixture({
                 nodeId: 'B',
                 now: 1_000,
                 advertise: 'ws://b',
                 addresses: { 'ws://a': lazyLinkInto(() => a) },
             })
-            a = meshFixture({
+            const a: ReturnType<typeof meshFixture> = meshFixture({
                 nodeId: 'A',
                 now: 1_000,
                 advertise: 'ws://a',
@@ -283,8 +283,14 @@ describe('RosterGossip', () => {
             ]
         }
 
-        expect(await converge('a-first')).toEqual(['{"from":"B"}', '{"from":"B"}'])
-        expect(await converge('b-first')).toEqual(['{"from":"B"}', '{"from":"B"}'])
+        expect(await converge('a-first')).toEqual([
+            '{"from":"B"}',
+            '{"from":"B"}',
+        ])
+        expect(await converge('b-first')).toEqual([
+            '{"from":"B"}',
+            '{"from":"B"}',
+        ])
     })
 
     it('refuses a setting from a member with no capability for its prefix (IDEA-004)', async () => {
@@ -323,7 +329,12 @@ describe('RosterGossip', () => {
                 nodeId: 'A',
                 addresses: { 'ws://b': linkInto(b) },
             })
-            await publish(a, 'edge.cloudflare-tunnel', '{"token":"secret"}', 1_000)
+            await publish(
+                a,
+                'edge.cloudflare-tunnel',
+                '{"token":"secret"}',
+                1_000
+            )
             await publish(a, 'node.doors', '{"v":1}', 1_000)
 
             await a.run(new RosterGossip.live().seed('ws://b'))
@@ -1003,7 +1014,11 @@ describe('RosterGossip', () => {
 
     describe('roster TTL', () => {
         it('refreshes the last seen on every successful round, so an answering member outlives the TTL', async () => {
-            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+            const b = meshFixture({
+                nodeId: 'B',
+                advertise: 'ws://b',
+                now: 1_000,
+            })
             const a = meshFixture({
                 nodeId: 'A',
                 now: 1_000,
@@ -1020,7 +1035,9 @@ describe('RosterGossip', () => {
 
             expect(await knownNodes(a)).toEqual(['B'])
             expect(
-                (await a.run(Effect.flatMap(NodeAgents, (agents) => agents.seenAt('B'))))
+                await a.run(
+                    Effect.flatMap(NodeAgents, (agents) => agents.seenAt('B'))
+                )
             ).toBe(7_000)
         })
 
@@ -1052,7 +1069,11 @@ describe('RosterGossip', () => {
         })
 
         it('learns a node again after it was pruned, and reaches it from then on', async () => {
-            const b = meshFixture({ nodeId: 'B', advertise: 'ws://b', now: 1_000 })
+            const b = meshFixture({
+                nodeId: 'B',
+                advertise: 'ws://b',
+                now: 1_000,
+            })
             const a = meshFixture({
                 nodeId: 'A',
                 now: 1_000,
@@ -1069,7 +1090,9 @@ describe('RosterGossip', () => {
 
             expect(await knownNodes(a)).toEqual(['B'])
             expect(
-                (await a.run(Effect.flatMap(NodeAgents, (agents) => agents.seenAt('B'))))
+                await a.run(
+                    Effect.flatMap(NodeAgents, (agents) => agents.seenAt('B'))
+                )
             ).toBe(11_000)
         })
     })

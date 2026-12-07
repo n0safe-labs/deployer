@@ -2,32 +2,86 @@
 
 import { Trash2 } from 'lucide-react'
 
+import {
+    Button,
+    Checkbox,
+    Disclosure,
+    Field,
+    InlineAlert,
+    Select,
+    TextInput,
+} from '@deployer/ui/dashboard'
+
 import { BuildEditor } from '@/domains/source/components/build-editor'
 import { ReleasePolicyEditor } from '@/domains/source/components/rules-editor'
 import { RunnerEditor } from '@/domains/source/components/runner-editor'
 import { SourceEditor } from '@/domains/source/components/source-editor'
-import { buildFromDetection, portsFromDetection, runnerFromDetection, type DetectedBuilder } from '@/domains/source/detect'
-import { describeReleasePolicy, releasePolicyOf, withReleasePolicy } from '@/domains/source/rules'
-import { buildVariableContext } from '@/domains/source/variables'
+import {
+    buildFromDetection,
+    portsFromDetection,
+    runnerFromDetection,
+    type DetectedBuilder,
+} from '@/domains/source/detect'
 import type { SourceConnection } from '@/domains/source/model'
-
-import { Button, Checkbox, Disclosure, Field, InlineAlert, Select, TextInput } from '@deployer/ui/dashboard'
+import {
+    describeReleasePolicy,
+    releasePolicyOf,
+    withReleasePolicy,
+} from '@/domains/source/rules'
+import { buildVariableContext } from '@/domains/source/variables'
 
 import { withPreset, type ComponentDraft } from '../../create-draft'
-import { describeSchedule, presetOf, profileFor, type FieldSpec } from '../../primitive-profile'
-import { primitiveInfo, type PlacementMode, type RolloutStrategy } from '../../types'
+import {
+    describeSchedule,
+    presetOf,
+    profileFor,
+    type FieldSpec,
+} from '../../primitive-profile'
+import {
+    primitiveInfo,
+    type PlacementMode,
+    type RolloutStrategy,
+} from '../../types'
 
 import { PortsEditor, type ReachChoice } from './ports-editor'
 
-const PLACEMENTS: readonly { value: PlacementMode; label: string; description: string }[] = [
-    { value: 'replicated', label: 'Copies anywhere that fits', description: 'The usual choice for anything that keeps no data.' },
-    { value: 'stateful', label: 'Copies that keep their own data', description: 'Each copy has a stable name and its own volume.' },
-    { value: 'global', label: 'One copy on every machine', description: 'An agent or a log shipper.' },
+const PLACEMENTS: readonly {
+    value: PlacementMode
+    label: string
+    description: string
+}[] = [
+    {
+        value: 'replicated',
+        label: 'Copies anywhere that fits',
+        description: 'The usual choice for anything that keeps no data.',
+    },
+    {
+        value: 'stateful',
+        label: 'Copies that keep their own data',
+        description: 'Each copy has a stable name and its own volume.',
+    },
+    {
+        value: 'global',
+        label: 'One copy on every machine',
+        description: 'An agent or a log shipper.',
+    },
 ]
 
-const ROLLOUTS: readonly { value: RolloutStrategy; label: string; description: string }[] = [
-    { value: 'rolling', label: 'One copy at a time', description: 'No downtime; old and new run side by side for a moment.' },
-    { value: 'recreate', label: 'Stop all, then start', description: 'A short gap, and never two versions at once.' },
+const ROLLOUTS: readonly {
+    value: RolloutStrategy
+    label: string
+    description: string
+}[] = [
+    {
+        value: 'rolling',
+        label: 'One copy at a time',
+        description: 'No downtime; old and new run side by side for a moment.',
+    },
+    {
+        value: 'recreate',
+        label: 'Stop all, then start',
+        description: 'A short gap, and never two versions at once.',
+    },
 ]
 
 function asPlacement(value: string, fallback: PlacementMode): PlacementMode {
@@ -38,7 +92,15 @@ function asRollout(value: string, fallback: RolloutStrategy): RolloutStrategy {
 }
 
 /** Settings of a primitive: the fields its profile asks for, drawn by kind. */
-function SettingField({ spec, value, onChange }: { spec: FieldSpec; value: string; onChange: (next: string) => void }) {
+function SettingField({
+    spec,
+    value,
+    onChange,
+}: {
+    spec: FieldSpec
+    value: string
+    onChange: (next: string) => void
+}) {
     if (spec.kind === 'toggle') {
         return (
             <Checkbox
@@ -53,20 +115,38 @@ function SettingField({ spec, value, onChange }: { spec: FieldSpec; value: strin
     }
     if (spec.kind === 'select') {
         return (
-            <Field label={spec.label} {...(spec.hint === undefined ? {} : { hint: spec.hint })}>
-                <Select value={value} onValueChange={onChange} options={spec.options} />
+            <Field
+                label={spec.label}
+                {...(spec.hint === undefined ? {} : { hint: spec.hint })}
+            >
+                <Select
+                    value={value}
+                    onValueChange={onChange}
+                    options={spec.options}
+                />
             </Field>
         )
     }
-    const label = spec.kind === 'number' && spec.unit !== undefined ? `${spec.label} (${spec.unit})` : spec.label
+    const label =
+        spec.kind === 'number' && spec.unit !== undefined
+            ? `${spec.label} (${spec.unit})`
+            : spec.label
     return (
-        <Field label={label} optional={spec.optional === true} {...(spec.hint === undefined ? {} : { hint: spec.hint })}>
+        <Field
+            label={label}
+            optional={spec.optional === true}
+            {...(spec.hint === undefined ? {} : { hint: spec.hint })}
+        >
             <TextInput
                 value={value}
                 mono={spec.kind === 'text' && spec.mono === true}
                 autoComplete="off"
-                {...(spec.kind === 'number' ? { inputMode: 'numeric' as const } : {})}
-                {...(spec.kind === 'text' && spec.placeholder !== undefined ? { placeholder: spec.placeholder } : {})}
+                {...(spec.kind === 'number'
+                    ? { inputMode: 'numeric' as const }
+                    : {})}
+                {...(spec.kind === 'text' && spec.placeholder !== undefined
+                    ? { placeholder: spec.placeholder }
+                    : {})}
                 onChange={(event) => {
                     onChange(event.target.value)
                 }}
@@ -107,7 +187,12 @@ export function ComponentForm({
 }) {
     const info = primitiveInfo(draft.primitive)
     const profile = profileFor(draft.primitive)
-    const settingsFirst = info.group === 'data' || info.group === 'support' || info.group === 'edge' || draft.primitive === 'cron' || draft.primitive === 'job'
+    const settingsFirst =
+        info.group === 'data' ||
+        info.group === 'support' ||
+        info.group === 'edge' ||
+        draft.primitive === 'cron' ||
+        draft.primitive === 'job'
     const preset = presetOf(profile, draft.preset)
     const variableContext = buildVariableContext({
         source: draft.source,
@@ -117,17 +202,30 @@ export function ComponentForm({
         groupName,
         port: draft.ports[0]?.number ?? null,
     })
-    const schedule = draft.primitive === 'cron' ? describeSchedule(draft.config.schedule ?? '') : null
-    const runsToCompletion = draft.runner.kind === 'schedule' || draft.runner.kind === 'job' || draft.runner.kind === 'static'
-    const copiesApply = profile.scalable && draft.runner.kind !== 'daemon' && !runsToCompletion
+    const schedule =
+        draft.primitive === 'cron'
+            ? describeSchedule(draft.config.schedule ?? '')
+            : null
+    const runsToCompletion =
+        draft.runner.kind === 'schedule' ||
+        draft.runner.kind === 'job' ||
+        draft.runner.kind === 'static'
+    const copiesApply =
+        profile.scalable && draft.runner.kind !== 'daemon' && !runsToCompletion
 
     const settings = (
         <div className="space-y-4">
             {profile.presets.length > 0 ? (
-                <Field label={profile.presetLabel ?? 'Product'} hint={preset?.note}>
+                <Field
+                    label={profile.presetLabel ?? 'Product'}
+                    hint={preset?.note}
+                >
                     <Select
                         value={draft.preset ?? undefined}
-                        options={profile.presets.map((entry) => ({ value: entry.value, label: entry.label }))}
+                        options={profile.presets.map((entry) => ({
+                            value: entry.value,
+                            label: entry.label,
+                        }))}
                         onValueChange={(next) => {
                             onChange(withPreset(draft, next, composite))
                         }}
@@ -141,21 +239,31 @@ export function ComponentForm({
                     value={draft.config[field.key] ?? field.default}
                     onChange={(next) => {
                         const config = { ...draft.config, [field.key]: next }
-                        if (field.key === 'schedulePreset' && next !== 'custom') config.schedule = next
+                        if (field.key === 'schedulePreset' && next !== 'custom')
+                            config.schedule = next
                         const runner =
                             field.key === 'schedule'
                                 ? { ...draft.runner, schedule: next }
                                 : field.key === 'timezone'
                                   ? { ...draft.runner, timezone: next }
-                                  : field.key === 'schedulePreset' && next !== 'custom'
+                                  : field.key === 'schedulePreset' &&
+                                      next !== 'custom'
                                     ? { ...draft.runner, schedule: next }
                                     : draft.runner
                         onChange({ ...draft, config, runner })
                     }}
                 />
             ))}
-            {schedule === null ? null : schedule.ok ? <p className="text-sm">Runs: {schedule.text}.</p> : <InlineAlert tone="warn">{schedule.reason}</InlineAlert>}
-            {profile.fields.length === 0 && profile.presets.length === 0 ? <p className="text-muted-foreground text-sm">Nothing to set for this kind of component.</p> : null}
+            {schedule === null ? null : schedule.ok ? (
+                <p className="text-sm">Runs: {schedule.text}.</p>
+            ) : (
+                <InlineAlert tone="warn">{schedule.reason}</InlineAlert>
+            )}
+            {profile.fields.length === 0 && profile.presets.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    Nothing to set for this kind of component.
+                </p>
+            ) : null}
         </div>
     )
 
@@ -166,7 +274,9 @@ export function ComponentForm({
      */
     const applyDetection = (detected: DetectedBuilder) => {
         const hints = detected.config ?? {}
-        const httpish = new Set([80, 443, 3000, 3001, 4000, 5000, 8000, 8080, 8888])
+        const httpish = new Set([
+            80, 443, 3000, 3001, 4000, 5000, 8000, 8080, 8888,
+        ])
         const detectedPorts = portsFromDetection(hints).map((port) => {
             const protocol: 'http' | 'tcp' = httpish.has(port) ? 'http' : 'tcp'
             return {
@@ -181,16 +291,35 @@ export function ComponentForm({
             ...draft,
             build: buildFromDetection(draft.build, detected),
             runner: runnerFromDetection(draft.runner, hints),
-            ...(draft.ports.length === 0 && detectedPorts.length > 0 ? { ports: [...detectedPorts] } : {}),
+            ...(draft.ports.length === 0 && detectedPorts.length > 0
+                ? { ports: [...detectedPorts] }
+                : {}),
         })
     }
 
     const sections = [
-        { id: 'provider', title: 'Provider', meta: 'Where it comes from', node: <SourceEditor source={draft.source} onChange={(source) => { onChange({ ...draft, source }) }} connections={connections} services={services} /> },
+        {
+            id: 'provider',
+            title: 'Provider',
+            meta: 'Where it comes from',
+            node: (
+                <SourceEditor
+                    source={draft.source}
+                    onChange={(source) => {
+                        onChange({ ...draft, source })
+                    }}
+                    connections={connections}
+                    services={services}
+                />
+            ),
+        },
         {
             id: 'release',
             title: 'Release rules',
-            meta: describeReleasePolicy(releasePolicyOf(draft.source), draft.source),
+            meta: describeReleasePolicy(
+                releasePolicyOf(draft.source),
+                draft.source
+            ),
             node: (
                 <ReleasePolicyEditor
                     source={draft.source}
@@ -199,7 +328,10 @@ export function ComponentForm({
                     stateful={info.stateful}
                     runnerKind={draft.runner.kind}
                     onChange={(policy) => {
-                        onChange({ ...draft, source: withReleasePolicy(draft.source, policy) })
+                        onChange({
+                            ...draft,
+                            source: withReleasePolicy(draft.source, policy),
+                        })
                     }}
                 />
             ),
@@ -208,7 +340,17 @@ export function ComponentForm({
             id: 'builder',
             title: 'Builder',
             meta: 'How it becomes an image',
-            node: <BuildEditor build={draft.build} source={draft.source} onChange={(build) => { onChange({ ...draft, build }) }} onDetected={applyDetection} context={variableContext} />,
+            node: (
+                <BuildEditor
+                    build={draft.build}
+                    source={draft.source}
+                    onChange={(build) => {
+                        onChange({ ...draft, build })
+                    }}
+                    onDetected={applyDetection}
+                    context={variableContext}
+                />
+            ),
         },
         {
             id: 'runner',
@@ -222,13 +364,27 @@ export function ComponentForm({
                             runner.kind === 'schedule'
                                 ? {
                                       ...draft.config,
-                                      ...(runner.schedule === undefined ? {} : { schedule: runner.schedule }),
-                                      ...(runner.timezone === undefined ? {} : { timezone: runner.timezone }),
+                                      ...(runner.schedule === undefined
+                                          ? {}
+                                          : { schedule: runner.schedule }),
+                                      ...(runner.timezone === undefined
+                                          ? {}
+                                          : { timezone: runner.timezone }),
                                   }
                                 : draft.config
-                        onChange({ ...draft, runner, config, ...(runner.kind === 'daemon' ? { placement: 'global' as const } : {}) })
+                        onChange({
+                            ...draft,
+                            runner,
+                            config,
+                            ...(runner.kind === 'daemon'
+                                ? { placement: 'global' as const }
+                                : {}),
+                        })
                     }}
-                    commandHint={profile.command?.hint ?? 'Empty keeps the command the image defines.'}
+                    commandHint={
+                        profile.command?.hint ??
+                        'Empty keeps the command the image defines.'
+                    }
                     commandPlaceholder={profile.command?.placeholder ?? ''}
                     ports={draft.ports}
                     context={variableContext}
@@ -239,7 +395,8 @@ export function ComponentForm({
         {
             id: 'ports',
             title: 'Ports',
-            meta: draft.ports.length === 0 ? 'None' : `${String(draft.ports.length)}`,
+            meta:
+                draft.ports.length === 0 ? 'None' : String(draft.ports.length),
             node: (
                 <PortsEditor
                     ports={draft.ports}
@@ -259,12 +416,18 @@ export function ComponentForm({
                       meta: draft.replicas,
                       node: (
                           <div className="grid gap-4 sm:grid-cols-3">
-                              <Field label="How many copies" hint="A whole number from 0 to 100.">
+                              <Field
+                                  label="How many copies"
+                                  hint="A whole number from 0 to 100."
+                              >
                                   <TextInput
                                       value={draft.replicas}
                                       inputMode="numeric"
                                       onChange={(event) => {
-                                          onChange({ ...draft, replicas: event.target.value })
+                                          onChange({
+                                              ...draft,
+                                              replicas: event.target.value,
+                                          })
                                       }}
                                   />
                               </Field>
@@ -273,7 +436,13 @@ export function ComponentForm({
                                       value={draft.placement}
                                       options={PLACEMENTS}
                                       onValueChange={(next) => {
-                                          onChange({ ...draft, placement: asPlacement(next, draft.placement) })
+                                          onChange({
+                                              ...draft,
+                                              placement: asPlacement(
+                                                  next,
+                                                  draft.placement
+                                              ),
+                                          })
                                       }}
                                   />
                               </Field>
@@ -282,7 +451,13 @@ export function ComponentForm({
                                       value={draft.rollout}
                                       options={ROLLOUTS}
                                       onValueChange={(next) => {
-                                          onChange({ ...draft, rollout: asRollout(next, draft.rollout) })
+                                          onChange({
+                                              ...draft,
+                                              rollout: asRollout(
+                                                  next,
+                                                  draft.rollout
+                                              ),
+                                          })
                                       }}
                                   />
                               </Field>
@@ -292,14 +467,22 @@ export function ComponentForm({
               ]
             : []),
     ]
-    const ordered = settingsFirst ? [...sections.filter((entry) => entry.id === 'settings'), ...sections.filter((entry) => entry.id !== 'settings')] : sections
+    const ordered = settingsFirst
+        ? [
+              ...sections.filter((entry) => entry.id === 'settings'),
+              ...sections.filter((entry) => entry.id !== 'settings'),
+          ]
+        : sections
     const firstOpen = ordered[0]?.id
 
     return (
         <section aria-label={`Component ${draft.name}`} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="min-w-0 flex-1 basis-56">
-                    <Field label="Component name" hint={`${info.label}. ${profile.summary}`}>
+                    <Field
+                        label="Component name"
+                        hint={`${info.label}. ${profile.summary}`}
+                    >
                         <TextInput
                             value={draft.name}
                             mono
@@ -311,14 +494,24 @@ export function ComponentForm({
                     </Field>
                 </div>
                 {onRemove === null ? null : (
-                    <Button size="sm" variant="quiet" iconStart={<Trash2 aria-hidden />} onClick={onRemove}>
+                    <Button
+                        size="sm"
+                        variant="quiet"
+                        iconStart={<Trash2 aria-hidden />}
+                        onClick={onRemove}
+                    >
                         Remove {draft.name === '' ? 'component' : draft.name}
                     </Button>
                 )}
             </div>
             <div className="space-y-2">
                 {ordered.map((entry) => (
-                    <Disclosure key={`${draft.key}-${entry.id}`} title={entry.title} meta={entry.meta} defaultOpen={entry.id === firstOpen}>
+                    <Disclosure
+                        key={`${draft.key}-${entry.id}`}
+                        title={entry.title}
+                        meta={entry.meta}
+                        defaultOpen={entry.id === firstOpen}
+                    >
                         {entry.node}
                     </Disclosure>
                 ))}

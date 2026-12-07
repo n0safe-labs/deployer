@@ -51,20 +51,18 @@ class GitProvidersServiceImpl {
                 'fleet',
                 gitlabCodeProviderContract
             )
-            const gitea = clients.effectFor(
-                'fleet',
-                giteaCodeProviderContract
-            )
+            const gitea = clients.effectFor('fleet', giteaCodeProviderContract)
             const sections: Section[] = []
 
-            const [githubApps, gitlabAccounts, giteaAccounts] = yield* Effect.all(
-                [
-                    optional(sections, 'github', github.list({})),
-                    optional(sections, 'gitlab', gitlab.list({})),
-                    optional(sections, 'gitea', gitea.list({})),
-                ] as const,
-                { concurrency: 'unbounded' }
-            )
+            const [githubApps, gitlabAccounts, giteaAccounts] =
+                yield* Effect.all(
+                    [
+                        optional(sections, 'github', github.list({})),
+                        optional(sections, 'gitlab', gitlab.list({})),
+                        optional(sections, 'gitea', gitea.list({})),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
 
             const view: IntegrationGitProviders = {
                 githubApps: (githubApps?.apps ?? []).map(toGithubApp),
@@ -410,10 +408,7 @@ class GitProvidersServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const gitea = clients.effectFor(
-                'fleet',
-                giteaCodeProviderContract
-            )
+            const gitea = clients.effectFor('fleet', giteaCodeProviderContract)
             return toGiteaAccount(yield* gitea.create(input))
         })
     }
@@ -430,10 +425,7 @@ class GitProvidersServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const gitea = clients.effectFor(
-                'fleet',
-                giteaCodeProviderContract
-            )
+            const gitea = clients.effectFor('fleet', giteaCodeProviderContract)
             return toGiteaAccount(
                 yield* gitea.update({ params: { id }, body: input })
             )
@@ -443,10 +435,7 @@ class GitProvidersServiceImpl {
     deleteGitea(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const gitea = clients.effectFor(
-                'fleet',
-                giteaCodeProviderContract
-            )
+            const gitea = clients.effectFor('fleet', giteaCodeProviderContract)
             yield* gitea.delete({ params: { id } })
             return { id }
         })

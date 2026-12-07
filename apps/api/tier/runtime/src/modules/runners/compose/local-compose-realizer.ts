@@ -34,17 +34,22 @@ export type LocalComposeInput = {
     readonly network: string
     /** The service name that owns the route (the pod's `primary`). */
     readonly primaryName: string | null
-    readonly healthGate: { readonly maxRetries: number; readonly retryIntervalMs: number }
+    readonly healthGate: {
+        readonly maxRetries: number
+        readonly retryIntervalMs: number
+    }
     /**
      * The same rollout sequence the docker runner honours. `recreate` removes
      * the previous stack before the new one starts; blue-green/canary keep both
      * live for the observation window before the previous set is removed.
      */
-    readonly strategy?: {
-        readonly mode: 'rolling' | 'recreate' | 'blue-green' | 'canary'
-        readonly drainSeconds?: number | undefined
-        readonly canaryPauseSeconds?: number | undefined
-    } | undefined
+    readonly strategy?:
+        | {
+              readonly mode: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              readonly drainSeconds?: number | undefined
+              readonly canaryPauseSeconds?: number | undefined
+          }
+        | undefined
 }
 
 export type LocalComposeService = {
@@ -114,10 +119,7 @@ function copyPodConfigFile(
 }
 
 /** `a-b-C` → `a-b-c`: a Docker container name. */
-const containerNameFor = (
-    deploymentId: string,
-    serviceName: string
-): string =>
+const containerNameFor = (deploymentId: string, serviceName: string): string =>
     `deployer-${deploymentId.slice(0, 12)}-${serviceName}`
         .toLowerCase()
         .replace(/[^a-z0-9_.-]/g, '-')
@@ -152,7 +154,9 @@ function startAndWait(
 
 /** Dependency order: dependencies first; a cycle falls back to declaration order. */
 function orderedNames(model: ComposeModel): string[] {
-    const byName = new Map(model.services.map((service) => [service.name, service]))
+    const byName = new Map(
+        model.services.map((service) => [service.name, service])
+    )
     const order: string[] = []
     const visiting = new Set<string>()
     const done = new Set<string>()
@@ -231,7 +235,9 @@ export function executeLocalCompose(
             }
         }
 
-        const byName = new Map(model.services.map((service) => [service.name, service]))
+        const byName = new Map(
+            model.services.map((service) => [service.name, service])
+        )
         const createdNames: string[] = []
         try {
             for (const name of orderedNames(model)) {
@@ -275,7 +281,8 @@ export function executeLocalCompose(
                               ...(service.healthcheck.retries === undefined
                                   ? {}
                                   : { Retries: service.healthcheck.retries }),
-                              ...(service.healthcheck.startPeriodMs === undefined
+                              ...(service.healthcheck.startPeriodMs ===
+                              undefined
                                   ? {}
                                   : {
                                         StartPeriod: ns(
@@ -297,9 +304,7 @@ export function executeLocalCompose(
                     }
                 }
 
-                const podConfigMounts = service.mounts.filter(
-                    isPodConfigMount
-                )
+                const podConfigMounts = service.mounts.filter(isPodConfigMount)
                 const binds = service.mounts
                     .filter((mount) => !isPodConfigMount(mount))
                     .map((mount) =>
@@ -330,7 +335,9 @@ export function executeLocalCompose(
                     ...(service.args.length > 0 && service.command.length === 0
                         ? { Cmd: [...service.args] }
                         : {}),
-                    ...(service.env.length > 0 ? { Env: [...service.env] } : {}),
+                    ...(service.env.length > 0
+                        ? { Env: [...service.env] }
+                        : {}),
                     ...(Object.keys(exposedPorts).length > 0
                         ? { ExposedPorts: exposedPorts }
                         : {}),
@@ -419,8 +426,7 @@ export function executeLocalCompose(
             const primary =
                 services.find(
                     (service) =>
-                        service.serviceName ===
-                        (input.primaryName ?? 'primary')
+                        service.serviceName === (input.primaryName ?? 'primary')
                 ) ??
                 services.find((service) => service.serviceName === 'web') ??
                 services[0] ??
@@ -479,12 +485,12 @@ export function executeLocalCompose(
  * `DEPLOYER_COMPOSE_MODE=local|swarm` overrides the detection for tests.
  */
 export function localComposeMode(
-    info: { readonly [field: string]: unknown } | null
+    info: Readonly<Record<string, unknown>> | null
 ): boolean {
     const configured = env('DEPLOYER_COMPOSE_MODE').toLowerCase()
     if (configured === 'local') return true
     if (configured === 'swarm') return false
-    const swarm = info?.['Swarm']
+    const swarm = info?.Swarm
     const state =
         typeof swarm === 'object' && swarm !== null
             ? (swarm as { LocalNodeState?: unknown }).LocalNodeState

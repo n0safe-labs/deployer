@@ -2,11 +2,10 @@
 
 import { Fingerprint } from 'lucide-react'
 
-import { useVerifyWithPasskey } from '@/domains/settings/hooks'
-
+import type { SettingStepUp } from '@deployer/bff-contracts'
 import { Button, InlineAlert, Time } from '@deployer/ui/dashboard'
 
-import type { SettingStepUp } from '@deployer/bff-contracts'
+import { useVerifyWithPasskey } from '@/domains/settings/hooks'
 
 /**
  * Whether critical actions are unlocked, and the way to unlock them.
@@ -27,8 +26,8 @@ export function StepUpNotice({
     if (stepUp === null) {
         return (
             <InlineAlert tone="warn" title="Passkey check not read">
-              Whether {action} is unlocked could not be read. The service still asks for a
-              passkey when you try.
+                Whether {action} is unlocked could not be read. The service
+                still asks for a passkey when you try.
             </InlineAlert>
         )
     }

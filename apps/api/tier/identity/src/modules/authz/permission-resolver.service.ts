@@ -228,7 +228,9 @@ export class PermissionResolverService extends Context.Service<
         }
 
         invalidate(): ReturnType<PermissionResolverShape['invalidate']> {
-            return Effect.sync(() => this.resolver.invalidate())
+            return Effect.sync(() => {
+                this.resolver.invalidate()
+            })
         }
     }
 }

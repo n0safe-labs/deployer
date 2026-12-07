@@ -41,7 +41,8 @@ function fetchWithDeadline(
         controller.abort()
     }, REQUEST_DEADLINE_MS)
     // The caller's own cancellation still wins: forward it to the deadline's controller.
-    const outer = init?.signal ?? (input instanceof Request ? input.signal : null)
+    const outer =
+        init?.signal ?? (input instanceof Request ? input.signal : null)
     outer?.addEventListener('abort', () => {
         controller.abort()
     })

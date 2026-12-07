@@ -1,14 +1,15 @@
 'use client'
 
-import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import type { NetworkCertificate } from '@deployer/bff-contracts'
 
 import { useNetworkPublicIp } from '@/domains/network/hooks'
 import { pathOfGroup } from '@/domains/tree/path'
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import { useTree } from '@/domains/tree/store'
+import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import { orpc } from '@/lib/orpc'
+import { useQueries, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import type { CertificateRow, DomainRef } from './model'
@@ -31,7 +32,9 @@ export function useProjectDomains(projectId: string) {
     const { state } = useTree()
     const group = state.groups.find((entry) => entry.projectId === projectId)
     const query = useQuery({
-        ...orpc.groups.domains.queryOptions({ input: { params: { groupId: group?.id ?? '' } } }),
+        ...orpc.groups.domains.queryOptions({
+            input: { params: { groupId: group?.id ?? '' } },
+        }),
         enabled: group !== undefined,
         placeholderData: keepPreviousData,
     })
@@ -59,7 +62,9 @@ export function useNodeDomains() {
     const projects = useProjectGroups()
     const details = useQueries({
         queries: projects.items.map((project) => ({
-            ...orpc.groups.domains.queryOptions({ input: { params: { groupId: project.groupId } } }),
+            ...orpc.groups.domains.queryOptions({
+                input: { params: { groupId: project.groupId } },
+            }),
             placeholderData: keepPreviousData,
         })),
     })

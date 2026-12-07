@@ -15,16 +15,7 @@
  * `eligible` is null in the payload.
  */
 
-import {
-    keepPreviousData,
-    useQuery,
-    useQueryClient,
-} from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
-
-import { validateLimits } from './model'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import {
     serviceRuntimeAutoSleepScheduleSchema,
@@ -34,6 +25,12 @@ import {
     type ServiceRuntimeSaveBody,
     type ServiceRuntimeVolumeBackupDownload,
 } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { validateLimits } from './model'
 
 const runtimeKey = (serviceId: string) =>
     [['service-runtime', serviceId]] as const

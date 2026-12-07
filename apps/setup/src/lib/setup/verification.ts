@@ -143,7 +143,9 @@ const STATUS_BY_STATE: Record<
 
 export interface VerificationInput {
     verification: SetupPostSetupVerification | null
-    browserByTarget: Partial<Record<SetupVerificationTarget['id'], BrowserProbe>>
+    browserByTarget: Partial<
+        Record<SetupVerificationTarget['id'], BrowserProbe>
+    >
     /** The platform could not be asked (a transport error), as opposed to "not asked yet". */
     serverUnavailable: boolean
     /** Whether the verification has started (the pipeline reported done). */
@@ -158,7 +160,11 @@ const TARGETS: readonly {
     title: string
 }[] = [
     { id: 'api', label: 'The API', title: 'Check that the API answers' },
-    { id: 'web', label: 'The dashboard', title: 'Check that the dashboard answers' },
+    {
+        id: 'web',
+        label: 'The dashboard',
+        title: 'Check that the dashboard answers',
+    },
 ]
 
 /**
@@ -167,10 +173,14 @@ const TARGETS: readonly {
  * are produced here from the platform's answer and the browser's own probes, so a dropped stream
  * event can never fake or hide them.
  */
-export function buildVerificationTasks(input: VerificationInput): ProgressTask[] {
+export function buildVerificationTasks(
+    input: VerificationInput
+): ProgressTask[] {
     return TARGETS.map(({ id, label, title }) => {
         const target =
-            (input.verification?.targets ?? []).find((candidate) => candidate.id === id) ?? null
+            (input.verification?.targets ?? []).find(
+                (candidate) => candidate.id === id
+            ) ?? null
         const verdict: TargetVerdict = input.active
             ? judgeTarget(label, {
                   target,

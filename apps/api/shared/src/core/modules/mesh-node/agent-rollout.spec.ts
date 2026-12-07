@@ -123,7 +123,10 @@ describe('planAgentRollout', () => {
     })
 
     it('halts on a member that failed THIS image, and ignores a failure of another build', () => {
-        const failed = [member('n1', 'agent:v2'), member('n2', 'agent:v1', { failedImage: 'agent:v2' })]
+        const failed = [
+            member('n1', 'agent:v2'),
+            member('n2', 'agent:v1', { failedImage: 'agent:v2' }),
+        ]
         expect(
             planAgentRollout({
                 desiredImage: 'agent:v2',
@@ -161,7 +164,9 @@ describe('agentUpgradeVerdict', () => {
         }) as never
 
     it('needs the door to answer on the new build', () => {
-        expect(agentUpgradeVerdict({ status: null, desiredImage: 'agent:v2' })).toEqual({
+        expect(
+            agentUpgradeVerdict({ status: null, desiredImage: 'agent:v2' })
+        ).toEqual({
             ready: false,
             reason: 'the node door did not answer',
         })

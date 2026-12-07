@@ -1,18 +1,15 @@
 'use client'
 
-import {
-    keepPreviousData,
-    useInfiniteQuery,
-    useMutation,
-} from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
+import { keepPreviousData, useMutation } from '@tanstack/react-query'
 
 import type {
     PlatformAuditExportQuery,
     PlatformAuditListQuery,
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useInfiniteQuery } from '@/lib/query'
 
 /**
  * The platform audit screen's data.
@@ -101,6 +98,6 @@ export function useVerifyPlatformAudit() {
 export function useExportPlatformAudit() {
     return useMutation({
         mutationFn: (query: PlatformAuditExportQuery) =>
-            orpcClient.audit.export(query),
+            orpcClient.audit.export({ query }),
     })
 }

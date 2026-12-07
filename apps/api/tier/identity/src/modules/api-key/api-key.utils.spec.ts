@@ -15,9 +15,7 @@ describe('api key scope encoding', () => {
             project: ['read', 'deploy'],
             service: ['read'],
         })
-        expect(scopesOfStatement(statement).sort()).toEqual(
-            [...scopes].sort()
-        )
+        expect(scopesOfStatement(statement).sort()).toEqual([...scopes].sort())
     })
 
     it('drops malformed entries instead of widening the key', () => {

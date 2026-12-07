@@ -1,10 +1,9 @@
 'use client'
 
 import { Dialog as SheetPrimitive } from 'radix-ui'
-import type { ComponentProps, FormEvent, ReactNode } from 'react'
 
-import { Button } from '../input/button'
 import { InlineAlert } from '../feedback/inline-alert'
+import { Button } from '../input/button'
 import { cn } from '../lib/cn'
 
 import {
@@ -13,6 +12,8 @@ import {
     OverlayHeader,
     SURFACE_CLASS,
 } from './dialog'
+
+import type { ComponentProps, ReactNode, SyntheticEvent } from 'react'
 
 const WIDTH = {
     sm: 'sm:max-w-sm',
@@ -50,7 +51,7 @@ export function SheetContent({
     hideTitle?: boolean
     footer?: ReactNode
     size?: SheetSize
-    onSubmit?: (event: FormEvent<HTMLFormElement>) => void
+    onSubmit?: (event: SyntheticEvent<HTMLFormElement>) => void
 }) {
     const body = (
         <>
@@ -138,7 +139,7 @@ export function FormSheet({
     title: string
     description?: ReactNode
     submitLabel: string
-    onSubmit: (event: FormEvent<HTMLFormElement>) => void
+    onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void
     pending?: boolean
     submitDisabled?: boolean
     error?: string | undefined

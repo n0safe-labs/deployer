@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { sparklineGeometry } from './sparkline-model'
 import { clampPercent } from './progress-bar'
+import { sparklineGeometry } from './sparkline-model'
 
 describe('sparklineGeometry', () => {
     it('draws nothing for no data', () => {

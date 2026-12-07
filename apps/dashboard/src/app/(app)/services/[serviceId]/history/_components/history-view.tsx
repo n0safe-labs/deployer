@@ -3,21 +3,6 @@
 import { useMemo, useState } from 'react'
 
 import {
-    useDrift,
-    useRestoreRevision,
-    useRevisionDiff,
-    useRevisions,
-    useServiceIdentity,
-} from '@/domains/service-config/hooks'
-import {
-    diffStats,
-    revisionDiffLines,
-    type Revision,
-} from '@/domains/service-config/model'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Badge,
     Button,
     ConfirmDialog,
@@ -31,6 +16,21 @@ import {
     Switch,
     Time,
 } from '@deployer/ui/dashboard'
+
+import {
+    useDrift,
+    useRestoreRevision,
+    useRevisionDiff,
+    useRevisions,
+    useServiceIdentity,
+} from '@/domains/service-config/hooks'
+import {
+    diffStats,
+    revisionDiffLines,
+    type Revision,
+} from '@/domains/service-config/model'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { DeployHookPanel } from './deploy-hook-panel'
 import { DiffView, diffSummary } from './diff-view'
@@ -49,7 +49,10 @@ export function HistoryView({ serviceId }: { serviceId: string }) {
         return query.isPending ? (
             <SkeletonCard lines={8} />
         ) : (
-            <ReadError what="this service" onRetry={() => void query.refetch()} />
+            <ReadError
+                what="this service"
+                onRetry={() => void query.refetch()}
+            />
         )
     }
     return <HistoryTabs serviceId={serviceId} serviceName={service.name} />
@@ -79,7 +82,9 @@ function HistoryTabs({
                     { value: 'manifest', label: 'Manifest' },
                     {
                         value: 'drift',
-                        label: driftCount ? `Drift (${String(driftCount)})` : 'Drift',
+                        label: driftCount
+                            ? `Drift (${String(driftCount)})`
+                            : 'Drift',
                     },
                 ]}
             />
@@ -121,7 +126,10 @@ function RevisionsTab({
     const [full, setFull] = useState(false)
     const list = revisions.data?.revisions ?? []
 
-    const index = selectedId === '' ? 0 : list.findIndex((revision) => revision.id === selectedId)
+    const index =
+        selectedId === ''
+            ? 0
+            : list.findIndex((revision) => revision.id === selectedId)
     const selected = index >= 0 ? list[index] : undefined
     const diff = useRevisionDiff(serviceId, selected?.id ?? null)
     const changes = useMemo(() => diff.data?.changes ?? [], [diff.data])
@@ -131,7 +139,10 @@ function RevisionsTab({
         return revisions.isPending ? (
             <SkeletonCard lines={8} />
         ) : (
-            <ReadError what="the revisions" onRetry={() => void revisions.refetch()} />
+            <ReadError
+                what="the revisions"
+                onRetry={() => void revisions.refetch()}
+            />
         )
     }
 
@@ -165,7 +176,9 @@ function RevisionsTab({
                                     <li key={revision.id}>
                                         <button
                                             type="button"
-                                            aria-current={active ? 'true' : undefined}
+                                            aria-current={
+                                                active ? 'true' : undefined
+                                            }
                                             onClick={() => {
                                                 onSelect(revision.id)
                                             }}
@@ -175,7 +188,9 @@ function RevisionsTab({
                                                 <span className="text-sm font-medium">
                                                     {revision.summary}
                                                 </span>
-                                                {position === 0 ? <Badge>Current</Badge> : null}
+                                                {position === 0 ? (
+                                                    <Badge>Current</Badge>
+                                                ) : null}
                                             </span>
                                             <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
                                                 <span
@@ -188,7 +203,8 @@ function RevisionsTab({
                                                 <Time value={revision.at} />
                                                 <span aria-hidden>·</span>
                                                 <span className="truncate">
-                                                    {revision.author ?? 'System'}
+                                                    {revision.author ??
+                                                        'System'}
                                                 </span>
                                             </span>
                                         </button>
@@ -196,6 +212,11 @@ function RevisionsTab({
                                 )
                             })}
                         </ol>
+                        <p className="text-muted-foreground border-border border-t px-4 py-3 text-sm">
+                            Showing the newest {list.length} revisions. Older
+                            revisions stay in the ledger but are not loaded
+                            here.
+                        </p>
                     </Panel>
                 }
                 detail={
@@ -220,7 +241,9 @@ function RevisionsTab({
                                 <p className="text-muted-foreground text-sm">
                                     {selected.author ?? 'System'} ·{' '}
                                     <Time value={selected.at} mode="absolute" />
-                                    {isHead ? ' · This is the current revision' : ''}
+                                    {isHead
+                                        ? ' · This is the current revision'
+                                        : ''}
                                 </p>
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <h3 className="text-sm font-medium">
@@ -247,7 +270,7 @@ function RevisionsTab({
                                     />
                                 ) : stats.added + stats.removed === 0 ? (
                                     <p className="text-muted-foreground text-sm">
-                                        {diff.data?.from === null
+                                        {diff.data.from === null
                                             ? 'This is the first revision; there is no earlier state to compare.'
                                             : 'This revision did not change the configuration.'}
                                     </p>
@@ -273,7 +296,9 @@ function RevisionsTab({
                 consequence="The Build and Runtime settings return to how they were in this revision, and a new revision is recorded. Running instances change on the next rollout."
                 confirmLabel="Restore this revision"
                 pending={restore.pending}
-                onConfirm={() => (restoring ? restore.mutateAsync(restoring.id) : undefined)}
+                onConfirm={() =>
+                    restoring ? restore.mutateAsync(restoring.id) : undefined
+                }
             />
         </>
     )

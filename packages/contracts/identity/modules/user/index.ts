@@ -16,6 +16,7 @@ import { userCreateContract } from './create'
 import { userDeleteContract } from './delete'
 import { userFindByIdContract } from './findById'
 import { userListContract } from './list'
+import { userSecurityContract } from './security'
 import { selfExportContract } from './self'
 import { selfDeleteContract } from './self-delete'
 import { userUpdateContract } from './update'
@@ -25,6 +26,7 @@ export const userContract = oc
     .meta(openapi({ tags: ['User'], prefix: '/user' }))
     .router({
         list: userListContract,
+        security: userSecurityContract,
         findById: userFindByIdContract,
         create: userCreateContract,
         update: userUpdateContract,
@@ -45,6 +47,7 @@ export type UserContract = typeof userContract
 
 // Re-export everything from individual contracts
 export * from './list'
+export * from './security'
 export * from './findById'
 export * from './create'
 export * from './update'

@@ -11,7 +11,6 @@ import type {
 import { DockerEngine, platformOverlayForPrefix } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
 import { provideTo, run } from '../testing'
 
@@ -33,6 +32,7 @@ const composeModel = {
             ports: [],
             mounts: [],
             healthcheck: null,
+            profiles: [],
             deploy: {
                 replicas: 1,
                 updateOrder: 'start-first',
@@ -55,6 +55,7 @@ const composeModel = {
             ports: [],
             mounts: [],
             healthcheck: null,
+            profiles: [],
             deploy: {
                 replicas: 1,
                 updateOrder: 'start-first',
@@ -114,7 +115,11 @@ const input = {
 
 describe('ComposeRuntimeRunner', () => {
     let docker: {
-        images: { exists: ReturnType<typeof vi.fn> }
+        info: ReturnType<typeof vi.fn>
+        images: {
+            exists: ReturnType<typeof vi.fn>
+            pull: ReturnType<typeof vi.fn>
+        }
         networks: { ensureOverlay: ReturnType<typeof vi.fn> }
         swarmServices: {
             inspect: ReturnType<typeof vi.fn>
@@ -133,7 +138,13 @@ describe('ComposeRuntimeRunner', () => {
 
     beforeEach(() => {
         docker = {
-            images: { exists: vi.fn(() => Effect.succeed(true)) },
+            info: vi.fn(() =>
+                Effect.succeed({ Swarm: { LocalNodeState: 'active' } })
+            ),
+            images: {
+                exists: vi.fn(() => Effect.succeed(true)),
+                pull: vi.fn(() => Effect.void),
+            },
             networks: { ensureOverlay: vi.fn(() => Effect.void) },
             swarmServices: {
                 inspect: vi.fn((name: string) =>

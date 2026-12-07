@@ -41,13 +41,12 @@ export function NumberField({
     // The form resets the draft (or a group value reloads): reflect a cleared value.
     useEffect(() => {
         if (value === null || value === undefined) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the text adopts a value cleared or reset by the form
             setText((current) => (current === '' ? current : ''))
             return
         }
         if (typeof value === 'number' && Number.isFinite(value)) {
-            setText((current) =>
-                current === '' ? String(value) : current
-            )
+            setText((current) => (current === '' ? String(value) : current))
         }
     }, [value])
 

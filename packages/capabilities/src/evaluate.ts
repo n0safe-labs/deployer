@@ -14,10 +14,7 @@ export type EvaluationContext = {
 
 const MAX_DEPTH = 64
 
-const valueOf = (
-    context: EvaluationContext,
-    key: string
-): MaybeValue =>
+const valueOf = (context: EvaluationContext, key: string): MaybeValue =>
     // `??` would turn a stored `null` into "absent"; null is a value.
     Object.prototype.hasOwnProperty.call(context.values, key)
         ? (context.values[key] as MaybeValue)
@@ -38,8 +35,7 @@ export function truthy(value: MaybeValue): boolean {
 
 function asNumber(value: MaybeValue): number | null {
     if (value === ABSENT || value === null) return null
-    if (typeof value === 'number')
-        return Number.isFinite(value) ? value : null
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null
     if (typeof value === 'string' && value.trim() !== '') {
         const parsed = Number(value)
         return Number.isFinite(parsed) ? parsed : null
@@ -91,10 +87,14 @@ export function evaluate(
         throw new RangeError('evaluate: condition too deep (cycle?)')
     }
     if ('all' in condition) {
-        return condition.all.every((entry) => evaluate(entry, context, depth + 1))
+        return condition.all.every((entry) =>
+            evaluate(entry, context, depth + 1)
+        )
     }
     if ('any' in condition) {
-        return condition.any.some((entry) => evaluate(entry, context, depth + 1))
+        return condition.any.some((entry) =>
+            evaluate(entry, context, depth + 1)
+        )
     }
     if ('not' in condition) return !evaluate(condition.not, context, depth + 1)
 
@@ -109,7 +109,9 @@ export function evaluate(
         }
         case 'in': {
             const value = valueOf(context, condition.key)
-            return condition.values.some((candidate) => sameValue(value, candidate))
+            return condition.values.some((candidate) =>
+                sameValue(value, candidate)
+            )
         }
         case 'set':
             return isSet(valueOf(context, condition.key))
@@ -124,7 +126,9 @@ export function evaluate(
         case 'gt':
         case 'gte': {
             const value = asNumber(valueOf(context, condition.key))
-            return value !== null && compare(value, condition.op, condition.value)
+            return (
+                value !== null && compare(value, condition.op, condition.value)
+            )
         }
         case 'matches': {
             const value = valueOf(context, condition.key)

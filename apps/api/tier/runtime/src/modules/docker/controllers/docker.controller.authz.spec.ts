@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { auditController } from '@deployer/nest-effect'
 
-import { DockerController } from './docker.controller'
 import { DockerSwarmDataController } from './docker-swarm-data.controller'
+import { DockerController } from './docker.controller'
 
 /**
  * Every docker procedure declares what it requires (`SEC-003`, `CLUSTER-001`).
@@ -24,7 +24,7 @@ describe('docker authz declarations', () => {
     })
 
     it('keeps the converted surface whole: a dropped method fails here first', () => {
-        expect(audit.declared).toHaveLength(35)
+        expect(audit.declared).toHaveLength(36)
         expect(swarmDataAudit.declared).toHaveLength(6)
     })
 

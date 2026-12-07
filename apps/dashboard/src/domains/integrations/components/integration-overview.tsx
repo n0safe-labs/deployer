@@ -2,11 +2,14 @@
 
 import { useMemo, useState } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-
+import type {
+    IntegrationChannel,
+    IntegrationGithubApp,
+    IntegrationGithubRepo,
+    IntegrationGitlabAccount,
+} from '@deployer/bff-contracts'
 import {
     Badge,
-    Button,
     KeyValueList,
     Panel,
     SkeletonCard,
@@ -16,6 +19,14 @@ import {
     Time,
     type KeyValueItem,
 } from '@deployer/ui/dashboard'
+
+import { useFleetImages } from '@/domains/fleet/hooks'
+import {
+    typeLabel,
+    type Registry,
+    type RegistryProbe,
+} from '@/domains/registries/model'
+import { AppLink } from '@/lib/app-link'
 
 import {
     channelCapabilities,
@@ -28,19 +39,6 @@ import {
     type GithubAccount,
 } from '../capabilities'
 import { useDeliveries, useGithubAppCheck, useGithubRepos } from '../hooks'
-
-import type {
-    IntegrationChannel,
-    IntegrationGithubApp,
-    IntegrationGithubRepo,
-    IntegrationGitlabAccount,
-} from '@deployer/bff-contracts'
-import { useFleetImages } from '@/domains/fleet/hooks'
-import {
-    typeLabel,
-    type Registry,
-    type RegistryProbe,
-} from '@/domains/registries/model'
 
 /**
  * The detail panel of one integration: what it is, what it can do, and the facts behind each
@@ -59,12 +57,19 @@ function CapabilitiesBlock({
         <Panel title="What this can do" description={what} padded>
             <ul className="divide-border divide-y">
                 {capabilities.map((capability) => (
-                    <li key={capability.id} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                    <li
+                        key={capability.id}
+                        className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+                    >
                         <div className="min-w-0">
                             <p className="font-medium">{capability.label}</p>
-                            <p className="text-muted-foreground text-sm">{capability.description}</p>
+                            <p className="text-muted-foreground text-sm">
+                                {capability.description}
+                            </p>
                             {capability.detail === undefined ? null : (
-                                <p className="text-muted-foreground mt-1 text-xs">{capability.detail}</p>
+                                <p className="text-muted-foreground mt-1 text-xs">
+                                    {capability.detail}
+                                </p>
                             )}
                         </div>
                         <StatusMark
@@ -97,7 +102,9 @@ function RepositoriesBlock({
                           repo.fullName.toLowerCase().includes(needle) ||
                           (repo.language ?? '').toLowerCase().includes(needle)
                   )
-        return [...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        return [...filtered].sort((a, b) =>
+            b.updatedAt.localeCompare(a.updatedAt)
+        )
     }, [repos, query])
 
     return (
@@ -141,9 +148,15 @@ function RepositoriesBlock({
                                     {repo.fullName}
                                 </a>
                                 <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-                                    {repo.private ? <Badge>Private</Badge> : null}
-                                    {repo.language === null ? null : <span>{repo.language}</span>}
-                                    <span className="font-mono">{repo.defaultBranch}</span>
+                                    {repo.private ? (
+                                        <Badge>Private</Badge>
+                                    ) : null}
+                                    {repo.language === null ? null : (
+                                        <span>{repo.language}</span>
+                                    )}
+                                    <span className="font-mono">
+                                        {repo.defaultBranch}
+                                    </span>
                                     <Time value={repo.updatedAt} />
                                 </span>
                             </li>
@@ -160,7 +173,8 @@ function ImagesBlock({ host }: { host: string }) {
     const images = useFleetImages({ q: '', limit: 200, offset: 0 })
     const rows = useMemo(() => {
         const items = images.data?.items ?? []
-        const dockerHub = host === 'registry-1.docker.io' || host === 'docker.io'
+        const dockerHub =
+            host === 'registry-1.docker.io' || host === 'docker.io'
         return items
             .filter((image) => {
                 const first = image.name.split('/')[0] ?? ''
@@ -192,8 +206,13 @@ function ImagesBlock({ host }: { host: string }) {
             ) : (
                 <ul className="divide-border max-h-72 divide-y overflow-y-auto">
                     {rows.map((image) => (
-                        <li key={image.id} className="flex items-center justify-between gap-3 py-2">
-                            <span className="min-w-0 font-mono text-xs break-all">{image.name}</span>
+                        <li
+                            key={image.id}
+                            className="flex items-center justify-between gap-3 py-2"
+                        >
+                            <span className="min-w-0 font-mono text-xs break-all">
+                                {image.name}
+                            </span>
                             <span className="text-muted-foreground shrink-0 text-xs">
                                 {image.tag ?? '—'}
                             </span>
@@ -208,7 +227,9 @@ function ImagesBlock({ host }: { host: string }) {
 /** The newest deliveries of one channel: the evidence behind "it works". */
 function DeliveriesBlock({ channelId }: { channelId: string }) {
     const query = useDeliveries({ channelId })
-    const rows = (query.data?.pages ?? []).flatMap((page) => page.deliveries).slice(0, 10)
+    const rows = (query.data?.pages ?? [])
+        .flatMap((page) => page.deliveries)
+        .slice(0, 10)
     return (
         <Panel
             title="Recent deliveries"
@@ -219,23 +240,40 @@ function DeliveriesBlock({ channelId }: { channelId: string }) {
             {query.isPending ? (
                 <SkeletonCard lines={4} />
             ) : rows.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Nothing has been sent yet.</p>
+                <p className="text-muted-foreground text-sm">
+                    Nothing has been sent yet.
+                </p>
             ) : (
                 <ul className="divide-border divide-y">
                     {rows.map((delivery) => (
-                        <li key={delivery.id} className="flex items-center justify-between gap-3 py-2">
+                        <li
+                            key={delivery.id}
+                            className="flex items-center justify-between gap-3 py-2"
+                        >
                             <span className="min-w-0">
                                 <span className="block text-sm">
-                                    {delivery.eventLabel ?? delivery.eventType ?? 'Test'}
+                                    {delivery.eventLabel ??
+                                        delivery.eventType ??
+                                        'Test'}
                                 </span>
                                 <span className="text-muted-foreground block text-xs">
                                     <Time value={delivery.createdAt} />
-                                    {delivery.statusCode === null ? '' : ` · HTTP ${String(delivery.statusCode)}`}
-                                    {delivery.error === null ? '' : ` · ${delivery.error}`}
+                                    {delivery.statusCode === null
+                                        ? ''
+                                        : ` · HTTP ${String(delivery.statusCode)}`}
+                                    {delivery.error === null
+                                        ? ''
+                                        : ` · ${delivery.error}`}
                                 </span>
                             </span>
                             <StatusMark
-                                tone={delivery.status === 'delivered' ? 'live' : delivery.status === 'failed' ? 'fault' : 'idle'}
+                                tone={
+                                    delivery.status === 'delivered'
+                                        ? 'live'
+                                        : delivery.status === 'failed'
+                                          ? 'fault'
+                                          : 'idle'
+                                }
                                 word={delivery.status}
                             />
                         </li>
@@ -275,11 +313,21 @@ function AccountsBlock({
             ) : (
                 <ul className="divide-border divide-y">
                     {accounts.map((account) => (
-                        <li key={account.login} className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0">
-                            <span className="font-mono text-sm">{account.login}</span>
+                        <li
+                            key={account.login}
+                            className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0"
+                        >
+                            <span className="font-mono text-sm">
+                                {account.login}
+                            </span>
                             <span className="text-muted-foreground text-sm">
-                                {String(account.repos)} {account.repos === 1 ? 'repository' : 'repositories'}
-                                {account.privateRepos > 0 ? ` · ${String(account.privateRepos)} private` : ''}
+                                {String(account.repos)}{' '}
+                                {account.repos === 1
+                                    ? 'repository'
+                                    : 'repositories'}
+                                {account.privateRepos > 0
+                                    ? ` · ${String(account.privateRepos)} private`
+                                    : ''}
                             </span>
                         </li>
                     ))}
@@ -291,7 +339,7 @@ function AccountsBlock({
 
 function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
     const check = useGithubAppCheck(app.id, true)
-    const repos = useGithubRepos(app.id, app.kind === 'app' || app.kind === 'token')
+    const repos = useGithubRepos(app.id, app.kind === 'app')
 
     const accounts = useMemo<GithubAccount[]>(() => {
         const byOwner = new Map<string, GithubAccount>()
@@ -318,8 +366,13 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
     })
 
     const identity: KeyValueItem[] = [
-        { label: 'Type', value: app.kind === 'app' ? 'GitHub App' : 'Access token' },
-        ...(app.appId === null ? [] : [{ label: 'App id', value: app.appId, mono: true }]),
+        {
+            label: 'Type',
+            value: app.kind === 'app' ? 'GitHub App' : 'Access token',
+        },
+        ...(app.appId === null
+            ? []
+            : [{ label: 'App id', value: app.appId, mono: true }]),
         {
             label: 'Status',
             value: app.isActive ? 'Active' : 'Inactive',
@@ -328,7 +381,12 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
         { label: 'Last changed', value: <Time value={app.updatedAt} /> },
         ...(facts === undefined
             ? []
-            : [{ label: 'Last checked with GitHub', value: <Time value={facts.checkedAt} /> }]),
+            : [
+                  {
+                      label: 'Last checked with GitHub',
+                      value: <Time value={facts.checkedAt} />,
+                  },
+              ]),
     ]
 
     return (
@@ -349,7 +407,10 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
                 />
             ) : null}
 
-            <RepositoriesBlock repos={repos.data?.repos ?? []} pending={repos.isPending} />
+            <RepositoriesBlock
+                repos={repos.data?.repos ?? []}
+                pending={repos.isPending}
+            />
 
             <CapabilitiesBlock
                 what={
@@ -367,29 +428,42 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
             >
                 <ul className="space-y-2 text-sm">
                     <li>
-                        <AppLink href="/settings/integrations/deliveries" className="underline underline-offset-2">
+                        <AppLink
+                            href="/settings/integrations/deliveries"
+                            className="underline underline-offset-2"
+                        >
                             Webhook deliveries
                         </AppLink>{' '}
-                        — every event GitHub sent and what the platform did with it.
+                        — every event GitHub sent and what the platform did with
+                        it.
                     </li>
                     <li>
-                        <AppLink href="/settings/integrations/webhooks" className="underline underline-offset-2">
+                        <AppLink
+                            href="/settings/integrations/webhooks"
+                            className="underline underline-offset-2"
+                        >
                             Webhook endpoints
                         </AppLink>{' '}
                         — the addresses and their subscriptions.
                     </li>
                     <li>
-                        <AppLink href="/settings/registries" className="underline underline-offset-2">
+                        <AppLink
+                            href="/settings/registries"
+                            className="underline underline-offset-2"
+                        >
                             Registries
                         </AppLink>{' '}
-                        — where the images built from these repositories are stored.
+                        — where the images built from these repositories are
+                        stored.
                     </li>
                 </ul>
             </Panel>
 
             {facts?.message === undefined || facts.message === null ? null : (
                 <Panel title="GitHub’s answer" padded>
-                    <p className="text-muted-foreground text-sm">{facts.message}</p>
+                    <p className="text-muted-foreground text-sm">
+                        {facts.message}
+                    </p>
                 </Panel>
             )}
         </Stack>
@@ -463,12 +537,21 @@ function ChannelOverview({ channel }: { channel: IntegrationChannel }) {
         { label: 'Type', value: channel.kind },
         { label: 'Target', value: channel.maskedTarget ?? '—', mono: true },
         { label: 'Status', value: channel.enabled ? 'On' : 'Off' },
-        { label: 'Receives', value: channel.allEvents ? 'Every event' : channel.receives.join(', ') },
+        {
+            label: 'Receives',
+            value: channel.allEvents
+                ? 'Every event'
+                : channel.receives.join(', '),
+        },
         { label: 'Added', value: <Time value={channel.createdAt} /> },
     ]
     return (
         <Stack gap={6}>
-            <Panel title="Integration" meta={<Badge>{channel.kind}</Badge>} padded>
+            <Panel
+                title="Integration"
+                meta={<Badge>{channel.kind}</Badge>}
+                padded
+            >
                 <KeyValueList items={identity} />
             </Panel>
             <CapabilitiesBlock
@@ -496,11 +579,19 @@ export function GithubAppIntegration({ app }: { app: IntegrationGithubApp }) {
     return <GithubAppOverview app={app} />
 }
 
-export function GitlabIntegration({ account }: { account: IntegrationGitlabAccount }) {
+export function GitlabIntegration({
+    account,
+}: {
+    account: IntegrationGitlabAccount
+}) {
     return <GitlabAccountOverview account={account} />
 }
 
-export function ChannelIntegration({ channel }: { channel: IntegrationChannel }) {
+export function ChannelIntegration({
+    channel,
+}: {
+    channel: IntegrationChannel
+}) {
     return <ChannelOverview channel={channel} />
 }
 
@@ -544,7 +635,10 @@ export function RegistryIntegrationPanel({
                                     <Time value={probe.checkedAt} />
                                 ),
                         },
-                        { label: 'Added', value: <Time value={registry.createdAt} /> },
+                        {
+                            label: 'Added',
+                            value: <Time value={registry.createdAt} />,
+                        },
                         { label: 'Last used', value: 'Not reported' },
                     ]}
                 />
@@ -560,8 +654,9 @@ export function RegistryIntegrationPanel({
             <ImagesBlock host={registry.host} />
             <Panel title="Stored on the platform" padded>
                 <p className="text-muted-foreground text-sm">
-                    The token is encrypted at rest and never returned by the API. Every
-                    deployment that pulls an image from this host authenticates with it.
+                    The token is encrypted at rest and never returned by the
+                    API. Every deployment that pulls an image from this host
+                    authenticates with it.
                 </p>
             </Panel>
         </Stack>

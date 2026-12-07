@@ -1,78 +1,68 @@
 'use client'
 
-import { useStore } from '@/mocks/store'
-import { useMockMutation, useMockQuery } from '@/mocks/use-mock'
-
-import {
-    addIncident,
-    incidentsStore,
-    readIncidents,
-    readSettings,
-    resolveIncident,
-    saveSettings,
-    settingsStore,
-    type Impact,
-    type IncidentState,
-    type StatusIncident,
-    type StatusPageSettings,
-} from './mock-data'
+import { useTree } from '@/domains/tree/store'
+import type { TreeState } from '@/domains/tree/types'
+import { orpc } from '@/lib/orpc'
+import { useQueries } from '@/lib/query'
 
 /**
- * Hooks for the status page settings. PREVIEW: there is no status page procedure in the BFF, so
- * these read an in-memory store. Replace the bodies with the real procedures; the screen keeps
- * the same shapes.
+ * The status page preview's service reads.
+ *
+ * The tree owns identity, groups, ports and bindings, but it does not carry a service's
+ * lifecycle flag. That flag lives on the service row (`services.get`), so one read per stored
+ * service supplies it; a browser-only draft has no row and is reported as a draft, never as
+ * active or paused. Nothing here writes, and nothing falls back to sample data.
  */
 
-const SETTINGS_KEY = ['status-page', 'settings'] as const
-const INCIDENTS_KEY = ['status-page', 'incidents'] as const
-
-export function useStatusPageSettings() {
-    const query = useMockQuery([...SETTINGS_KEY], () => readSettings())
-    const live = useStore(settingsStore)
-    const data: StatusPageSettings | undefined = query.data === undefined ? undefined : live
-    return { data, isPending: data === undefined, isError: query.isError, refetch: query.refetch }
+export interface StatusServiceReads {
+    tree: TreeState
+    treeError: boolean
+    /** The service's own `active` flag, keyed by service id. */
+    activeById: ReadonlyMap<string, boolean>
+    /** Service ids whose state was asked for and did not answer. */
+    unreadIds: ReadonlySet<string>
+    /** At least one service-state read is still in flight. */
+    pending: boolean
+    refetch: () => void
 }
 
-export function useSaveStatusPageSettings(done?: { onSuccess?: () => void }) {
-    return useMockMutation<StatusPageSettings>({
-        label: 'Save status page',
-        success: 'Status page saved',
-        run: (next) => {
-            saveSettings(next)
+export function useStatusServiceReads(): StatusServiceReads {
+    const { state, restored, isError, refetch } = useTree()
+    const stored = state.services.filter(
+        (service) => service.projectId !== null
+    )
+    const details = useQueries({
+        queries: stored.map((service) => ({
+            ...orpc.services.get.queryOptions({
+                input: { params: { serviceId: service.id } },
+            }),
+            staleTime: 15_000,
+        })),
+    })
+
+    const activeById = new Map<string, boolean>()
+    const unreadIds = new Set<string>()
+    details.forEach((detail, index) => {
+        const service = stored[index]
+        if (service === undefined) return
+        if (detail.data !== undefined) {
+            activeById.set(service.id, detail.data.service.active)
+            return
+        }
+        if (detail.isError) unreadIds.add(service.id)
+    })
+
+    return {
+        tree: state,
+        treeError: isError,
+        activeById,
+        unreadIds,
+        pending:
+            (!restored && !isError) ||
+            details.some((detail) => detail.isPending),
+        refetch: () => {
+            void refetch()
+            for (const detail of details) void detail.refetch()
         },
-        invalidate: [SETTINGS_KEY],
-        onSuccess: () => done?.onSuccess?.(),
-    })
-}
-
-export function useStatusIncidents() {
-    const query = useMockQuery([...INCIDENTS_KEY], () => readIncidents())
-    const live = useStore(incidentsStore)
-    const data: StatusIncident[] | undefined = query.data === undefined ? undefined : live
-    return { data, isPending: data === undefined, isError: query.isError, refetch: query.refetch }
-}
-
-export function usePostIncident(done?: { onSuccess?: () => void }) {
-    return useMockMutation<
-        { title: string; impact: Impact; state: IncidentState; update: string },
-        StatusIncident
-    >({
-        label: 'Post incident',
-        success: 'Incident posted',
-        run: (input) => addIncident(input),
-        invalidate: [INCIDENTS_KEY],
-        onSuccess: () => done?.onSuccess?.(),
-    })
-}
-
-export function useResolveIncident() {
-    return useMockMutation<StatusIncident>({
-        label: 'Resolve incident',
-        success: 'Incident resolved',
-        latency: 150,
-        run: (incident) => {
-            resolveIncident(incident.id)
-        },
-        invalidate: [INCIDENTS_KEY],
-    })
+    }
 }

@@ -1,6 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type KeyboardEvent,
+} from 'react'
 
 import { Button, cn, Panel, StatusMark } from '@deployer/ui/dashboard'
 
@@ -57,7 +65,8 @@ const KIND_TEXT: Record<LinkKind, string> = {
     route: 'text-muted-foreground',
 }
 
-const edgeKey = (link: InternalLink): string => `${link.from}>${link.to}:${link.kind}:${link.label}`
+const edgeKey = (link: InternalLink): string =>
+    `${link.from}>${link.to}:${link.kind}:${link.label}`
 
 function sameBoxes(a: Record<string, Box>, b: Record<string, Box>): boolean {
     const keys = Object.keys(b)
@@ -65,7 +74,13 @@ function sameBoxes(a: Record<string, Box>, b: Record<string, Box>): boolean {
     return keys.every((key) => {
         const x = a[key]
         const y = b[key]
-        return x !== undefined && y !== undefined && x.x === y.x && x.y === y.y && x.w === y.w && x.h === y.h
+        return (
+            x !== undefined &&
+            x.x === y?.x &&
+            x.y === y.y &&
+            x.w === y.w &&
+            x.h === y.h
+        )
     })
 }
 
@@ -74,7 +89,11 @@ function round(value: number): number {
 }
 
 /** Where each link leaves and arrives, spread along the side so edges to one card do not stack. */
-function computeEdges(links: readonly InternalLink[], boxes: Record<string, Box>, narrow: boolean): Edge[] {
+function computeEdges(
+    links: readonly InternalLink[],
+    boxes: Record<string, Box>,
+    narrow: boolean
+): Edge[] {
     interface Draft {
         link: InternalLink
         a: Box
@@ -109,23 +128,47 @@ function computeEdges(links: readonly InternalLink[], boxes: Record<string, Box>
         slots.set(key, [...(slots.get(key) ?? []), { id, order }])
     }
     drafts.forEach((draft, index) => {
-        const centre = (box: Box) => (narrow ? box.y + box.h / 2 : box.x + box.w / 2)
-        addSlot(draft.link.from, draft.sa, `${String(index)}:from`, centre(draft.b))
+        const centre = (box: Box) =>
+            narrow ? box.y + box.h / 2 : box.x + box.w / 2
+        addSlot(
+            draft.link.from,
+            draft.sa,
+            `${String(index)}:from`,
+            centre(draft.b)
+        )
         addSlot(draft.link.to, draft.sb, `${String(index)}:to`, centre(draft.a))
     })
     const fraction = (name: string, side: Side, id: string): number => {
-        const list = [...(slots.get(`${name}:${side}`) ?? [])].sort((p, q) => p.order - q.order)
+        const list = [...(slots.get(`${name}:${side}`) ?? [])].sort(
+            (p, q) => p.order - q.order
+        )
         const at = list.findIndex((slot) => slot.id === id)
         return (at + 1) / (list.length + 1)
     }
-    const point = (box: Box, side: Side, f: number): { x: number; y: number } => {
-        if (side === 'right') return { x: box.x + box.w, y: box.y + box.h * (0.2 + 0.6 * f) }
-        return { x: box.x + box.w * (0.12 + 0.76 * f), y: side === 'top' ? box.y : box.y + box.h }
+    const point = (
+        box: Box,
+        side: Side,
+        f: number
+    ): { x: number; y: number } => {
+        if (side === 'right')
+            return { x: box.x + box.w, y: box.y + box.h * (0.2 + 0.6 * f) }
+        return {
+            x: box.x + box.w * (0.12 + 0.76 * f),
+            y: side === 'top' ? box.y : box.y + box.h,
+        }
     }
 
     return drafts.map((draft, index) => {
-        const p1 = point(draft.a, draft.sa, fraction(draft.link.from, draft.sa, `${String(index)}:from`))
-        const p2 = point(draft.b, draft.sb, fraction(draft.link.to, draft.sb, `${String(index)}:to`))
+        const p1 = point(
+            draft.a,
+            draft.sa,
+            fraction(draft.link.from, draft.sa, `${String(index)}:from`)
+        )
+        const p2 = point(
+            draft.b,
+            draft.sb,
+            fraction(draft.link.to, draft.sb, `${String(index)}:to`)
+        )
         let c1: { x: number; y: number }
         let c2: { x: number; y: number }
         let arrow: string
@@ -136,7 +179,9 @@ function computeEdges(links: readonly InternalLink[], boxes: Record<string, Box>
             arrow = `${f(p2.x)},${f(p2.y)} ${f(p2.x + 8)},${f(p2.y - 4)} ${f(p2.x + 8)},${f(p2.y + 4)}`
         } else {
             const same = draft.sa === draft.sb
-            const lift = same ? 36 + Math.min(Math.abs(p2.x - p1.x) / 8, 40) : Math.max(24, Math.abs(p2.y - p1.y) / 2)
+            const lift = same
+                ? 36 + Math.min(Math.abs(p2.x - p1.x) / 8, 40)
+                : Math.max(24, Math.abs(p2.y - p1.y) / 2)
             const out = draft.sa === 'bottom' ? 1 : -1
             const into = draft.sb === 'top' ? -1 : 1
             c1 = { x: p1.x, y: p1.y + out * lift }
@@ -188,11 +233,18 @@ export function PlatformMap({
         const next: Record<string, Box> = {}
         for (const [name, element] of cardRefs.current) {
             const box = element.getBoundingClientRect()
-            next[name] = { x: box.left - rootBox.left, y: box.top - rootBox.top, w: box.width, h: box.height }
+            next[name] = {
+                x: box.left - rootBox.left,
+                y: box.top - rootBox.top,
+                w: box.width,
+                h: box.height,
+            }
         }
         setBoxes((previous) => (sameBoxes(previous, next) ? previous : next))
         setSize((previous) =>
-            previous.w === rootBox.width && previous.h === rootBox.height ? previous : { w: rootBox.width, h: rootBox.height }
+            previous.w === rootBox.width && previous.h === rootBox.height
+                ? previous
+                : { w: rootBox.width, h: rootBox.height }
         )
     }, [])
 
@@ -214,12 +266,20 @@ export function PlatformMap({
 
     // A selected service that disappears (a refresh) is dropped.
     useEffect(() => {
-        if (selected !== null && !services.some((service) => service.name === selected)) setSelected(null)
+        if (
+            selected !== null &&
+            !services.some((service) => service.name === selected)
+        )
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- a selected service that disappears from a refresh is dropped
+            setSelected(null)
     }, [selected, services])
 
     const narrow = size.w > 0 && size.w < NARROW_BELOW
     const active = hover ?? selected
-    const activeService = active === null ? undefined : services.find((service) => service.name === active)
+    const activeService =
+        active === null
+            ? undefined
+            : services.find((service) => service.name === active)
 
     const connected = useMemo(() => {
         const set = new Set<string>()
@@ -233,7 +293,12 @@ export function PlatformMap({
     }, [active, links])
 
     const edges = useMemo(() => {
-        const drawn = narrow && active !== null ? links.filter((l) => l.from === active || l.to === active) : narrow ? [] : links
+        const drawn =
+            narrow && active !== null
+                ? links.filter((l) => l.from === active || l.to === active)
+                : narrow
+                  ? []
+                  : links
         return computeEdges(drawn, boxes, narrow)
     }, [links, boxes, narrow, active])
 
@@ -255,11 +320,14 @@ export function PlatformMap({
             const dx = box.x + box.w / 2 - centre
             const dy = box.y - here.y
             let score: number | null = null
-            if (key === 'ArrowRight' && Math.abs(dy) < 8 && box.x > here.x) score = box.x - here.x
-            if (key === 'ArrowLeft' && Math.abs(dy) < 8 && box.x < here.x) score = here.x - box.x
+            if (key === 'ArrowRight' && Math.abs(dy) < 8 && box.x > here.x)
+                score = box.x - here.x
+            if (key === 'ArrowLeft' && Math.abs(dy) < 8 && box.x < here.x)
+                score = here.x - box.x
             if (key === 'ArrowDown' && dy > 8) score = dy * 1000 + Math.abs(dx)
             if (key === 'ArrowUp' && dy < -8) score = -dy * 1000 + Math.abs(dx)
-            if (score !== null && (!best || score < best.score)) best = { name, score }
+            if (score !== null && (!best || score < best.score))
+                best = { name, score }
         }
         return best?.name
     }
@@ -283,9 +351,13 @@ export function PlatformMap({
             description="Arrows point to the service being used. Links come from the platform’s deployment definition; the engine does not report connections."
             footer={<Legend />}
         >
-            <div ref={rootRef} className="relative px-4 pr-14 sm:px-6 sm:pr-6" onMouseLeave={() => {
+            <div
+                ref={rootRef}
+                className="relative px-4 pr-14 sm:px-6 sm:pr-6"
+                onMouseLeave={() => {
                     setHover(null)
-                }}>
+                }}
+            >
                 <svg
                     aria-hidden
                     width={size.w}
@@ -293,22 +365,50 @@ export function PlatformMap({
                     className="pointer-events-none absolute top-0 left-0 z-0 overflow-visible"
                 >
                     {edges.map((edge) => {
-                        const touches = active !== null && (edge.link.from === active || edge.link.to === active)
+                        const touches =
+                            active !== null &&
+                            (edge.link.from === active ||
+                                edge.link.to === active)
                         const hovered = hoverEdge === edge.key
                         const dimmed = active !== null && !touches
                         const dash = KIND_DASH[edge.link.kind]
                         return (
-                            <g key={edge.key} className={KIND_TEXT[edge.link.kind]}>
+                            <g
+                                key={edge.key}
+                                className={KIND_TEXT[edge.link.kind]}
+                            >
                                 <path
                                     d={edge.d}
                                     fill="none"
                                     stroke="currentColor"
                                     strokeWidth={touches || hovered ? 2.5 : 1.5}
-                                    strokeLinecap={edge.link.kind === 'socket' ? 'round' : 'butt'}
-                                    strokeDasharray={dash === '' ? undefined : dash}
-                                    opacity={dimmed ? 0.12 : touches || hovered ? 1 : 0.6}
+                                    strokeLinecap={
+                                        edge.link.kind === 'socket'
+                                            ? 'round'
+                                            : 'butt'
+                                    }
+                                    strokeDasharray={
+                                        dash === '' ? undefined : dash
+                                    }
+                                    opacity={
+                                        dimmed
+                                            ? 0.12
+                                            : touches || hovered
+                                              ? 1
+                                              : 0.6
+                                    }
                                 />
-                                <polygon points={edge.arrow} fill="currentColor" opacity={dimmed ? 0.12 : touches || hovered ? 1 : 0.6} />
+                                <polygon
+                                    points={edge.arrow}
+                                    fill="currentColor"
+                                    opacity={
+                                        dimmed
+                                            ? 0.12
+                                            : touches || hovered
+                                              ? 1
+                                              : 0.6
+                                    }
+                                />
                                 <path
                                     d={edge.d}
                                     fill="none"
@@ -328,7 +428,10 @@ export function PlatformMap({
                         )
                     })}
                     {edges.map((edge) => {
-                        const touches = active !== null && (edge.link.from === active || edge.link.to === active)
+                        const touches =
+                            active !== null &&
+                            (edge.link.from === active ||
+                                edge.link.to === active)
                         if (!touches && hoverEdge !== edge.key) return null
                         return (
                             <text
@@ -338,7 +441,11 @@ export function PlatformMap({
                                 textAnchor="middle"
                                 dominantBaseline="middle"
                                 className="fill-foreground stroke-card text-xs font-medium"
-                                style={{ paintOrder: 'stroke', strokeWidth: 5, strokeLinejoin: 'round' }}
+                                style={{
+                                    paintOrder: 'stroke',
+                                    strokeWidth: 5,
+                                    strokeLinejoin: 'round',
+                                }}
                             >
                                 {`${edge.link.label} · ${KIND_LABEL[edge.link.kind]}`}
                             </text>
@@ -353,26 +460,46 @@ export function PlatformMap({
                         className="border-border relative z-10 flex flex-col gap-3 border-t py-6 first:border-t-0 sm:flex-row sm:gap-6 sm:py-9"
                     >
                         <div className="sm:w-44 sm:shrink-0">
-                            <h3 className="text-base font-semibold">{lane.label}</h3>
-                            <p className="text-muted-foreground text-xs">{lane.description}</p>
+                            <h3 className="text-base font-semibold">
+                                {lane.label}
+                            </h3>
+                            <p className="text-muted-foreground text-xs">
+                                {lane.description}
+                            </p>
                         </div>
                         <ul className="flex min-w-0 flex-1 flex-wrap gap-x-5 gap-y-8">
                             {lane.services.map((service) => {
                                 const health = healthOf(service)
                                 const isSelected = selected === service.name
-                                const isLinked = active !== null && connected.has(service.name)
+                                const isLinked =
+                                    active !== null &&
+                                    connected.has(service.name)
                                 const dimmed = active !== null && !isLinked
                                 const own = linksOf(service, links)
                                 const port = mainPortLabel(service)
                                 return (
-                                    <li key={service.name} className="w-full sm:w-56">
+                                    <li
+                                        key={service.name}
+                                        className="w-full sm:w-56"
+                                    >
                                         <button
                                             type="button"
                                             ref={(element) => {
-                                                if (element) cardRefs.current.set(service.name, element)
-                                                else cardRefs.current.delete(service.name)
+                                                if (element)
+                                                    cardRefs.current.set(
+                                                        service.name,
+                                                        element
+                                                    )
+                                                else
+                                                    cardRefs.current.delete(
+                                                        service.name
+                                                    )
                                             }}
-                                            tabIndex={tabbable === service.name ? 0 : -1}
+                                            tabIndex={
+                                                tabbable === service.name
+                                                    ? 0
+                                                    : -1
+                                            }
                                             aria-pressed={isSelected}
                                             aria-label={`${service.name}, ${lane.label}, ${healthWord(service)}, ${replicasLabel(service)} running. Uses ${String(own.out.length)}, used by ${String(own.in.length)}.`}
                                             onFocus={() => {
@@ -382,12 +509,19 @@ export function PlatformMap({
                                                 setHover(service.name)
                                             }}
                                             onPointerDown={() => {
-                                                pointerWasSelected.current = selected === service.name
+                                                pointerWasSelected.current =
+                                                    selected === service.name
                                             }}
                                             onClick={(event) => {
                                                 // Touch: the first tap previews, the second opens. Keyboard and mouse open at once.
-                                                const fromPointer = event.detail > 0
-                                                if (narrow && fromPointer && !pointerWasSelected.current) return
+                                                const fromPointer =
+                                                    event.detail > 0
+                                                if (
+                                                    narrow &&
+                                                    fromPointer &&
+                                                    !pointerWasSelected.current
+                                                )
+                                                    return
                                                 onOpen(service.name)
                                             }}
                                             onKeyDown={(event) => {
@@ -395,15 +529,26 @@ export function PlatformMap({
                                             }}
                                             className={cn(
                                                 'bg-card flex w-full flex-col gap-1 rounded-lg border px-3 py-2.5 text-left transition-opacity',
-                                                isSelected ? 'border-foreground bg-muted' : isLinked ? 'border-foreground/50' : 'border-border',
+                                                isSelected
+                                                    ? 'border-foreground bg-muted'
+                                                    : isLinked
+                                                      ? 'border-foreground/50'
+                                                      : 'border-border',
                                                 dimmed && 'opacity-45'
                                             )}
                                         >
-                                            <span className="truncate text-sm font-semibold">{service.name}</span>
-                                            <StatusMark tone={HEALTH_TONE[health]} word={healthWord(service)} />
+                                            <span className="truncate text-sm font-semibold">
+                                                {service.name}
+                                            </span>
+                                            <StatusMark
+                                                tone={HEALTH_TONE[health]}
+                                                word={healthWord(service)}
+                                            />
                                             <span className="text-muted-foreground text-xs">
                                                 {replicasLabel(service)} running
-                                                {port === null ? '' : ` · port ${port}`}
+                                                {port === null
+                                                    ? ''
+                                                    : ` · port ${port}`}
                                             </span>
                                         </button>
                                     </li>
@@ -414,13 +559,21 @@ export function PlatformMap({
                 ))}
             </div>
 
-            <div className="border-border border-t px-4 py-4 sm:px-6" aria-live="polite">
+            <div
+                className="border-border border-t px-4 py-4 sm:px-6"
+                aria-live="polite"
+            >
                 {activeService ? (
-                    <Selection service={activeService} links={links} onOpen={onOpen} />
+                    <Selection
+                        service={activeService}
+                        links={links}
+                        onOpen={onOpen}
+                    />
                 ) : (
                     <p className="text-muted-foreground text-sm">
-                        Point at a service, or move between them with the arrow keys, to see what it uses, what uses it
-                        and what would be affected if it went down. Enter opens its details.
+                        Point at a service, or move between them with the arrow
+                        keys, to see what it uses, what uses it and what would
+                        be affected if it went down. Enter opens its details.
                     </p>
                 )}
             </div>
@@ -445,7 +598,10 @@ function Selection({
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <p className="text-base font-semibold">{service.name}</p>
-                    <StatusMark tone={HEALTH_TONE[health]} word={healthWord(service)} />
+                    <StatusMark
+                        tone={HEALTH_TONE[health]}
+                        word={healthWord(service)}
+                    />
                 </div>
                 <Button
                     size="sm"
@@ -457,8 +613,15 @@ function Selection({
                 </Button>
             </div>
             <p className="text-sm">
-                <span className="font-medium">{blastSentence(affected.length)}</span>
-                {affected.length > 0 ? <span className="text-muted-foreground"> {affected.join(', ')}.</span> : null}
+                <span className="font-medium">
+                    {blastSentence(affected.length)}
+                </span>
+                {affected.length > 0 ? (
+                    <span className="text-muted-foreground">
+                        {' '}
+                        {affected.join(', ')}.
+                    </span>
+                ) : null}
             </p>
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                 <div>
@@ -466,7 +629,9 @@ function Selection({
                     <dd>
                         {own.out.length === 0
                             ? 'Nothing else.'
-                            : own.out.map((link) => `${link.to} (${link.label})`).join(', ')}
+                            : own.out
+                                  .map((link) => `${link.to} (${link.label})`)
+                                  .join(', ')}
                     </dd>
                 </div>
                 <div>
@@ -474,7 +639,9 @@ function Selection({
                     <dd>
                         {own.in.length === 0
                             ? 'Nothing else.'
-                            : own.in.map((link) => `${link.from} (${link.label})`).join(', ')}
+                            : own.in
+                                  .map((link) => `${link.from} (${link.label})`)
+                                  .join(', ')}
                     </dd>
                 </div>
             </dl>
@@ -484,12 +651,26 @@ function Selection({
 
 function Legend() {
     return (
-        <ul aria-label="Kinds of link" className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+        <ul
+            aria-label="Kinds of link"
+            className="flex flex-wrap gap-x-5 gap-y-2 text-xs"
+        >
             {KIND_ORDER.map((kind) => {
                 const dash = KIND_DASH[kind]
                 return (
-                    <li key={kind} className={cn('flex items-center gap-2', KIND_TEXT[kind])}>
-                        <svg aria-hidden width={32} height={8} className="shrink-0">
+                    <li
+                        key={kind}
+                        className={cn(
+                            'flex items-center gap-2',
+                            KIND_TEXT[kind]
+                        )}
+                    >
+                        <svg
+                            aria-hidden
+                            width={32}
+                            height={8}
+                            className="shrink-0"
+                        >
                             <line
                                 x1={1}
                                 y1={4}
@@ -497,11 +678,15 @@ function Legend() {
                                 y2={4}
                                 stroke="currentColor"
                                 strokeWidth={2}
-                                strokeLinecap={kind === 'socket' ? 'round' : 'butt'}
+                                strokeLinecap={
+                                    kind === 'socket' ? 'round' : 'butt'
+                                }
                                 strokeDasharray={dash === '' ? undefined : dash}
                             />
                         </svg>
-                        <span className="text-foreground">{KIND_LABEL[kind]}</span>
+                        <span className="text-foreground">
+                            {KIND_LABEL[kind]}
+                        </span>
                     </li>
                 )
             })}

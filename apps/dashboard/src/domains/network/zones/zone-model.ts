@@ -1,7 +1,3 @@
-import { groupById, pathOfGroup } from '../../tree/path'
-import { hasValue } from '../../tree/settings'
-import { sameContent, ttlLabel } from '../records'
-
 import type {
     NetworkDnsRecord,
     NetworkDnsRecordCheck,
@@ -9,6 +5,10 @@ import type {
     NetworkDnsZone,
     NetworkLaneRecord,
 } from '@deployer/bff-contracts'
+
+import { groupById, pathOfGroup } from '../../tree/path'
+import { hasValue } from '../../tree/settings'
+import { sameContent, ttlLabel } from '../records'
 
 import type { TreeState } from '../../tree/types'
 
@@ -148,7 +148,9 @@ export function filterZones(
         (zone) =>
             zone.name.toLowerCase().includes(text) ||
             zone.status.toLowerCase().includes(text) ||
-            zone.nameServers.some((server) => server.toLowerCase().includes(text))
+            zone.nameServers.some((server) =>
+                server.toLowerCase().includes(text)
+            )
     )
 }
 
@@ -252,7 +254,9 @@ export function filterRecords(
 export function readOnlyTypes(records: readonly NetworkDnsRecord[]): string[] {
     return [
         ...new Set(
-            records.filter((record) => !record.editable).map((record) => record.type)
+            records
+                .filter((record) => !record.editable)
+                .map((record) => record.type)
         ),
     ].sort()
 }
@@ -267,7 +271,9 @@ export function laneUsing(
         (lane) =>
             normalizeHost(lane.name) === name &&
             lane.type === record.type &&
-            lane.contents.some((content) => sameContent(content, record.content))
+            lane.contents.some((content) =>
+                sameContent(content, record.content)
+            )
     )
     return hit === undefined ? null : hit.lane
 }
@@ -280,7 +286,9 @@ export const TTL_SECONDS: readonly number[] = [
 ]
 
 /** The TTL choices, plus the record's own lifetime when it is not one of them, in order. */
-export function ttlChoices(current?: number): { value: string; label: string }[] {
+export function ttlChoices(
+    current?: number
+): { value: string; label: string }[] {
     const all =
         current === undefined || TTL_SECONDS.includes(current)
             ? [...TTL_SECONDS]
@@ -392,5 +400,7 @@ export const TYPED_CONFIRM_FROM = 5
 
 /** The phrase to type before a bulk delete, or undefined for a small one. */
 export function bulkConfirmPhrase(count: number): string | undefined {
-    return count >= TYPED_CONFIRM_FROM ? `delete ${String(count)} records` : undefined
+    return count >= TYPED_CONFIRM_FROM
+        ? `delete ${String(count)} records`
+        : undefined
 }

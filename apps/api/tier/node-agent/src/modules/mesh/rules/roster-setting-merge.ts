@@ -1,6 +1,11 @@
 import type { HlcStamp } from '@deployer/node-agent-contracts'
 
-import { MAX_CLOCK_SKEW_MS, compareStamps, stampDrift, stampOf } from './roster-clock'
+import {
+    MAX_CLOCK_SKEW_MS,
+    compareStamps,
+    stampDrift,
+    stampOf,
+} from './roster-clock'
 
 /**
  * Whether a gossiped setting may replace the one this node holds (NET-076).

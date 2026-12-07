@@ -2,7 +2,16 @@ import { descendants } from '../query'
 import { ENV_KINDS, ORG_ID } from '../types'
 
 import type { LayoutOptions } from '../layout'
-import type { EdgeKind, EnvKind, Expansion, InfraEdge, InfraGraph, InfraKind, InfraNode, InfraStatus } from '../types'
+import type {
+    EdgeKind,
+    EnvKind,
+    Expansion,
+    InfraEdge,
+    InfraGraph,
+    InfraKind,
+    InfraNode,
+    InfraStatus,
+} from '../types'
 
 /**
  * The pure parts of the Infrastructure screen: scoping a graph to one subtree, the words and the
@@ -18,7 +27,11 @@ export const CANVAS_LAYOUT: LayoutOptions = {
     headerHeight: 38,
 }
 
-export const CONTAINER_KINDS: readonly InfraKind[] = ['organization', 'project', 'environment']
+export const CONTAINER_KINDS: readonly InfraKind[] = [
+    'organization',
+    'project',
+    'environment',
+]
 
 export function isContainerKind(kind: InfraKind): boolean {
     return CONTAINER_KINDS.includes(kind)
@@ -29,16 +42,25 @@ export function isContainerKind(kind: InfraKind): boolean {
  * (as closed cards at the top level), so a project's map still shows what it talks to. The root
  * has no parent in the scoped graph, which makes it the one thing drawn.
  */
-export function scopeGraph(graph: InfraGraph, rootId: string | undefined): InfraGraph {
+export function scopeGraph(
+    graph: InfraGraph,
+    rootId: string | undefined
+): InfraGraph {
     if (rootId === undefined) return graph
     const root = graph.nodes.find((node) => node.id === rootId)
     if (!root) return graph
-    const inside = new Set<string>([rootId, ...descendants(graph, rootId).map((node) => node.id)])
+    const inside = new Set<string>([
+        rootId,
+        ...descendants(graph, rootId).map((node) => node.id),
+    ])
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
-    const edges: InfraEdge[] = graph.edges.filter((edge) => inside.has(edge.from) || inside.has(edge.to))
+    const edges: InfraEdge[] = graph.edges.filter(
+        (edge) => inside.has(edge.from) || inside.has(edge.to)
+    )
     const neighbours = new Set<string>()
     for (const edge of edges) {
-        for (const end of [edge.from, edge.to]) if (!inside.has(end)) neighbours.add(end)
+        for (const end of [edge.from, edge.to])
+            if (!inside.has(end)) neighbours.add(end)
     }
     const nodes: InfraNode[] = []
     for (const node of graph.nodes) {
@@ -50,7 +72,11 @@ export function scopeGraph(graph: InfraGraph, rootId: string | undefined): Infra
         }
     }
     const present = new Set(nodes.map((node) => node.id))
-    return { nodes, edges, events: graph.events.filter((event) => present.has(event.nodeId)) }
+    return {
+        nodes,
+        edges,
+        events: graph.events.filter((event) => present.has(event.nodeId)),
+    }
 }
 
 /** What is open when nothing was asked for: the organization (so its projects show), or the root. */
@@ -58,7 +84,9 @@ export function defaultExpansion(rootId: string | undefined): Set<string> {
     return new Set([rootId ?? ORG_ID])
 }
 
-export const ENV_WORD: Record<EnvKind, string> = Object.fromEntries(ENV_KINDS.map((entry) => [entry.value, entry.label])) as Record<EnvKind, string>
+export const ENV_WORD: Record<EnvKind, string> = Object.fromEntries(
+    ENV_KINDS.map((entry) => [entry.value, entry.label])
+) as Record<EnvKind, string>
 
 export const KIND_WORD: Record<InfraKind, string> = {
     organization: 'Organization',
@@ -104,7 +132,26 @@ const NOUN: Record<InfraKind, readonly [string, string]> = {
     component: ['component', 'components'],
 }
 
-const SUMMARY_ORDER: readonly InfraKind[] = ['group', 'project', 'environment', 'instance', 'service', 'database', 'worker', 'job', 'domain', 'tool', 'provider', 'external', 'platform', 'network', 'router', 'lb', 'preview', 'component']
+const SUMMARY_ORDER: readonly InfraKind[] = [
+    'group',
+    'project',
+    'environment',
+    'instance',
+    'service',
+    'database',
+    'worker',
+    'job',
+    'domain',
+    'tool',
+    'provider',
+    'external',
+    'platform',
+    'network',
+    'router',
+    'lb',
+    'preview',
+    'component',
+]
 
 export function nounOf(kind: InfraKind, count: number): string {
     const [one, many] = NOUN[kind]
@@ -112,7 +159,10 @@ export function nounOf(kind: InfraKind, count: number): string {
 }
 
 /** "3 services, 1 database": what is inside, whether or not it is drawn. */
-export function summarise(below: Partial<Record<InfraKind, number>>, max = 3): string {
+export function summarise(
+    below: Partial<Record<InfraKind, number>>,
+    max = 3
+): string {
     const parts: string[] = []
     for (const kind of SUMMARY_ORDER) {
         const count = below[kind]
@@ -123,10 +173,16 @@ export function summarise(below: Partial<Record<InfraKind, number>>, max = 3): s
 }
 
 export function totalBelow(below: Partial<Record<InfraKind, number>>): number {
-    return Object.values(below).reduce<number>((sum, count) => sum + (count ?? 0), 0)
+    return Object.values(below).reduce<number>(
+        (sum, count: number | undefined) => sum + (count ?? 0),
+        0
+    )
 }
 
-export const STATUS_WORD: Record<InfraStatus, { tone: 'live' | 'motion' | 'fault' | 'idle'; word: string }> = {
+export const STATUS_WORD: Record<
+    InfraStatus,
+    { tone: 'live' | 'motion' | 'fault' | 'idle'; word: string }
+> = {
     live: { tone: 'live', word: 'Live' },
     motion: { tone: 'motion', word: 'Changing' },
     fault: { tone: 'fault', word: 'Failing' },
@@ -176,14 +232,22 @@ export const EDGE_WIDTH: Record<EdgeKind, number> = {
     shares: 1.25,
 }
 
-export function crossingWord(edge: { crossEnv: boolean; crossProject: boolean; external: boolean }): string | null {
+export function crossingWord(edge: {
+    crossEnv: boolean
+    crossProject: boolean
+    external: boolean
+}): string | null {
     if (edge.crossProject) return 'Crosses projects'
     if (edge.crossEnv) return 'Crosses environments'
     if (edge.external) return 'Leaves the platform'
     return null
 }
 
-export function isCrossingEdge(edge: { crossEnv: boolean; crossProject: boolean; external: boolean }): boolean {
+export function isCrossingEdge(edge: {
+    crossEnv: boolean
+    crossProject: boolean
+    external: boolean
+}): boolean {
     return edge.crossEnv || edge.crossProject || edge.external
 }
 

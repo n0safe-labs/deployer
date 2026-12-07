@@ -144,9 +144,7 @@ export function serviceLink<C extends ClientContext>(
         // The deployment's prefix, when it sets one: a swarm whose replicas answer on the LAN names that range instead of
         // the overlay, and every caller of this link honours it without threading an option through the client layer.
         swarmCidr:
-            options.swarmCidr ??
-            process.env.MESH_SWARM_CIDR ??
-            SWARM_CIDR,
+            options.swarmCidr ?? process.env.MESH_SWARM_CIDR ?? SWARM_CIDR,
         direct: (grant) =>
             pooledLink<C>({
                 target: grant.replicaId,

@@ -1,12 +1,13 @@
 'use client'
 
 import { X } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { cn } from '../lib/cn'
-import type { AlertTone } from '../lib/types'
 
 import { ALERT } from './alert-styles'
+
+import type { AlertTone } from '../lib/types'
+import type { ReactNode } from 'react'
 
 /**
  * A full-width strip at the top of a page or panel for something that affects the whole view
@@ -37,7 +38,10 @@ export function Banner({
                 className
             )}
         >
-            <Icon aria-hidden className={cn('size-4 shrink-0', style.iconClass)} />
+            <Icon
+                aria-hidden
+                className={cn('size-4 shrink-0', style.iconClass)}
+            />
             <p className="min-w-0 flex-1">
                 <span className="font-medium">{style.word}. </span>
                 {children}

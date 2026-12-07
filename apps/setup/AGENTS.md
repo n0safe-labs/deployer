@@ -13,7 +13,7 @@ The wizard's **presentation and proxy**, and nothing else:
 4. enforce the one-time operator claim at the edge (`src/proxy.ts`),
 5. ask the gate at boot and exit 0 when it says this node is configured (`src/instrumentation.ts`).
 
-It replaces `apps/setup` (Nest + SSR + Vite). The gate, the phase, the stream, the cluster, the handover and
+It replaces the old Nest + SSR + Vite setup app. The gate, the phase, the stream, the cluster, the handover and
 the withdrawal all live in the orchestrator (`docs/architecture/14-orchestrator.md`). If a change here needs
 to know a phase, it belongs there.
 

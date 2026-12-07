@@ -4,14 +4,6 @@ import { Download } from 'lucide-react'
 import { useState } from 'react'
 
 import {
-    useAccount,
-    useDeleteAccount,
-    useExportAccount,
-} from '@/domains/settings/hooks'
-
-import { StepUpNotice } from '../../_components/step-up-notice'
-
-import {
     Button,
     ConfirmDialog,
     InlineAlert,
@@ -19,6 +11,14 @@ import {
     SkeletonRows,
     errorMessage,
 } from '@deployer/ui/dashboard'
+
+import {
+    useAccount,
+    useDeleteAccount,
+    useExportAccount,
+} from '@/domains/settings/hooks'
+
+import { StepUpNotice } from '../../_components/step-up-notice'
 
 const PHRASE = 'delete my account'
 
@@ -82,8 +82,9 @@ export function DataPanel() {
                     </div>
                     {remove.error ? (
                         <InlineAlert tone="danger" title="Account not deleted">
-                            {errorMessage(remove.error)} If you are the last platform
-                            super admin, hand the role to someone else first.
+                            {errorMessage(remove.error)} If you are the last
+                            platform super admin, hand the role to someone else
+                            first.
                         </InlineAlert>
                     ) : null}
                 </div>

@@ -219,7 +219,9 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
 
         await expect(
             lastHandler()({
-                context: { request: {} }, input: { hintId: 'scanning' } })
+                context: { request: {} },
+                input: { hintId: 'scanning' },
+            })
         ).rejects.toMatchObject({ code: 'BAD_GATEWAY' })
         expect(mocks.upstream.forward).toHaveBeenCalledWith(
             '/setup/post-setup/hints/dismiss',

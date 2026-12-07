@@ -86,11 +86,13 @@ services:
   dependency-builder:
     build:
       context: ../../../../..
-      dockerfile: ./infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev
+      # ONE dev Dockerfile, two targets. The `builder` target is the same
+      # `workspace` stage every application image inherits, so the full install
+      # and the package bake are stored once and shared by all of them.
+      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+      target: builder
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev:latest"
-      args:
-        - BUILDKIT_INLINE_CACHE=1
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dependency-builder-dev
     # The tool resolves `tsconfig.json` from `$cwd`, and the decorator flags
     # nest-commander needs are read from there.
@@ -210,7 +212,8 @@ services:
             - .gitignore
             - tooling/dependency-builder/package.json
             - tooling/dependency-builder/tsconfig.json
-            - infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev
+            - infra/docker/builder/app/Dockerfile.app.dev
+            - infra/docker/builder/Dockerfile.base
             - infra/docker/compose/common/dependency-builder/**
     healthcheck:
       # The stamp is written only after a successful initial build, so a

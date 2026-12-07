@@ -52,9 +52,9 @@ describe('attemptMark', () => {
             tone: 'fault',
             word: 'Test failed',
         })
-        expect(attemptMark({ status: 'suppressed', kind: 'suppressed' }).tone).toBe(
-            'idle'
-        )
+        expect(
+            attemptMark({ status: 'suppressed', kind: 'suppressed' }).tone
+        ).toBe('idle')
     })
 })
 
@@ -67,7 +67,9 @@ describe('httpLabel', () => {
 
 describe('browserName', () => {
     it('asks for Edge before Chrome, and Chrome before Safari', () => {
-        expect(browserName('Mozilla/5.0 Chrome/120 Safari/537 Edg/120')).toBe('Edge')
+        expect(browserName('Mozilla/5.0 Chrome/120 Safari/537 Edg/120')).toBe(
+            'Edge'
+        )
         expect(browserName('Mozilla/5.0 Chrome/120 Safari/537')).toBe('Chrome')
         expect(browserName('Mozilla/5.0 Version/17 Safari/605')).toBe('Safari')
         expect(browserName('Mozilla/5.0 Gecko Firefox/121')).toBe('Firefox')
@@ -78,7 +80,9 @@ describe('browserName', () => {
 describe('urlBase64ToBytes', () => {
     it('decodes URL-safe base64 without padding', () => {
         // "hello" is aGVsbG8 once padding is dropped.
-        expect([...urlBase64ToBytes('aGVsbG8')]).toEqual([104, 101, 108, 108, 111])
+        expect([...urlBase64ToBytes('aGVsbG8')]).toEqual([
+            104, 101, 108, 108, 111,
+        ])
         // `-` and `_` stand for `+` and `/`.
         expect([...urlBase64ToBytes('-_8')]).toEqual([251, 255])
     })

@@ -6,7 +6,8 @@ import { cn } from '@deployer/ui/dashboard'
 
 import type { Instance } from '@/domains/tree/environments'
 
-const CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium'
+const CHIP =
+    'inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium'
 
 /**
  * Which instance of the service the page talks about. A service with no environment has one shared
@@ -38,10 +39,17 @@ export function InstanceScope({
     }
     const options: { id: string | null; label: string }[] = [
         { id: null, label: 'All instances' },
-        ...instances.map((instance) => ({ id: instance.id, label: instance.environment ?? 'Shared' })),
+        ...instances.map((instance) => ({
+            id: instance.id,
+            label: instance.environment ?? 'Shared',
+        })),
     ]
     return (
-        <div role="group" aria-label="Instance shown on this page" className="flex flex-wrap items-center gap-2">
+        <div
+            role="group"
+            aria-label="Instance shown on this page"
+            className="flex flex-wrap items-center gap-2"
+        >
             <span className="text-muted-foreground text-sm" aria-hidden>
                 Instance
             </span>
@@ -58,7 +66,9 @@ export function InstanceScope({
                         className={cn(
                             CHIP,
                             'focus-visible:ring-primary focus-visible:ring-2 focus-visible:outline-none',
-                            on ? 'border-primary bg-live-soft' : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                            on
+                                ? 'border-primary bg-live-soft'
+                                : 'border-border bg-card text-muted-foreground hover:text-foreground'
                         )}
                     >
                         {on ? <Check aria-hidden className="size-3.5" /> : null}

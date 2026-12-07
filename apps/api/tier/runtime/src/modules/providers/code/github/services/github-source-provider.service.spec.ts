@@ -24,6 +24,7 @@ import { BitbucketCredentials } from '../../bitbucket/services/bitbucket-credent
 import { GitlabCredentials } from '../../gitlab/services/gitlab-credentials.service'
 import { GiteaCredentials } from '../../gitea/services/gitea-credentials.service'
 import { UploadBundleRegistry } from '../../upload/services/upload-bundle-registry.service'
+
 import {
     GithubCredentials,
     type GithubCredentialsShape,

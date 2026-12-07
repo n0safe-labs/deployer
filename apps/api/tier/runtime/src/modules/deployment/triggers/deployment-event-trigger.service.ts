@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { CurrentActor } from '@n0safe-labs/effect-core'
+
 import type { DeploymentTriggerFromEventInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import {
@@ -55,7 +56,10 @@ export class DeploymentEventTriggerService extends Context.Service<
     DeploymentEventTriggerServiceShape
 >()('runtime/DeploymentEventTriggerService') {
     static readonly live = class DeploymentEventTriggerServiceImpl implements DeploymentEventTriggerServiceShape {
-        trigger(event, deliveryId) {
+        trigger(
+            event: DeploymentTriggerFromEventInput,
+            deliveryId: string | null
+        ) {
             return Effect.gen(function* () {
                 const registry = yield* DeploymentTriggerRegistry
                 const deploymentService = yield* SystemDeploymentsPort

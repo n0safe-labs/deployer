@@ -121,15 +121,10 @@ function makeService(options?: {
                   : { list: projectList, updateResourceConfig },
     }
     const service = new MeteringService.live()
-    const run = <A, E>(
-        effect: Effect.Effect<A, E, MeteringClientsPort>
-    ) =>
+    const run = <A, E>(effect: Effect.Effect<A, E, MeteringClientsPort>) =>
         Effect.runPromise(
             effect.pipe(
-                Effect.provideService(
-                    MeteringClientsPort,
-                    port as never
-                )
+                Effect.provideService(MeteringClientsPort, port as never)
             )
         )
     return {

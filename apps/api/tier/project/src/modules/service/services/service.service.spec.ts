@@ -112,7 +112,6 @@ describe('ServiceService', () => {
         | RuntimeConfigurationAccessor
         | PreviewTopologyService
         | DatabasePort
-        | DnsProvider
         | HttpRequest
 
     /** Run a use case against the fakes, as the module's Effect context would. */

@@ -38,7 +38,7 @@ describe('SetupCompletionService', () => {
     it('writes setup_done over the persisted row, preserving the choices', async () => {
         const { service, upsert } = make(row)
 
-        await run(service.markDone())
+        await run(service.markDone('2026-12-03T10:00:00.000Z'))
 
         expect(upsert).toHaveBeenCalledWith({
             nodeId: 'node-1',
@@ -47,7 +47,23 @@ describe('SetupCompletionService', () => {
             databaseUrl: null,
             databaseProvisioning: 'local',
             meshUrlsSnapshot: [],
+            configuredAt: '2026-12-03T10:00:00.000Z',
         })
+    })
+
+    it('does not overwrite an earlier configuredAt', async () => {
+        const { service, upsert } = make({
+            ...row,
+            configuredAt: '2026-01-01T00:00:00.000Z',
+        })
+
+        await run(service.markDone('2026-12-03T10:00:00.000Z'))
+
+        expect(upsert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                configuredAt: '2026-01-01T00:00:00.000Z',
+            })
+        )
     })
 
     it('refuses to mark a node with no wizard choices as configured', async () => {

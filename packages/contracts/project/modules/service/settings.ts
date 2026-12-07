@@ -81,7 +81,9 @@ export const serviceSettingsExplainSchema = z.object({
     ),
 })
 
-export type ServiceSettingsExplain = z.output<typeof serviceSettingsExplainSchema>
+export type ServiceSettingsExplain = z.output<
+    typeof serviceSettingsExplainSchema
+>
 
 export const serviceSettingsImpactSchema = z.object({
     items: z.array(
@@ -145,14 +147,16 @@ export const serviceSettingsPatchContract = settingsOps
     .patch({ idFieldName: 'serviceId', idSchema: z.uuid() })
     .summary('Change service settings (set/unset, validated, etag-guarded)')
     .input((b) =>
-        b.params((p) => p`/${p('serviceId', z.uuid())}/settings`).body(
-            z.object({
-                set: z.record(z.string(), jsonSchema).default({}),
-                unset: z.array(z.string()).default([]),
-                environmentKind: z.string().optional(),
-                expectedEtag: z.string().optional(),
-            })
-        )
+        b
+            .params((p) => p`/${p('serviceId', z.uuid())}/settings`)
+            .body(
+                z.object({
+                    set: z.record(z.string(), jsonSchema).default({}),
+                    unset: z.array(z.string()).default([]),
+                    environmentKind: z.string().optional(),
+                    expectedEtag: z.string().optional(),
+                })
+            )
     )
     .output(serviceSettingsViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -184,13 +188,15 @@ export const serviceSettingsImpactContract = settingsImpactOps
     .create()
     .summary('Predict what a settings change will do, before saving')
     .input((b) =>
-        b.params((p) => p`/${p('id', z.uuid())}/settings/impact`).body(
-            z.object({
-                set: z.record(z.string(), jsonSchema).default({}),
-                unset: z.array(z.string()).default([]),
-                environmentKind: z.string().optional(),
-            })
-        )
+        b
+            .params((p) => p`/${p('id', z.uuid())}/settings/impact`)
+            .body(
+                z.object({
+                    set: z.record(z.string(), jsonSchema).default({}),
+                    unset: z.array(z.string()).default([]),
+                    environmentKind: z.string().optional(),
+                })
+            )
     )
     .output(serviceSettingsImpactSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])

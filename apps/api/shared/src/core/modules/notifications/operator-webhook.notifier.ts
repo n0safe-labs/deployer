@@ -166,11 +166,12 @@ export class OperatorWebhookNotifier extends Context.Service<
                     'x-deployer-timestamp': timestamp,
                 }
                 if (this.secret !== null && this.secret !== '') {
-                    headers['x-deployer-signature'] = `sha256=${signWebhookPayload(
-                        this.secret,
-                        timestamp,
-                        body
-                    )}`
+                    headers['x-deployer-signature'] =
+                        `sha256=${signWebhookPayload(
+                            this.secret,
+                            timestamp,
+                            body
+                        )}`
                 }
 
                 const delivered = await this.post(body, headers)

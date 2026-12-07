@@ -1,9 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { apikey } from '@deployer/nest-schema/global/identity/index'
-
 import { AccessPolicy, createGlobalModule } from '@deployer/nest-effect'
+import { apikey } from '@deployer/nest-schema/global/identity/index'
 import {
     NodeConfigRepository,
     type NodeConfigRepositoryShape,

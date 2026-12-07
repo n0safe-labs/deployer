@@ -1,13 +1,12 @@
 import { Effect } from 'effect'
 
+import { createImageCacheTag } from '../deployment-artifact-builder.service'
+
 import type {
     BuilderStrategy,
     BuilderStrategyContext,
     BuilderStrategyFailure,
 } from '../base/builder-strategy.interface'
-
-import { createImageCacheTag } from '../deployment-artifact-builder.service'
-
 import type { RegistryPublisher } from '../registry-publisher'
 
 /**

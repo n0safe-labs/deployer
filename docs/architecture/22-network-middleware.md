@@ -728,7 +728,7 @@ middleware chains.
 
 New contract module `packages/contracts/fleet/modules/ingress/`, exported from
 `packages/contracts/fleet/index.ts` and composed by
-`apps/api/bff/src/orpc/app-contract.ts`. Fleet owns the `traefik_*` tables
+`apps/api/tier/bff/src/orpc/app-contract.ts`. Fleet owns the `traefik_*` tables
 (`packages/nest/schema/src/ownership/table-ownership.ts` lines 217-229), so the
 definitions, chains, routes and snapshots live there. Project keeps owning
 `service_domain_mappings`; fleet reads the mapping through

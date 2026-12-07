@@ -109,6 +109,26 @@ The stream query now supports cache-aware execution controls:
 
 This enables UI and automation flows to avoid re-running expensive scans on every subscription while keeping a deterministic way to force refresh.
 
+## Docker image security scan history contract
+
+### Added: 2026-12-01
+
+The runtime stores every completed scan in `docker_image_security_scan_history`; its read is exposed as
+`docker.images.security.scanning.history` (`GET /docker/images/security/scanning/history`).
+
+- Input: `imageId` (the engine image id), `limit?` (1…100, default 25) and an opaque `cursor?` from the
+  previous page.
+- Output: `{ items, nextCursor }`. Each row is the stored record: `id`, `imageId`, `scanHash`,
+  `scanStatus`, `scannedAt` (the row's `created_at`), the stored `summary` (when it parses) and the
+  stored `findings`.
+- Newest first, keyset-paged on `(created_at, id)`.
+- The read never starts a scan, and a missing scan table answers an empty page (the same tolerance the
+  live stream's persisted read has).
+
+The BFF composes it as `fleet.imageScanHistory` for the image-scan panel's History table. The panel's
+live `fleet.imageScan` stream is unchanged: history is a separate read, and an empty history is "no
+stored scan", never "clean image".
+
 ## Service contracts (domain-structured, entity-first)
 
 ### Added: 2026-04-08
@@ -131,13 +151,13 @@ All ORPC module router prefixes are now owned by dedicated `index.ts` router fil
 Key updates:
 
 - `packages/contracts/api/index.ts`
-	- `core` and `organization` routing moved from inline composition to dedicated module contracts.
+    - `core` and `organization` routing moved from inline composition to dedicated module contracts.
 - `packages/contracts/api/modules/core/index.ts`
-	- New `coreContract` (`/core`) composes mesh/fleet contracts.
+    - New `coreContract` (`/core`) composes mesh/fleet contracts.
 - `packages/contracts/api/modules/organization/index.ts`
-	- New `organizationContract` (`/organization`) composes `organizationAdminContract`.
+    - New `organizationContract` (`/organization`) composes `organizationAdminContract`.
 - `packages/contracts/api/modules/organization/admin/index.ts`
-	- New admin router (`/admin`) for organization admin endpoints.
+    - New admin router (`/admin`) for organization admin endpoints.
 
 Collision fixes completed as part of this normalization:
 
@@ -188,6 +208,20 @@ A production deploy on a project with `requireApprovalForProduction` is created 
 but parked (`availableAt` sentinel) until approval releases it. Owners and maintainers
 decide; the requester cannot approve their own attempt unless they are the project's only
 member. Requests expire after 24 h and are settled as `failed` when read or decided.
+
+## Access review security facts
+
+### Added: 2026-12-01
+
+`user.security` (`svc-identity`) — `POST /user/security` with `{ userIds }` (1–100 ids),
+answering `{ data: [{ userId, twoFactorEnabled, lastActiveAt }] }`. `twoFactorEnabled` is
+the `user.two_factor_enabled` column; `lastActiveAt` is the newest session
+`max(coalesce(updated_at, created_at))`, `null` when the account has no session. It needs
+`user:list` and the platform-administration rule, like the people list.
+
+The BFF `access.users.list` composes it for the ids on the page and puts
+`twoFactorEnabled`/`lastActiveAt` on each `accessUserRow`; a failed read leaves both `null`
+and names `security` in `notChecked` rather than rendering a guessed "no MFA".
 
 ## Platform database backup contracts
 

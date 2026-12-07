@@ -13,7 +13,6 @@
  */
 
 import { Context, Effect, Schedule } from 'effect'
-import z from 'zod/v4'
 
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import {
@@ -54,7 +53,6 @@ import {
     agentUpgradeVerdict,
     planAgentRollout,
 } from './agent-rollout'
-
 import { ClusterSettings, type ClusterSettingsShape } from './cluster-settings'
 
 export type AgentRolloutShape = ServiceLifecycleShape & {
@@ -181,7 +179,10 @@ export class AgentRollout extends Context.Service<
         ): Effect.Effect<boolean> {
             return Effect.tryPromise({
                 try: () =>
-                    ensureNodeAgentContainer(engine, { image, declaredAddress }),
+                    ensureNodeAgentContainer(engine, {
+                        image,
+                        declaredAddress,
+                    }),
                 catch: (cause) => cause,
             }).pipe(
                 Effect.map(() => true),
@@ -215,7 +216,8 @@ export class AgentRollout extends Context.Service<
                 }
                 // NET-057: carry the declared address through the replacement, and the rollback: an agent recreated
                 // without it stops advertising the operator's public address until the next bootstrap pass.
-                const declaredAddress = yield* this.options.declaredAddress(nodeId)
+                const declaredAddress =
+                    yield* this.options.declaredAddress(nodeId)
 
                 yield* Effect.logInfo(
                     `Agent rollout: replacing this node's agent with ${image} (was ${previous})`
@@ -248,13 +250,7 @@ export class AgentRollout extends Context.Service<
                     `Agent rollout: ${image} did not become ready (${verdict.reason}); rolling back`
                 )
                 if (previous !== image) {
-                    if (
-                        yield* this.ensure(
-                            engine,
-                            previous,
-                            declaredAddress
-                        )
-                    ) {
+                    if (yield* this.ensure(engine, previous, declaredAddress)) {
                         yield* this.waitUntilReady(previous)
                     }
                 }
@@ -318,19 +314,28 @@ export class AgentRollout extends Context.Service<
             env: EnvService,
             cluster: ClusterSettingsShape,
             nodeConfig: NodeConfigRepositoryShape,
-            nodeNetworkConfigs: NodeNetworkConfigRepositoryShape | null | undefined
+            nodeNetworkConfigs:
+                NodeNetworkConfigRepositoryShape | null | undefined
         ) =>
-            new AgentRollout.live(docker, nodeConfig, nodeDoorFromEnv(env), cluster, {
-                swarmMode: () => env.get('NODE_AGENT_SWARM_MODE'),
-                image: () => env.get('NODE_AGENT_IMAGE'),
-                declaredAddress: (nodeId) =>
-                    nodeNetworkConfigs == null
-                        ? Effect.succeed(null)
-                        : nodeNetworkConfigs.findByNodeId(nodeId).pipe(
-                              Effect.map((row) => declaredPublicAddress(row)),
-                              Effect.catchCause(() => Effect.succeed(null))
-                          ),
-            }),
+            new AgentRollout.live(
+                docker,
+                nodeConfig,
+                nodeDoorFromEnv(env),
+                cluster,
+                {
+                    swarmMode: () => env.get('NODE_AGENT_SWARM_MODE'),
+                    image: () => env.get('NODE_AGENT_IMAGE'),
+                    declaredAddress: (nodeId) =>
+                        nodeNetworkConfigs == null
+                            ? Effect.succeed(null)
+                            : nodeNetworkConfigs.findByNodeId(nodeId).pipe(
+                                  Effect.map((row) =>
+                                      declaredPublicAddress(row)
+                                  ),
+                                  Effect.catchCause(() => Effect.succeed(null))
+                              ),
+                }
+            ),
         inject: [
             DockerEngine,
             EnvService,

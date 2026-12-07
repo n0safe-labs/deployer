@@ -10,7 +10,9 @@ import type { ServiceTopology } from '../types'
 export function planFromService(service: ServiceTopology): SplitPlan {
     const used = new Set<string>()
     const services = service.components.map((component) => {
-        const processes = service.processes.filter((process) => process.componentId === component.id)
+        const processes = service.processes.filter(
+            (process) => process.componentId === component.id
+        )
         const processIds = new Set(processes.map((process) => process.id))
         const base = component.composeService ?? component.name
         let name = base

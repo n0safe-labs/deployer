@@ -10,6 +10,9 @@
         "test:unit": "bun --bun vitest run",
         "test:watch": "bun --bun vitest",
         "type-check": "bun check --no-script",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
         "format": "bun fmt .",
         "format:check": "bun fmt --check ."
     },
@@ -17,7 +20,6 @@
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
         "@deployer/ui": "*",
-        "@n0safe-labs/ui": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
@@ -25,7 +27,6 @@
         "@deployer/orpc-utils": "workspace:*",
         "@tanstack/charts": "catalog:tanstack",
         "@tanstack/react-devtools": "catalog:tanstack",
-        "@tanstack/react-form": "catalog:tanstack",
         "@tanstack/react-form-devtools": "catalog:tanstack",
         "@tanstack/react-hotkeys": "catalog:tanstack",
         "@tanstack/react-hotkeys-devtools": "catalog:tanstack",
@@ -34,7 +35,6 @@
         "@tanstack/react-query": "catalog:tanstack",
         "@tanstack/react-query-devtools": "catalog:tanstack",
         "@tanstack/react-table-devtools": "catalog:tanstack",
-        "@tanstack/react-virtual": "catalog:tanstack",
         "better-auth": "catalog:auth",
         "class-variance-authority": "catalog:ui",
         "clsx": "catalog:styling",
@@ -55,6 +55,8 @@
         "@deployer/deployer-config": "*"
     },
     "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-vitest": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
@@ -63,6 +65,8 @@
         "@types/node": "catalog:build",
         "@types/react": "catalog:react",
         "@types/react-dom": "catalog:react",
+        "eslint": "catalog:linting",
+        "eslint-config-next": "catalog:next",
         "tailwindcss": "catalog:styling",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { EnvService } from '../../../../../config/env/env.module'
-
 import { resolveLocalServerUrl } from './mesh-server-url.utils'
+
+import type { EnvService } from '../../../../../config/env/env.module'
 
 const envWith = (appUrl: string | undefined): EnvService =>
     ({

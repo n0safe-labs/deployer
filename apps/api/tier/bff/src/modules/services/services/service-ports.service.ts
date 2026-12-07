@@ -1,17 +1,17 @@
 import { Context, Effect } from 'effect'
 
-import { RuntimeReadsPort } from '@/clients/service-clients.ports'
-
-import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
-import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-
 import type {
     ServiceContainerRow,
     ServiceDeclaredProcess,
     ServicePortProcessRow,
     ServicePortRow,
 } from '@deployer/bff-contracts'
+
+import { RuntimeReadsPort } from '@/clients/service-clients.ports'
+
+import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
+import { attempt, newOutcomes } from '../../settings/read-outcome'
+import { ScreenReadService } from '../../shared/services/screen-read.service'
 
 /** Every container of one service, in one page. The runtime caps a page at 500. */
 const CONTAINER_WINDOW = 500
@@ -264,9 +264,7 @@ class ServicePortsServiceImpl {
                 association: 'container' as const,
                 containers: matching.map(toContainerRow),
                 processes,
-                declaredProcesses: toDeclaredProcesses(
-                    service.processes ?? []
-                ),
+                declaredProcesses: toDeclaredProcesses(service.processes ?? []),
                 notChecked: outcomes.notChecked,
                 denied: outcomes.denied,
                 generatedAt: new Date().toISOString(),

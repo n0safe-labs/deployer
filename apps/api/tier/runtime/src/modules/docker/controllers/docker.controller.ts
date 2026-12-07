@@ -17,11 +17,11 @@ import {
     type DockerContainerResolutionPorts,
 } from '../domains/containers/orchestration/docker-container-resolution'
 import { DockerContainersOrchestratorService } from '../domains/containers/orchestration/docker-containers-orchestrator.service'
-import { ContainerTenancy } from '../domains/containers/runtime/container-tenancy'
 import {
     DockerContainers,
     type DockerContainersPorts,
 } from '../domains/containers/orchestration/docker-containers.service'
+import { ContainerTenancy } from '../domains/containers/runtime/container-tenancy'
 import { DockerEntityOrchestratorService } from '../domains/entity/orchestration/docker-entity-orchestrator.service'
 import {
     DockerEntity,
@@ -522,6 +522,17 @@ export class DockerController {
             .effect(function* ({ input }) {
                 const scans = yield* DockerImageSecurityScanService
                 return yield* scans.streamImageSecurityScan(input.query)
+            })
+    }
+
+    @Implement(dockerContract.images.security.scanning.history)
+    listImageSecurityScanHistory() {
+        return procedure(dockerContract.images.security.scanning.history)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* ({ input }) {
+                const scans = yield* DockerImageSecurityScanService
+                return yield* scans.history(input.query)
             })
     }
 

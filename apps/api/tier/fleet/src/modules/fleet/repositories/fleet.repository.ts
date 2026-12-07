@@ -117,26 +117,28 @@ export class FleetRepository extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
                 return yield* attempt(async () => {
-                    return database.db
-                        .select({
-                            reportedAt: clusterNodeMetrics.reportedAt,
-                            metrics: clusterNodeMetrics.metrics,
-                        })
-                        .from(clusterNodeMetrics)
-                        .where(
-                            and(
-                                eq(clusterNodeMetrics.nodeId, nodeId),
-                                gte(clusterNodeMetrics.reportedAt, since),
-                                gte(
-                                    clusterNodeMetrics.metricVersion,
-                                    CLUSTER_NODE_RESOURCE_METRIC_VERSION
+                    return (
+                        database.db
+                            .select({
+                                reportedAt: clusterNodeMetrics.reportedAt,
+                                metrics: clusterNodeMetrics.metrics,
+                            })
+                            .from(clusterNodeMetrics)
+                            .where(
+                                and(
+                                    eq(clusterNodeMetrics.nodeId, nodeId),
+                                    gte(clusterNodeMetrics.reportedAt, since),
+                                    gte(
+                                        clusterNodeMetrics.metricVersion,
+                                        CLUSTER_NODE_RESOURCE_METRIC_VERSION
+                                    )
                                 )
                             )
-                        )
-                        .orderBy(asc(clusterNodeMetrics.reportedAt))
-                        // ponytail: a day of 30 s samples is 2 880 rows; cap the
-                        // read until the sampler cadence or window grows.
-                        .limit(2_000)
+                            .orderBy(asc(clusterNodeMetrics.reportedAt))
+                            // ponytail: a day of 30 s samples is 2 880 rows; cap the
+                            // read until the sampler cadence or window grows.
+                            .limit(2_000)
+                    )
                 })
             })
         }

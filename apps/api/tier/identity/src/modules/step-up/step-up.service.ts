@@ -1,12 +1,13 @@
 import { Context, Effect } from 'effect'
 
+import { CurrentActor } from '@n0safe-labs/effect-core'
+import { ForbiddenError } from '@n0safe-labs/errors'
+
 import {
     STEP_UP_WINDOW_SECONDS,
     isCriticalStepUp,
     type StepUpMethod,
 } from '@deployer/auth/authz'
-import { CurrentActor } from '@n0safe-labs/effect-core'
-import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 

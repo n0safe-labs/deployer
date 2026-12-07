@@ -121,7 +121,7 @@ const meshDescribeAdmissionOps = standard.zod(
  * Answers what a token would admit, without consuming it and without revealing the swarm credential. The public API
  * serves this to a laptop that has not joined yet; the token is the only key.
  */
-export const meshDescribeAdmissionContract = meshDescribeAdmissionOps
+export const nodeAgentMeshDescribeAdmissionContract = meshDescribeAdmissionOps
     .create()
     .path('/admissions/describe')
     .input((b) => b.body(meshDescribeAdmissionInput))

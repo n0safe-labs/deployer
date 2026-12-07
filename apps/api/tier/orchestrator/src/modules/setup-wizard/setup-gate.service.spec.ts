@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeConfigRow } from '@deployer/node-state'
+import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
@@ -80,6 +81,7 @@ describe('SetupGateService', () => {
             phases,
             repo,
             envService,
+            new ManagedServices.live(envService),
             cluster as unknown as ClusterOrchestratorService['Service'],
             orchestration
         )
@@ -99,6 +101,7 @@ describe('SetupGateService', () => {
             phases,
             repo,
             envService,
+            new ManagedServices.live(envService),
             cluster as unknown as ClusterOrchestratorService['Service'],
             new OrchestrationStreamService.live(envService)
         )
@@ -227,17 +230,56 @@ describe('SetupGateService', () => {
             expect(repo._row()?.databaseProvisioning).toBe('local')
         })
 
-        it("does NOT mark setup as done — that is the API's call after provisioning", async () => {
+        it('records `setup_in_progress` — the choices are now an install', async () => {
             const { gate, repo } = makeGate()
 
             await gate.open({
                 existingDatabaseUrl: 'postgresql://u:p@db:5432/deployer',
             })
 
-            // Marking it `setup_done` here would make the API skip migrations, seed
-            // and admin creation, and would make a retry skip the wizard on a node
-            // whose schema was never built.
-            expect(repo._row()?.setupState).toBe('not_started')
+            // Marking it `setup_done` here would make the API skip migrations,
+            // seed and admin creation; `not_started` would make a restart think
+            // no run had begun. `setup_in_progress` is the honest middle.
+            expect(repo._row()?.setupState).toBe('setup_in_progress')
+        })
+
+        it('persists the strategy and the full swarm participation', async () => {
+            const { gate, repo } = makeGate()
+
+            await gate.open({
+                strategy: 'remote',
+                swarm: {
+                    policy: 'manager',
+                    advertiseAddr: '10.0.0.5',
+                    joinToken: 'SWMTKN-1-abc',
+                    joinAddrs: ['10.0.0.1:2377'],
+                },
+            })
+
+            // A restart reads this row instead of an empty payload; without it
+            // the node would found a new swarm on the next boot.
+            expect(repo._row()?.strategy).toBe('remote')
+            expect(repo._row()?.swarmConfig).toEqual({
+                mode: 'join',
+                policy: 'manager',
+                advertiseAddr: '10.0.0.5',
+                joinToken: 'SWMTKN-1-abc',
+                joinAddrs: ['10.0.0.1:2377'],
+            })
+        })
+
+        it('persists the dashboard choice so a restart can still answer it', async () => {
+            const { gate, repo } = makeGate()
+
+            await gate.open({
+                strategy: 'local',
+                managedWeb: 'api-only',
+            })
+
+            expect(gate.managedWebEnabled()).toBe(false)
+            expect(repo._row()?.postSetupFlags?.['setup.managedWeb']).toBe(
+                'api-only'
+            )
         })
 
         it('treats a blank or non-string URL as absent rather than persisting garbage', async () => {
@@ -341,6 +383,7 @@ describe('SetupGateService', () => {
                 phases,
                 repo,
                 envService,
+                new ManagedServices.live(envService),
                 cluster as unknown as ClusterOrchestratorService['Service'],
                 new OrchestrationStreamService.live(envService)
             )

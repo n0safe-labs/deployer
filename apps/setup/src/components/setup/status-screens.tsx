@@ -41,12 +41,17 @@ export function LoadingScreen() {
             <PageHeader title="Checking this server" />
             <div className="flex items-center gap-3">
                 <Spinner label="Checking this server" />
-                <p className="text-muted-foreground">Asking the setup service what state this node is in.</p>
+                <p className="text-muted-foreground">
+                    Asking the setup service what state this node is in.
+                </p>
             </div>
             {slow ? (
-                <InlineAlert tone="warn" title="This is taking longer than expected">
-                    Make sure you opened the claim link the installer printed, and that the setup
-                    service is running.
+                <InlineAlert
+                    tone="warn"
+                    title="This is taking longer than expected"
+                >
+                    Make sure you opened the claim link the installer printed,
+                    and that the setup service is running.
                 </InlineAlert>
             ) : null}
         </PageFrame>
@@ -77,13 +82,20 @@ export function ConnectionProblem({
                 <ul className="list-disc space-y-1 pl-5">
                     <li>The orchestrator container is running and healthy.</li>
                     <li>
-                        <code className="font-mono">ORCHESTRATOR_URL</code> in the setup service
-                        points at it.
+                        <code className="font-mono">ORCHESTRATOR_URL</code> in
+                        the setup service points at it.
                     </li>
-                    <li>You opened the setup URL, not the dashboard or the API directly.</li>
+                    <li>
+                        You opened the setup URL, not the dashboard or the API
+                        directly.
+                    </li>
                 </ul>
                 <div className="mt-4">
-                    <Button variant="primary" loading={retrying} onClick={onRetry}>
+                    <Button
+                        variant="primary"
+                        loading={retrying}
+                        onClick={onRetry}
+                    >
                         Try again
                     </Button>
                 </div>
@@ -158,7 +170,8 @@ export function DoneScreen() {
                 <div className="flex items-center gap-3">
                     <Spinner label="Opening" />
                     <p className="text-muted-foreground">
-                        Opening the dashboard. Use the button above if nothing happens.
+                        Opening the dashboard. Use the button above if nothing
+                        happens.
                     </p>
                 </div>
             ) : null}
@@ -171,13 +184,20 @@ export function DoneScreen() {
                                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                             >
                                 <div className="min-w-0">
-                                    <p className="font-medium">{HINTS[id].title}</p>
-                                    <p className="text-muted-foreground">{HINTS[id].body}</p>
+                                    <p className="font-medium">
+                                        {HINTS[id].title}
+                                    </p>
+                                    <p className="text-muted-foreground">
+                                        {HINTS[id].body}
+                                    </p>
                                 </div>
                                 <Button
                                     size="sm"
                                     variant="quiet"
-                                    loading={dismiss.isPending && dismiss.variables === id}
+                                    loading={
+                                        dismiss.isPending &&
+                                        dismiss.variables === id
+                                    }
                                     onClick={() => {
                                         dismiss.mutate(id)
                                     }}
@@ -189,8 +209,12 @@ export function DoneScreen() {
                     </ul>
                     {dismiss.isError ? (
                         <div className="border-border border-t p-4">
-                            <InlineAlert tone="danger" title="Could not dismiss that step">
-                                Open the claim link the installer printed in this browser, then try again.
+                            <InlineAlert
+                                tone="danger"
+                                title="Could not dismiss that step"
+                            >
+                                Open the claim link the installer printed in
+                                this browser, then try again.
                             </InlineAlert>
                         </div>
                     ) : null}

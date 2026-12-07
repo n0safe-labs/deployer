@@ -670,7 +670,9 @@ const deploymentProbeOps = standard.zod(
 export const deploymentProbeHealthContract = deploymentProbeOps
     .create()
     .input((b) =>
-        b.params((p) => p`/${p('id', z.uuid())}/probe-health`).body(z.object({}))
+        b
+            .params((p) => p`/${p('id', z.uuid())}/probe-health`)
+            .body(z.object({}))
     )
     .output(deploymentHealthProbeSchema)
     .errors((e) => [

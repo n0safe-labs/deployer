@@ -65,9 +65,7 @@ describe('buildScheduleSwarmServiceSpec', () => {
     it('builds a single-replica one-shot service with no restart and no ports', () => {
         const spec = buildScheduleSwarmServiceSpec(plan(), step(), 0, 1)
 
-        expect(spec.Name).toBe(
-            'deployer-schedule-22222222-444444444444-s1-1'
-        )
+        expect(spec.Name).toBe('deployer-schedule-22222222-444444444444-s1-1')
         expect(containerSpecOf(spec)).toMatchObject({
             Image: 'ghcr.io/acme/api:abc123',
             Args: ['/bin/sh', '-lc', 'bun run backup'],
@@ -132,9 +130,7 @@ describe('buildScheduleSwarmServiceSpec', () => {
         // The deployment reaper keys on (service, environment): a schedule
         // service must not look like a superseded deployment.
         expect(spec.Labels).not.toHaveProperty('deployer.environment')
-        expect(
-            containerSpecOf(spec)?.Labels
-        ).toMatchObject({
+        expect(containerSpecOf(spec)?.Labels).toMatchObject({
             'deployer.service_id': 'service-1',
             'deployer.environment': 'production',
             'deployer.schedule_step': 'run',

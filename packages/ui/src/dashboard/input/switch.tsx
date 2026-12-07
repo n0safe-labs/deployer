@@ -51,10 +51,14 @@ export function Switch({
             // tree, so every labelled switch announced as plain "switch". Copy a string
             // label onto aria-label; a ReactNode label still needs its own aria-label.
             aria-label={
-                aria['aria-label'] ?? (typeof label === 'string' ? label : undefined)
+                aria['aria-label'] ??
+                (typeof label === 'string' ? label : undefined)
             }
             aria-describedby={
-                [merged['aria-describedby'], description ? descriptionId : undefined]
+                [
+                    merged['aria-describedby'],
+                    description ? descriptionId : undefined,
+                ]
                     .filter(Boolean)
                     .join(' ') || undefined
             }
@@ -76,7 +80,10 @@ export function Switch({
                     {label}
                 </label>
                 {description ? (
-                    <p id={descriptionId} className="text-muted-foreground text-sm">
+                    <p
+                        id={descriptionId}
+                        className="text-muted-foreground text-sm"
+                    >
                         {description}
                     </p>
                 ) : null}

@@ -39,10 +39,10 @@ APP_DIR="${APP_DIR:-/app}"
 OUTPUT_ROOT="${DEP_OUTPUT_ROOT:-/app/dep-output}"
 DEPS_MODE="${APP_DEPS_MODE:-volume}"
 
-# Which application is this? The image is built per application but SHARED by all
-# four, so the identity is not baked in: it is derived from the working
-# directory, which the Dockerfile sets to `/app/apps/<name>` (the pruned tree
-# keeps the repository layout).
+# Which application is this? The image is tagged per application, but every dev
+# image inherits the SAME workspace stage, so the identity is not baked into the
+# rootfs: it is derived from the working directory, which the Dockerfile sets to
+# `/app/apps/<name>` (the full workspace keeps the repository layout).
 #
 # Derived rather than passed, so neither compose nor a swarm service spec has to
 # know the name — which matters most in swarm mode, where the spec is built
@@ -101,7 +101,7 @@ if [ "${WAIT_FOR_DEPS:-1}" = "1" ]; then
     log "dependency-builder's initial build is complete"
 fi
 
-# ── 1. Link each pruned package's dist/ at the shared output volume ──────────
+# ── 1. Link each buildable package's dist/ at the shared output volume ───────
 # Walks the tree with `find` rather than a fixed-depth glob: the pruned layout is
 # NOT uniform — `packages/types` is one level deep and
 # `tooling/eslint/plugins/progress` is three. A single-level glob would

@@ -150,9 +150,7 @@ export const notificationDeliverySchema = z.object({
     createdAt: z.coerce.date(),
 })
 
-export type NotificationDelivery = z.output<
-    typeof notificationDeliverySchema
->
+export type NotificationDelivery = z.output<typeof notificationDeliverySchema>
 
 /** The delivery ledger: cursor-paged, optionally narrowed to one channel. */
 export const listNotificationDeliveriesContract = channelOps

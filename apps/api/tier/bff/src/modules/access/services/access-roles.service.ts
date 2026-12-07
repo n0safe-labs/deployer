@@ -124,7 +124,9 @@ class AccessRolesServiceImpl {
             const updated = yield* identity.effect.role.update({
                 params: { id },
                 body: {
-                    ...(patch.label === undefined ? {} : { label: patch.label }),
+                    ...(patch.label === undefined
+                        ? {}
+                        : { label: patch.label }),
                     ...(patch.rank === undefined ? {} : { rank: patch.rank }),
                     ...(patch.description === undefined
                         ? {}

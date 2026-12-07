@@ -1,7 +1,5 @@
 'use client'
 
-import type { FleetNetwork } from '@/domains/fleet/swarm-hooks'
-
 import {
     Badge,
     DataTable,
@@ -12,6 +10,8 @@ import {
     SheetContent,
     Time,
 } from '@deployer/ui/dashboard'
+
+import type { FleetNetwork } from '@/domains/fleet/swarm-hooks'
 
 /** Everything the API reports about one network and what is attached to it. */
 export function NetworkSheet({
@@ -35,33 +35,49 @@ export function NetworkSheet({
             >
                 <div className="space-y-6">
                     <InlineAlert tone="info" title="Read only">
-                        The API does not serve network writes yet. Creating, connecting, disconnecting
-                        and removing a network are unavailable from this console.
+                        The API does not serve network writes yet. Creating,
+                        connecting, disconnecting and removing a network are
+                        unavailable from this console.
                     </InlineAlert>
                     <KeyValueList
                         items={[
-                            { label: 'Network id', value: network.id, mono: true },
+                            {
+                                label: 'Network id',
+                                value: network.id,
+                                mono: true,
+                            },
                             { label: 'Driver', value: network.driver },
                             { label: 'Scope', value: network.scope },
                             {
                                 label: 'Subnet',
-                                value: network.subnet === null ? null : network.subnet,
+                                value: network.subnet ?? null,
                                 mono: true,
                             },
                             {
                                 label: 'Gateway',
-                                value: network.gateway === null ? null : network.gateway,
+                                value: network.gateway ?? null,
                                 mono: true,
                             },
-                            { label: 'Attachable', value: network.attachable ? 'Yes' : 'No' },
-                            { label: 'Internal', value: network.internal ? 'Yes' : 'No' },
-                            { label: 'Created', value: <Time value={network.createdAt} /> },
+                            {
+                                label: 'Attachable',
+                                value: network.attachable ? 'Yes' : 'No',
+                            },
+                            {
+                                label: 'Internal',
+                                value: network.internal ? 'Yes' : 'No',
+                            },
+                            {
+                                label: 'Created',
+                                value: <Time value={network.createdAt} />,
+                            },
                         ]}
                     />
                     <section aria-label="Attachments" className="space-y-2">
                         <h3 className="text-sm font-medium">
                             Attached containers{' '}
-                            <Badge className="ml-1">{String(network.attachments.length)}</Badge>
+                            <Badge className="ml-1">
+                                {String(network.attachments.length)}
+                            </Badge>
                         </h3>
                         <DataTable
                             caption={`Attachments of ${network.name}`}

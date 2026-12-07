@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { Context, Duration, Effect, Result, Stream } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
 import type {
     DeploymentStatus,
@@ -63,11 +65,11 @@ import type {
     DeploymentStreamEventType,
 } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
-import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type {
     DeploymentApproval,
     DeploymentApprovalStatus,
 } from '@deployer/runtime-contracts/modules/deployment/approval'
+import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type {
     DeploymentProgressEvent,
@@ -81,14 +83,13 @@ import type {
     ResolvedRuntimeConfiguration,
 } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import type { RuntimeConfigurationAccessorServiceShape } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
-import type { PreviewEnvOverlayServiceShape } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import type { DeploymentStateMachineScopeConfigInput } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { DeploymentStateMachineShape } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
+import type { PreviewEnvOverlayServiceShape } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import type { CoreEventSyncServiceShape } from '@deployer/shared/core/modules/events/index'
 import type { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { lift } from '../../../core/effects'
 import {
@@ -103,37 +104,20 @@ import {
     evaluateDeploymentQuota,
     projectQuotaFromSettings,
 } from '../../metering/quota.policy'
+import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload-bundle-registry.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
 import {
     clampLogText,
     formatLogLine,
     MAX_LOG_DOWNLOAD_BYTES,
 } from '../log-limits'
+import {
+    DEPLOYMENT_RETRY_POLICIES,
+    deploymentRetryPolicyFor,
+    deployTimeoutMsFromContext,
+    resolveDeployTimeoutMs,
+} from '../queue/deployment-queue-policy'
 
-import type { DeploymentExecutionWorkflowShape } from './deployment-execution-workflow.service'
-import {
-    applyResolvedExecutionRules,
-    buildReleaseManifest,
-    copyReleaseManifestForRetry,
-    copyReleaseManifestForRollback,
-    resolveBuildInputs,
-    resolveDeploymentRequest,
-} from './deployment-request-resolution'
-import { applySettingsToSavedService } from './settings-to-service-config'
-import {
-    maskDeadLetterForRead,
-    maskQueueJobForRead,
-    referencedQueueJobPayload,
-} from './environment-references'
-import { resolveSecretEnvironment } from './secret-environment'
-import {
-    resolveBuiltinVariables,
-    UnresolvedBuiltinVariable,
-} from './environment-url-references'
-import {
-    evaluateDeploymentTriggerPolicy,
-    type DeploymentOrigin,
-} from './deployment-trigger.policy'
 import {
     APPROVAL_JOB_HOLD_AVAILABLE_AT,
     approvalExpiryFrom,
@@ -146,15 +130,35 @@ import {
     type CascadeDependencyEdge,
 } from './deployment-cascade.policy'
 import {
-    PreviewDatabaseService,
-    type PreviewDatabaseResource,
-} from './preview-run.database'
+    applyResolvedExecutionRules,
+    buildReleaseManifest,
+    copyReleaseManifestForRetry,
+    copyReleaseManifestForRollback,
+    resolveBuildInputs,
+    resolveDeploymentRequest,
+} from './deployment-request-resolution'
+import {
+    evaluateDeploymentTriggerPolicy,
+    type DeploymentOrigin,
+} from './deployment-trigger.policy'
+import {
+    maskDeadLetterForRead,
+    maskQueueJobForRead,
+    referencedQueueJobPayload,
+} from './environment-references'
+import {
+    resolveBuiltinVariables,
+    UnresolvedBuiltinVariable,
+} from './environment-url-references'
 import {
     assertPreviewForkAllowed,
     previewEnvironmentOverlay,
     resolvePreviewEnvironmentPolicy,
 } from './preview-environment.policy'
-import { PreviewTeardownService } from './preview-teardown.service'
+import {
+    PreviewDatabaseService,
+    type PreviewDatabaseResource,
+} from './preview-run.database'
 import {
     assertPreviewRunSafe,
     injectPreviewLinks,
@@ -165,19 +169,17 @@ import {
     type PreviewRunDependency,
     type PreviewRunPlan,
 } from './preview-run.plan'
-import type { DeploymentRunRepositoryShape } from '../repositories/deployment-run.repository'
+import { PreviewTeardownService } from './preview-teardown.service'
+import { resolveSecretEnvironment } from './secret-environment'
+import { applySettingsToSavedService } from './settings-to-service-config'
+
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
 import type { UploadBundleRegistryShape } from '../../providers/code/upload/services/upload-bundle-registry.service'
-import { DEFAULT_UPLOADS_DIR } from '../../providers/code/upload/services/upload-bundle-registry.service'
 import type { DeploymentRepositoryPort } from '../deployment.ports'
+import type { DeploymentExecutionWorkflowShape } from './deployment-execution-workflow.service'
 import type { DeploymentEventService } from '../events/deployment-event.service'
-import {
-    DEPLOYMENT_RETRY_POLICIES,
-    deploymentRetryPolicyFor,
-    deployTimeoutMsFromContext,
-    resolveDeployTimeoutMs,
-} from '../queue/deployment-queue-policy'
 import type { DeploymentQueueLifecycleShape } from '../queue/deployment-queue-lifecycle.service'
+import type { DeploymentRunRepositoryShape } from '../repositories/deployment-run.repository'
 import type { StoragePolicyResolverRegistryShape } from '../storage/policy/storage-policy-resolver-registry.service'
 import type { StorageProviderRegistryShape } from '../storage/storage-provider-registry.service'
 
@@ -1189,8 +1191,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             : false
         if (
             !canDecideDeploymentApproval({
-                role: role as
-                    'owner' | 'maintainer' | 'deployer' | 'member' | null,
+                role: role,
                 soleProjectMember,
                 isRequester,
             })
@@ -1228,7 +1229,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
         const pending = await deploymentRepository.findApproval(deploymentId)
-        if (pending === null || pending.status !== 'pending') {
+        if (pending?.status !== 'pending') {
             throw new RuntimeConflict({
                 reason: `Deployment '${deploymentId}' has no pending approval request`,
             })
@@ -1413,9 +1414,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // The environment kind selects the settings overlay. A preview inherits the base
         // (`null`) because its overrides are per baseline, not per "preview".
         const overlayKind =
-            environment === null || environment.kind === 'preview'
-                ? null
-                : environment.type
+            environment.kind === 'preview' ? null : environment.type
         const runtimeConfigurationSeed =
             await deploymentRepository.getRuntimeConfigurationSeed(
                 input.serviceId,
@@ -1616,7 +1615,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 typeof value === 'string' && value.trim() !== ''
                     ? value.trim()
                     : null
-            let resolvedEnvironment
+            let resolvedEnvironment: Record<string, string>
             try {
                 resolvedEnvironment = resolveBuiltinVariables(
                     resolvedRuntimeConfiguration.effective.environment,
@@ -1650,13 +1649,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                                 ref: text(sourceFacts.ref),
                                 commit: text(sourceFacts.commitSha),
                                 image: text(
-                                    (
-                                        runtimeConfigurationSeed.service
-                                            .providerConfig as Record<
-                                            string,
-                                            unknown
-                                        > | null
-                                    )?.image
+                                    runtimeConfigurationSeed.service
+                                        .providerConfig?.image
                                 ),
                             },
                         },
@@ -2457,7 +2451,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             }
             await host.runUnwrapped(
                 deploymentRuns.updateRun(runId, {
-                    plan: runPlan as unknown as Record<string, unknown>,
+                    plan: runPlan,
                 })
             )
             await enqueueRunWave(runPlan, 0)
@@ -2542,7 +2536,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             plan.dependencies.map((dependency) => [dependency.key, dependency])
         )
         const root = dependencyByKey.get(plan.rootKey)
-        if (!root || !root.serviceId || !isOwnedPreviewMode(root.mode)) {
+        if (!root?.serviceId || !isOwnedPreviewMode(root.mode)) {
             throw new RuntimeInvalid({
                 reason: `Preview run root '${plan.rootKey}' must name a serviceId and an owned mode (isolated or ephemeral)`,
             })
@@ -2710,7 +2704,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             }
             await host.runUnwrapped(
                 deploymentRuns.updateRun(runId, {
-                    plan: runPlan as unknown as Record<string, unknown>,
+                    plan: runPlan,
                 })
             )
             await enqueueRunWave(runPlan, runPlan.waves[0]?.index ?? 0)
@@ -3863,7 +3857,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         const retryRequiresApproval = requiresProductionApproval({
             environment: deployment.environment,
             requireApprovalForProduction:
-                retrySeed?.projectSettings?.['requireApprovalForProduction'] ===
+                retrySeed?.projectSettings?.requireApprovalForProduction ===
                 true,
         })
         const retry = await deploymentRepository.create({
@@ -3927,7 +3921,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         const retrySource = deployment.sourceConfig
         const sourceCheckout =
-            retrySource && 'sourceType' in retrySource && retrySource.sourceType
+            retrySource && 'sourceType' in retrySource
                 ? await host.runUnwrapped(
                       codeProviders.resolveSourceCheckout({
                           serviceId: deployment.serviceId,
@@ -5977,7 +5971,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     { event, replayed }: { event: TEvent; replayed: boolean }
                 ): readonly [
                     number,
-                    ReadonlyArray<StreamEventWithMeta<TEvent>>,
+                    readonly StreamEventWithMeta<TEvent>[],
                 ] => {
                     const existingEmittedAt =
                         typeof event === 'object' &&

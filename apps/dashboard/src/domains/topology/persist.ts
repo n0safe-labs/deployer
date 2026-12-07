@@ -26,7 +26,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The saved state for this project, or null when there is none or it cannot be trusted. */
-export function parseTopology(text: string | null, projectId: string): ProjectTopologyState | null {
+export function parseTopology(
+    text: string | null,
+    projectId: string
+): ProjectTopologyState | null {
     if (text === null) return null
     let parsed: unknown
     try {
@@ -34,12 +37,37 @@ export function parseTopology(text: string | null, projectId: string): ProjectTo
     } catch {
         return null
     }
-    if (!isRecord(parsed) || parsed.version !== TOPOLOGY_STORAGE_VERSION || !isRecord(parsed.state)) return null
+    if (
+        !isRecord(parsed) ||
+        parsed.version !== TOPOLOGY_STORAGE_VERSION ||
+        !isRecord(parsed.state)
+    )
+        return null
     const state = parsed.state
     if (state.projectId !== projectId) return null
-    const lists = ['services', 'bindings', 'entrypoints', 'routers', 'middlewares', 'loadBalancers', 'toolInstalls', 'customTools']
-    if (!lists.every((key) => Array.isArray(state[key])) || !isRecord(state.network)) return null
+    const lists = [
+        'services',
+        'bindings',
+        'entrypoints',
+        'routers',
+        'middlewares',
+        'loadBalancers',
+        'toolInstalls',
+        'customTools',
+    ]
+    if (
+        !lists.every((key) => Array.isArray(state[key])) ||
+        !isRecord(state.network)
+    )
+        return null
     const services = state.services as unknown[]
-    const wellFormed = services.every((service) => isRecord(service) && typeof service.serviceId === 'string' && Array.isArray(service.components) && Array.isArray(service.processes) && Array.isArray(service.ports))
+    const wellFormed = services.every(
+        (service) =>
+            isRecord(service) &&
+            typeof service.serviceId === 'string' &&
+            Array.isArray(service.components) &&
+            Array.isArray(service.processes) &&
+            Array.isArray(service.ports)
+    )
     return wellFormed ? (state as unknown as ProjectTopologyState) : null
 }

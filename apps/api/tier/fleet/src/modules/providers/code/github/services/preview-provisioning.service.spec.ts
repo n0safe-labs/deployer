@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+
 import { DomainRoutingFailure } from '@deployer/shared/core/modules/domain/errors/index'
 
 import {
@@ -313,12 +314,16 @@ describe('PreviewProvisioningService', () => {
             })
         })
 
-        it('records no row for a preview that is not a pull request, or when no deployment exists', async () => {
-            await Effect.runPromise(
+        it('records a branch preview like a pull request, and no row without a deployment', async () => {
+            const branch = await Effect.runPromise(
                 t.service.provisionPreview({ ...input, prNumber: null })
             )
-            expect(t.store.upsertPreview).not.toHaveBeenCalled()
+            expect(branch).toMatchObject({ recorded: true })
+            expect(t.store.upsertPreview).toHaveBeenCalledWith(
+                expect.objectContaining({ subdomain: 'pr-7' })
+            )
 
+            t.store.upsertPreview.mockClear()
             t.store.findLatestDeploymentByService.mockReturnValue(
                 Effect.succeed(null)
             )

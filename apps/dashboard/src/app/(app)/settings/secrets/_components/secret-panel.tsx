@@ -1,5 +1,6 @@
 'use client'
 
+import type { SettingSecret, SettingSecretNode } from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
@@ -9,8 +10,6 @@ import {
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
-
-import type { SettingSecret, SettingSecretNode } from '@deployer/bff-contracts'
 
 const STATUS = {
     current: { tone: 'live', word: 'Up to date' },
@@ -26,7 +25,8 @@ const TITLE = { mesh: 'Mesh secret', platform: 'Platform secret' } as const
 
 /** The sentence under a secret's title: what it is for and what reads it. */
 export function secretDescription(secret: SettingSecret): string {
-    const purpose = secret.purpose === '' ? 'Purpose not reported.' : secret.purpose
+    const purpose =
+        secret.purpose === '' ? 'Purpose not reported.' : secret.purpose
     return secret.consumers.length === 0
         ? purpose
         : `${purpose} Read by ${secret.consumers.join(', ')}.`
@@ -66,7 +66,9 @@ export function SecretPanel({
         >
             {onRetire !== null && secret.earlierGenerations.length > 0 ? (
                 <div className="border-border flex flex-wrap items-center gap-2 border-b px-4 py-3">
-                    <span className="text-muted-foreground">Still accepted:</span>
+                    <span className="text-muted-foreground">
+                        Still accepted:
+                    </span>
                     {secret.earlierGenerations.map((generation) => (
                         <Button
                             key={generation}
@@ -107,7 +109,9 @@ export function SecretPanel({
                         hideBelow: 'sm',
                         align: 'end',
                         cell: (row) =>
-                            row.generation === null ? '—' : String(row.generation),
+                            row.generation === null
+                                ? '—'
+                                : String(row.generation),
                     },
                     {
                         id: 'fingerprint',

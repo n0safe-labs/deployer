@@ -1470,9 +1470,7 @@ export class VolumeBackupService extends Context.Service<
                     const sizeBytes = yield* this.statArchive(
                         docker,
                         backup.id
-                    ).pipe(
-                        Effect.catch(() => Effect.succeed(null))
-                    )
+                    ).pipe(Effect.catch(() => Effect.succeed(null)))
                     if (sizeBytes !== null) localArchiveIds.add(backup.id)
                 }
                 const remoteCopyIds = new Set(

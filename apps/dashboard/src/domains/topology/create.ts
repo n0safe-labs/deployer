@@ -1,13 +1,14 @@
 import { TOOL_CATALOG } from './catalog'
 import { toolsFor } from './match'
-import { DEFAULT_PLACEMENT, DEFAULT_ROLLOUT, type ProjectTopologyState } from './seed'
+import {
+    DEFAULT_PLACEMENT,
+    DEFAULT_ROLLOUT,
+    type ProjectTopologyState,
+} from './seed'
 import { newId } from './state'
 import { primitiveInfo } from './types'
 
-import type { BuildDecl, SourceDecl } from '../source/model'
-import type { RunnerDecl } from '../source/runner'
 import type { ComposeSource } from './compose-source'
-
 import type {
     Binding,
     ComponentDecl,
@@ -26,6 +27,8 @@ import type {
     ServiceTopology,
     ToolInstall,
 } from './types'
+import type { BuildDecl, SourceDecl } from '../source/model'
+import type { RunnerDecl } from '../source/runner'
 
 /**
  * Creating a service, as one pure step.
@@ -119,17 +122,40 @@ export interface CreatedServiceSpec {
 }
 
 function slug(text: string): string {
-    return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'service'
+    return (
+        text
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'service'
+    )
 }
 
 function defaultHealthCheck() {
-    return { path: '/health', intervalSeconds: 10, timeoutSeconds: 3, healthyThreshold: 2, unhealthyThreshold: 3 }
+    return {
+        path: '/health',
+        intervalSeconds: 10,
+        timeoutSeconds: 3,
+        healthyThreshold: 2,
+        unhealthyThreshold: 3,
+    }
 }
 
 function componentFrom(
     id: string,
     name: string,
-    spec: Pick<ComponentSpec, 'primitive' | 'image' | 'command' | 'replicas' | 'placement' | 'rollout' | 'config' | 'source' | 'build' | 'runner'>
+    spec: Pick<
+        ComponentSpec,
+        | 'primitive'
+        | 'image'
+        | 'command'
+        | 'replicas'
+        | 'placement'
+        | 'rollout'
+        | 'config'
+        | 'source'
+        | 'build'
+        | 'runner'
+    >
 ): { component: ComponentDecl; process: ProcessDecl; replicas: number } {
     const info = primitiveInfo(spec.primitive)
     const replicas = Math.max(0, Math.trunc(spec.replicas))
@@ -172,32 +198,43 @@ function componentFrom(
     }
 }
 
-export function serviceFromSpec(state: ProjectTopologyState, spec: CreatedServiceSpec): ServiceTopology {
+export function serviceFromSpec(
+    state: ProjectTopologyState,
+    spec: CreatedServiceSpec
+): ServiceTopology {
     const info = primitiveInfo(spec.primitive)
     const primaryId = `${spec.serviceId}:main`
-    const primary = componentFrom(primaryId, spec.primaryName?.trim() || 'main', {
-        primitive: spec.primitive,
-        image: spec.image,
-        command: spec.command ?? null,
-        replicas: spec.replicas,
-        placement: spec.placement,
-        rollout: spec.rollout,
-        config: spec.config ?? {},
-        ...(spec.source !== undefined ? { source: spec.source } : {}),
-        ...(spec.build !== undefined ? { build: spec.build } : {}),
-        ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
-    })
+    const primary = componentFrom(
+        primaryId,
+        spec.primaryName?.trim() ?? 'main',
+        {
+            primitive: spec.primitive,
+            image: spec.image,
+            command: spec.command ?? null,
+            replicas: spec.replicas,
+            placement: spec.placement,
+            rollout: spec.rollout,
+            config: spec.config ?? {},
+            ...(spec.source !== undefined ? { source: spec.source } : {}),
+            ...(spec.build !== undefined ? { build: spec.build } : {}),
+            ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
+        }
+    )
     const built = [primary]
     const usedIds = new Set([primaryId])
     for (const extra of spec.components ?? []) {
         let id = `${spec.serviceId}:${slug(extra.name)}`
-        for (let n = 2; usedIds.has(id); n += 1) id = `${spec.serviceId}:${slug(extra.name)}-${String(n)}`
+        for (let n = 2; usedIds.has(id); n += 1)
+            id = `${spec.serviceId}:${slug(extra.name)}-${String(n)}`
         usedIds.add(id)
         built.push(componentFrom(id, extra.name, extra))
     }
 
     const ports: PortDecl[] = []
-    const portLists: readonly (readonly ServicePortSpec[])[] = [spec.ports, ...(spec.components ?? []).map((entry) => entry.ports)]
+    const portLists: readonly (readonly ServicePortSpec[])[] = [
+        spec.ports,
+        ...(spec.components ?? []).map((entry) => entry.ports),
+    ]
     portLists.forEach((list, at) => {
         const owner = built[at]
         if (!owner) return
@@ -217,25 +254,42 @@ export function serviceFromSpec(state: ProjectTopologyState, spec: CreatedServic
         }
     })
 
-    const idByName = new Map(built.map((entry) => [slug(entry.component.name), entry.component.id]))
+    const idByName = new Map(
+        built.map((entry) => [slug(entry.component.name), entry.component.id])
+    )
     const componentLinks: ComponentLink[] = []
     for (const link of spec.componentLinks ?? []) {
         const from = idByName.get(slug(link.fromName))
         const to = idByName.get(slug(link.toName))
         if (from === undefined || to === undefined || from === to) continue
-        const targetProcess = built.find((entry) => entry.component.id === to)?.process.id
-        const port = ports.find((entry) => entry.processId === targetProcess && (link.toPort === null || entry.number === link.toPort)) ?? ports.find((entry) => entry.processId === targetProcess)
+        const targetProcess = built.find((entry) => entry.component.id === to)
+            ?.process.id
+        const port =
+            ports.find(
+                (entry) =>
+                    entry.processId === targetProcess &&
+                    (link.toPort === null || entry.number === link.toPort)
+            ) ?? ports.find((entry) => entry.processId === targetProcess)
         componentLinks.push({
             id: `${spec.serviceId}:link:${String(componentLinks.length)}`,
             fromComponentId: from,
             toComponentId: to,
             toPortId: port?.id ?? null,
-            alias: link.alias.trim() === '' ? slug(link.toName) : link.alias.trim(),
-            envVar: link.envVar === null || link.envVar.trim() === '' ? null : link.envVar.trim(),
+            alias:
+                link.alias.trim() === ''
+                    ? slug(link.toName)
+                    : link.alias.trim(),
+            envVar:
+                link.envVar === null || link.envVar.trim() === ''
+                    ? null
+                    : link.envVar.trim(),
         })
     }
 
-    const suffix = state.network.dnsSuffix.trim() === '' ? 'project.internal' : state.network.dnsSuffix
+    const suffix =
+        state.network.dnsSuffix.trim() === ''
+            ? 'project.internal'
+            : state.network.dnsSuffix
     return {
         serviceId: spec.serviceId,
         projectId: spec.projectId,
@@ -258,26 +312,39 @@ export function serviceFromSpec(state: ProjectTopologyState, spec: CreatedServic
 }
 
 /** Applies a new service, its bindings, its public routes and the tools that detect it. */
-export function addCreatedService(state: ProjectTopologyState, spec: CreatedServiceSpec): ProjectTopologyState {
-    if (state.services.some((service) => service.serviceId === spec.serviceId)) return state
+export function addCreatedService(
+    state: ProjectTopologyState,
+    spec: CreatedServiceSpec
+): ProjectTopologyState {
+    if (state.services.some((service) => service.serviceId === spec.serviceId))
+        return state
     const service = serviceFromSpec(state, spec)
 
     const bindings: Binding[] = []
     for (const dependency of spec.dependencies) {
-        const provider = state.services.find((entry) => entry.serviceId === dependency.providerId)
+        const provider = state.services.find(
+            (entry) => entry.serviceId === dependency.providerId
+        )
         if (!provider) continue
         const port =
-            provider.ports.find((entry) => entry.id === dependency.providerPortId) ??
-            provider.ports[0]
+            provider.ports.find(
+                (entry) => entry.id === dependency.providerPortId
+            ) ?? provider.ports[0]
         if (!port) continue
-        const alias = dependency.alias.trim() === '' ? slug(provider.name) : dependency.alias.trim()
+        const alias =
+            dependency.alias.trim() === ''
+                ? slug(provider.name)
+                : dependency.alias.trim()
         bindings.push({
             id: newId('bind'),
             consumerId: spec.serviceId,
             providerId: provider.serviceId,
             providerPortId: port.id,
             alias,
-            envVar: dependency.envVar?.trim() === '' ? null : (dependency.envVar?.trim() ?? null),
+            envVar:
+                dependency.envVar?.trim() === ''
+                    ? null
+                    : (dependency.envVar?.trim() ?? null),
             scope: 'project',
             grantedProjects: [],
             createdAt: new Date().toISOString(),
@@ -286,35 +353,67 @@ export function addCreatedService(state: ProjectTopologyState, spec: CreatedServ
 
     const routers: RouterDecl[] = []
     const loadBalancers: LoadBalancerDecl[] = []
-    const projectSlug = state.network.dnsSuffix.replace(/\.internal$/, '') || 'project'
+    const projectSlug =
+        state.network.dnsSuffix.replace(/\.internal$/, '') || 'project'
     const domain = spec.baseDomain ?? `${projectSlug}.example.test`
     const middlewares = state.middlewares
-        .filter((entry) => entry.kind === 'redirect-https' || entry.kind === 'headers' || entry.kind === 'compress')
+        .filter(
+            (entry) =>
+                entry.kind === 'redirect-https' ||
+                entry.kind === 'headers' ||
+                entry.kind === 'compress'
+        )
         .map((entry) => entry.id)
-    const entrypoints = state.entrypoints.length > 0 ? state.entrypoints.map((entry) => entry.id) : ['web', 'websecure']
-    const replicasOf = (processId: string) => service.processes.find((entry) => entry.id === processId)?.replicas ?? service.replicas
+    const entrypoints =
+        state.entrypoints.length > 0
+            ? state.entrypoints.map((entry) => entry.id)
+            : ['web', 'websecure']
+    const replicasOf = (processId: string) =>
+        service.processes.find((entry) => entry.id === processId)?.replicas ??
+        service.replicas
     const componentOf = (processId: string) => {
-        const process = service.processes.find((entry) => entry.id === processId)
-        return service.components.find((entry) => entry.id === process?.componentId)
+        const process = service.processes.find(
+            (entry) => entry.id === processId
+        )
+        return service.components.find(
+            (entry) => entry.id === process?.componentId
+        )
     }
-    const publicPorts = service.ports.filter((port) => port.exposure === 'public')
+    const publicPorts = service.ports.filter(
+        (port) => port.exposure === 'public'
+    )
     const seenPerComponent = new Map<string, number>()
     publicPorts.forEach((port) => {
         const owner = componentOf(port.processId)
-        const primaryComponent = owner === undefined || owner.id === `${spec.serviceId}:main`
-        const label = primaryComponent ? spec.name : `${spec.name} ${owner?.name ?? ''}`
-        const hostBase = primaryComponent ? slug(spec.name) : `${slug(spec.name)}-${slug(owner?.name ?? '')}`
+        const primaryComponent =
+            owner === undefined || owner.id === `${spec.serviceId}:main`
+        const label = primaryComponent
+            ? spec.name
+            : `${spec.name} ${owner.name}`
+        const hostBase = primaryComponent
+            ? slug(spec.name)
+            : `${slug(spec.name)}-${slug(owner.name)}`
         const seen = seenPerComponent.get(owner?.id ?? '') ?? 0
         seenPerComponent.set(owner?.id ?? '', seen + 1)
-        let target: RouteTarget = { type: 'service', serviceId: spec.serviceId, portId: port.id }
+        let target: RouteTarget = {
+            type: 'service',
+            serviceId: spec.serviceId,
+            portId: port.id,
+        }
         if (replicasOf(port.processId) > 1) {
             const lb: LoadBalancerDecl = {
                 id: `${spec.serviceId}:lb:${port.id}`,
                 name: `${label} ${port.name} balancer`,
                 algorithm: 'round_robin',
-                targets: [{ serviceId: spec.serviceId, portId: port.id, weight: 1 }],
+                targets: [
+                    { serviceId: spec.serviceId, portId: port.id, weight: 1 },
+                ],
                 healthCheck: defaultHealthCheck(),
-                sticky: { enabled: false, cookie: 'dpl_route', ttlSeconds: 3600 },
+                sticky: {
+                    enabled: false,
+                    cookie: 'dpl_route',
+                    ttlSeconds: 3600,
+                },
                 retries: 2,
                 timeoutSeconds: 30,
                 circuitBreaker: { enabled: false, errorRatioPercent: 50 },
@@ -327,7 +426,9 @@ export function addCreatedService(state: ProjectTopologyState, spec: CreatedServ
             name: `${label} ${port.name}`,
             enabled: true,
             entrypoints,
-            hosts: [`${hostBase}${seen === 0 ? '' : `-${String(port.number)}`}.${domain}`],
+            hosts: [
+                `${hostBase}${seen === 0 ? '' : `-${String(port.number)}`}.${domain}`,
+            ],
             pathPrefix: null,
             methods: [],
             headers: {},
@@ -343,9 +444,16 @@ export function addCreatedService(state: ProjectTopologyState, spec: CreatedServ
     const installs: ToolInstall[] = []
     if (service.kind !== 'tool') {
         for (const entry of toolsFor(service, TOOL_CATALOG)) {
-            if (entry.match.score < 4 || entry.tool.detect.includes('label')) continue
-            if (state.toolInstalls.some((install) => install.toolId === entry.tool.id)) continue
-            if (installs.some((install) => install.toolId === entry.tool.id)) continue
+            if (entry.match.score < 4 || entry.tool.detect.includes('label'))
+                continue
+            if (
+                state.toolInstalls.some(
+                    (install) => install.toolId === entry.tool.id
+                )
+            )
+                continue
+            if (installs.some((install) => install.toolId === entry.tool.id))
+                continue
             installs.push({
                 id: newId('inst'),
                 toolId: entry.tool.id,

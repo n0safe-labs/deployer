@@ -186,7 +186,11 @@ export function buildTasksFromEvents(
     if (apiTookOver(events)) {
         for (const id of SETUP_OWNED_STEP_IDS) {
             const task = tasksById.get(id)
-            if (task !== undefined && task.status !== 'done' && task.status !== 'error') {
+            if (
+                task !== undefined &&
+                task.status !== 'done' &&
+                task.status !== 'error'
+            ) {
                 tasksById.set(id, { ...task, status: 'done' })
             }
         }

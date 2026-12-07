@@ -232,6 +232,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     app_config: 'platform',
     app_instances: 'platform',
     platform_audit_events: 'platform',
+    platform_audit_checkpoints: 'platform',
     schema_version: 'platform',
     seed_version: 'platform',
     core_event_streams: 'platform',
@@ -268,12 +269,6 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     network_policies: 'project',
     service_bindings: 'project',
     service_ports: 'project',
-    // ── ingress middleware model (22c) ──────────────────────────────────────
-    middleware_definitions: 'fleet',
-    middleware_values: 'fleet',
-    middleware_chains: 'fleet',
-    middleware_chain_entries: 'fleet',
-    ingress_config_snapshots: 'fleet',
 }
 
 /**
@@ -288,6 +283,41 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'fleet',
         readers: ['project'],
         reason: "a service's Networking tab lists the routes that reach it, and the service page is composed by the project tier. Only fleet decides what a route IS (it compiles them), so fleet is the single writer; project reads name, matcher, priority and source to render the read-only list.",
+    },
+    // ── the rest of the 22c ingress model ───────────────────────────────────
+    // Fleet is the only reader and writer of these tables, but they are declared
+    // under `global/traefik/` with the ingress configuration, not under
+    // `global/fleet/`. The shared entry records the writer so the schema-boundary
+    // rule knows fleet may reach them; their reader lists are empty on purpose.
+    {
+        table: 'middleware_definitions',
+        writer: 'fleet',
+        readers: [],
+        reason: 'fleet is the only service that reads or writes middleware definitions: it validates, compiles and serves them to Traefik. The table lives under global/traefik/ with the rest of the ingress model, which is why its ownership is recorded here.',
+    },
+    {
+        table: 'middleware_values',
+        writer: 'fleet',
+        readers: [],
+        reason: "fleet is the only service that reads or writes a middleware's scoped values, because it owns the whole middleware model and compiles the effective configuration. The table lives under global/traefik/ with the rest of the ingress model, which is why its ownership is recorded here.",
+    },
+    {
+        table: 'middleware_chains',
+        writer: 'fleet',
+        readers: [],
+        reason: 'fleet is the only service that reads or writes middleware chains: a chain orders the definitions Traefik serves. The table lives under global/traefik/ with the rest of the ingress model, which is why its ownership is recorded here.',
+    },
+    {
+        table: 'middleware_chain_entries',
+        writer: 'fleet',
+        readers: [],
+        reason: 'fleet is the only service that reads or writes chain entries, because it owns both the chain and the definition they link. The table lives under global/traefik/ with the rest of the ingress model, which is why its ownership is recorded here.',
+    },
+    {
+        table: 'ingress_config_snapshots',
+        writer: 'fleet',
+        readers: [],
+        reason: 'fleet is the only service that reads or writes ingress configuration snapshots: it publishes and rolls back the document Traefik polls. The table lives under global/traefik/ with the rest of the ingress model, which is why its ownership is recorded here.',
     },
     {
         table: 'deployments',
@@ -310,32 +340,86 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'projects',
         writer: 'project',
-        readers: ['fleet'],
-        reason: 'preview provisioning resolves a service project and its settings to decide the preview topology; fleet only reads those rows and never changes a project.',
+        readers: ['fleet', 'runtime', 'identity'],
+        reason: 'preview provisioning resolves a service project and its settings to decide the preview topology, runtime groups deployments by project and resolves a project name for a docker view, and identity groups analytics reports by project. All three only read an id and a label; the project aggregate itself stays owned (and written) by project alone.',
     },
     {
         table: 'service_dependencies',
         writer: 'project',
         readers: ['fleet', 'runtime'],
-        reason: 'a preview run needs the declared dependency graph (which services to start and in which order); fleet and runtime read it, while project edits remain the single writer.',
-    },
-    {
-        table: 'service_dependencies',
-        writer: 'project',
-        readers: ['runtime'],
-        reason: "runtime has to know a service's declared dependencies to order a deployment (a dependency must be running first). project owns the declaration; runtime only reads the graph.",
-    },
-    {
-        table: 'projects',
-        writer: 'project',
-        readers: ['runtime', 'identity'],
-        reason: 'runtime groups deployments by project and resolves a project name for a docker view; identity groups analytics reports by project. Both are lookups of an id and a label — the project aggregate itself stays owned (and written) by project alone.',
+        reason: "a preview run needs the declared dependency graph (which services to start and in which order) and runtime has to know a service's declared dependencies to order a deployment (a dependency must be running first). project owns the declaration; fleet and runtime only read the graph.",
     },
     {
         table: 'preview_environments',
         writer: 'fleet',
         readers: ['runtime'],
         reason: 'fleet owns the preview lifecycle — it provisions, refreshes and expires a preview on the provider webhook — so fleet writes the row. runtime reads it to link a deployment to the preview it produced. Fleet writes it because the lifecycle is driven by the provider integration that lives in fleet.',
+    },
+    {
+        table: 'project_collaborators',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: "runtime resolves who may operate a deployment's project when it accepts a deployment request; it reads the membership row and never adds or removes one. project owns the collaborator aggregate.",
+    },
+    {
+        table: 'environment_variables',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime injects the declared environment and build variables into a deployment; it reads the rows to build the container spec. project owns the declaration and the edit path.',
+    },
+    {
+        table: 'service_environments',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: "runtime resolves a service's per-environment settings (ports, resources, health) when it runs a deployment. The rows are part of the project aggregate and only project writes them.",
+    },
+    {
+        table: 'group_settings',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime resolves the effective group-level settings for a deployment. project owns the settings hierarchy; runtime reads the resolved values only.',
+    },
+    {
+        table: 'groups',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime resolves which project and group a service belongs to when it accepts a deployment. The group tree is part of the project aggregate; only project mutates it.',
+    },
+    {
+        table: 'service_settings',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime resolves the effective service settings (runtime shape, autoscaling, restart policy) for a deployment. project owns the settings; runtime reads them to build the spec.',
+    },
+    {
+        table: 'github_apps',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime uses the GitHub App installation to clone a private repository at build time. fleet owns the installation and its credentials; runtime reads the connection details for the clone only.',
+    },
+    {
+        table: 'gitlab_apps',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime uses the GitLab App connection to clone a private repository at build time. fleet owns the connection; runtime reads it for the clone only.',
+    },
+    {
+        table: 'bitbucket_apps',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime uses the Bitbucket workspace account to clone a private repository at build time (the build runs in this service). fleet owns the account and its credentials; runtime reads the connection details for the clone only.',
+    },
+    {
+        table: 'gitea_apps',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime uses the Gitea instance account to clone a private repository at build time (the build runs in this service). fleet owns the account and its credentials; runtime reads the connection details for the clone only.',
+    },
+    {
+        table: 'registries',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime pulls the exact image and credentials for a registry-backed deployment or scan. fleet owns the registry record; runtime reads the endpoint and credential reference, never the write path.',
     },
     {
         table: 'environments',

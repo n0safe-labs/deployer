@@ -65,7 +65,9 @@ export const meteringSamples = pgTable(
             .notNull()
             .default(0),
         /** Working-set bytes integrated over the interval. */
-        memoryByteSeconds: byteSeconds('memory_byte_seconds').notNull().default(0),
+        memoryByteSeconds: byteSeconds('memory_byte_seconds')
+            .notNull()
+            .default(0),
         networkRxBytes: byteSeconds('network_rx_bytes').notNull().default(0),
         networkTxBytes: byteSeconds('network_tx_bytes').notNull().default(0),
         blockReadBytes: byteSeconds('block_read_bytes').notNull().default(0),
@@ -115,7 +117,9 @@ export const meteringRollups = pgTable(
         })
             .notNull()
             .default(0),
-        memoryByteSeconds: byteSeconds('memory_byte_seconds').notNull().default(0),
+        memoryByteSeconds: byteSeconds('memory_byte_seconds')
+            .notNull()
+            .default(0),
         networkRxBytes: byteSeconds('network_rx_bytes').notNull().default(0),
         networkTxBytes: byteSeconds('network_tx_bytes').notNull().default(0),
         blockReadBytes: byteSeconds('block_read_bytes').notNull().default(0),

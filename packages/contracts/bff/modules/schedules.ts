@@ -17,11 +17,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export const serviceScheduleKindSchema = z.enum(['cron', 'interval'])
 export type ServiceScheduleKind = z.output<typeof serviceScheduleKindSchema>
 
-export const serviceScheduleOverlapSchema = z.enum([
-    'skip',
-    'allow',
-    'replace',
-])
+export const serviceScheduleOverlapSchema = z.enum(['skip', 'allow', 'replace'])
 export type ServiceScheduleOverlap = z.output<
     typeof serviceScheduleOverlapSchema
 >
@@ -262,7 +258,10 @@ export type ServiceScheduleUpdateInput = z.output<
 >
 
 const scheduleOps = standard.zod(serviceScheduleSchema, 'serviceSchedule')
-const listOps = standard.zod(serviceScheduleListRowSchema, 'serviceScheduleList')
+const listOps = standard.zod(
+    serviceScheduleListRowSchema,
+    'serviceScheduleList'
+)
 const runOps = standard.zod(serviceScheduleRunSchema, 'serviceScheduleRun')
 
 export const serviceScheduleListContract = listOps

@@ -24,9 +24,9 @@ describe('parseSetupEnv', () => {
     })
 
     it('fails loudly when a required key is missing, naming it', () => {
-        expect(() => parseSetupEnv({ ...valid, ORCHESTRATOR_URL: undefined })).toThrow(
-            /ORCHESTRATOR_URL: is required/
-        )
+        expect(() =>
+            parseSetupEnv({ ...valid, ORCHESTRATOR_URL: undefined })
+        ).toThrow(/ORCHESTRATOR_URL: is required/)
         expect(() => parseSetupEnv({ ...valid, SETUP_API_URL: '' })).toThrow(
             /SETUP_API_URL: is required/
         )
@@ -46,43 +46,60 @@ describe('parseSetupEnv', () => {
     })
 
     it('rejects a routing key that is not a URL', () => {
-        expect(() => parseSetupEnv({ ...valid, SETUP_API_URL: 'not a url' })).toThrow(
-            /SETUP_API_URL/
-        )
+        expect(() =>
+            parseSetupEnv({ ...valid, SETUP_API_URL: 'not a url' })
+        ).toThrow(/SETUP_API_URL/)
     })
 
     it('treats an empty claim token as "mint one"', () => {
-        expect(parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: '' }).SETUP_CLAIM_TOKEN).toBeUndefined()
+        expect(
+            parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: '' }).SETUP_CLAIM_TOKEN
+        ).toBeUndefined()
     })
 
     it('refuses a claim token that is too short to be the installer’s', () => {
-        expect(() => parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: 'short' })).toThrow(
-            /SETUP_CLAIM_TOKEN/
-        )
+        expect(() =>
+            parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: 'short' })
+        ).toThrow(/SETUP_CLAIM_TOKEN/)
         expect(
-            parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: 'a'.repeat(32) }).SETUP_CLAIM_TOKEN
+            parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: 'a'.repeat(32) })
+                .SETUP_CLAIM_TOKEN
         ).toBe('a'.repeat(32))
     })
 
     it('coerces the port and bounds it', () => {
-        expect(parseSetupEnv({ ...valid, SETUP_PORT: '4000' }).SETUP_PORT).toBe(4000)
-        expect(parseSetupEnv({ ...valid, SETUP_PORT: '' }).SETUP_PORT).toBe(DEFAULT_SETUP_PORT)
-        expect(() => parseSetupEnv({ ...valid, SETUP_PORT: '70000' })).toThrow(/SETUP_PORT/)
-        expect(() => parseSetupEnv({ ...valid, SETUP_PORT: 'abc' })).toThrow(/SETUP_PORT/)
+        expect(parseSetupEnv({ ...valid, SETUP_PORT: '4000' }).SETUP_PORT).toBe(
+            4000
+        )
+        expect(parseSetupEnv({ ...valid, SETUP_PORT: '' }).SETUP_PORT).toBe(
+            DEFAULT_SETUP_PORT
+        )
+        expect(() => parseSetupEnv({ ...valid, SETUP_PORT: '70000' })).toThrow(
+            /SETUP_PORT/
+        )
+        expect(() => parseSetupEnv({ ...valid, SETUP_PORT: 'abc' })).toThrow(
+            /SETUP_PORT/
+        )
     })
 
     it('only knows three environments', () => {
-        expect(() => parseSetupEnv({ ...valid, NODE_ENV: 'staging' })).toThrow(/NODE_ENV/)
+        expect(() => parseSetupEnv({ ...valid, NODE_ENV: 'staging' })).toThrow(
+            /NODE_ENV/
+        )
     })
 })
 
 describe('setupPublicHost', () => {
     it('is the plain host without a prefix', () => {
-        expect(setupPublicHost({ DEPLOYER_PREFIX: undefined })).toBe('setup.deployer.localhost')
+        expect(setupPublicHost({ DEPLOYER_PREFIX: undefined })).toBe(
+            'setup.deployer.localhost'
+        )
     })
 
     it('puts the prefix between the service and the domain', () => {
-        expect(setupPublicHost({ DEPLOYER_PREFIX: 'acme' })).toBe('setup.acme.deployer.localhost')
+        expect(setupPublicHost({ DEPLOYER_PREFIX: 'acme' })).toBe(
+            'setup.acme.deployer.localhost'
+        )
     })
 })
 

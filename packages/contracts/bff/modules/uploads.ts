@@ -36,7 +36,12 @@ export const UPLOAD_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
 export const uploadArchiveIdSchema = z.uuid()
 
 /** Extensions the platform's builders can unpack. `.tar.gz` ends in `.gz`. */
-export const UPLOAD_ARCHIVE_EXTENSIONS = ['.zip', '.tar', '.tgz', '.gz'] as const
+export const UPLOAD_ARCHIVE_EXTENSIONS = [
+    '.zip',
+    '.tar',
+    '.tgz',
+    '.gz',
+] as const
 
 export const uploadArchiveViewSchema = z.object({
     archiveId: z.string().min(1),
@@ -80,8 +85,7 @@ export const uploadArchiveGetContract = uploadArchiveGetOps
     .read({ idFieldName: 'archiveId', idSchema: uploadArchiveIdSchema })
     .input((b) =>
         b.params(
-            (p) =>
-                p`/uploads/archives/${p('archiveId', uploadArchiveIdSchema)}`
+            (p) => p`/uploads/archives/${p('archiveId', uploadArchiveIdSchema)}`
         )
     )
     .output(uploadArchiveViewSchema)

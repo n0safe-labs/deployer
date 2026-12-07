@@ -69,11 +69,19 @@ export type AgentRolloutDecision =
     /** Nothing to do: no image is declared, or every member already reports it. */
     | { readonly kind: 'idle'; readonly reason: string }
     /** A member recorded a failed upgrade to this image: nothing else is touched until the operator picks another one. */
-    | { readonly kind: 'halted'; readonly nodeId: string; readonly image: string }
+    | {
+          readonly kind: 'halted'
+          readonly nodeId: string
+          readonly image: string
+      }
     /** This node is the next member to replace. */
     | { readonly kind: 'upgrade-self'; readonly image: string }
     /** The next member is another node: wait for it to report the new build before considering this one. */
-    | { readonly kind: 'waiting'; readonly nodeId: string; readonly image: string }
+    | {
+          readonly kind: 'waiting'
+          readonly nodeId: string
+          readonly image: string
+      }
 
 /** The order the members are replaced in: by platform node id, so every node computes the same sequence. */
 export function agentUpgradeOrder(
@@ -96,7 +104,8 @@ export function planAgentRollout(input: {
     readonly selfNodeId: string
 }): AgentRolloutDecision {
     const desired = input.desiredImage.trim()
-    if (desired === '') return { kind: 'idle', reason: 'no agent image declared' }
+    if (desired === '')
+        return { kind: 'idle', reason: 'no agent image declared' }
 
     const ordered = agentUpgradeOrder(input.members)
     const failed = ordered.find((member) => member.failedImage === desired)
@@ -118,7 +127,9 @@ export function planAgentRollout(input: {
 export function agentUpgradeVerdict(input: {
     readonly status: NodeDoorStatus | null
     readonly desiredImage: string
-}): { readonly ready: true } | { readonly ready: false; readonly reason: string } {
+}):
+    | { readonly ready: true }
+    | { readonly ready: false; readonly reason: string } {
     const { status, desiredImage } = input
     if (status === null)
         return { ready: false, reason: 'the node door did not answer' }

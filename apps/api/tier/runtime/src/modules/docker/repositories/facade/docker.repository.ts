@@ -1,9 +1,7 @@
 import { Effect } from 'effect'
 
-import type {
-    DockerodeContainerList,
-    DockerodeImageInspect,
-} from '@deployer/contracts-entities'
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import {
     dockerRuntimeCatalogSchema,
     type DockerContainer,
@@ -11,14 +9,17 @@ import {
     type DockerRuntimeCatalog,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
+import type {
+    DockerodeContainerList,
+    DockerodeImageInspect,
+} from '@deployer/contracts-entities'
+import type { IContainerLinkResolver } from '@deployer/docker'
 import {
     DockerEngine,
     type DockerEngineShape,
     type DockerHostShape,
     type ScannerPoolShape,
 } from '@deployer/docker'
-import type { IContainerLinkResolver } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { DockerContainerListInput } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 import type { DockerImageListInput } from '@deployer/runtime-contracts/modules/docker/images/list'
 import type { DockerNetworkListInput } from '@deployer/runtime-contracts/modules/docker/networks/list'
@@ -33,8 +34,6 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
-
-import type { ContainerDockerodeNormalizer } from '../../shared/container-dockerode-normalizer.service'
 import {} from '../containers/engine/container-inspect-reading'
 import {
     ContainerNotFound,
@@ -79,6 +78,7 @@ import { DockerImageScannerService } from '../images/security/docker-image-scann
 import {
     DockerImageScansStore,
     type DockerImageScansStoreShape,
+    type ScanHistoryPage,
 } from '../images/security/docker-image-scans.store'
 import {
     computeScanHash,
@@ -109,6 +109,7 @@ import {
     type DockerVolumesRepositoryShape,
 } from '../volumes/docker-volumes.repository'
 
+import type { ContainerDockerodeNormalizer } from '../../shared/container-dockerode-normalizer.service'
 import type {
     ResolvedImageSecurityScan,
     DockerImageLifecycleUpsertResult,
@@ -421,6 +422,34 @@ export class DockerRepository {
                 cached: true,
             },
         }
+    }
+
+    /**
+     * FEAT-067: the scan a deployment gate evaluates for the image it is about to run.
+     *
+     * The image reference is inspected first, so the cache lookup covers the image id AND its tags; a
+     * persisted scan for the same image is reused, and only a missing one starts the scanners. A
+     * digest-pinned reference resolves to the same identity, so the gate scans the bytes that will run
+     * rather than a mutable tag someone else moved.
+     */
+    async resolveImageSecurityScan(
+        imageId: string
+    ): Promise<ResolvedImageSecurityScan> {
+        const inspect = await this.inspectImageWithCandidates(imageId)
+        const identity = identifyInspectedImage(inspect, imageId)
+        return this.scanner.resolveImageVulnerabilities(
+            identity.inspectId,
+            scanTargetsOf(identity)
+        )
+    }
+
+    /** Stored scan history for one engine image, newest first, as the history table keeps it. */
+    async listImageSecurityScanHistory(input: {
+        imageId: string
+        limit: number
+        cursor?: string
+    }): Promise<ScanHistoryPage> {
+        return this.runOnDatabase(this.scans.history(input))
     }
 
     async ensureImageAutoScanEligibility(

@@ -30,19 +30,33 @@ export function PolicyCard({
     const sentence = `${parts.effect} calls from ${parts.from} to ${parts.to} on ${parts.port}`
     return (
         <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-            <StatusBadge tone={policy.effect === 'deny' ? 'fault' : 'live'} word={parts.effect} className="min-w-[4.5rem]" />
+            <StatusBadge
+                tone={policy.effect === 'deny' ? 'fault' : 'live'}
+                word={parts.effect}
+                className="min-w-[4.5rem]"
+            />
             <p className="min-w-0 flex-1 text-sm">
-                calls from <strong className="font-medium">{parts.from}</strong> to <strong className="font-medium">{parts.to}</strong> on <strong className="font-medium">{parts.port}</strong>
+                calls from <strong className="font-medium">{parts.from}</strong>{' '}
+                to <strong className="font-medium">{parts.to}</strong> on{' '}
+                <strong className="font-medium">{parts.port}</strong>
             </p>
             {inheritedFrom === undefined ? null : (
                 <span className="text-muted-foreground inline-flex items-center gap-1.5 text-sm">
                     <Lock aria-hidden className="size-3.5" />
                     {`from ${inheritedFrom}`}
-                    <span className="sr-only">, set in a group above and read only</span>
+                    <span className="sr-only">
+                        , set in a group above and read only
+                    </span>
                 </span>
             )}
             {onRemove === undefined ? null : (
-                <Button variant="quiet" size="sm" iconStart={<Trash2 aria-hidden />} aria-label={`Remove rule: ${sentence}`} onClick={onRemove}>
+                <Button
+                    variant="quiet"
+                    size="sm"
+                    iconStart={<Trash2 aria-hidden />}
+                    aria-label={`Remove rule: ${sentence}`}
+                    onClick={onRemove}
+                >
                     Remove
                 </Button>
             )}
@@ -65,13 +79,23 @@ export function DecisionLegend() {
             <p className="text-sm font-medium">How a call is decided</p>
             <ol className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-5">
                 {STEPS.map((step, index) => (
-                    <li key={step.title} className="flex items-start gap-2 text-sm">
-                        <span aria-hidden className="border-border bg-muted mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-xs font-medium tabular-nums">
+                    <li
+                        key={step.title}
+                        className="flex items-start gap-2 text-sm"
+                    >
+                        <span
+                            aria-hidden
+                            className="border-border bg-muted mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-xs font-medium tabular-nums"
+                        >
                             {index + 1}
                         </span>
                         <span className="min-w-0">
-                            <span className="block font-medium">{step.title}</span>
-                            <span className="text-muted-foreground block text-xs">{step.text}</span>
+                            <span className="block font-medium">
+                                {step.title}
+                            </span>
+                            <span className="text-muted-foreground block text-xs">
+                                {step.text}
+                            </span>
                         </span>
                     </li>
                 ))}

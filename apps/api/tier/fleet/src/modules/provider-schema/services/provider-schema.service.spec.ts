@@ -44,6 +44,7 @@ describe('ProviderSchemaService', () => {
                     'nixpacks',
                     'buildpack',
                     'railpack',
+                    'static',
                     'external',
                 ].includes(builder.id)
             )

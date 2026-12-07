@@ -3,7 +3,6 @@ import { Effect } from 'effect'
 
 import { MANAGED_POSTGRES_IMAGE } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
-import { splitManagedEnv } from '@deployer/env'
 import {
     GLOBAL_DB_SUPERVISOR_ID,
     makeGlobalDbSupervisor,
@@ -16,6 +15,7 @@ import {
     type SupervisorRegistration,
 } from '../../supervision/index'
 
+import type { ManagedServicesShape } from '../../managed-services'
 import type { NodeConfigSnapshotShape } from '../../node-state/node-config.snapshot'
 
 export { GLOBAL_DB_SUPERVISOR_ID }
@@ -25,13 +25,14 @@ export type GlobalDbSupervisorDeps = {
     /** Synchronous cache of `node_config`: the spec's config callbacks cannot await a repository. */
     readonly snapshot: Pick<NodeConfigSnapshotShape, 'current' | 'refresh'>
     readonly env: EnvService
+    readonly managed: ManagedServicesShape
     readonly bus: SupervisorEventBusFacade
 }
 
 /**
  * The global Postgres supervisor. What it does (schedule the managed Postgres as a swarm service,
  * observe it or an external database) is `@deployer/platform-supervisors`; this supplies the engine,
- * the environment and the node config, and decides WHETHER to register.
+ * the environment and the node config. The composition root decides WHETHER it registers.
  *
  * Registration is made once at module init: only when the database is not compose-managed, a database
  * URL exists in the node config, and it is locally managed (`databaseProvisioning: "local"`).
@@ -42,12 +43,10 @@ export function makeGlobalDbRegistration({
     engine,
     snapshot,
     env,
+    managed,
     bus,
 }: GlobalDbSupervisorDeps): SupervisorRegistration {
     const logger = new Logger('GlobalDbSupervisor')
-    /** True when the deployment owns the global Postgres (dev compose stack): the API never spawns or supervises it. */
-    const isComposeManaged = () => splitManagedEnv(env).globalDb.enabled
-
     const globalDb = makeGlobalDbSupervisor({
         engine,
         logger,
@@ -62,7 +61,7 @@ export function makeGlobalDbRegistration({
                 password: 'deployer',
                 image: MANAGED_POSTGRES_IMAGE,
             }),
-            composeManaged: isComposeManaged,
+            composeManaged: () => managed.isDeployment('globalDb'),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
             provisioning: () => snapshot.current()?.databaseProvisioning,
             // The persisted DSN; empty when nothing was written yet, which consumers gate on.
@@ -73,12 +72,6 @@ export function makeGlobalDbRegistration({
         supervisor: buildSupervisor(globalDb.spec, bus, 'GlobalDbSupervisor'),
         activate: snapshot.refresh().pipe(
             Effect.map((row) => {
-                if (isComposeManaged()) {
-                    logger.log(
-                        'Compose-managed global DB detected (MANAGED_GLOBAL_DB_ENABLED=true) — supervisor skipped (not registered)'
-                    )
-                    return null
-                }
                 // A real DATABASE URL has been written to the node config (setup wizard or dev bootstrap completed).
                 if (!row?.databaseUrl?.trim()) {
                     logger.log(

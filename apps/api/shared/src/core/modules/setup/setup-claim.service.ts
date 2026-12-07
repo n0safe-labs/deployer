@@ -1,13 +1,13 @@
 import { Context, Effect } from 'effect'
 
-import type { EnvService } from '../../../config/env/env.module'
-
 import {
     deriveSetupClaimToken,
     setupClaimFromRequest,
     verifySetupClaim,
 } from './setup-claim'
 import { SetupClaimRefused } from './setup.errors'
+
+import type { EnvService } from '../../../config/env/env.module'
 
 /**
  * Refuses an anonymous setup call that did not present the installer's claim.

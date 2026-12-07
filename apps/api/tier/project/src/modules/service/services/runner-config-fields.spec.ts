@@ -51,7 +51,11 @@ describe('runner build config write path', () => {
     })
 
     it('names the unavailable runners the form must not offer as runnable', () => {
-        expect(serviceRunnerUnavailableReason('kubernetes')).toMatch(/runner/i)
+        expect(serviceRunnerUnavailableReason('worker-runtime')).toMatch(
+            /runtime/i
+        )
+        expect(serviceRunnerUnavailableReason('kubernetes')).toBeNull()
+        expect(serviceRunnerUnavailableReason('nomad')).toBeNull()
         expect(serviceRunnerUnavailableReason('manual')).toBeNull()
     })
 })

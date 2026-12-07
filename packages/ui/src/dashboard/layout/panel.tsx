@@ -57,11 +57,15 @@ export function Panel({
                                 {title}
                             </Heading>
                             {meta ? (
-                                <span className="text-muted-foreground">{meta}</span>
+                                <span className="text-muted-foreground">
+                                    {meta}
+                                </span>
                             ) : null}
                         </div>
                         {description ? (
-                            <p className="text-muted-foreground">{description}</p>
+                            <p className="text-muted-foreground">
+                                {description}
+                            </p>
                         ) : null}
                     </div>
                     {actions ? (
@@ -70,7 +74,11 @@ export function Panel({
                 </header>
             ) : null}
             <div className={padded ? 'p-4' : undefined}>{children}</div>
-            {footer ? <footer className="border-border border-t px-4 py-3">{footer}</footer> : null}
+            {footer ? (
+                <footer className="border-border border-t px-4 py-3">
+                    {footer}
+                </footer>
+            ) : null}
         </section>
     )
 }
@@ -96,7 +104,10 @@ export function Section({
 }) {
     const headingId = useId()
     return (
-        <section aria-labelledby={headingId} className={cn('space-y-3', className)}>
+        <section
+            aria-labelledby={headingId}
+            className={cn('space-y-3', className)}
+        >
             <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
                 <div className="min-w-0">
                     <Heading
@@ -106,10 +117,14 @@ export function Section({
                         {title}
                     </Heading>
                     {description ? (
-                        <p className="text-muted-foreground max-w-prose">{description}</p>
+                        <p className="text-muted-foreground max-w-prose">
+                            {description}
+                        </p>
                     ) : null}
                 </div>
-                {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+                {actions ? (
+                    <div className="flex items-center gap-2">{actions}</div>
+                ) : null}
             </div>
             {children}
         </section>

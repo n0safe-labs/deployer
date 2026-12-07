@@ -77,8 +77,7 @@ describe('builtin variables in a deployment environment', () => {
             LEGACY: 'https://agent.sebille.net',
             DATABASE_URL:
                 'postgres://app@44444444-4444-4444-8444-444444444444:5432/app',
-            BACKEND:
-                'http://33333333-3333-4333-8333-333333333333:3005',
+            BACKEND: 'http://33333333-3333-4333-8333-333333333333:3005',
             WHO: 'web-Agent Platform-production',
             IDS: '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222',
             PLAIN: 'https://example.com',
@@ -87,16 +86,16 @@ describe('builtin variables in a deployment environment', () => {
 
     it('keeps references another resolver owns', () => {
         expect(
-            resolveBuiltinVariables(
-                { TOKEN: '${{api.SOME_SECRET}}' },
-                context
-            )
+            resolveBuiltinVariables({ TOKEN: '${{api.SOME_SECRET}}' }, context)
         ).toEqual({ TOKEN: '${{api.SOME_SECRET}}' })
     })
 
     it('fails loudly instead of leaving a variable it cannot fill', () => {
         expect(() =>
-            resolveBuiltinVariables({ API_URL: '${services.ghost.PUBLIC_URL}' }, context)
+            resolveBuiltinVariables(
+                { API_URL: '${services.ghost.PUBLIC_URL}' },
+                context
+            )
         ).toThrow(UnresolvedBuiltinVariable)
 
         expect(() =>
@@ -115,7 +114,9 @@ describe('builtin variables in a deployment environment', () => {
     })
 
     it('leaves values without a builtin token untouched', () => {
-        expect(resolveBuiltinVariables({ A: 'plain', B: '$HOME' }, context)).toEqual({
+        expect(
+            resolveBuiltinVariables({ A: 'plain', B: '$HOME' }, context)
+        ).toEqual({
             A: 'plain',
             B: '$HOME',
         })

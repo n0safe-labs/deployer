@@ -162,9 +162,7 @@ describe('CertificateInventoryService.refresh', () => {
                 issuer: 'LE',
                 subject: 'app.example.com',
                 notBefore: new Date(now.getTime() - 1000),
-                notAfter: new Date(
-                    now.getTime() + 90 * 24 * 60 * 60 * 1000
-                ),
+                notAfter: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
             },
             { id: 'c1', status: 'expiring' }
         )
@@ -189,9 +187,7 @@ describe('CertificateInventoryService.refresh', () => {
                 issuer: 'LE',
                 subject: 'app.example.com',
                 notBefore: new Date(now.getTime() - 1000),
-                notAfter: new Date(
-                    now.getTime() + 90 * 24 * 60 * 60 * 1000
-                ),
+                notAfter: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
             },
             { id: 'c1', status: 'valid' }
         )

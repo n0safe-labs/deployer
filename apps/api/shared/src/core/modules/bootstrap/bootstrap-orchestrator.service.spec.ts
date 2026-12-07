@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { ManagedServices } from '../managed-services'
 import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../supervisors/platform/swarm-app-wiring.supervisor'
 
 import { BootstrapOrchestratorService } from './bootstrap-orchestrator.service'
@@ -30,6 +31,9 @@ function makeOrchestrator(
         startupGuard: { ensureDatabaseAvailable },
         bootstrapLock: { acquire, release: vi.fn(() => Effect.void) },
         orchestrator: { convergeNow } as never,
+        managed: new ManagedServices.live({
+            get: () => undefined,
+        } as never),
     })
     /** The boot pipeline is the service's `onApplicationBootstrap` lifecycle step: it runs once every module has initialised. */
     const boot = () => Effect.runPromise(service.onApplicationBootstrap())

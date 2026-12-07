@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+
 import type { SetupStreamEvent } from '@deployer/contracts-entities'
 import { buildVerificationTasks } from '@deployer/ui/components/setup/platform-verification'
 import {
@@ -20,7 +22,6 @@ import {
 import { markSetupComplete } from '@deployer/ui/components/setup/setup-storage'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
 import { usePlatformVerification } from '@deployer/ui/components/setup/use-platform-verification'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 /**
  * Optional context about the configuration the user submitted. Any

@@ -44,7 +44,7 @@ describe('preview teardown e2e: no dangling runner resource', () => {
             baseDomain: 'preview.e2e.example.test',
         })
         const service = await harness.fixtures.service(project.id, {
-            name: `preview-${Date.now()}`,
+            name: `preview-${String(Date.now())}`,
             port: 8080,
         })
         serviceId = service.id

@@ -65,7 +65,10 @@ export function usePlatformVerification() {
                         target.routed.ok &&
                         target.probeUrl !== null
                 )
-                .map((target) => ({ id: target.id, url: target.probeUrl ?? '' })),
+                .map((target) => ({
+                    id: target.id,
+                    url: target.probeUrl ?? '',
+                })),
         [verification]
     )
     // A stable key, because `verification` is a NEW object on every poll and an effect keyed on it

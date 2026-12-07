@@ -72,7 +72,9 @@ export type NotificationDispatcherShape = {
         readonly message: NotificationMessage
     }) => Effect.Effect<
         DeliveryOutcome,
-        StorageFailure | NotificationChannelNotFound | NotificationDispatchFailed
+        | StorageFailure
+        | NotificationChannelNotFound
+        | NotificationDispatchFailed
     >
 }
 
@@ -295,9 +297,7 @@ export class NotificationDispatcher extends Context.Service<
         ): ReturnType<NotificationDispatcherShape['deliverToChannel']> {
             const { repository } = this
             return Effect.gen({ self: this }, function* () {
-                const channel = yield* repository.findChannel(
-                    input.channelId
-                )
+                const channel = yield* repository.findChannel(input.channelId)
                 if (channel === null)
                     return yield* new NotificationChannelNotFound({
                         channelId: input.channelId,
@@ -319,11 +319,7 @@ export class NotificationDispatcher extends Context.Service<
                         error: 'channel is disabled',
                     }
                 }
-                return yield* this.send(
-                    channel,
-                    message,
-                    input.incidentId
-                )
+                return yield* this.send(channel, message, input.incidentId)
             })
         }
 

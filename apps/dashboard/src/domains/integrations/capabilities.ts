@@ -138,7 +138,7 @@ export function githubCapabilities(facts: GithubFacts): Capability[] {
                       : 'not-granted',
             ...(facts.installed === null
                 ? { detail: 'Not checked with GitHub yet.' }
-                : facts.installed === false
+                : !facts.installed
                   ? { detail: 'The app is not installed on any account.' }
                   : {
                         detail:

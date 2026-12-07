@@ -30,6 +30,14 @@ export interface SetupPhaseSnapshot {
     phase: SetupPhase
     /** Human-readable detail for the current phase. */
     detail: string
+    /**
+     * The phase that was running when `fail()` was called, or null.
+     *
+     * A retry re-enters THIS phase — a failed cluster bootstrap re-enters
+     * `clustering`, a failed install re-enters the handover — instead of
+     * pretending every failure happened at `launching`.
+     */
+    failedPhase: SetupPhase | null
     /** Whether the full API answered `GET /health` yet. */
     apiUp: boolean
     /** Whether the full API's `GET /health/ready` returned 200. */

@@ -45,9 +45,7 @@ export class DeploymentProbeService extends Context.Service<
     DeploymentProbeShape
 >()('runtime/DeploymentProbeService') {
     static readonly live = class DeploymentProbeServiceImpl implements DeploymentProbeShape {
-        probe(
-            deploymentId: string
-        ): ReturnType<DeploymentProbeShape['probe']> {
+        probe(deploymentId: string): ReturnType<DeploymentProbeShape['probe']> {
             return Effect.gen(function* () {
                 const rows = yield* DeploymentProbePort
                 const deployment = yield* attempt(() =>

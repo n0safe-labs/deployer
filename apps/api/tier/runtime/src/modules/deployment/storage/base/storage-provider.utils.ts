@@ -62,7 +62,7 @@ function mergeStorageConfig(
 }
 
 /** Raw storage hint carried in trigger customData — only `type` is required. */
-const rawStorageHintSchema = z.object({ type: z.string().min(1) }).passthrough()
+const rawStorageHintSchema = z.object({ type: z.string().min(1) }).loose()
 
 function extractRawStorageType(
     input: DeploymentTriggerInput

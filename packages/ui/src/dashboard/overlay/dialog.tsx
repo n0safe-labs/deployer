@@ -2,9 +2,10 @@
 
 import { X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '../lib/cn'
+
+import type { ComponentProps, ReactNode } from 'react'
 
 /**
  * The dim layer behind every overlay. It uses the rail's ink token, so it darkens the page in

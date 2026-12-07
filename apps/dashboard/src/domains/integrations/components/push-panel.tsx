@@ -2,6 +2,10 @@
 
 import { useState } from 'react'
 
+import type {
+    IntegrationPushDevice,
+    IntegrationPushTest,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -17,7 +21,6 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useBrowserPush } from './browser-push'
 import {
     usePushDevices,
     usePushSubscribe,
@@ -26,10 +29,7 @@ import {
 } from '../hooks'
 import { browserName } from '../model'
 
-import type {
-    IntegrationPushDevice,
-    IntegrationPushTest,
-} from '@deployer/bff-contracts'
+import { useBrowserPush } from './browser-push'
 
 /** The caller's own devices: turn notifications on for this browser, test them, remove one. */
 export function PushPanel() {
@@ -49,9 +49,9 @@ export function PushPanel() {
     const devices = data?.devices ?? []
     const retry = () => void query.refetch()
     const devicesUnread =
-        (query.isError && !data) || data?.notChecked.includes('devices') === true
+        (query.isError && !data) || data?.notChecked.includes('devices')
     const keyUnread =
-        (query.isError && !data) || data?.notChecked.includes('key') === true
+        (query.isError && !data) || data?.notChecked.includes('key')
     const thisDevice =
         browser.endpoint === null
             ? undefined
@@ -86,14 +86,21 @@ export function PushPanel() {
 
     const sendTest = () => {
         setLastTest(null)
-        test.mutate({}, { onSuccess: (result) => { setLastTest(result) } })
+        test.mutate(
+            {},
+            {
+                onSuccess: (result) => {
+                    setLastTest(result)
+                },
+            }
+        )
     }
 
     return (
         <Panel
             title="Your devices"
             description="Browsers that receive push alerts. Alerts reach a device only when a web push channel lists your account."
-            meta={devicesUnread ? undefined : `${String(devices.length)}`}
+            meta={devicesUnread ? undefined : String(devices.length)}
             actions={
                 <div className="flex flex-wrap gap-2">
                     {thisDevice === undefined ? (
@@ -131,22 +138,33 @@ export function PushPanel() {
         >
             <div className="space-y-3 p-4 pb-0 empty:hidden">
                 {browser.checked && !browser.supported ? (
-                    <InlineAlert tone="warn" title="This browser cannot receive push">
-                        It lacks service workers or the push API. Use a current Chrome, Edge,
-                        Firefox or Safari over https.
+                    <InlineAlert
+                        tone="warn"
+                        title="This browser cannot receive push"
+                    >
+                        It lacks service workers or the push API. Use a current
+                        Chrome, Edge, Firefox or Safari over https.
                     </InlineAlert>
                 ) : null}
                 {browser.checked &&
                 browser.supported &&
                 browser.permission === 'denied' ? (
-                    <InlineAlert tone="warn" title="Notifications are blocked for this site">
-                        Allow them in the browser settings, then turn them on here.
+                    <InlineAlert
+                        tone="warn"
+                        title="Notifications are blocked for this site"
+                    >
+                        Allow them in the browser settings, then turn them on
+                        here.
                     </InlineAlert>
                 ) : null}
                 {configured === false ? (
-                    <InlineAlert tone="info" title="Push is not set up on this platform">
-                        No VAPID keys are configured, so devices cannot subscribe. Slack,
-                        Discord and webhook channels still work.
+                    <InlineAlert
+                        tone="info"
+                        title="Push is not set up on this platform"
+                    >
+                        No VAPID keys are configured, so devices cannot
+                        subscribe. Slack, Discord and webhook channels still
+                        work.
                     </InlineAlert>
                 ) : null}
                 {keyUnread ? (
@@ -157,11 +175,13 @@ export function PushPanel() {
                         tone={lastTest.failed === 0 ? 'info' : 'warn'}
                         title={`Test sent to ${String(lastTest.sent)} of ${String(lastTest.total)} devices`}
                     >
-                        {lastTest.reason ?? 'Every device accepted the message.'}
+                        {lastTest.reason ??
+                            'Every device accepted the message.'}
                     </InlineAlert>
                 ) : (
                     <InlineAlert tone="warn" title="Nothing was sent">
-                        {lastTest.reason ?? 'Push is not set up on this platform.'}
+                        {lastTest.reason ??
+                            'Push is not set up on this platform.'}
                     </InlineAlert>
                 )}
             </div>
@@ -176,7 +196,10 @@ export function PushPanel() {
                         primary: true,
                         cell: (device) => (
                             <span className="flex flex-wrap items-center gap-2">
-                                <span>{device.name ?? browserName(device.userAgent)}</span>
+                                <span>
+                                    {device.name ??
+                                        browserName(device.userAgent)}
+                                </span>
                                 {device.endpoint === browser.endpoint ? (
                                     <Badge>This browser</Badge>
                                 ) : null}
@@ -205,7 +228,9 @@ export function PushPanel() {
                         hideBelow: 'md',
                         cell: (device) =>
                             device.lastUsedAt === null ? (
-                                <span className="text-muted-foreground">Never</span>
+                                <span className="text-muted-foreground">
+                                    Never
+                                </span>
                             ) : (
                                 <Time value={device.lastUsedAt} />
                             ),
@@ -231,7 +256,10 @@ export function PushPanel() {
                 }
                 notChecked={
                     devicesUnread && !(query.isError && !data) ? (
-                        <NotChecked sources={['your devices']} onRetry={retry} />
+                        <NotChecked
+                            sources={['your devices']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={

@@ -2,15 +2,7 @@
 
 import { useState } from 'react'
 
-import {
-    useFleetAdmissions,
-    useResolveAdmission,
-} from '@/domains/fleet/hooks'
-import { formatCpu, formatMemoryMb } from '@/domains/fleet/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { FleetAdmissionRequest } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -31,11 +23,21 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { useFleetAdmissions, useResolveAdmission } from '@/domains/fleet/hooks'
+import { formatCpu, formatMemoryMb } from '@/domains/fleet/labels'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../_components/fleet-tabs'
 
-import type { FleetAdmissionRequest } from '@deployer/bff-contracts'
-
-const STATUSES = ['pending', 'approved', 'rejected', 'cancelled', 'all'] as const
+const STATUSES = [
+    'pending',
+    'approved',
+    'rejected',
+    'cancelled',
+    'all',
+] as const
 const STATUS_LABEL: Record<(typeof STATUSES)[number], string> = {
     pending: 'Waiting',
     approved: 'Approved',
@@ -67,7 +69,9 @@ function DecisionSheet({
             {
                 requestId: request.id,
                 ...(note === '' ? {} : { reviewerNote: note }),
-                ...(approve && values.node !== KEEP ? { nodeId: values.node } : {}),
+                ...(approve && values.node !== KEEP
+                    ? { nodeId: values.node }
+                    : {}),
             },
             { onSuccess: onClose }
         )
@@ -78,7 +82,11 @@ function DecisionSheet({
             onOpenChange={(open) => {
                 if (!open) onClose()
             }}
-            title={approve ? 'Approve this capacity request' : 'Reject this capacity request'}
+            title={
+                approve
+                    ? 'Approve this capacity request'
+                    : 'Reject this capacity request'
+            }
             description={`${formatCpu(request.cpuMillicores)}, ${formatMemoryMb(request.memoryMb)}, ${String(request.services)} ${request.services === 1 ? 'service' : 'services'}.`}
             submitLabel={approve ? 'Approve request' : 'Reject request'}
             pending={resolve.pending}
@@ -96,10 +104,18 @@ function DecisionSheet({
                 >
                     <Select
                         value={form.values.node}
-                        onValueChange={(node) => form.set('node', node)}
+                        onValueChange={(node) => {
+                            form.set('node', node)
+                        }}
                         options={[
-                            { value: KEEP, label: 'The node the request asked for' },
-                            ...nodeOptions.map((node) => ({ value: node.id, label: node.name })),
+                            {
+                                value: KEEP,
+                                label: 'The node the request asked for',
+                            },
+                            ...nodeOptions.map((node) => ({
+                                value: node.id,
+                                label: node.name,
+                            })),
                         ]}
                     />
                 </Field>
@@ -113,7 +129,9 @@ function DecisionSheet({
 
 export default function FleetAdmissionsPage() {
     const { state, set, reset } = useUrlState(LIST)
-    const query = useFleetAdmissions(state.status === 'all' ? undefined : state.status)
+    const query = useFleetAdmissions(
+        state.status === 'all' ? undefined : state.status
+    )
     const data = query.data
     const retry = () => void query.refetch()
     const [target, setTarget] = useState<{
@@ -134,7 +152,10 @@ export default function FleetAdmissionsPage() {
             />
             <FleetTabs />
             {partial.length > 0 ? (
-                <NotChecked sources={['the list of nodes to approve onto']} onRetry={retry} />
+                <NotChecked
+                    sources={['the list of nodes to approve onto']}
+                    onRetry={retry}
+                />
             ) : null}
             <DataTable
                 caption="Capacity requests"
@@ -184,7 +205,9 @@ export default function FleetAdmissionsPage() {
                         hideBelow: 'md',
                         cell: (request) =>
                             request.requestedNodeId === null ? (
-                                <span className="text-muted-foreground">Any node</span>
+                                <span className="text-muted-foreground">
+                                    Any node
+                                </span>
                             ) : (
                                 <AppLink
                                     href={`/fleet/nodes/${request.requestedNodeId}`}
@@ -200,10 +223,15 @@ export default function FleetAdmissionsPage() {
                         hideBelow: 'lg',
                         cell: (request) => (
                             <span className="space-y-1">
-                                {request.requesterNote ? <span className="block">{request.requesterNote}</span> : null}
+                                {request.requesterNote ? (
+                                    <span className="block">
+                                        {request.requesterNote}
+                                    </span>
+                                ) : null}
                                 {request.reviewerNote ? (
                                     <span className="text-muted-foreground block">
-                                        <Badge>Reviewer</Badge> {request.reviewerNote}
+                                        <Badge>Reviewer</Badge>{' '}
+                                        {request.reviewerNote}
                                     </span>
                                 ) : null}
                             </span>
@@ -214,9 +242,9 @@ export default function FleetAdmissionsPage() {
                     <SegmentedControl
                         aria-label="Status"
                         value={state.status}
-                        onValueChange={(status) =>
+                        onValueChange={(status) => {
                             set({ status: status as (typeof STATUSES)[number] })
-                        }
+                        }}
                         options={STATUSES.map((status) => ({
                             value: status,
                             label: STATUS_LABEL[status],
@@ -231,7 +259,10 @@ export default function FleetAdmissionsPage() {
                 }
                 notChecked={
                     admissionsUnread ? (
-                        <NotChecked sources={['capacity requests']} onRetry={retry} />
+                        <NotChecked
+                            sources={['capacity requests']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -256,13 +287,23 @@ export default function FleetAdmissionsPage() {
                         ? [
                               {
                                   label: 'Approve request',
-                                  onSelect: () => setTarget({ request, decision: 'approved' }),
+                                  onSelect: () => {
+                                      setTarget({
+                                          request,
+                                          decision: 'approved',
+                                      })
+                                  },
                               },
                               {
                                   label: 'Reject request',
                                   tone: 'danger' as const,
                                   separatorBefore: true,
-                                  onSelect: () => setTarget({ request, decision: 'rejected' }),
+                                  onSelect: () => {
+                                      setTarget({
+                                          request,
+                                          decision: 'rejected',
+                                      })
+                                  },
                               },
                           ]
                         : []
@@ -276,7 +317,9 @@ export default function FleetAdmissionsPage() {
                     request={target.request}
                     decision={target.decision}
                     nodeOptions={data?.nodeOptions ?? []}
-                    onClose={() => setTarget(null)}
+                    onClose={() => {
+                        setTarget(null)
+                    }}
                 />
             ) : null}
         </PageFrame>

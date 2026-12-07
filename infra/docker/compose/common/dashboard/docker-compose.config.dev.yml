@@ -23,7 +23,6 @@ services:
         # Package name and source directory are separate facts: see the web variant.
         - APP_SRC_DIR=dashboard
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
     environment:
       NODE_ENV: development
       NODE_OPTIONS: --dns-result-order=ipv4first
@@ -89,8 +88,12 @@ services:
             - apps/dashboard/next.config.ts
             - apps/dashboard/postcss.config.*
             - infra/docker/builder/app/Dockerfile.app.dev
+            - infra/docker/builder/Dockerfile.base
             - infra/docker/builder/app/entrypoint-app.sh
             - packages/**/package.json
+            - tooling/**/package.json
+            - vendor/**/package.json
+            - infra/**/package.json
         # Sync source code excluding node_modules and build artifacts
         - action: sync
           initial_sync: true

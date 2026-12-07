@@ -53,10 +53,12 @@ export function StepIndicator({
                             : index === current
                               ? 'current'
                               : 'todo'
-                    const clickable =
-                        state === 'done' && onSelect !== undefined
+                    const clickable = state === 'done' && onSelect !== undefined
                     return (
-                        <li key={`${label}-${String(index)}`} className="min-w-0">
+                        <li
+                            key={`${label}-${String(index)}`}
+                            className="min-w-0"
+                        >
                             <button
                                 type="button"
                                 disabled={!clickable}

@@ -15,7 +15,10 @@ import { AccessRolesService } from './services/access-roles.service'
 export class AccessModule extends createModuleContext({
     controllers: [AccessController],
     providers: [
-        { provide: AccessDirectoryService, useClass: AccessDirectoryService.live },
+        {
+            provide: AccessDirectoryService,
+            useClass: AccessDirectoryService.live,
+        },
         { provide: AccessRolesService, useClass: AccessRolesService.live },
         {
             provide: AccessCredentialsService,

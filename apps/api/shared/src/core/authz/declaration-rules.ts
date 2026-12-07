@@ -1,5 +1,4 @@
 import { PERMISSIONS, isPermission } from '@deployer/auth/authz'
-
 import type { ControllerDeclaration } from '@deployer/nest-effect'
 
 /**

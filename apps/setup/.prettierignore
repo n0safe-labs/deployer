@@ -1,0 +1,8 @@
+.next
+ui/dist
+public/setup-ui
+node_modules
+dist
+out
+coverage
+.turbo

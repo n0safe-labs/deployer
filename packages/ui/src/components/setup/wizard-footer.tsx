@@ -172,7 +172,9 @@ export function StepFooter({ back, next }: FooterConfig) {
     // re-register for that. It calls through this ref instead, and re-registers
     // only when something it DISPLAYS changes.
     const latest = useRef({ back, next })
-    latest.current = { back, next }
+    useEffect(() => {
+        latest.current = { back, next }
+    }, [back, next])
 
     const hasBack = back !== undefined
     const backLabel = back?.label ?? 'Back'

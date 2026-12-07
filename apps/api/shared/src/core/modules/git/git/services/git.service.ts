@@ -294,9 +294,7 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
                     } else {
                         const fetchedByRef = yield* fetchRef.pipe(
                             Effect.as(true as const),
-                            Effect.catch(() =>
-                                Effect.succeed(false as const)
-                            )
+                            Effect.catch(() => Effect.succeed(false as const))
                         )
                         if (!fetchedByRef) {
                             yield* this.git(
@@ -310,11 +308,7 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
                     yield* this.git(
                         'checkout',
                         () =>
-                            session.raw([
-                                'checkout',
-                                '--detach',
-                                checkoutRef,
-                            ]),
+                            session.raw(['checkout', '--detach', checkoutRef]),
                         credential
                     )
                 }).pipe(

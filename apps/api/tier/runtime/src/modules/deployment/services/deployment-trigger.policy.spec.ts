@@ -119,6 +119,38 @@ describe('evaluateDeploymentTriggerPolicy (DEPLOY-008/DEPLOY-096)', () => {
         expect(refused(decision)).toBe('auto_deploy_disabled')
     })
 
+    it('applies the automatic-deploy switch to an image auto-update', () => {
+        expect(
+            refused(
+                evaluateDeploymentTriggerPolicy(
+                    input({
+                        origin: 'auto-update',
+                        environment: activeEnvironment({
+                            rules: { autoDeployEnabled: false },
+                        }),
+                    })
+                )
+            )
+        ).toBe('auto_deploy_disabled')
+    })
+
+    it('does not apply git provider toggles to an image auto-update', () => {
+        const decision = evaluateDeploymentTriggerPolicy(
+            input({
+                origin: 'auto-update',
+                providerConfig: {
+                    ...github,
+                    webhookEnabled: false,
+                    autoSyncEnabled: false,
+                    branch: 'release',
+                },
+                branch: 'main',
+            })
+        )
+
+        expect(decision.allowed).toBe(true)
+    })
+
     it('still allows a manual deploy when automatic deploys are disabled', () => {
         const decision = evaluateDeploymentTriggerPolicy(
             input({

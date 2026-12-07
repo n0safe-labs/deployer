@@ -1,0 +1,85 @@
+import { Injectable } from '@nestjs/common'
+import { Effect } from 'effect'
+import z from 'zod/v4'
+
+import { LifecycleService } from '../../local/lifecycle.service'
+import { ReleaseService } from '../../local/release.service'
+import { Command, Option } from '../../runtime/effect-command'
+import { CommandUsageError } from '../../runtime/errors'
+import { CliCommand, globalOptions } from '../cli-command'
+
+import type { BackupGate } from '../../local/backup-gate'
+import type { ComposeStack } from '../../local/compose-stack'
+import type { OrchestratorClient } from '../../local/orchestrator-client'
+import type { CommandResult } from '../../runtime/cli-output'
+import type { DeploymentMode } from '../../runtime/deployment-mode'
+import type { CommandError } from '../../runtime/effect-command'
+
+const upgradeInput = z.object({
+    args: z.array(z.string()).max(0),
+    options: globalOptions.extend({
+        target: z.string().min(1).optional(),
+        check: z.boolean().default(false),
+    }),
+})
+
+type LifecycleRequirements =
+    | LifecycleService
+    | ComposeStack
+    | BackupGate
+    | OrchestratorClient
+    | DeploymentMode
+    | ReleaseService
+type UpgradeRequirements = LifecycleRequirements
+
+@Command({
+    name: 'upgrade',
+    description: 'Upgrade this node from a release manifest',
+})
+@Injectable()
+export class UpgradeCommand extends CliCommand<UpgradeRequirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<{ status: string; detail?: string }>,
+        CommandError,
+        UpgradeRequirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = upgradeInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const lifecycle = yield* LifecycleService
+            const input = {
+                ...(parsed.data.options.target === undefined
+                    ? {}
+                    : { targetVersion: parsed.data.options.target }),
+                ...(parsed.data.options.imageSource === undefined
+                    ? {}
+                    : { imageSource: parsed.data.options.imageSource }),
+            }
+            return parsed.data.options.check
+                ? yield* lifecycle.check(input)
+                : yield* lifecycle.upgrade(input)
+        }).pipe(Effect.withSpan('cli.upgrade.command'))
+    }
+
+    @Option({
+        flags: '--check',
+        description:
+            'Resolve and print the upgrade path without changing anything',
+    })
+    parseCheck(): boolean {
+        return true
+    }
+
+    @Option({
+        flags: '--target <version>',
+        description: 'Release version to upgrade to',
+    })
+    parseTarget(value: string): string {
+        return value
+    }
+}

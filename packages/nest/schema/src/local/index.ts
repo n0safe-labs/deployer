@@ -1,4 +1,6 @@
 export * from './node-config'
+export * from './setup-run'
+export * from './upgrade-run'
 export * from './node-mesh-config'
 export * from './platform-settings'
 export * from './cluster-node'

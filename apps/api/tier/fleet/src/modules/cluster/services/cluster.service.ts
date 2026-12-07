@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Effect, Schedule, Stream } from 'effect'
 
+import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
+
 import type {
     ClusterPlatformRole,
     ClusterSnapshot,
@@ -20,7 +22,6 @@ import type {
     SwarmParticipationInput,
 } from '@deployer/contracts-entities'
 import { DockerEngine, resolveSwarmNodeRole } from '@deployer/docker'
-import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
 import {
     type ClusterImagePruneResult,
     type ClusterNodeAvailability,
@@ -83,7 +84,7 @@ const applyLabelPatch = (
 ): Record<string, string> => {
     const next = { ...labels }
     for (const [key, value] of Object.entries(patch)) {
-        if (value === null) delete next[key]
+        if (value === null) Reflect.deleteProperty(next, key)
         else next[key] = value
     }
     return next

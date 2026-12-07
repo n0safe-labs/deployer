@@ -3,11 +3,11 @@
 import { KeyRound } from 'lucide-react'
 import { useState } from 'react'
 
+import { Button, Panel, ReadError, SkeletonRows } from '@deployer/ui/dashboard'
+
 import { useAccount } from '@/domains/settings/hooks'
 
 import { StepUpNotice } from '../../_components/step-up-notice'
-
-import { Button, Panel, ReadError, SkeletonRows } from '@deployer/ui/dashboard'
 
 import { PasswordSheet } from './password-sheet'
 import { TwoFactorPanel } from './two-factor-panel'
@@ -33,7 +33,7 @@ export function SecurityPanel() {
                     />
                 ) : (
                     <StepUpNotice
-                        stepUp={query.data?.stepUp ?? null}
+                        stepUp={query.data.stepUp ?? null}
                         action="critical actions"
                     />
                 )}

@@ -1,8 +1,9 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 
 import { cn } from '../lib/cn'
+import { highlightDevtools } from '../lib/devtools-registry'
 import { highlighter } from '../lib/highlight'
 
 import { CopyButton } from './copy-button'
@@ -38,10 +39,37 @@ export function CodeBlock({
     maxHeight?: string
     className?: string
 }) {
-    const tokens = useMemo(() => highlighter.tokenize(code, { lang }).tokens, [code, lang])
+    const tokens = useMemo(
+        () => highlighter.tokenize(code, { lang }).tokens,
+        [code, lang]
+    )
+    const id = useId()
+
+    useEffect(() => {
+        if (process.env.NODE_ENV === 'production') return
+        highlightDevtools.register({
+            id,
+            title: label,
+            fields: {
+                language: highlighter.normalizeLanguage(lang),
+                tokens: tokens.length,
+                characters: code.length,
+                lines: code.split('\n').length,
+                wrapped: wrap,
+            },
+        })
+        return () => {
+            highlightDevtools.unregister(id)
+        }
+    }, [id, label, lang, tokens, code, wrap])
 
     return (
-        <div className={cn('border-border bg-muted/50 relative rounded-lg border', className)}>
+        <div
+            className={cn(
+                'border-border bg-muted/50 relative rounded-lg border',
+                className
+            )}
+        >
             <pre
                 tabIndex={0}
                 aria-label={label}
@@ -54,7 +82,10 @@ export function CodeBlock({
                 <code>
                     {tokens.map((token, index) =>
                         token.className ? (
-                            <span key={index} className={`th-${token.className}`}>
+                            <span
+                                key={index}
+                                className={`th-${token.className}`}
+                            >
                                 {token.value}
                             </span>
                         ) : (

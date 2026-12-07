@@ -1,4 +1,13 @@
-import type { EdgeKind, Expansion, InfraEdge, InfraFilters, InfraGraph, InfraKind, InfraNode, InfraStatus } from './types'
+import type {
+    EdgeKind,
+    Expansion,
+    InfraEdge,
+    InfraFilters,
+    InfraGraph,
+    InfraKind,
+    InfraNode,
+    InfraStatus,
+} from './types'
 
 /**
  * From the whole graph to what is on screen.
@@ -48,19 +57,34 @@ export interface VisibleGraph {
     hiddenByFilters: number
 }
 
-const STATUS_RANK: Record<InfraStatus, number> = { fault: 4, motion: 3, live: 2, idle: 1, unknown: 0 }
+const STATUS_RANK: Record<InfraStatus, number> = {
+    fault: 4,
+    motion: 3,
+    live: 2,
+    idle: 1,
+    unknown: 0,
+}
 
 export function worseOf(a: InfraStatus, b: InfraStatus): InfraStatus {
     return STATUS_RANK[a] >= STATUS_RANK[b] ? a : b
 }
 
-export function indexChildren(nodes: readonly InfraNode[]): Map<string | null, InfraNode[]> {
+export function indexChildren(
+    nodes: readonly InfraNode[]
+): Map<string | null, InfraNode[]> {
     const byParent = new Map<string | null, InfraNode[]>()
-    for (const node of nodes) byParent.set(node.parentId, [...(byParent.get(node.parentId) ?? []), node])
+    for (const node of nodes)
+        byParent.set(node.parentId, [
+            ...(byParent.get(node.parentId) ?? []),
+            node,
+        ])
     return byParent
 }
 
-export function ancestorsOf(nodes: ReadonlyMap<string, InfraNode>, id: string): InfraNode[] {
+export function ancestorsOf(
+    nodes: ReadonlyMap<string, InfraNode>,
+    id: string
+): InfraNode[] {
     const out: InfraNode[] = []
     let current = nodes.get(id)?.parentId ?? null
     const guard = new Set<string>()
@@ -79,12 +103,17 @@ function isCrossing(edge: InfraEdge): boolean {
 }
 
 /** Which nodes the filters allow, and which matched the search. */
-export function allowedNodes(graph: InfraGraph, filters: InfraFilters): { allowed: Set<string>; matches: Set<string> } {
+export function allowedNodes(
+    graph: InfraGraph,
+    filters: InfraFilters
+): { allowed: Set<string>; matches: Set<string> } {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const allowed = new Set<string>()
     for (const node of graph.nodes) {
-        if (!filters.kinds.includes(node.kind) && node.kind !== 'organization') continue
-        if (node.envKind !== null && !filters.envKinds.includes(node.envKind)) continue
+        if (!filters.kinds.includes(node.kind) && node.kind !== 'organization')
+            continue
+        if (node.envKind !== null && !filters.envKinds.includes(node.envKind))
+            continue
         if (!filters.showPreviews && node.previewId !== null) continue
         if (!filters.showPlatform && node.scope === 'platform') continue
         if (!filters.showExternal && node.scope === 'external') continue
@@ -94,10 +123,15 @@ export function allowedNodes(graph: InfraGraph, filters: InfraFilters): { allowe
     const query = filters.query.trim().toLowerCase()
     if (query !== '') {
         for (const node of graph.nodes) {
-            if (allowed.has(node.id) && `${node.label} ${node.sublabel}`.toLowerCase().includes(query)) matches.add(node.id)
+            if (
+                allowed.has(node.id) &&
+                `${node.label} ${node.sublabel}`.toLowerCase().includes(query)
+            )
+                matches.add(node.id)
         }
         const keep = new Set<string>(matches)
-        for (const id of matches) for (const ancestor of ancestorsOf(byId, id)) keep.add(ancestor.id)
+        for (const id of matches)
+            for (const ancestor of ancestorsOf(byId, id)) keep.add(ancestor.id)
         for (const id of [...allowed]) if (!keep.has(id)) allowed.delete(id)
     }
     if (filters.onlyCrossings) {
@@ -106,7 +140,8 @@ export function allowedNodes(graph: InfraGraph, filters: InfraFilters): { allowe
             if (!isCrossing(edge)) continue
             for (const end of [edge.from, edge.to]) {
                 keep.add(end)
-                for (const ancestor of ancestorsOf(byId, end)) keep.add(ancestor.id)
+                for (const ancestor of ancestorsOf(byId, end))
+                    keep.add(ancestor.id)
             }
         }
         for (const id of [...allowed]) if (!keep.has(id)) allowed.delete(id)
@@ -118,14 +153,22 @@ export function allowedNodes(graph: InfraGraph, filters: InfraFilters): { allowe
  * The ids to open so that every match is visible: all ancestors of every matching node. The
  * screen merges this into its expansion state when the search changes.
  */
-export function expansionForMatches(graph: InfraGraph, matches: ReadonlySet<string>): Set<string> {
+export function expansionForMatches(
+    graph: InfraGraph,
+    matches: ReadonlySet<string>
+): Set<string> {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const open = new Set<string>()
-    for (const id of matches) for (const ancestor of ancestorsOf(byId, id)) open.add(ancestor.id)
+    for (const id of matches)
+        for (const ancestor of ancestorsOf(byId, id)) open.add(ancestor.id)
     return open
 }
 
-export function visibleGraph(graph: InfraGraph, expansion: Expansion, filters: InfraFilters): VisibleGraph {
+export function visibleGraph(
+    graph: InfraGraph,
+    expansion: Expansion,
+    filters: InfraFilters
+): VisibleGraph {
     const { allowed, matches } = allowedNodes(graph, filters)
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
 
@@ -133,7 +176,11 @@ export function visibleGraph(graph: InfraGraph, expansion: Expansion, filters: I
     const effectiveParent = (node: InfraNode): string | null => {
         let current = node.parentId
         const guard = new Set<string>()
-        while (current !== null && !allowed.has(current) && !guard.has(current)) {
+        while (
+            current !== null &&
+            !allowed.has(current) &&
+            !guard.has(current)
+        ) {
             guard.add(current)
             current = byId.get(current)?.parentId ?? null
         }
@@ -147,7 +194,11 @@ export function visibleGraph(graph: InfraGraph, expansion: Expansion, filters: I
     }
 
     const eventsByNode = new Map<string, number>()
-    for (const event of graph.events) eventsByNode.set(event.nodeId, (eventsByNode.get(event.nodeId) ?? 0) + 1)
+    for (const event of graph.events)
+        eventsByNode.set(
+            event.nodeId,
+            (eventsByNode.get(event.nodeId) ?? 0) + 1
+        )
 
     const visibleById = new Map<string, VisibleNode>()
     const build = (node: InfraNode, depth: number): VisibleNode => {
@@ -177,7 +228,8 @@ export function visibleGraph(graph: InfraGraph, expansion: Expansion, filters: I
             events,
         }
         visibleById.set(node.id, visible)
-        if (expanded) visible.children = kids.map((child) => build(child, depth + 1))
+        if (expanded)
+            visible.children = kids.map((child) => build(child, depth + 1))
         return visible
     }
     const roots = (children.get(null) ?? []).map((node) => build(node, 0))
@@ -187,7 +239,11 @@ export function visibleGraph(graph: InfraGraph, expansion: Expansion, filters: I
         if (!allowed.has(id)) return null
         let current: string | null = id
         const guard = new Set<string>()
-        while (current !== null && !visibleById.has(current) && !guard.has(current)) {
+        while (
+            current !== null &&
+            !visibleById.has(current) &&
+            !guard.has(current)
+        ) {
             guard.add(current)
             const node = byId.get(current)
             if (!node) return null
@@ -211,7 +267,17 @@ export function visibleGraph(graph: InfraGraph, expansion: Expansion, filters: I
             existing.crossProject = existing.crossProject || edge.crossProject
             existing.external = existing.external || edge.external
         } else {
-            merged.set(key, { id: key, from, to, kind: edge.kind, label: edge.label, count: 1, crossEnv: edge.crossEnv, crossProject: edge.crossProject, external: edge.external })
+            merged.set(key, {
+                id: key,
+                from,
+                to,
+                kind: edge.kind,
+                label: edge.label,
+                count: 1,
+                crossEnv: edge.crossEnv,
+                crossProject: edge.crossProject,
+                external: edge.external,
+            })
         }
     }
 
@@ -234,7 +300,11 @@ export function toggle(expansion: Expansion, id: string): Set<string> {
 }
 
 /** Open a node and every container above it, so it is on screen. */
-export function reveal(graph: InfraGraph, expansion: Expansion, id: string): Set<string> {
+export function reveal(
+    graph: InfraGraph,
+    expansion: Expansion,
+    id: string
+): Set<string> {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const next = new Set(expansion)
     for (const ancestor of ancestorsOf(byId, id)) next.add(ancestor.id)

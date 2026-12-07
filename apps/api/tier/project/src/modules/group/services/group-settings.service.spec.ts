@@ -1,10 +1,11 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { GroupSettingsService } from './group-settings.service'
+import { DatabasePort } from '@project/core/database/database.port'
 
 import { GroupStore } from '../repositories/group.repository'
-import { DatabasePort } from '@project/core/database/database.port'
+
+import { GroupSettingsService } from './group-settings.service'
 
 const row = (
     id: string,
@@ -57,14 +58,11 @@ function harness(current = tree()) {
                 Effect.provideService(DatabasePort, {
                     db: {} as never,
                 })
-            ) as Effect.Effect<A, never, never>
+            ) as Effect.Effect<A>
         )
     return {
         writes,
-        read: () =>
-            run(
-                new GroupSettingsService.live().read('owner', 'shop')
-            ),
+        read: () => run(new GroupSettingsService.live().read('owner', 'shop')),
         patch: (input: {
             set: Record<string, unknown>
             unset?: string[]
@@ -82,9 +80,7 @@ function harness(current = tree()) {
                 })
             ),
         explain: (key: string) =>
-            run(
-                new GroupSettingsService.live().explain('owner', 'shop', key)
-            ),
+            run(new GroupSettingsService.live().explain('owner', 'shop', key)),
     }
 }
 

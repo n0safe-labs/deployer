@@ -1,6 +1,11 @@
 import { GateTimeoutError, waitForGate } from '@deployer/orchestrator'
 
-import { readSetupEnv, SetupEnvError, setupPublicHost, type SetupEnv } from '../env'
+import {
+    readSetupEnv,
+    SetupEnvError,
+    setupPublicHost,
+    type SetupEnv,
+} from '../env'
 
 import { getClaimRuntime } from './claim-runtime'
 
@@ -23,7 +28,8 @@ export async function bootSetup(): Promise<void> {
     try {
         env = readSetupEnv()
     } catch (error: unknown) {
-        if (error instanceof SetupEnvError) console.error(`[setup] ${error.message}`)
+        if (error instanceof SetupEnvError)
+            console.error(`[setup] ${error.message}`)
         throw error
     }
 
@@ -44,7 +50,9 @@ export async function bootSetup(): Promise<void> {
 
     const claim = getClaimRuntime()
     const host = setupPublicHost(env)
-    console.info(`[setup] Setup app ready on :${String(env.SETUP_PORT)}. Open http://${host}`)
+    console.info(
+        `[setup] Setup app ready on :${String(env.SETUP_PORT)}. Open http://${host}`
+    )
     // The generated token is logged in full: on a dev boot nothing else carries it. A supplied one
     // is not repeated (it already went into `.env` and the installer's output), but the link still
     // has to be findable, so its URL is printed with the token the installer chose.
@@ -54,5 +62,7 @@ export async function bootSetup(): Promise<void> {
     console.info(
         `🔑 The claim link is single-use and expires at ${new Date(claim.expiresAt).toISOString()}`
     )
-    console.info('[setup] Awaiting setup. GET /setup/health is proxied to the orchestrator.')
+    console.info(
+        '[setup] Awaiting setup. GET /setup/health is proxied to the orchestrator.'
+    )
 }

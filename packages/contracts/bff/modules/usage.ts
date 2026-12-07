@@ -39,11 +39,7 @@ export const usageRangeSchema = z.enum(['7d', '30d', '90d'])
 export type UsageRange = z.output<typeof usageRangeSchema>
 
 /** The sources this screen reads. A failed one is `notChecked`, a refused one `denied`. */
-export const usageSourceSchema = z.enum([
-    'deployments',
-    'reports',
-    'schedules',
-])
+export const usageSourceSchema = z.enum(['deployments', 'reports', 'schedules'])
 export type UsageSource = z.output<typeof usageSourceSchema>
 
 /** One series, oldest first. `times[i]` belongs to `values[i]`. */

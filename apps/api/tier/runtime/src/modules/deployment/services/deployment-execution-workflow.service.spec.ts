@@ -1125,7 +1125,7 @@ describe('DeploymentExecutionWorkflow', () => {
                 }),
             })
         )
-        await vi.waitFor(() =>
+        await vi.waitFor(() => {
             expect(operatorNotifier.notify).toHaveBeenCalledWith(
                 expect.objectContaining({
                     event: 'deployment.failed',
@@ -1135,7 +1135,7 @@ describe('DeploymentExecutionWorkflow', () => {
                     status: 'failed',
                 })
             )
-        )
+        })
     })
 
     it('never overwrites the retry that already claimed the row (DEPLOY-019)', async () => {
@@ -1256,17 +1256,15 @@ describe('DeploymentExecutionWorkflow', () => {
 
         beforeEach(() => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                Promise.resolve(id === 'deploy-target' ? target : rollback)
+                id === 'deploy-target' ? target : rollback
             )
         })
 
         it('fails loudly when the target image is gone; it never reports a success', async () => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                Promise.resolve(
-                    id === 'deploy-target'
-                        ? { ...target, containerImage: null }
-                        : rollback
-                )
+                id === 'deploy-target'
+                    ? { ...target, containerImage: null }
+                    : rollback
             )
 
             await expect(
@@ -1503,9 +1501,7 @@ describe('DeploymentExecutionWorkflow', () => {
 
         it('a rollback replays the recorded digest reference, never the mutable tag', async () => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                Promise.resolve(
-                    id === 'deploy-target' ? targetRow() : rollbackRow
-                )
+                id === 'deploy-target' ? targetRow() : rollbackRow
             )
 
             const outcome = await service.executeRollbackDeployment({
@@ -1548,14 +1544,12 @@ describe('DeploymentExecutionWorkflow', () => {
 
         it('a row that only kept a tag replays the digest reference recorded on its manifest', async () => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                Promise.resolve(
-                    id === 'deploy-target'
-                        ? targetRow({
-                              containerImage: 'ghcr.io/acme/app:v1',
-                              imageDigest: null,
-                          })
-                        : rollbackRow
-                )
+                id === 'deploy-target'
+                    ? targetRow({
+                          containerImage: 'ghcr.io/acme/app:v1',
+                          imageDigest: null,
+                      })
+                    : rollbackRow
             )
 
             const outcome = await service.executeRollbackDeployment({
@@ -1835,7 +1829,7 @@ describe('DeploymentExecutionWorkflow', () => {
 
         beforeEach(() => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                Promise.resolve(id === 'deploy-previous' ? previous : failed)
+                id === 'deploy-previous' ? previous : failed
             )
             deploymentRepository.findLatestSuccessfulDeployment.mockResolvedValue(
                 previous

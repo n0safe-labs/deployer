@@ -11,6 +11,10 @@
 # Two bases, not one: the dev images carry a toolchain (git, python, g++, a full node 22) that has no business in a production
 # runtime, and every prod runner is `FROM base`, so a union would ship it.
 #
+# The dev images ALSO share one `shared-dev-workspace` stage: the full `bun ci`, the full source tree and the package bake.
+# Every dev application image and the dependency-builder target inherit it, so BuildKit stores that tree once instead of
+# once per application. Production keeps its own per-app prune/install path.
+#
 # Nothing in a base may depend on a build arg or the app: that would make the layer per-application and share nothing.
 # (`BUN_VERSION` is a global ARG — it picks the parent image, it is not in any instruction's cache key.)
 
@@ -85,7 +89,11 @@ FROM oven/bun:${BUN_VERSION}-alpine AS shared-dev-base
 ENV BUN_INSTALL_GLOBAL_STORE=0
 
 # The union of what the dev applications and the dependency builder need.
-RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat docker-cli docker-cli-compose docker-cli-buildx
+# `nodejs` (not a `node:22-alpine` COPY): every app script runs through
+# `bun --bun`, so Node is only a compatibility net for a postinstall/tool that
+# invokes `node` directly. Alpine's package is ~100 MB smaller than copying
+# `/usr/local` from the Node image, and the app stage still points `npm` at bun.
+RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat nodejs docker-cli docker-cli-compose docker-cli-buildx
 
 # Nixpacks: the language-detecting builder (Node, Python, Go, …). A static
 # musl binary, so the runtime image runs it itself and it talks to the mounted
@@ -131,13 +139,123 @@ RUN set -eux; \
     rm /tmp/pack.tgz; \
     pack version
 
-# Node 22 in the shared base (not per application) so its ~120MB layer is stored once for every dev image.
-COPY --from=node:22-alpine /usr/local /usr/local
-
+# Global tools. `turbo` is the fallback the bake's `bun x turbo` resolves if the
+# workspace-local bin is ever unavailable; `node-gyp` is the native-addon
+# fallback. `@nestjs/cli` was removed: no script invokes `nest`, and the catalog
+# entry alone does not install it.
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
-    ln -sf /usr/local/bin/node /usr/bin/node && \
-    ln -sf /usr/local/bin/npm /usr/bin/npm && \
-    ln -sf /usr/local/bin/npx /usr/bin/npx && \
-    bun install -g turbo@^2 @nestjs/cli node-gyp
+    bun install -g turbo@^2 node-gyp
 WORKDIR /app
 # <<< shared-dev-base
+
+# >>> shared-dev-workspace
+# THE DEV WORKSPACE — the one stage every dev image inherits.
+#
+# ── WHY ONE STAGE INSTEAD OF A PRUNE + INSTALL PER APPLICATION ─────────────
+# The previous dev recipe gave each application its own `turbo prune` +
+# `bun ci` + `node_modules` (and the dependency-builder a fourth copy). Nine
+# images therefore carried nine ~1-2 GB dependency trees whose layers barely
+# overlapped, because the pruned manifests, pruned lockfile and install output
+# all differed per application. Building the stack filled the builder cache and
+# the container store with the same packages over and over.
+#
+# Here the workspace is installed ONCE. `Dockerfile.app.dev` inherits this stage
+# for every application and for the dependency-builder target, so BuildKit
+# stores one copy of the layer and every image/tag references it. Per-application
+# images differ only in image CONFIG (workdir, env, entrypoint); they add no
+# rootfs bytes.
+#
+# The trade-off is deliberate: a dev container sees the whole workspace instead
+# of a pruned one. That is a dev image (watch / test / lint / build inside it),
+# not the production runner — production still prunes and installs per app.
+#
+# ── LAYER ORDER ────────────────────────────────────────────────────────────
+# Manifests before the install, sources after it. `bun ci` reads manifests and
+# the lockfile and nothing else, so an edit under `apps/` or `packages/` must
+# not invalidate the install. `bunfig.toml` is part of the install inputs
+# because it IS install policy (`linker`, `globalStore`, `prefer`).
+#
+# `scripts/` is the root postinstall, `apps/doc/source.config.ts` is the one
+# source file a workspace postinstall reads (fumadocs-mdx), and
+# `vendor/tooling/bin-pkg-build/bin` is the launcher Bun must see to create
+# `node_modules/.bin/pkg-build`. All three are install inputs and belong above
+# `bun ci`.
+FROM shared-dev-base AS workspace
+
+# `turbo.json` hashes both. They MUST match the values the runtime is started
+# with (the compose services set the same pair) or every baked cache entry
+# misses — see `tooling/dependency-builder/src/services/turbo-runner.service.spec.ts`.
+ENV NODE_ENV=development \
+    LOG_LEVEL=debug
+
+COPY package.json bun.lock* turbo.json bunfig.toml .gitignore ./
+COPY --parents **/package.json ./
+COPY scripts ./scripts
+COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+COPY patches ./patches
+
+# One download cache for every dev image. `sharing=shared` keeps parallel
+# compose builds parallel; bun's cache is content-addressed and written by
+# atomic rename. Never mount `/root/.bun` itself: the global bin symlinks point
+# into `/root/.bun/install/global`, and a mount there is not committed to the
+# image (see AGENTS.md, "One bun download cache").
+# `bun prune --omit=peer` is a SIZE step, not a production step. It drops the
+# optional peer tree that nothing imports directly — measured on `svc-health`:
+# `better-auth` optionally peers on Next, so the Nest services were silently
+# carrying Next + @next/swc (~367 MB). DevDependencies stay, so vitest, eslint,
+# TypeScript and turbo still work inside the container. Bun also drops native
+# packages for the wrong platform/libc and stale store entries here.
+#
+# `bun prune` DELETES the workspace self-links created by the root postinstall
+# (`node_modules/<own-name> -> ../..`, not an entry in bun.lock). Re-run the
+# linker or a package cannot resolve its own emitted dist by name.
+#
+# `DEV_OMIT_PEERS=1` additionally drops optional peers. It is opt-in: the
+# shared store serves Next apps and API services at once, and a workspace
+# package whose peer link is removed can fail to resolve `next` from its own
+# `dist`. Plain `bun prune` still removes wrong-platform native packages.
+ARG DEV_OMIT_PEERS=0
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
+    bun ci && \
+    if [ "$DEV_OMIT_PEERS" = "1" ]; then bun prune --omit=peer; else bun prune; fi && \
+    bun --bun run scripts/link-workspace-self-references.ts
+
+# The runtime strips `apps/**` before its first Turbo process, and Turbo hashes
+# the resolved task graph. Apply the SAME function here, before the bake, or the
+# cache this image bakes is one the runtime can never hit (the original bug:
+# 38 of 38 tasks missed on every start).
+#
+# It reads the root manifest only, so it sits above the source COPYs: below them
+# it would re-run on every source edit for no reason.
+COPY --parents tooling/dependency-builder/src/strip-applications.ts tooling/dependency-builder/src/services/graph-scope.ts ./
+RUN bun --bun tooling/dependency-builder/src/strip-applications.ts /app
+
+# Sources LAST. The full tree is intentional: the dependency-builder computes
+# its union from these manifests at runtime, and a dev container needs real
+# source for watch mode. `dist/` and `.next/` are excluded by `.dockerignore`,
+# so this never drags stale build output in from the host.
+COPY apps ./apps
+COPY packages ./packages
+COPY tooling ./tooling
+COPY vendor ./vendor
+
+# A git baseline, so Turbo hashes what git tracks and not ignored files.
+# Without it Turbo walks the filesystem and hashes per-process temp files
+# (`.pkg-build-types.<pid>.tsconfig.json`), which changes every build and makes
+# every cache entry unreachable.
+RUN git init -q && git add -A && \
+    git -c user.name=dev-workspace -c user.email=dev-workspace@localhost commit -q -m baseline
+
+# Bake every non-application package ONCE. The dependency-builder ADOPTS these
+# `dist/` trees into the shared `dep-output` volume at start; baked/swarm images
+# already carry them. The cache is written to a BuildKit cache mount first so a
+# source edit replays instead of recompiling (`--cache-dir` is not part of a
+# task's hash), then copied to `/opt/turbo-cache`, the path `cacheDirFor()`
+# prefers at runtime.
+RUN --mount=type=cache,id=deployer-turbo-bake,target=/root/.turbo-bake,sharing=locked \
+    PKG_BUILD_KEEP_DIST=1 bun x turbo run build --cache-dir=/root/.turbo-bake --filter='!./apps/**' && \
+    mkdir -p /opt/turbo-cache && \
+    cp -a /root/.turbo-bake/. /opt/turbo-cache/
+# <<< shared-dev-workspace

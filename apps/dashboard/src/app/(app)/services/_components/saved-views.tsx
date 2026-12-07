@@ -4,12 +4,6 @@ import { Bookmark, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import {
-    parseSavedViews,
-    upsertView,
-    type SavedView,
-} from '@/domains/services-index/model'
-
-import {
     Button,
     Field,
     FormSheet,
@@ -23,6 +17,12 @@ import {
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import {
+    parseSavedViews,
+    upsertView,
+    type SavedView,
+} from '@/domains/services-index/model'
 
 const STORAGE_KEY = 'deployer.dashboard.services.views'
 
@@ -61,12 +61,18 @@ export function SavedViews({
 
     // Read after mount: the server render and the first client render must agree.
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- saved views live in localStorage and are read after mount
         setViews(readViews())
     }, [])
 
     const form = useFormState({
         initial: { name: '' },
-        rules: { name: [rules.required('Enter a name for this view'), rules.maxLength(60)] },
+        rules: {
+            name: [
+                rules.required('Enter a name for this view'),
+                rules.maxLength(60),
+            ],
+        },
     })
 
     function persist(next: SavedView[]) {
@@ -83,20 +89,27 @@ export function SavedViews({
         <>
             <Popover>
                 <PopoverTrigger asChild>
-                    <Button variant="secondary" iconStart={<Bookmark aria-hidden className="size-4" />}>
-                        Views{views.length > 0 ? ` (${String(views.length)})` : ''}
+                    <Button
+                        variant="secondary"
+                        iconStart={<Bookmark aria-hidden className="size-4" />}
+                    >
+                        Views
+                        {views.length > 0 ? ` (${String(views.length)})` : ''}
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-80">
                     {views.length === 0 ? (
                         <p className="text-muted-foreground mb-3">
-                            No saved view yet. Set the search and filters you want, then save them
-                            under a name.
+                            No saved view yet. Set the search and filters you
+                            want, then save them under a name.
                         </p>
                     ) : (
                         <ul className="mb-3 space-y-1" aria-label="Saved views">
                             {views.map((view) => (
-                                <li key={view.name} className="flex items-center gap-1">
+                                <li
+                                    key={view.name}
+                                    className="flex items-center gap-1"
+                                >
                                     <PopoverClose asChild>
                                         <Button
                                             variant="quiet"
@@ -105,7 +118,9 @@ export function SavedViews({
                                                 onApply(view)
                                             }}
                                         >
-                                            <span className="truncate">{view.name}</span>
+                                            <span className="truncate">
+                                                {view.name}
+                                            </span>
                                         </Button>
                                     </PopoverClose>
                                     <IconButton
@@ -113,10 +128,18 @@ export function SavedViews({
                                         variant="quiet"
                                         size="sm"
                                         onClick={() => {
-                                            persist(views.filter((entry) => entry.name !== view.name))
+                                            persist(
+                                                views.filter(
+                                                    (entry) =>
+                                                        entry.name !== view.name
+                                                )
+                                            )
                                         }}
                                     >
-                                        <Trash2 aria-hidden className="size-4" />
+                                        <Trash2
+                                            aria-hidden
+                                            className="size-4"
+                                        />
                                     </IconButton>
                                 </li>
                             ))}
@@ -146,7 +169,9 @@ export function SavedViews({
                 submitLabel="Save view"
                 size="sm"
                 onSubmit={form.submit((values) => {
-                    persist(upsertView(views, { ...current, name: values.name }))
+                    persist(
+                        upsertView(views, { ...current, name: values.name })
+                    )
                     notify.success(`View ${values.name.trim()} saved`)
                     form.reset()
                     setSaving(false)

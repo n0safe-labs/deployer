@@ -1,13 +1,13 @@
 import { createSocket, type Socket } from 'node:dgram'
 
-import type { MeshDnsLookup } from '../../modules/mesh/rules/mesh-dns'
-
 import {
     DNS_TYPE_A,
     dnsRcode,
     encodeDnsAnswer,
     parseDnsQuestion,
 } from './mesh-dns-wire'
+
+import type { MeshDnsLookup } from '../../modules/mesh/rules/mesh-dns'
 
 export type MeshDnsListenerOptions = {
     /** The addresses to bind, e.g. `127.0.0.1` and the node's overlay address. Empty means the stub is off. */

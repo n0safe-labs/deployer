@@ -1,7 +1,12 @@
 import { IMAGE_PORTS, NODE_FRAMEWORKS, RUNTIME_HINTS } from './catalog'
 import { globMatch, imageRepository } from './glob'
 
-import type { DetectionSource, PortProtocol, ProcessType, ServiceKind } from './types'
+import type {
+    DetectionSource,
+    PortProtocol,
+    ProcessType,
+    ServiceKind,
+} from './types'
 
 /**
  * Port and process detection.
@@ -66,7 +71,9 @@ const CONFIDENCE: Record<DetectionSource, number> = {
 // ── single-source parsers ────────────────────────────────────────────────────
 
 /** `EXPOSE 3000 8080/tcp 53/udp` lines. */
-export function parseDockerfileExpose(dockerfile: string): { number: number; protocol: PortProtocol }[] {
+export function parseDockerfileExpose(
+    dockerfile: string
+): { number: number; protocol: PortProtocol }[] {
     const found: { number: number; protocol: PortProtocol }[] = []
     for (const line of dockerfile.split(/\r?\n/)) {
         const match = /^\s*EXPOSE\s+(.+)$/i.exec(line)
@@ -74,15 +81,21 @@ export function parseDockerfileExpose(dockerfile: string): { number: number; pro
         for (const token of (match[1] ?? '').trim().split(/\s+/)) {
             const [rawPort, rawProto] = token.split('/')
             const number = Number(rawPort)
-            if (!Number.isInteger(number) || number < 1 || number > 65535) continue
-            found.push({ number, protocol: rawProto?.toLowerCase() === 'udp' ? 'udp' : 'tcp' })
+            if (!Number.isInteger(number) || number < 1 || number > 65535)
+                continue
+            found.push({
+                number,
+                protocol: rawProto?.toLowerCase() === 'udp' ? 'udp' : 'tcp',
+            })
         }
     }
     return found
 }
 
 /** `ports:` entries of a compose file: `"8080:80"`, `3000`, `127.0.0.1:5432:5432/tcp`. */
-export function parseComposePorts(compose: string): { container: number; published: number | null }[] {
+export function parseComposePorts(
+    compose: string
+): { container: number; published: number | null }[] {
     const found: { container: number; published: number | null }[] = []
     let inPorts = false
     let indent = -1
@@ -99,13 +112,21 @@ export function parseComposePorts(compose: string): { container: number; publish
             else {
                 const item = /^\s*-\s*["']?([^"'\s#]+)["']?/.exec(line)
                 if (item) {
-                    const parts = (item[1] ?? '').split('/')[0]?.split(':') ?? []
+                    const parts =
+                        (item[1] ?? '').split('/')[0]?.split(':') ?? []
                     const container = Number(parts[parts.length - 1])
-                    const published = parts.length > 1 ? Number(parts[parts.length - 2]) : null
+                    const published =
+                        parts.length > 1
+                            ? Number(parts[parts.length - 2])
+                            : null
                     if (Number.isInteger(container) && container > 0) {
                         found.push({
                             container,
-                            published: published !== null && Number.isInteger(published) ? published : null,
+                            published:
+                                published !== null &&
+                                Number.isInteger(published)
+                                    ? published
+                                    : null,
                         })
                     }
                 }
@@ -137,8 +158,10 @@ function processTypeOf(name: string): ProcessType {
     const lower = name.toLowerCase()
     if (lower === 'web' || lower === 'app' || lower === 'server') return 'web'
     if (lower === 'release' || lower === 'migrate') return 'release'
-    if (lower === 'cron' || lower === 'clock' || lower === 'scheduler') return 'cron'
-    if (lower === 'worker' || lower === 'queue' || lower === 'jobs') return 'worker'
+    if (lower === 'cron' || lower === 'clock' || lower === 'scheduler')
+        return 'cron'
+    if (lower === 'worker' || lower === 'queue' || lower === 'jobs')
+        return 'worker'
     return 'sidecar'
 }
 
@@ -147,15 +170,23 @@ function processTypeOf(name: string): ProcessType {
 export function knownImage(image: string | null | undefined) {
     if (!image) return null
     const repository = imageRepository(image)
-    return IMAGE_PORTS.find((entry) => globMatch(entry.pattern, repository)) ?? null
+    return (
+        IMAGE_PORTS.find((entry) => globMatch(entry.pattern, repository)) ??
+        null
+    )
 }
 
 // ── the detector ─────────────────────────────────────────────────────────────
 
 export function detectPorts(input: DetectInput): DetectedPort[] {
     const candidates: DetectedPort[] = []
-    const push = (candidate: Omit<DetectedPort, 'confidence'> & { confidence?: number }) => {
-        candidates.push({ ...candidate, confidence: candidate.confidence ?? CONFIDENCE[candidate.source] })
+    const push = (
+        candidate: Omit<DetectedPort, 'confidence'> & { confidence?: number }
+    ) => {
+        candidates.push({
+            ...candidate,
+            confidence: candidate.confidence ?? CONFIDENCE[candidate.source],
+        })
     }
 
     for (const socket of input.listening ?? []) {
@@ -210,7 +241,10 @@ export function detectPorts(input: DetectInput): DetectedPort[] {
             push({
                 number: entry.number,
                 name: portName(entry.number),
-                protocol: entry.protocol === 'udp' ? 'udp' : guessProtocol(entry.number),
+                protocol:
+                    entry.protocol === 'udp'
+                        ? 'udp'
+                        : guessProtocol(entry.number),
                 source: 'dockerfile',
                 evidence: `The Dockerfile has EXPOSE ${String(entry.number)}.`,
             })
@@ -245,7 +279,9 @@ export function detectPorts(input: DetectInput): DetectedPort[] {
 }
 
 /** Same port from several clues becomes one candidate, with the strongest confidence and a bonus for agreement. */
-export function mergeCandidates(candidates: readonly DetectedPort[]): DetectedPort[] {
+export function mergeCandidates(
+    candidates: readonly DetectedPort[]
+): DetectedPort[] {
     const byPort = new Map<string, DetectedPort[]>()
     for (const candidate of candidates) {
         const key = `${String(candidate.number)}/${candidate.protocol === 'udp' ? 'udp' : 'tcp'}`
@@ -257,28 +293,47 @@ export function mergeCandidates(candidates: readonly DetectedPort[]): DetectedPo
         if (!best) continue
         const agreement = Math.min(0.05 * (group.length - 1), 0.1)
         // Prefer a specific name ("postgres") over the generic one ("http") when any clue gave it.
-        const named = group.find((entry) => entry.name !== 'http' && entry.name !== 'tcp') ?? best
+        const named =
+            group.find(
+                (entry) => entry.name !== 'http' && entry.name !== 'tcp'
+            ) ?? best
         merged.push({
             ...best,
             name: named.name,
-            confidence: Math.min(0.99, Math.round((best.confidence + agreement) * 100) / 100),
+            confidence: Math.min(
+                0.99,
+                Math.round((best.confidence + agreement) * 100) / 100
+            ),
             evidence:
                 group.length === 1
                     ? best.evidence
                     : `${best.evidence} ${String(group.length - 1)} other clue${group.length === 2 ? '' : 's'} agree.`,
         })
     }
-    return merged.sort((a, b) => b.confidence - a.confidence || a.number - b.number)
+    return merged.sort(
+        (a, b) => b.confidence - a.confidence || a.number - b.number
+    )
 }
 
-export function detectFramework(input: DetectInput): { framework: string; port: number } | null {
-    const dependencies = { ...(input.packageJson?.dependencies ?? {}), ...(input.packageJson?.devDependencies ?? {}) }
-    for (const entry of NODE_FRAMEWORKS) {
-        if (entry.dependency in dependencies) return { framework: entry.framework, port: entry.port }
+export function detectFramework(
+    input: DetectInput
+): { framework: string; port: number } | null {
+    const dependencies = {
+        ...(input.packageJson?.dependencies ?? {}),
+        ...(input.packageJson?.devDependencies ?? {}),
     }
-    const text = [input.dockerfile ?? '', input.image ?? '', ...Object.values(input.packageJson?.scripts ?? {})].join('\n')
+    for (const entry of NODE_FRAMEWORKS) {
+        if (entry.dependency in dependencies)
+            return { framework: entry.framework, port: entry.port }
+    }
+    const text = [
+        input.dockerfile ?? '',
+        input.image ?? '',
+        ...Object.values(input.packageJson?.scripts ?? {}),
+    ].join('\n')
     for (const hint of RUNTIME_HINTS) {
-        if (hint.match.test(text)) return { framework: hint.framework, port: hint.port }
+        if (hint.match.test(text))
+            return { framework: hint.framework, port: hint.port }
     }
     return null
 }
@@ -356,6 +411,16 @@ export function guessProtocol(port: number): PortProtocol {
     if (port === 443 || port === 8443) return 'https'
     if (port === 53) return 'udp'
     const name = WELL_KNOWN[port]
-    if (name === 'postgres' || name === 'mysql' || name === 'redis' || name === 'mongo' || name === 'amqp' || name === 'smtp' || name === 'memcached' || name === 'ssh') return 'tcp'
+    if (
+        name === 'postgres' ||
+        name === 'mysql' ||
+        name === 'redis' ||
+        name === 'mongo' ||
+        name === 'amqp' ||
+        name === 'smtp' ||
+        name === 'memcached' ||
+        name === 'ssh'
+    )
+        return 'tcp'
     return 'http'
 }

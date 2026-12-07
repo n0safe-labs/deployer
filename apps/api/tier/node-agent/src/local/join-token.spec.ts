@@ -53,8 +53,11 @@ describe('join token', () => {
         ).toEqual({ ok: false, reason: 'bad-signature' })
         // The untampered payload still verifies, so the test above changed what it meant to change.
         expect(
-            verifyJoinToken(`${String(payload)}.${String(signature)}`, [SECRET], 1_000)
-                .ok
+            verifyJoinToken(
+                `${String(payload)}.${String(signature)}`,
+                [SECRET],
+                1_000
+            ).ok
         ).toBe(true)
     })
 
@@ -71,9 +74,9 @@ describe('join token', () => {
     it('accepts a rotation grace: any secret in force may have signed it', () => {
         const token = signJoinToken(claims, 'previous-secret')
 
-        expect(verifyJoinToken(token, [SECRET, 'previous-secret'], 1_000).ok).toBe(
-            true
-        )
+        expect(
+            verifyJoinToken(token, [SECRET, 'previous-secret'], 1_000).ok
+        ).toBe(true)
     })
 
     it.each([
@@ -87,9 +90,9 @@ describe('join token', () => {
         ],
         [
             'a missing id',
-            Buffer.from(
-                JSON.stringify({ v: 2, ...claims, jti: '' })
-            ).toString('base64url'),
+            Buffer.from(JSON.stringify({ v: 2, ...claims, jti: '' })).toString(
+                'base64url'
+            ),
         ],
     ])('rejects %s as malformed', (_name, encoded) => {
         expect(decodeJoinToken(encoded, 0)).toEqual({

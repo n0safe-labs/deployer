@@ -1,13 +1,15 @@
 import { Effect, Layer } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
+import type { SetupInitializeLocalInput } from '@deployer/contracts-entities'
 import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
-import type { SetupInitializeLocalInput } from '@deployer/contracts-entities'
 import type { PostgresProvisionerShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
-import { NodeConfigRepository } from '@deployer/node-state'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { ClusterNodeRepository } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 import {
@@ -18,10 +20,17 @@ import {
     SwarmParticipationDefaultsService,
     type SwarmParticipationShape,
 } from '@deployer/swarm'
-import { ClusterNodeRepository } from '@deployer/node-state'
 import type { SwarmBootstrapShape } from '@deployer/swarm'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
+import {
+    ApiEnvironment,
+    type EnvService,
+} from '../../../../config/env/env.module'
+import {
+    ManagedServices,
+    type ManagedServicesShape,
+} from '../../managed-services'
 import { SetupStepTracker } from '../utils/setup-runner.utils'
 
 import {
@@ -29,10 +38,6 @@ import {
     type LocalInitializationSteps,
 } from './local-initialization.service'
 
-import {
-    ApiEnvironment,
-    type EnvService,
-} from '../../../../config/env/env.module'
 import type { EmitEvent } from '../utils/setup-runner.utils'
 
 /**
@@ -134,6 +139,7 @@ type Provided = {
     readonly swarmBootstrap: SwarmBootstrapShape
     readonly swarmCluster: SwarmClusterShape
     readonly supervisors: SupervisorOrchestratorShape
+    readonly managed?: ManagedServicesShape
 }
 
 function makeServiceWith(
@@ -153,6 +159,10 @@ function makeServiceWith(
         ),
         Layer.succeed(SwarmCluster, services.swarmCluster),
         Layer.succeed(SupervisorOrchestrator, services.supervisors),
+        Layer.succeed(
+            ManagedServices,
+            services.managed ?? new ManagedServices.live(services.env)
+        ),
         // The swarm services yield their own collaborators, so the flow's requirement carries
         // these even when the fake swarm service above never reaches them.
         Layer.succeed(SwarmBootPolicyService, { convergeOnBoot: true }),

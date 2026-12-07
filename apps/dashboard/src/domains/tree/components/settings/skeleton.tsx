@@ -19,7 +19,10 @@ export function SettingsEditorSkeleton() {
                     <Skeleton className="h-6 w-48" />
                     <div className="border-border divide-border divide-y rounded-lg border">
                         {Array.from({ length: 5 }, (_, i) => (
-                            <div key={i} className="border-l-2 border-l-transparent px-4 py-3">
+                            <div
+                                key={i}
+                                className="border-l-2 border-l-transparent px-4 py-3"
+                            >
                                 <div className="grid gap-2 sm:min-h-[3.75rem] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                                     <div className="space-y-1.5">
                                         <Skeleton className="w-40" />

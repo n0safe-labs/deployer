@@ -1,8 +1,7 @@
 'use client'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
-
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 const key = (groupId: string, envKind: string | null) =>

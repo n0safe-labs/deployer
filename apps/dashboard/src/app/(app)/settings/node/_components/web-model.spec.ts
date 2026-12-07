@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { reachPoints, webStatus } from './web-model'
-
 import type { SettingManagedWeb } from '@deployer/bff-contracts'
+
+import { reachPoints, webStatus } from './web-model'
 
 const base: SettingManagedWeb = {
     enabled: true,
@@ -21,7 +21,9 @@ describe('webStatus', () => {
     })
 
     it('does not call an app that is off unhealthy', () => {
-        expect(webStatus({ ...base, enabled: false, healthy: false }).word).toBe('Off')
+        expect(
+            webStatus({ ...base, enabled: false, healthy: false }).word
+        ).toBe('Off')
     })
 
     it('says health is unknown when no supervisor is registered', () => {
@@ -29,8 +31,12 @@ describe('webStatus', () => {
     })
 
     it('shows work in flight as motion and a degraded reconciler as a fault', () => {
-        expect(webStatus({ ...base, supervisorState: 'converging' }).tone).toBe('motion')
-        expect(webStatus({ ...base, supervisorState: 'degraded' }).tone).toBe('fault')
+        expect(webStatus({ ...base, supervisorState: 'converging' }).tone).toBe(
+            'motion'
+        )
+        expect(webStatus({ ...base, supervisorState: 'degraded' }).tone).toBe(
+            'fault'
+        )
     })
 
     it('leaves an externally managed app alone', () => {
@@ -45,7 +51,11 @@ describe('reachPoints', () => {
         const points = reachPoints({
             ...base,
             customOrigin: 'app.example.com',
-            tunnel: { tunnelId: 't', hostname: 'tun.example.com', providerId: 'p' },
+            tunnel: {
+                tunnelId: 't',
+                hostname: 'tun.example.com',
+                providerId: 'p',
+            },
         })
         expect(points.map((point) => point.kind)).toEqual([
             'Platform address',

@@ -15,12 +15,12 @@
  * app's `EffectHost`, matching `startIngressDnsReconciler`. TTL is every 10 minutes,
  * orphan GC once a day.
  */
+import { Logger } from '@nestjs/common'
 import { Context, Effect, Schedule } from 'effect'
 
-import type { EffectHostShape } from '@deployer/nest-effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { Logger } from '@nestjs/common'
+import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { describeFailure, recover } from '@/core/effects'
 

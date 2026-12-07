@@ -1,14 +1,14 @@
 'use client'
 
-import { useAccessOverview } from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
-
 import {
     KeyValueList,
     Panel,
     ReadError,
     SkeletonRows,
 } from '@deployer/ui/dashboard'
+
+import { useAccessOverview } from '@/domains/access/hooks'
+import { AppLink } from '@/lib/app-link'
 
 import { StepUpNotice } from './_components/step-up'
 
@@ -42,7 +42,10 @@ export default function AccessOverviewPage() {
     if (!data) return null
 
     const link = (href: string, label: ReactNode) => (
-        <AppLink href={href} className="text-primary font-medium hover:underline">
+        <AppLink
+            href={href}
+            className="text-primary font-medium hover:underline"
+        >
             {label}
         </AppLink>
     )
@@ -129,9 +132,9 @@ export default function AccessOverviewPage() {
                     ]}
                 />
                 <p className="text-muted-foreground mt-4 max-w-prose">
-                    Project membership across the fleet is not shown: the platform has no
-                    read that lists a person’s projects, and a count built from the
-                    projects you share would understate it.
+                    Project membership across the fleet is not shown: the
+                    platform has no read that lists a person’s projects, and a
+                    count built from the projects you share would understate it.
                 </p>
             </Panel>
             <Panel title="Your access" padded>

@@ -2,14 +2,14 @@
 
 import { useMemo } from 'react'
 
+import { cn } from '@deployer/ui/dashboard'
+
 import {
     collapseDiff,
     diffStats,
     type DiffGap,
     type DiffLine,
 } from '@/domains/service-config/model'
-
-import { cn } from '@deployer/ui/dashboard'
 
 /**
  * A unified line diff: old and new line numbers, a +/- sign (so it never relies on colour), added
@@ -48,18 +48,26 @@ export function DiffView({
                                     key={`gap-${String(index)}`}
                                     className="text-muted-foreground px-4 py-1 text-xs"
                                 >
-                                    {entry.hidden} unchanged {entry.hidden === 1 ? 'line' : 'lines'}
+                                    {entry.hidden} unchanged{' '}
+                                    {entry.hidden === 1 ? 'line' : 'lines'}
                                 </div>
                             )
                         }
-                        const sign = entry.kind === 'add' ? '+' : entry.kind === 'del' ? '−' : ' '
+                        const sign =
+                            entry.kind === 'add'
+                                ? '+'
+                                : entry.kind === 'del'
+                                  ? '−'
+                                  : ' '
                         return (
                             <div
                                 key={`${String(entry.oldNo)}-${String(entry.newNo)}-${String(index)}`}
                                 className={cn(
                                     'flex whitespace-pre',
-                                    entry.kind === 'add' && 'bg-live-soft text-live',
-                                    entry.kind === 'del' && 'bg-fault-soft text-fault'
+                                    entry.kind === 'add' &&
+                                        'bg-live-soft text-live',
+                                    entry.kind === 'del' &&
+                                        'bg-fault-soft text-fault'
                                 )}
                             >
                                 <span
@@ -76,11 +84,17 @@ export function DiffView({
                                 </span>
                                 <span className="w-5 shrink-0 text-center select-none">
                                     <span className="sr-only">
-                                        {entry.kind === 'add' ? 'Added: ' : entry.kind === 'del' ? 'Removed: ' : ''}
+                                        {entry.kind === 'add'
+                                            ? 'Added: '
+                                            : entry.kind === 'del'
+                                              ? 'Removed: '
+                                              : ''}
                                     </span>
                                     <span aria-hidden>{sign}</span>
                                 </span>
-                                <span className="pr-4">{entry.text === '' ? ' ' : entry.text}</span>
+                                <span className="pr-4">
+                                    {entry.text === '' ? ' ' : entry.text}
+                                </span>
                             </div>
                         )
                     })}

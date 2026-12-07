@@ -102,10 +102,7 @@ export function encodeDnsAnswer(
     const answers = rcode === RCODE_NOERROR ? addresses : []
     const header = Buffer.alloc(HEADER_BYTES)
     header.writeUInt16BE(question.id, 0)
-    header.writeUInt16BE(
-        RESPONSE_FLAGS | (question.flags & 0x0100) | rcode,
-        2
-    )
+    header.writeUInt16BE(RESPONSE_FLAGS | (question.flags & 0x0100) | rcode, 2)
     header.writeUInt16BE(1, 4) // QDCOUNT
     header.writeUInt16BE(answers.length, 6) // ANCOUNT
 

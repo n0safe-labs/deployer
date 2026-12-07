@@ -1,5 +1,6 @@
-import { watchPathsMatch } from '@deployer/contracts-entities'
 import { isRecord } from '@n0safe-labs/type-guards'
+
+import { watchPathsMatch } from '@deployer/contracts-entities'
 
 import type { DeploymentRefusalCode } from '../../../core/runtime.errors'
 
@@ -16,8 +17,8 @@ import type { DeploymentRefusalCode } from '../../../core/runtime.errors'
  * Pure: the facts are passed in, so the rule is testable without a database.
  */
 
-/** `manual` = a person asked. `event` = a provider event (push/PR) triggered it. */
-export type DeploymentOrigin = 'manual' | 'event'
+/** `manual` = a person asked. `event` = a provider event (push/PR) triggered it. `auto-update` = the runtime's image-digest sweep asked for a new release. */
+export type DeploymentOrigin = 'manual' | 'event' | 'auto-update'
 
 export type DeploymentEnvironmentFacts = {
     readonly isActive: boolean
@@ -157,7 +158,11 @@ export function evaluateDeploymentTriggerPolicy(
     // A person may deploy what the saved configuration would not deploy by itself: these toggles
     // govern AUTOMATIC deploys only. Blocking a manual deploy here would make the deploy button
     // lie about its own preconditions.
-    if (input.origin === 'event') {
+    //
+    // An image auto-update is automatic too, so the environment's auto-deploy switch applies.
+    // It is NOT a provider event, though: the webhook/auto-sync/branch/watch-path rules
+    // describe git pushes, and applying them to a prebuilt image would refuse every update.
+    if (input.origin !== 'manual') {
         const autoDeployEnabled =
             booleanField(environment.rules, 'autoDeployEnabled') ??
             booleanField(environment.deploymentConfig, 'autoDeployEnabled') ??
@@ -168,7 +173,9 @@ export function evaluateDeploymentTriggerPolicy(
                 `Automatic deployment is disabled for environment '${input.environmentName}'; deploy it manually`
             )
         }
+    }
 
+    if (input.origin === 'event') {
         // The git-provider toggles describe the TRACKED BRANCH: a push to it may deploy, a PR
         // preview is not it. A preview env is named after the PR/branch it serves, so those rules
         // do not apply there — the wizard's default (`webhookEnabled: false`) would otherwise make

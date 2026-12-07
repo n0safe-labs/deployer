@@ -1,10 +1,10 @@
 'use client'
 
+import { Button, Panel, StatusMark } from '@deployer/ui/dashboard'
+
 import { useGitProviders } from '@/domains/integrations/hooks'
 import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import { AppLink } from '@/lib/app-link'
-
-import { Button, Panel, StatusMark } from '@deployer/ui/dashboard'
 
 type Known = boolean | null
 
@@ -14,7 +14,9 @@ interface Step {
     hint: string
     /** True, false, or null when the source did not answer (never ticked on a guess). */
     done: Known
-    action: { label: string; href: string } | { label: string; onSelect: () => void }
+    action:
+        | { label: string; href: string }
+        | { label: string; onSelect: () => void }
 }
 
 /**
@@ -38,11 +40,13 @@ export function SetupChecklist({
     const providerData = providers.data
     const providerUnread =
         providerData === undefined ||
-        (providerData.notChecked.includes('github') && providerData.notChecked.includes('gitlab'))
+        (providerData.notChecked.includes('github') &&
+            providerData.notChecked.includes('gitlab'))
     const providerCount =
         providerData === undefined
             ? 0
-            : providerData.githubApps.length + providerData.gitlabAccounts.length
+            : providerData.githubApps.length +
+              providerData.gitlabAccounts.length
     const projectTotal = projects.items.length
 
     const steps: Step[] = [
@@ -50,14 +54,21 @@ export function SetupChecklist({
             id: 'provider',
             title: 'Connect a git provider',
             hint: 'So services can build from a repository. Skip it if you only deploy container images.',
-            done: providerUnread ? (providerCount > 0 ? true : null) : providerCount > 0,
-            action: { label: 'Open integrations', href: '/settings/integrations' },
+            done: providerUnread
+                ? providerCount > 0
+                    ? true
+                    : null
+                : providerCount > 0,
+            action: {
+                label: 'Open integrations',
+                href: '/settings/integrations',
+            },
         },
         {
             id: 'project',
             title: 'Create a group',
             hint: 'A group holds the services you ship together and their environments.',
-            done: projectTotal === null ? null : projectTotal > 0,
+            done: projectTotal > 0,
             action: { label: 'Open groups', href: '/groups' },
         },
         {
@@ -75,7 +86,10 @@ export function SetupChecklist({
     const next = steps.find((step) => step.done !== true)
 
     return (
-        <Panel title="Get started" meta={`${String(finished)} of ${String(steps.length)} done`}>
+        <Panel
+            title="Get started"
+            meta={`${String(finished)} of ${String(steps.length)} done`}
+        >
             <ol className="divide-border divide-y">
                 {steps.map((step, index) => {
                     const isNext = step === next
@@ -86,19 +100,42 @@ export function SetupChecklist({
                         >
                             <div className="min-w-0 flex-1 space-y-1">
                                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                    <span className={step.done === true ? 'text-muted-foreground font-medium' : 'font-medium'}>
+                                    <span
+                                        className={
+                                            step.done === true
+                                                ? 'text-muted-foreground font-medium'
+                                                : 'font-medium'
+                                        }
+                                    >
                                         {`${String(index + 1)}. ${step.title}`}
                                     </span>
                                     <StatusMark
-                                        tone={step.done === true ? 'live' : 'idle'}
-                                        word={step.done === true ? 'Done' : step.done === null ? 'Not checked' : 'To do'}
+                                        tone={
+                                            step.done === true ? 'live' : 'idle'
+                                        }
+                                        word={
+                                            step.done === true
+                                                ? 'Done'
+                                                : step.done === null
+                                                  ? 'Not checked'
+                                                  : 'To do'
+                                        }
                                     />
                                 </p>
-                                <p className="text-muted-foreground text-sm">{step.hint}</p>
+                                <p className="text-muted-foreground text-sm">
+                                    {step.hint}
+                                </p>
                             </div>
-                            {step.done === true ? null : 'href' in step.action ? (
-                                <Button asChild variant={isNext ? 'primary' : 'secondary'} size="sm">
-                                    <AppLink href={step.action.href}>{step.action.label}</AppLink>
+                            {step.done === true ? null : 'href' in
+                              step.action ? (
+                                <Button
+                                    asChild
+                                    variant={isNext ? 'primary' : 'secondary'}
+                                    size="sm"
+                                >
+                                    <AppLink href={step.action.href}>
+                                        {step.action.label}
+                                    </AppLink>
                                 </Button>
                             ) : (
                                 <Button

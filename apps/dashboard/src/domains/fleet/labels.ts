@@ -16,10 +16,26 @@ export const NODE_ACTION_COPY: Record<
     { button: string; done: string; destructive: boolean }
 > = {
     drain: { button: 'Drain node', done: 'Node drained', destructive: false },
-    pause: { button: 'Pause scheduling', done: 'Scheduling paused', destructive: false },
-    activate: { button: 'Activate node', done: 'Node activated', destructive: false },
-    promote: { button: 'Promote to manager', done: 'Node promoted', destructive: false },
-    demote: { button: 'Demote to worker', done: 'Node demoted', destructive: false },
+    pause: {
+        button: 'Pause scheduling',
+        done: 'Scheduling paused',
+        destructive: false,
+    },
+    activate: {
+        button: 'Activate node',
+        done: 'Node activated',
+        destructive: false,
+    },
+    promote: {
+        button: 'Promote to manager',
+        done: 'Node promoted',
+        destructive: false,
+    },
+    demote: {
+        button: 'Demote to worker',
+        done: 'Node demoted',
+        destructive: false,
+    },
     remove: { button: 'Delete node', done: 'Node deleted', destructive: true },
 }
 
@@ -54,16 +70,47 @@ export const CONTAINER_ACTION_COPY: Record<
     FleetContainerAction,
     { button: string; done: string; destructive: boolean }
 > = {
-    start: { button: 'Start container', done: 'Container started', destructive: false },
-    stop: { button: 'Stop container', done: 'Container stopped', destructive: false },
-    restart: { button: 'Restart container', done: 'Container restarted', destructive: false },
-    pause: { button: 'Pause container', done: 'Container paused', destructive: false },
-    unpause: { button: 'Resume container', done: 'Container resumed', destructive: false },
-    kill: { button: 'Kill container', done: 'Container killed', destructive: true },
-    remove: { button: 'Remove container', done: 'Container removed', destructive: true },
+    start: {
+        button: 'Start container',
+        done: 'Container started',
+        destructive: false,
+    },
+    stop: {
+        button: 'Stop container',
+        done: 'Container stopped',
+        destructive: false,
+    },
+    restart: {
+        button: 'Restart container',
+        done: 'Container restarted',
+        destructive: false,
+    },
+    pause: {
+        button: 'Pause container',
+        done: 'Container paused',
+        destructive: false,
+    },
+    unpause: {
+        button: 'Resume container',
+        done: 'Container resumed',
+        destructive: false,
+    },
+    kill: {
+        button: 'Kill container',
+        done: 'Container killed',
+        destructive: true,
+    },
+    remove: {
+        button: 'Remove container',
+        done: 'Container removed',
+        destructive: true,
+    },
 }
 
-export function presenceMark(presence: FleetPresence): { tone: Tone; word: string } {
+export function presenceMark(presence: FleetPresence): {
+    tone: Tone
+    word: string
+} {
     switch (presence) {
         case 'this-node':
             return { tone: 'live', word: 'This node' }
@@ -76,9 +123,10 @@ export function presenceMark(presence: FleetPresence): { tone: Tone; word: strin
     }
 }
 
-export function schedulingMark(
-    scheduling: FleetScheduling | null
-): { tone: Tone; word: string } {
+export function schedulingMark(scheduling: FleetScheduling | null): {
+    tone: Tone
+    word: string
+} {
     switch (scheduling) {
         case 'schedulable':
             return { tone: 'live', word: 'Accepts tasks' }
@@ -98,7 +146,10 @@ export function containerMark(
     if (health === 'unhealthy') return { tone: 'fault', word: 'Unhealthy' }
     switch (status) {
         case 'running':
-            return { tone: 'live', word: health === 'starting' ? 'Starting' : 'Running' }
+            return {
+                tone: 'live',
+                word: health === 'starting' ? 'Starting' : 'Running',
+            }
         case 'restarting':
             return { tone: 'motion', word: 'Restarting' }
         case 'paused':
@@ -116,7 +167,9 @@ export function containerMark(
 
 /** A 0 to 1 fraction as a percentage for a meter; null stays null (no sample is not 0%). */
 export function toPercent(fraction: number | null): number | null {
-    return fraction === null ? null : Math.round(Math.min(1, Math.max(0, fraction)) * 100)
+    return fraction === null
+        ? null
+        : Math.round(Math.min(1, Math.max(0, fraction)) * 100)
 }
 
 /** `2000` becomes `2 vCPU`; null is an em dash. */

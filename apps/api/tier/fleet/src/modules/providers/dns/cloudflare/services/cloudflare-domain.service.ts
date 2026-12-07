@@ -20,10 +20,12 @@ import { Context, Effect } from 'effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { FleetInvalid, FleetUpstreamFailed } from '@/core/fleet.errors'
+
 import {
     DEPLOYER_DNS_COMMENT,
     DEPLOYER_DNS_TAG,
     type DnsProviderAccountRef,
+    type DnsProviderRecord,
     type DnsProviderZone,
 } from '../../shared/dns-provider.interface'
 
@@ -119,20 +121,16 @@ const delegationRecordsIn = (
     parent: DnsProviderZone,
     label: string
 ) =>
-    dns
-        .listRecordsFiltered(account, parent.id, { type: 'NS' })
-        .pipe(
-            Effect.map((page) =>
-                page.records.filter(
-                    (record) =>
-                        record.name
-                            .toLowerCase()
-                            .replace(/\.$/, '') ===
-                        `${label}.${parent.name}`.toLowerCase()
-                )
-            ),
-            Effect.catch(() => Effect.succeed([]))
-        )
+    dns.listRecordsFiltered(account, parent.id, { type: 'NS' }).pipe(
+        Effect.map((page) =>
+            page.records.filter(
+                (record) =>
+                    record.name.toLowerCase().replace(/\.$/, '') ===
+                    `${label}.${parent.name}`.toLowerCase()
+            )
+        ),
+        Effect.catch(() => Effect.succeed([]))
+    )
 
 /** Tag and implementation together. */
 export class CloudflareDomainService extends Context.Service<
@@ -235,9 +233,7 @@ export class CloudflareDomainService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const dns = yield* CloudflareDnsProviderService
                 return yield* this.inspectLive(dns, providerId, domain)
-            }).pipe(
-                Effect.catch((error) => Effect.fail(asUpstream(error)))
-            )
+            }).pipe(Effect.catch((error) => Effect.fail(asUpstream(error))))
         }
 
         prepare(
@@ -247,11 +243,7 @@ export class CloudflareDomainService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const dns = yield* CloudflareDnsProviderService
                 const account = accountOf(providerId)
-                const state = yield* this.inspectLive(
-                    dns,
-                    providerId,
-                    domain
-                )
+                const state = yield* this.inspectLive(dns, providerId, domain)
 
                 if (state.status === 'missing') {
                     return yield* new FleetInvalid({ reason: state.detail })
@@ -270,11 +262,7 @@ export class CloudflareDomainService extends Context.Service<
                             state.domain,
                             state.zone.nameServers
                         )
-                        return yield* this.inspectLive(
-                            dns,
-                            providerId,
-                            domain
-                        )
+                        return yield* this.inspectLive(dns, providerId, domain)
                     }
                     return state
                 }
@@ -291,9 +279,7 @@ export class CloudflareDomainService extends Context.Service<
                 return yield* new FleetInvalid({
                     reason: `Cloudflare only allows subdomain zones on the Enterprise plan, so ${state.domain} cannot be created here. Serve ${parent.name} (no subdomain) for a free first-level certificate, or add Advanced Certificate Manager / Total TLS to certify the second-level wildcard.`,
                 })
-            }).pipe(
-                Effect.catch((error) => Effect.fail(asUpstream(error)))
-            )
+            }).pipe(Effect.catch((error) => Effect.fail(asUpstream(error))))
         }
 
         /**
@@ -317,7 +303,7 @@ export class CloudflareDomainService extends Context.Service<
                     label
                 )
                 const present = new Set(
-                    existing.map((record) =>
+                    existing.map((record: DnsProviderRecord) =>
                         record.content.toLowerCase().replace(/\.$/, '')
                     )
                 )

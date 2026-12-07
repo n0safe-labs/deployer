@@ -10,7 +10,9 @@ import {
     verificationFailed,
 } from './verification'
 
-const target = (over: Partial<SetupVerificationTarget> = {}): SetupVerificationTarget => ({
+const target = (
+    over: Partial<SetupVerificationTarget> = {}
+): SetupVerificationTarget => ({
     id: 'api',
     expected: true,
     host: 'api.deployer.localhost',
@@ -21,8 +23,20 @@ const target = (over: Partial<SetupVerificationTarget> = {}): SetupVerificationT
 
 describe('judgeTarget', () => {
     it('waits while the platform has not been asked, and says so when it cannot be', () => {
-        expect(judgeTarget('The API', { target: null, browser: null, serverUnavailable: false }).state).toBe('pending')
-        expect(judgeTarget('The API', { target: null, browser: null, serverUnavailable: true }).state).toBe('checking')
+        expect(
+            judgeTarget('The API', {
+                target: null,
+                browser: null,
+                serverUnavailable: false,
+            }).state
+        ).toBe('pending')
+        expect(
+            judgeTarget('The API', {
+                target: null,
+                browser: null,
+                serverUnavailable: true,
+            }).state
+        ).toBe('checking')
     })
 
     it('skips a target the install does not include', () => {
@@ -38,7 +52,9 @@ describe('judgeTarget', () => {
     it('fails until the ingress routes the host', () => {
         expect(
             judgeTarget('The API', {
-                target: target({ routed: { ok: false, status: 404, detail: 'no route' } }),
+                target: target({
+                    routed: { ok: false, status: 404, detail: 'no route' },
+                }),
                 browser: null,
                 serverUnavailable: false,
             }).state
@@ -46,18 +62,36 @@ describe('judgeTarget', () => {
     })
 
     it('needs the browser too, once the ingress routes', () => {
-        expect(judgeTarget('The API', { target: target(), browser: null, serverUnavailable: false }).state).toBe('checking')
         expect(
-            judgeTarget('The API', { target: target(), browser: { ok: true, detail: 'answered' }, serverUnavailable: false }).state
+            judgeTarget('The API', {
+                target: target(),
+                browser: null,
+                serverUnavailable: false,
+            }).state
+        ).toBe('checking')
+        expect(
+            judgeTarget('The API', {
+                target: target(),
+                browser: { ok: true, detail: 'answered' },
+                serverUnavailable: false,
+            }).state
         ).toBe('ok')
         expect(
-            judgeTarget('The API', { target: target(), browser: { ok: false, detail: 'dns' }, serverUnavailable: false }).state
+            judgeTarget('The API', {
+                target: target(),
+                browser: { ok: false, detail: 'dns' },
+                serverUnavailable: false,
+            }).state
         ).toBe('failing')
     })
 
     it('passes on the server half alone when there is nothing to probe', () => {
         expect(
-            judgeTarget('The API', { target: target({ probeUrl: null }), browser: null, serverUnavailable: false }).state
+            judgeTarget('The API', {
+                target: target({ probeUrl: null }),
+                browser: null,
+                serverUnavailable: false,
+            }).state
         ).toBe('ok')
     })
 })
@@ -66,7 +100,12 @@ describe('buildVerificationTasks', () => {
     const base = { browserByTarget: {}, serverUnavailable: false }
 
     it('is pending until active', () => {
-        const tasks = buildVerificationTasks({ ...base, verification: null, active: false, expired: false })
+        const tasks = buildVerificationTasks({
+            ...base,
+            verification: null,
+            active: false,
+            expired: false,
+        })
         expect(tasks.map((task) => task.status)).toEqual(['pending', 'pending'])
         expect(isVerified(tasks)).toBe(false)
     })
@@ -75,15 +114,27 @@ describe('buildVerificationTasks', () => {
         const verification = {
             checkedAt: '2026-01-01T00:00:00.000Z',
             targets: [
-                target({ routed: { ok: false, status: 404, detail: 'no route' } }),
+                target({
+                    routed: { ok: false, status: 404, detail: 'no route' },
+                }),
                 target({ id: 'web', expected: false }),
             ],
         }
-        const waiting = buildVerificationTasks({ ...base, verification, active: true, expired: false })
+        const waiting = buildVerificationTasks({
+            ...base,
+            verification,
+            active: true,
+            expired: false,
+        })
         expect(waiting.map((task) => task.status)).toEqual(['running', 'done'])
         expect(verificationFailed(waiting)).toBe(false)
 
-        const expired = buildVerificationTasks({ ...base, verification, active: true, expired: true })
+        const expired = buildVerificationTasks({
+            ...base,
+            verification,
+            active: true,
+            expired: true,
+        })
         expect(expired[0]).toMatchObject({ status: 'error' })
         expect(verificationFailed(expired)).toBe(true)
     })

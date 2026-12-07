@@ -5,7 +5,7 @@ import { containsSettingValue, sameValue } from './settings'
 import type { SettingValue } from './types'
 
 /** Rows of objects are the future `rows` control; the type grows with the registry (doc 20). */
-const rows = (value: unknown): SettingValue => value as unknown as SettingValue
+const rows = (value: unknown): SettingValue => value as SettingValue
 
 /**
  * Enforcement is "a lower level may add, never remove". That rule used to be applied with
@@ -31,7 +31,12 @@ describe('containsSettingValue', () => {
         const inherited = rows([{ name: 'PORT', value: '3000' }])
 
         expect(containsSettingValue(inherited, rows([]))).toBe(false)
-        expect(containsSettingValue(inherited, rows([{ name: 'PORT', value: '4000' }]))).toBe(false)
+        expect(
+            containsSettingValue(
+                inherited,
+                rows([{ name: 'PORT', value: '4000' }])
+            )
+        ).toBe(false)
     })
 
     it('compares nested objects structurally', () => {
@@ -41,12 +46,21 @@ describe('containsSettingValue', () => {
                 rows({ limit: { memory: 512, cpu: 1 }, other: true })
             )
         ).toBe(true)
-        expect(containsSettingValue(rows({ limit: { cpu: 1 } }), rows({ limit: { cpu: 2 } }))).toBe(false)
+        expect(
+            containsSettingValue(
+                rows({ limit: { cpu: 1 } }),
+                rows({ limit: { cpu: 2 } })
+            )
+        ).toBe(false)
     })
 
     it('allows adding keys but not removing the enforced ones', () => {
-        expect(containsSettingValue(rows({ a: 1 }), rows({ a: 1, b: 2 }))).toBe(true)
-        expect(containsSettingValue(rows({ a: 1, b: 2 }), rows({ a: 1 }))).toBe(false)
+        expect(containsSettingValue(rows({ a: 1 }), rows({ a: 1, b: 2 }))).toBe(
+            true
+        )
+        expect(containsSettingValue(rows({ a: 1, b: 2 }), rows({ a: 1 }))).toBe(
+            false
+        )
     })
 })
 

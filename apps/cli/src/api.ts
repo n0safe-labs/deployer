@@ -14,7 +14,6 @@ export class ApiError extends Error {
 export function apiBase(
     credentials?: Pick<Credentials, 'apiUrl'> | null
 ): string {
-    // eslint-disable-next-line turbo/no-undeclared-env-vars
     const configured = process.env.DEPLOYER_API_URL
     const base = configured ?? credentials?.apiUrl ?? 'http://localhost:3001'
     return base.replace(/\/+$/, '')

@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { Logger } from '@nestjs/common'
 import { Cause, Effect, Exit } from 'effect'
 
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import type { DockerImageScannerResult } from '@deployer/contracts-entities'
 import {
     type DockerEngineShape,
@@ -10,7 +12,6 @@ import {
     type ScannerPoolShape,
     type ScannerType,
 } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import {
     VULNERABILITY_SCAN_TIMEOUT_MS,
@@ -901,7 +902,6 @@ export class DockerImageScannerService {
         fallbackConfig: ScannerExecutionConfig,
         progressOptions: ScannerExecutionProgressOptions = {}
     ): Promise<ScannerExecutionResult> {
-        const startedAt = Date.now()
         const scannerType = scanner
 
         // Try shared container first

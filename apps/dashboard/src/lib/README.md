@@ -18,15 +18,15 @@ Filters, sort and page of a list live in the URL, so a view can be shared, bookm
 
 ```tsx
 const LIST = {
-  q: param.string(),
-  status: param.oneOf(['all', 'live', 'failed'] as const, 'all'),
-  sort: param.sort({ id: 'createdAt', direction: 'desc' }),
-  offset: param.int(0, { min: 0 }),
-  limit: param.int(20, { min: 1, max: 100 }),
+    q: param.string(),
+    status: param.oneOf(['all', 'live', 'failed'] as const, 'all'),
+    sort: param.sort({ id: 'createdAt', direction: 'desc' }),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(20, { min: 1, max: 100 }),
 }
 const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
-set({ status: 'failed' })                      // URL: ?status=failed  (offset dropped: back to page 1)
-set({ limit: 50, offset: 0 })                  // several params in ONE call
+set({ status: 'failed' }) // URL: ?status=failed  (offset dropped: back to page 1)
+set({ limit: 50, offset: 0 }) // several params in ONE call
 ```
 
 - Declare the schema once at module level.

@@ -50,9 +50,13 @@ export type MiddlewareKind = {
         readonly traefikMin?: string
     }
     /** Cross-field rules that a schema cannot state. */
-    readonly validate?: (config: Record<string, unknown>) => readonly MiddlewareIssue[]
+    readonly validate?: (
+        config: Record<string, unknown>
+    ) => readonly MiddlewareIssue[]
     /** The exact object under `http.middlewares.<name>`. */
-    readonly render: (config: Record<string, unknown>) => Record<string, unknown>
+    readonly render: (
+        config: Record<string, unknown>
+    ) => Record<string, unknown>
 }
 
 const duration = /^\d+(ms|s|m|h)$/
@@ -60,7 +64,9 @@ const cidr =
     /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\/(?:3[0-2]|[12]?\d))?$/
 
 const headerMap = z.record(z.string(), z.string())
-const durationString = z.string().regex(duration, 'Use a duration like 500ms, 2s or 1m.')
+const durationString = z
+    .string()
+    .regex(duration, 'Use a duration like 500ms, 2s or 1m.')
 
 const RESERVED_REQUEST_HEADERS = new Set([
     'host',
@@ -100,7 +106,10 @@ function regexIssue(source: unknown, path: string): MiddlewareIssue | null {
     try {
         new RegExp(source)
     } catch {
-        return { path, message: `'${source}' is not a valid regular expression.` }
+        return {
+            path,
+            message: `'${source}' is not a valid regular expression.`,
+        }
     }
     return null
 }
@@ -116,13 +125,16 @@ function replacementIssue(
     if (/^http:\/\//i.test(replacement)) {
         return {
             path,
-            message: 'The replacement must not downgrade to http; the edge terminates https.',
+            message:
+                'The replacement must not downgrade to http; the edge terminates https.',
         }
     }
     return null
 }
 
-export const MIDDLEWARE_KINDS: Readonly<Record<MiddlewareKindId, MiddlewareKind>> = {
+export const MIDDLEWARE_KINDS: Readonly<
+    Record<MiddlewareKindId, MiddlewareKind>
+> = {
     headers: {
         id: 'headers',
         traefikKey: 'headers',
@@ -153,8 +165,7 @@ export const MIDDLEWARE_KINDS: Readonly<Record<MiddlewareKindId, MiddlewareKind>
                     : {}),
                 ...(config.customResponseHeaders
                     ? {
-                          customResponseHeaders:
-                              config.customResponseHeaders,
+                          customResponseHeaders: config.customResponseHeaders,
                       }
                     : {}),
             },
@@ -351,7 +362,9 @@ export const MIDDLEWARE_KINDS: Readonly<Record<MiddlewareKindId, MiddlewareKind>
         render: (config) => ({
             buffering: {
                 ...Object.fromEntries(
-                    Object.entries(config).filter(([, value]) => value !== undefined)
+                    Object.entries(config).filter(
+                        ([, value]) => value !== undefined
+                    )
                 ),
             },
         }),
@@ -432,7 +445,9 @@ export const MIDDLEWARE_KINDS: Readonly<Record<MiddlewareKindId, MiddlewareKind>
         phase: 'auth',
         secret: true,
         schema: z.object({
-            users: z.array(z.string().regex(/^[^:]+:.+$/, 'Use user:hash.')).min(1),
+            users: z
+                .array(z.string().regex(/^[^:]+:.+$/, 'Use user:hash.'))
+                .min(1),
         }),
         render: (config) => ({ basicAuth: { users: config.users } }),
     },
@@ -448,8 +463,7 @@ export const MIDDLEWARE_KINDS: Readonly<Record<MiddlewareKindId, MiddlewareKind>
             authResponseHeaders: z.array(z.string().min(1)).optional(),
         }),
         validate: (config) =>
-            typeof config.address === 'string' &&
-            !isPublicHttps(config.address)
+            typeof config.address === 'string' && !isPublicHttps(config.address)
                 ? [
                       {
                           path: 'address',
@@ -638,9 +652,8 @@ export function validateMiddleware(
         }))
     }
     const issues = [
-        ...(definition.validate?.(
-            parsed.data as Record<string, unknown>
-        ) ?? []),
+        ...(definition.validate?.(parsed.data as Record<string, unknown>) ??
+            []),
     ]
     if (definition.requirements?.tls === true && facts?.tls === false) {
         issues.push({

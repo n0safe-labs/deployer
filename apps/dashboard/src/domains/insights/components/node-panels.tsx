@@ -1,30 +1,25 @@
 'use client'
 
-import { MetricChart } from '@/components/charts/metric-chart'
-import { PreviewBadge } from '@/mocks/preview-note'
-
-import { useResourceHistory } from '../hooks'
-import { nodeUsage, placementRows, type PlacementRow } from '../model'
-
-import { Gauge } from './resources-panel'
-
+import type { FleetNode, FleetNodeDetail } from '@deployer/bff-contracts'
 import {
     DataTable,
     EmptyState,
     NotChecked,
     Panel,
-    Skeleton,
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import type { FleetNode, FleetNodeDetail } from '@deployer/bff-contracts'
+import { MetricChart } from '@/components/charts/metric-chart'
+
+import { nodeUsage, placementRows, type PlacementRow } from '../model'
+
+import { Gauge } from './resources-panel'
 
 const percent = (value: number) => `${String(Math.round(value))}%`
 
 /**
- * One node's gauges and last-hour history. CPU and memory are the node's own readings, and the
- * chart uses the recorded samples when there are some; with none it falls back to a sample
- * series, which the panel says. Disk is sample data until a procedure reports it.
+ * One node's current CPU and memory, and the samples it recorded in the last hour when the
+ * runtime has them. No series is generated: a node without samples says so.
  */
 export function NodeResourcesPanel({
     node,
@@ -38,25 +33,15 @@ export function NodeResourcesPanel({
         (point) => point.cpuUsage !== null && point.memoryUsage !== null
     )
     const hasRecorded = recorded.length >= 2
-    const sample = useResourceHistory(`node:${node.id}`, { cpu: usage.cpu, memory: usage.memory })
-
-    const chart = hasRecorded
-        ? {
-              times: recorded.map((point) => point.at),
-              cpu: recorded.map((point) => (point.cpuUsage ?? 0) * 100),
-              memory: recorded.map((point) => (point.memoryUsage ?? 0) * 100),
-          }
-        : sample.data
     const metricsUnread = detail.notChecked.includes('metrics')
 
     return (
         <Panel
             title="Resources"
-            meta={<PreviewBadge />}
             description={
                 hasRecorded
-                    ? 'CPU and memory are recorded readings. Disk is sample data.'
-                    : 'CPU and memory history is sample data until this node records usage. Disk is sample data.'
+                    ? 'CPU and memory are recorded readings: the latest sample and the last hour.'
+                    : 'CPU and memory are the latest reading the node reported.'
             }
             padded
         >
@@ -64,24 +49,39 @@ export function NodeResourcesPanel({
                 <div className="space-y-2">
                     <Gauge label="CPU" value={usage.cpu} />
                     <Gauge label="Memory" value={usage.memory} />
-                    <Gauge label="Disk" value={usage.disk} sample />
                 </div>
-                {metricsUnread && !hasRecorded ? (
+                {metricsUnread ? (
                     <NotChecked sources={['the usage history']} />
-                ) : null}
-                {chart === undefined ? (
-                    <Skeleton className="h-44 w-full" />
-                ) : (
+                ) : hasRecorded ? (
                     <MetricChart
                         title={`${node.name} use, last hour`}
-                        times={chart.times}
+                        times={recorded.map((point) => point.at)}
                         format={percent}
                         max={100}
                         series={[
-                            { id: 'cpu', label: 'CPU', values: chart.cpu, tone: 'live' },
-                            { id: 'memory', label: 'Memory', values: chart.memory, tone: 'idle' },
+                            {
+                                id: 'cpu',
+                                label: 'CPU',
+                                values: recorded.map(
+                                    (point) => (point.cpuUsage ?? 0) * 100
+                                ),
+                                tone: 'live',
+                            },
+                            {
+                                id: 'memory',
+                                label: 'Memory',
+                                values: recorded.map(
+                                    (point) => (point.memoryUsage ?? 0) * 100
+                                ),
+                                tone: 'idle',
+                            },
                         ]}
                     />
+                ) : (
+                    <p className="border-border text-muted-foreground rounded-lg border border-dashed px-3 py-2 text-sm">
+                        Not enough samples were recorded in the last hour to
+                        chart a history.
+                    </p>
                 )}
             </div>
         </Panel>
@@ -108,19 +108,28 @@ export function PlacementPanel({
             rows={rows}
             getRowId={(row) => row.service}
             columns={[
-                { id: 'service', header: 'Service', primary: true, cell: (row) => row.service },
+                {
+                    id: 'service',
+                    header: 'Service',
+                    primary: true,
+                    cell: (row) => row.service,
+                },
                 {
                     id: 'replicas',
                     header: 'Replicas here',
                     align: 'end',
-                    cell: (row) => `${String(row.running)} of ${String(row.tasks)} running`,
+                    cell: (row) =>
+                        `${String(row.running)} of ${String(row.tasks)} running`,
                 },
                 {
                     id: 'state',
                     header: 'State',
                     cell: (row) =>
                         row.failing > 0 ? (
-                            <StatusMark tone="fault" word={`${String(row.failing)} failing`} />
+                            <StatusMark
+                                tone="fault"
+                                word={`${String(row.failing)} failing`}
+                            />
                         ) : row.running === row.tasks ? (
                             <StatusMark tone="live" word="Running" />
                         ) : row.running === 0 ? (
@@ -143,7 +152,12 @@ export function PlacementPanel({
                 },
             ]}
             notChecked={
-                unread ? <NotChecked sources={['the tasks on this node']} onRetry={onRetry} /> : undefined
+                unread ? (
+                    <NotChecked
+                        sources={['the tasks on this node']}
+                        onRetry={onRetry}
+                    />
+                ) : undefined
             }
             empty={
                 <EmptyState

@@ -62,8 +62,7 @@ export function toDnsRecordShape(r: RecordResponse): NormalizedDnsRecord {
             tags: [],
         }
     }
-    const { id, type, name, content, ttl, proxied, comment, tags } =
-        parsed.data
+    const { id, type, name, content, ttl, proxied, comment, tags } = parsed.data
     return {
         id,
         type,

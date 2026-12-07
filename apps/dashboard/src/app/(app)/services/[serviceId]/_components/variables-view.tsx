@@ -3,30 +3,12 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { useService, useServiceEnvironments } from '@/domains/services/hooks'
 import {
     availableBuiltinVariables,
     BUILTIN_VARIABLE_CATEGORY_LABEL,
     type BuiltinFacts,
     type BuiltinServiceKind,
 } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
-import {
-    useDeleteVariable,
-    useImportVariables,
-    useSaveVariable,
-    useServiceVariables,
-} from '@/domains/service-runtime/hooks'
-import {
-    isValidKey,
-    looksSecret,
-    parseEnv,
-    SCOPE_LABEL,
-    type EnvImportItem,
-    type ServiceVariable,
-    type VariableScope,
-} from '@/domains/service-runtime/variables'
-import { AppLink } from '@/lib/app-link'
-
 import {
     Badge,
     Button,
@@ -51,6 +33,24 @@ import {
     useFormState,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
+
+import {
+    useDeleteVariable,
+    useImportVariables,
+    useSaveVariable,
+    useServiceVariables,
+} from '@/domains/service-runtime/hooks'
+import {
+    isValidKey,
+    looksSecret,
+    parseEnv,
+    SCOPE_LABEL,
+    type EnvImportItem,
+    type ServiceVariable,
+    type VariableScope,
+} from '@/domains/service-runtime/variables'
+import { useService, useServiceEnvironments } from '@/domains/services/hooks'
+import { AppLink } from '@/lib/app-link'
 
 const FALLBACK_ENVIRONMENTS = [
     { id: 'production', name: 'Production' },
@@ -101,8 +101,12 @@ function VariableSheet({
             ],
         },
     })
-    const [secretChoice, setSecretChoice] = useState<boolean | null>(target ? target.secret : null)
-    const [scope, setScope] = useState<VariableScope>(target?.scope ?? 'runtime')
+    const [secretChoice, setSecretChoice] = useState<boolean | null>(
+        target ? target.secret : null
+    )
+    const [scope, setScope] = useState<VariableScope>(
+        target?.scope ?? 'runtime'
+    )
     const [builtinPicker, setBuiltinPicker] = useState('')
     const service = useService(serviceId).data as
         | {
@@ -143,7 +147,8 @@ function VariableSheet({
 
     const key = form.values.key.trim()
     const secret = secretChoice ?? looksSecret(key)
-    const duplicate = !editing && override !== true && key !== '' && existingKeys.has(key)
+    const duplicate =
+        !editing && override !== true && key !== '' && existingKeys.has(key)
 
     const save = useSaveVariable(serviceId, environmentId)
 
@@ -210,7 +215,11 @@ function VariableSheet({
             <div className="space-y-4">
                 <Field
                     label="Name"
-                    hint={editing ? 'To rename a variable, add a new one and delete this one.' : undefined}
+                    hint={
+                        editing
+                            ? 'To rename a variable, add a new one and delete this one.'
+                            : undefined
+                    }
                     error={
                         form.error('key') ??
                         (duplicate
@@ -232,7 +241,13 @@ function VariableSheet({
                     optional
                     hint="A value may mix text and builtin variables; they are resolved when the service is deployed."
                 >
-                    <Textarea {...form.bind('value')} mono rows={3} spellCheck={false} autoComplete="off" />
+                    <Textarea
+                        {...form.bind('value')}
+                        mono
+                        rows={3}
+                        spellCheck={false}
+                        autoComplete="off"
+                    />
                     <Select
                         value={builtinPicker}
                         onValueChange={(key) => {
@@ -257,14 +272,22 @@ function VariableSheet({
                         {Object.entries(BUILTIN_VARIABLE_CATEGORY_LABEL)
                             .map(([category, label]) => ({
                                 label,
-                                count: builtinOptions.filter((entry) => entry.category === category).length,
+                                count: builtinOptions.filter(
+                                    (entry) => entry.category === category
+                                ).length,
                             }))
                             .filter((entry) => entry.count > 0)
-                            .map((entry) => `${entry.label} (${entry.count})`)
+                            .map(
+                                (entry) =>
+                                    `${entry.label} (${String(entry.count)})`
+                            )
                             .join(' · ')}
                     </p>
                 </Field>
-                <Field label="Available during" hint="Build values are only read while the image is built.">
+                <Field
+                    label="Available during"
+                    hint="Build values are only read while the image is built."
+                >
                     <Select
                         value={scope}
                         onValueChange={(next) => {
@@ -308,7 +331,11 @@ function PasteEnvSheet({
     const [text, setText] = useState('')
     const parsed = useMemo(() => parseEnv(text), [text])
     const items = useMemo<EnvImportItem[]>(
-        () => parsed.items.map((item) => ({ ...item, exists: existingKeys.has(item.key) })),
+        () =>
+            parsed.items.map((item) => ({
+                ...item,
+                exists: existingKeys.has(item.key),
+            })),
         [parsed.items, existingKeys]
     )
     const updating = items.filter((item) => item.exists).length
@@ -327,7 +354,11 @@ function PasteEnvSheet({
             onOpenChange={close}
             title="Paste a .env file"
             description={`One KEY=VALUE per line. Lines starting with # are ignored. Imported into ${environmentName}.`}
-            submitLabel={items.length > 0 ? `Import ${String(items.length)} variables` : 'Import variables'}
+            submitLabel={
+                items.length > 0
+                    ? `Import ${String(items.length)} variables`
+                    : 'Import variables'
+            }
             pending={run.pending}
             submitDisabled={items.length === 0}
             size="lg"
@@ -352,35 +383,48 @@ function PasteEnvSheet({
                         rows={10}
                         spellCheck={false}
                         autoComplete="off"
-                        placeholder={'API_URL=https://api.example.com\nSESSION_SECRET=change-me'}
+                        placeholder={
+                            'API_URL=https://api.example.com\nSESSION_SECRET=change-me'
+                        }
                     />
                 </Field>
 
                 {text.trim() === '' ? (
                     <p className="text-muted-foreground text-sm">
-                        Paste your file above to see what will change before anything is imported.
+                        Paste your file above to see what will change before
+                        anything is imported.
                     </p>
                 ) : (
                     <div className="space-y-3" aria-live="polite">
                         <p className="text-sm">
-                            <span className="font-medium tabular-nums">{items.length}</span>{' '}
-                            {items.length === 1 ? 'variable' : 'variables'} found:{' '}
+                            <span className="font-medium tabular-nums">
+                                {items.length}
+                            </span>{' '}
+                            {items.length === 1 ? 'variable' : 'variables'}{' '}
+                            found:{' '}
                             <span className="tabular-nums">{adding}</span> new,{' '}
-                            <span className="tabular-nums">{updating}</span> replacing a value,{' '}
-                            <span className="tabular-nums">{secrets}</span> kept secret.
+                            <span className="tabular-nums">{updating}</span>{' '}
+                            replacing a value,{' '}
+                            <span className="tabular-nums">{secrets}</span> kept
+                            secret.
                         </p>
                         {parsed.duplicates.length > 0 ? (
                             <InlineAlert tone="warn" title="Repeated keys">
-                                {parsed.duplicates.join(', ')} appear more than once. The last value wins.
+                                {parsed.duplicates.join(', ')} appear more than
+                                once. The last value wins.
                             </InlineAlert>
                         ) : null}
                         {updating > 0 ? (
-                            <InlineAlert tone="warn" title="Existing values will be replaced">
+                            <InlineAlert
+                                tone="warn"
+                                title="Existing values will be replaced"
+                            >
                                 {items
                                     .filter((item) => item.exists)
                                     .map((item) => item.key)
                                     .join(', ')}{' '}
-                                already {updating === 1 ? 'exists' : 'exist'} in {environmentName}.
+                                already {updating === 1 ? 'exists' : 'exist'} in{' '}
+                                {environmentName}.
                             </InlineAlert>
                         ) : null}
                         {parsed.invalid.length > 0 ? (
@@ -417,7 +461,8 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
     }, [project.data?.environments])
 
     const [chosen, setChosen] = useState<string | null>(null)
-    const environment = environments.find((env) => env.id === chosen) ?? environments[0]
+    const environment =
+        environments.find((env) => env.id === chosen) ?? environments[0]
     const environmentId = environment?.id ?? 'production'
     const environmentName = environment?.name ?? 'Production'
 
@@ -434,10 +479,15 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
     const [deleting, setDeleting] = useState<ServiceVariable | null>(null)
 
     const rows = useMemo(() => query.data ?? [], [query.data])
-    const existingKeys = useMemo(() => new Set(rows.map((row) => row.key)), [rows])
+    const existingKeys = useMemo(
+        () => new Set(rows.map((row) => row.key)),
+        [rows]
+    )
     const shown = useMemo(() => {
         const needle = filter.trim().toLowerCase()
-        return needle === '' ? rows : rows.filter((row) => row.key.toLowerCase().includes(needle))
+        return needle === ''
+            ? rows
+            : rows.filter((row) => row.key.toLowerCase().includes(needle))
     }, [rows, filter])
 
     const toggle = (id: string) => {
@@ -475,7 +525,11 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                             className="max-w-[16rem] truncate font-mono text-sm sm:max-w-xs"
                             title={visible ? row.value : undefined}
                         >
-                            {visible ? (row.value === '' ? 'Empty' : row.value) : MASK}
+                            {visible
+                                ? row.value === ''
+                                    ? 'Empty'
+                                    : row.value
+                                : MASK}
                         </span>
                         {row.secret ? (
                             <IconButton
@@ -486,10 +540,17 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                                     toggle(row.id)
                                 }}
                             >
-                                {visible ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                                {visible ? (
+                                    <EyeOff aria-hidden />
+                                ) : (
+                                    <Eye aria-hidden />
+                                )}
                             </IconButton>
                         ) : null}
-                        <CopyButton value={row.value} label={`value of ${row.key}`} />
+                        <CopyButton
+                            value={row.value}
+                            label={`value of ${row.key}`}
+                        />
                     </span>
                 )
             },
@@ -522,13 +583,18 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     </Button>
                 }
             >
-                The service reads these values when it starts. Restart it from Runtime to
-                apply saved changes now, or wait for the next release.
+                The service reads these values when it starts. Restart it from
+                Runtime to apply saved changes now, or wait for the next
+                release.
             </InlineAlert>
 
             <Panel
                 title="Variables"
-                meta={query.data ? `${String(shown.length)} of ${String(rows.length)}` : undefined}
+                meta={
+                    query.data
+                        ? `${String(shown.length)} of ${String(rows.length)}`
+                        : undefined
+                }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
@@ -558,7 +624,10 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     loading={query.isPending}
                     error={
                         query.isError && !query.data ? (
-                            <ReadError what="the variables" onRetry={() => void query.refetch()} />
+                            <ReadError
+                                what="the variables"
+                                onRetry={() => void query.refetch()}
+                            />
                         ) : undefined
                     }
                     toolbar={
@@ -696,7 +765,11 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                 pending={remove.pending}
                 onConfirm={() =>
                     deleting
-                        ? remove.mutateAsync({ id: deleting.id, key: deleting.key, environmentId })
+                        ? remove.mutateAsync({
+                              id: deleting.id,
+                              key: deleting.key,
+                              environmentId,
+                          })
                         : undefined
                 }
             />

@@ -2,7 +2,6 @@ import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
-import { splitManagedEnv } from '@deployer/env'
 import {
     makeRedisSupervisor,
     PLATFORM_REDIS_SUPERVISOR_ID,
@@ -16,11 +15,14 @@ import {
     type SupervisorRegistration,
 } from '../../supervision/index'
 
+import type { ManagedServicesShape } from '../../managed-services'
+
 export { PLATFORM_REDIS_SUPERVISOR_ID }
 
 export type RedisSupervisorDeps = {
     readonly engine: DockerEngineShape
     readonly env: EnvService
+    readonly managed: ManagedServicesShape
     readonly bus: SupervisorEventBusFacade
 }
 
@@ -32,6 +34,7 @@ export type RedisSupervisorDeps = {
 export function makeRedisRegistration({
     engine,
     env,
+    managed,
     bus,
 }: RedisSupervisorDeps): {
     readonly registration: SupervisorRegistration
@@ -45,7 +48,7 @@ export function makeRedisRegistration({
             prefix: () => env.get('DEPLOYER_PREFIX'),
             image: () => env.get('DEPLOYER_REDIS_IMAGE'),
             password: () => env.get('DEPLOYER_REDIS_PASSWORD'),
-            managed: () => splitManagedEnv(env).redis,
+            managed: () => managed.configFor('redis'),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
         },
     })

@@ -148,9 +148,9 @@ describe('deriveLaneState', () => {
                 'public'
             )
         ).toBe('unverified')
-        expect(
-            deriveLaneState(ingress({ publicLane: lane }), 'public')
-        ).toBe('unverified')
+        expect(deriveLaneState(ingress({ publicLane: lane }), 'public')).toBe(
+            'unverified'
+        )
     })
 
     it('treats a lane written before pause existed (no enabled flag) as configured and serving', () => {
@@ -211,9 +211,7 @@ describe('toExposure', () => {
             edgeServing: false,
         })
         const { rows, summary } = toExposure(state)
-        expect(rows.find((row) => row.id === 'internet')?.answer).toBe(
-            'paused'
-        )
+        expect(rows.find((row) => row.id === 'internet')?.answer).toBe('paused')
         expect(summary).toContain('*.apps.example.com')
     })
 })

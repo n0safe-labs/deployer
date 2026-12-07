@@ -8,10 +8,7 @@ import {
     buildRollups,
     retentionCutoffs,
 } from '../metering.rollup'
-import {
-    METERING_RETENTION_DAYS,
-    type MeteringRollup,
-} from '../metering.types'
+import { METERING_RETENTION_DAYS, type MeteringRollup } from '../metering.types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -28,11 +25,11 @@ export type MeteringRollupResult = {
 
 export type MeteringRollupShape =
     ServiceLifecycleShape<MeteringRepositoryPort> & {
-    /** Rebuild recent buckets, then apply retention. Safe to call repeatedly. */
-    readonly rebuild: (
-        now: Date
-    ) => Effect.Effect<MeteringRollupResult, never, MeteringRepositoryPort>
-}
+        /** Rebuild recent buckets, then apply retention. Safe to call repeatedly. */
+        readonly rebuild: (
+            now: Date
+        ) => Effect.Effect<MeteringRollupResult, never, MeteringRepositoryPort>
+    }
 
 /**
  * Turns immutable samples into hourly and daily buckets.
@@ -73,9 +70,7 @@ export class MeteringRollupService extends Context.Service<
             )
         }
 
-        rebuild(
-            now: Date
-        ): ReturnType<MeteringRollupShape['rebuild']> {
+        rebuild(now: Date): ReturnType<MeteringRollupShape['rebuild']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* MeteringRepositoryPort
                 const cutoffs = retentionCutoffs(now)
@@ -85,8 +80,7 @@ export class MeteringRollupService extends Context.Service<
                     const samples = yield* Effect.promise(() =>
                         repository.listSamples(
                             new Date(
-                                now.getTime() -
-                                    METERING_RETENTION_DAYS * DAY_MS
+                                now.getTime() - METERING_RETENTION_DAYS * DAY_MS
                             ),
                             now
                         )
@@ -145,16 +139,10 @@ export class MeteringRollupService extends Context.Service<
                     repository.deleteSamplesBefore(cutoffs.samplesBefore)
                 )
                 const deletedHourly = yield* Effect.promise(() =>
-                    repository.deleteRollupsBefore(
-                        'hour',
-                        cutoffs.hourlyBefore
-                    )
+                    repository.deleteRollupsBefore('hour', cutoffs.hourlyBefore)
                 )
                 const deletedDaily = yield* Effect.promise(() =>
-                    repository.deleteRollupsBefore(
-                        'day',
-                        cutoffs.dailyBefore
-                    )
+                    repository.deleteRollupsBefore('day', cutoffs.dailyBefore)
                 )
 
                 return {

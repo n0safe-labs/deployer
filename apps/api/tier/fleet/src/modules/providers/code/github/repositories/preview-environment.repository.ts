@@ -58,7 +58,7 @@ type PreviewMetadata = NonNullable<
  */
 function runIdOf(metadata: unknown): string | null {
     if (metadata === null || typeof metadata !== 'object') return null
-    const value = Reflect.get(metadata, 'runId')
+    const value: unknown = Reflect.get(metadata, 'runId')
     return typeof value === 'string' ? value : null
 }
 
@@ -75,8 +75,8 @@ function provisioningOf(metadata: unknown): {
         metadata !== null && typeof metadata === 'object'
             ? (metadata as Record<string, unknown>)
             : {}
-    const status = record['provisioningStatus']
-    const error = record['provisioningError']
+    const status = record.provisioningStatus
+    const error = record.provisioningError
     return {
         status:
             status === 'provisioning' || status === 'failed' ? status : 'ready',
@@ -97,8 +97,8 @@ function edgeOf(row: {
             ? (row.targetConfig as Record<string, unknown>)
             : {}
     const rawLink =
-        config['link'] !== null && typeof config['link'] === 'object'
-            ? (config['link'] as Record<string, unknown>)
+        config.link !== null && typeof config.link === 'object'
+            ? (config.link as Record<string, unknown>)
             : {}
     return {
         serviceId: row.serviceId,
@@ -109,10 +109,8 @@ function edgeOf(row: {
             // Pre-164 edges stored `{}`: they mean "shared, no link injected".
             mode: previewDependencyModeSchema
                 .catch('shared')
-                .parse(config['mode']),
-            seed: previewDependencySeedSchema
-                .catch('none')
-                .parse(config['seed']),
+                .parse(config.mode),
+            seed: previewDependencySeedSchema.catch('none').parse(config.seed),
             link: Object.fromEntries(
                 Object.entries(rawLink).filter(
                     (entry): entry is [string, string] =>

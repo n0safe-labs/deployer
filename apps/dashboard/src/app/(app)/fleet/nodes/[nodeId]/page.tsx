@@ -3,21 +3,7 @@
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
-import {
-    useDeleteAllocation,
-    useFleetNode,
-} from '@/domains/fleet/hooks'
-import {
-    formatCpu,
-    formatMemoryMb,
-    NODE_ACTION_COPY,
-    presenceMark,
-    schedulingMark,
-    toPercent,
-} from '@/domains/fleet/labels'
-import { NodeResourcesPanel, PlacementPanel } from '@/domains/insights/components/node-panels'
-import { AppLink } from '@/lib/app-link'
-
+import type { FleetNodeAction, FleetTask } from '@deployer/bff-contracts'
 import {
     Badge,
     Breadcrumbs,
@@ -34,21 +20,32 @@ import {
     Panel,
     ProgressBar,
     ReadError,
+    SearchInput,
     SkeletonCard,
     Sparkline,
     StatusMark,
     Time,
+    type SortState,
+    type Tone,
 } from '@deployer/ui/dashboard'
+
+import { useDeleteAllocation, useFleetNode } from '@/domains/fleet/hooks'
+import {
+    formatCpu,
+    formatMemoryMb,
+    NODE_ACTION_COPY,
+    presenceMark,
+    schedulingMark,
+    toPercent,
+} from '@/domains/fleet/labels'
+import { NodeResourcesPanel } from '@/domains/insights/components/node-panels'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { NodeActionDialog } from '../../_components/node-action-dialog'
 
-import {
-    BudgetSheet,
-    CeilingSheet,
-    NodeSettingsSheet,
-} from './_node-sheets'
-
-import type { FleetNodeAction, FleetTask } from '@deployer/bff-contracts'
+import { BudgetSheet, CeilingSheet, NodeSettingsSheet } from './_node-sheets'
 
 const SOURCE_WORDS: Record<string, string> = {
     nodes: 'the node registry',
@@ -68,11 +65,69 @@ const ACTION_ORDER: readonly FleetNodeAction[] = [
     'remove',
 ]
 
+/** The engine's task states, said as words rather than enum names. */
+const TASK_STATE: Record<string, { tone: Tone; word: string }> = {
+    new: { tone: 'motion', word: 'New' },
+    allocated: { tone: 'motion', word: 'Allocated' },
+    pending: { tone: 'motion', word: 'Pending' },
+    assigned: { tone: 'motion', word: 'Assigned' },
+    accepted: { tone: 'motion', word: 'Accepted' },
+    preparing: { tone: 'motion', word: 'Preparing' },
+    ready: { tone: 'motion', word: 'Ready' },
+    starting: { tone: 'motion', word: 'Starting' },
+    running: { tone: 'live', word: 'Running' },
+    complete: { tone: 'idle', word: 'Complete' },
+    shutdown: { tone: 'idle', word: 'Shut down' },
+    failed: { tone: 'fault', word: 'Failed' },
+    rejected: { tone: 'fault', word: 'Rejected' },
+    remove: { tone: 'motion', word: 'Removing' },
+    orphaned: { tone: 'fault', word: 'Orphaned' },
+}
+
+function taskStateMark(state: string): { tone: Tone; word: string } {
+    return (
+        TASK_STATE[state] ?? {
+            tone: 'idle',
+            word: state === '' ? 'Unknown' : state,
+        }
+    )
+}
+
+const LIST = {
+    q: param.string(),
+    sort: param.sort(),
+}
+
+function sortTasks(
+    rows: readonly FleetTask[],
+    sort: SortState | null
+): FleetTask[] {
+    if (sort === null) return [...rows]
+    const factor = sort.direction === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+        if (sort.id === 'state') {
+            return (
+                taskStateMark(a.state).word.localeCompare(
+                    taskStateMark(b.state).word
+                ) * factor
+            )
+        }
+        if (sort.id === 'updated') {
+            // A task the engine has not stamped yet stays at the end, whichever direction.
+            if (a.updatedAt === null) return b.updatedAt === null ? 0 : 1
+            if (b.updatedAt === null) return -1
+            return a.updatedAt.localeCompare(b.updatedAt) * factor
+        }
+        return 0
+    })
+}
+
 type Sheet = 'ceiling' | 'budget' | 'settings' | 'removeBudget' | null
 
 export default function FleetNodePage() {
     const params = useParams<{ nodeId: string }>()
     const nodeId = decodeURIComponent(params.nodeId)
+    const { state: list, set: setList } = useUrlState(LIST)
     const query = useFleetNode(nodeId)
     const data = query.data
     const retry = () => void query.refetch()
@@ -100,7 +155,8 @@ export default function FleetNodePage() {
         )
     }
 
-    const readEverything = data?.notChecked.includes('nodes') && data.notChecked.includes('engine')
+    const readEverything =
+        data?.notChecked.includes('nodes') && data.notChecked.includes('engine')
     if ((query.isError && !data) || readEverything) {
         return (
             <PageFrame>
@@ -139,8 +195,20 @@ export default function FleetNodePage() {
     const memorySeries = data.metrics.flatMap((point) =>
         point.memoryUsage === null ? [] : [point.memoryUsage * 100]
     )
-    const unreadWords = data.notChecked.map((source) => SOURCE_WORDS[source] ?? source)
+    const unreadWords = data.notChecked.map(
+        (source) => SOURCE_WORDS[source] ?? source
+    )
     const tasksUnread = data.notChecked.includes('tasks')
+    const needle = list.q.trim().toLowerCase()
+    const filteredTasks = data.tasks.filter(
+        (task) =>
+            needle === '' ||
+            task.serviceName.toLowerCase().includes(needle) ||
+            task.image.toLowerCase().includes(needle) ||
+            task.state.toLowerCase().includes(needle) ||
+            taskStateMark(task.state).word.toLowerCase().includes(needle)
+    )
+    const taskRows = sortTasks(filteredTasks, list.sort)
 
     return (
         <PageFrame>
@@ -151,14 +219,21 @@ export default function FleetNodePage() {
                     <span className="flex flex-wrap items-center gap-3">
                         <StatusMark {...presence} />
                         <StatusMark {...scheduling} />
-                        {node.role === 'manager' ? <Badge>Manager</Badge> : null}
+                        {node.role === 'manager' ? (
+                            <Badge>Manager</Badge>
+                        ) : null}
                         {node.isMaster ? <Badge>Master</Badge> : null}
                         {node.isIngress ? <Badge>Ingress</Badge> : null}
                     </span>
                 }
                 actions={
                     node.swarmNodeId === null ? undefined : (
-                        <Button variant="secondary" onClick={() => setSheet('settings')}>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setSheet('settings')
+                            }}
+                        >
                             Edit node settings
                         </Button>
                     )
@@ -169,7 +244,10 @@ export default function FleetNodePage() {
                 <NotChecked sources={unreadWords} onRetry={retry} />
             ) : null}
             {node.revoked ? (
-                <InlineAlert tone="warn" title="This node was removed from the registry">
+                <InlineAlert
+                    tone="warn"
+                    title="This node was removed from the registry"
+                >
                     The record is kept for history. It no longer receives work.
                 </InlineAlert>
             ) : null}
@@ -178,26 +256,48 @@ export default function FleetNodePage() {
                 <Panel title="About this node" padded>
                     <KeyValueList
                         items={[
-                            { label: 'Node id', value: <MonoId value={node.id} short={12} /> },
+                            {
+                                label: 'Node id',
+                                value: <MonoId value={node.id} short={12} />,
+                            },
                             {
                                 label: 'Engine id',
                                 value:
                                     node.swarmNodeId === null ? null : (
-                                        <MonoId value={node.swarmNodeId} short={12} />
+                                        <MonoId
+                                            value={node.swarmNodeId}
+                                            short={12}
+                                        />
                                     ),
                             },
                             { label: 'Hostname', value: node.hostname },
-                            { label: 'Address', value: node.serverUrl, mono: true },
-                            { label: 'Platform role', value: node.platformRole },
-                            { label: 'Agent version', value: node.agentVersion },
-                            { label: 'Last seen', value: <Time value={node.lastSeenAt} /> },
+                            {
+                                label: 'Address',
+                                value: node.serverUrl,
+                                mono: true,
+                            },
+                            {
+                                label: 'Platform role',
+                                value: node.platformRole,
+                            },
+                            {
+                                label: 'Agent version',
+                                value: node.agentVersion,
+                            },
+                            {
+                                label: 'Last seen',
+                                value: <Time value={node.lastSeenAt} />,
+                            },
                             {
                                 label: 'Labels',
                                 value:
                                     Object.keys(node.labels).length === 0
                                         ? 'None'
                                         : Object.entries(node.labels)
-                                              .map(([key, value]) => `${key}=${value}`)
+                                              .map(
+                                                  ([key, value]) =>
+                                                      `${key}=${value}`
+                                              )
                                               .join(', '),
                             },
                         ]}
@@ -211,13 +311,15 @@ export default function FleetNodePage() {
                 >
                     {node.actions.length === 0 ? (
                         <p className="text-muted-foreground text-sm">
-                            The engine inventory was not read, so no action is offered. Refresh to try
-                            again.
+                            The engine inventory was not read, so no action is
+                            offered. Refresh to try again.
                         </p>
                     ) : (
                         <ul className="divide-border divide-y">
                             {ACTION_ORDER.flatMap((name) => {
-                                const entry = node.actions.find((item) => item.action === name)
+                                const entry = node.actions.find(
+                                    (item) => item.action === name
+                                )
                                 return entry === undefined ? [] : [entry]
                             }).map((entry) => (
                                 <li
@@ -226,11 +328,16 @@ export default function FleetNodePage() {
                                 >
                                     <span className="min-w-0 flex-1 text-sm">
                                         {entry.allowed ? (
-                                            NODE_ACTION_COPY[entry.action].button
+                                            NODE_ACTION_COPY[entry.action]
+                                                .button
                                         ) : (
                                             <>
                                                 <span className="font-medium">
-                                                    {NODE_ACTION_COPY[entry.action].button}
+                                                    {
+                                                        NODE_ACTION_COPY[
+                                                            entry.action
+                                                        ].button
+                                                    }
                                                 </span>
                                                 <span className="text-muted-foreground block">
                                                     {entry.reason}
@@ -241,12 +348,15 @@ export default function FleetNodePage() {
                                     <Button
                                         size="sm"
                                         variant={
-                                            NODE_ACTION_COPY[entry.action].destructive
+                                            NODE_ACTION_COPY[entry.action]
+                                                .destructive
                                                 ? 'danger'
                                                 : 'secondary'
                                         }
                                         disabled={!entry.allowed}
-                                        onClick={() => setAction(entry.action)}
+                                        onClick={() => {
+                                            setAction(entry.action)
+                                        }}
                                     >
                                         {NODE_ACTION_COPY[entry.action].button}
                                     </Button>
@@ -264,7 +374,13 @@ export default function FleetNodePage() {
                     padded
                     actions={
                         registered ? (
-                            <Button size="sm" variant="secondary" onClick={() => setSheet('ceiling')}>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                    setSheet('ceiling')
+                                }}
+                            >
                                 Set ceiling
                             </Button>
                         ) : undefined
@@ -274,16 +390,38 @@ export default function FleetNodePage() {
                         <div className="space-y-4">
                             <KeyValueList
                                 items={[
-                                    { label: 'CPU ceiling', value: formatCpu(node.ceilingCpuMillicores) },
-                                    { label: 'Memory ceiling', value: formatMemoryMb(node.ceilingMemoryMb) },
-                                    { label: 'CPU committed', value: formatCpu(node.committedCpuMillicores) },
-                                    { label: 'Memory committed', value: formatMemoryMb(node.committedMemoryMb) },
+                                    {
+                                        label: 'CPU ceiling',
+                                        value: formatCpu(
+                                            node.ceilingCpuMillicores
+                                        ),
+                                    },
+                                    {
+                                        label: 'Memory ceiling',
+                                        value: formatMemoryMb(
+                                            node.ceilingMemoryMb
+                                        ),
+                                    },
+                                    {
+                                        label: 'CPU committed',
+                                        value: formatCpu(
+                                            node.committedCpuMillicores
+                                        ),
+                                    },
+                                    {
+                                        label: 'Memory committed',
+                                        value: formatMemoryMb(
+                                            node.committedMemoryMb
+                                        ),
+                                    },
                                     {
                                         label: 'Services',
                                         value:
                                             node.committedServices === null
                                                 ? null
-                                                : String(node.committedServices),
+                                                : String(
+                                                      node.committedServices
+                                                  ),
                                     },
                                 ]}
                             />
@@ -293,10 +431,13 @@ export default function FleetNodePage() {
                                 <ProgressBar
                                     label="CPU committed against the ceiling"
                                     value={Math.round(
-                                        (node.committedCpuMillicores / node.ceilingCpuMillicores) * 100
+                                        (node.committedCpuMillicores /
+                                            node.ceilingCpuMillicores) *
+                                            100
                                     )}
                                     tone={
-                                        node.committedCpuMillicores > node.ceilingCpuMillicores
+                                        node.committedCpuMillicores >
+                                        node.ceilingCpuMillicores
                                             ? 'fault'
                                             : 'idle'
                                     }
@@ -305,38 +446,80 @@ export default function FleetNodePage() {
                             ) : null}
                             <div className="border-border space-y-2 border-t pt-4">
                                 <p className="text-sm font-medium">Budget</p>
-                                {data.notChecked.includes('allocation') ? null : data.allocation === null ? (
+                                {data.notChecked.includes(
+                                    'allocation'
+                                ) ? null : data.allocation === null ? (
                                     <p className="text-muted-foreground text-sm">
-                                        No budget is set on this node, so services cannot be placed here
-                                        by capacity.
+                                        No budget is set on this node, so
+                                        services cannot be placed here by
+                                        capacity.
                                     </p>
                                 ) : (
                                     <KeyValueList
                                         items={[
-                                            { label: 'Mode', value: data.allocation.mode.replace('_', ' ') },
-                                            { label: 'CPU', value: formatCpu(data.allocation.cpuMillicores) },
-                                            { label: 'Memory', value: formatMemoryMb(data.allocation.memoryMb) },
+                                            {
+                                                label: 'Mode',
+                                                value: data.allocation.mode.replace(
+                                                    '_',
+                                                    ' '
+                                                ),
+                                            },
+                                            {
+                                                label: 'CPU',
+                                                value: formatCpu(
+                                                    data.allocation
+                                                        .cpuMillicores
+                                                ),
+                                            },
+                                            {
+                                                label: 'Memory',
+                                                value: formatMemoryMb(
+                                                    data.allocation.memoryMb
+                                                ),
+                                            },
                                             {
                                                 label: 'Most services',
                                                 value:
-                                                    data.allocation.maxServices === null
+                                                    data.allocation
+                                                        .maxServices === null
                                                         ? 'No limit'
-                                                        : String(data.allocation.maxServices),
+                                                        : String(
+                                                              data.allocation
+                                                                  .maxServices
+                                                          ),
                                             },
                                             {
                                                 label: 'State',
-                                                value: data.allocation.isEnabled ? 'Enabled' : 'Disabled',
+                                                value: data.allocation.isEnabled
+                                                    ? 'Enabled'
+                                                    : 'Disabled',
                                             },
                                         ]}
                                     />
                                 )}
-                                {data.notChecked.includes('allocation') ? null : (
+                                {data.notChecked.includes(
+                                    'allocation'
+                                ) ? null : (
                                     <div className="flex flex-wrap gap-2">
-                                        <Button size="sm" variant="secondary" onClick={() => setSheet('budget')}>
-                                            {data.allocation === null ? 'Set budget' : 'Edit budget'}
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            onClick={() => {
+                                                setSheet('budget')
+                                            }}
+                                        >
+                                            {data.allocation === null
+                                                ? 'Set budget'
+                                                : 'Edit budget'}
                                         </Button>
                                         {data.allocation === null ? null : (
-                                            <Button size="sm" variant="danger" onClick={() => setSheet('removeBudget')}>
+                                            <Button
+                                                size="sm"
+                                                variant="danger"
+                                                onClick={() => {
+                                                    setSheet('removeBudget')
+                                                }}
+                                            >
                                                 Remove budget
                                             </Button>
                                         )}
@@ -346,31 +529,52 @@ export default function FleetNodePage() {
                         </div>
                     ) : (
                         <p className="text-muted-foreground text-sm">
-                            This node is in the swarm but not in the registry, so it has no ceiling or
-                            budget to show.
+                            This node is in the swarm but not in the registry,
+                            so it has no ceiling or budget to show.
                         </p>
                     )}
                 </Panel>
 
-                <Panel title="Usage" description="CPU and memory as a share of the node, last hour." padded>
+                <Panel
+                    title="Usage"
+                    description="CPU and memory as a share of the node, last hour."
+                    padded
+                >
                     {registered ? (
                         <div className="space-y-4">
                             <KeyValueList
                                 items={[
-                                    { label: 'CPU now', value: cpu === null ? 'No sample' : `${String(cpu)}%` },
-                                    { label: 'Memory now', value: memory === null ? 'No sample' : `${String(memory)}%` },
+                                    {
+                                        label: 'CPU now',
+                                        value:
+                                            cpu === null
+                                                ? 'No sample'
+                                                : `${String(cpu)}%`,
+                                    },
+                                    {
+                                        label: 'Memory now',
+                                        value:
+                                            memory === null
+                                                ? 'No sample'
+                                                : `${String(memory)}%`,
+                                    },
                                     {
                                         label: 'Running containers',
                                         value:
                                             node.runningContainers === null
                                                 ? null
-                                                : String(node.runningContainers),
+                                                : String(
+                                                      node.runningContainers
+                                                  ),
                                     },
                                 ]}
                             />
-                            {data.notChecked.includes('metrics') ? null : cpuSeries.length === 0 ? (
+                            {data.notChecked.includes(
+                                'metrics'
+                            ) ? null : cpuSeries.length === 0 ? (
                                 <p className="text-muted-foreground text-sm">
-                                    This node has recorded no usage in the last hour.
+                                    This node has recorded no usage in the last
+                                    hour.
                                 </p>
                             ) : (
                                 <div className="space-y-2">
@@ -395,48 +599,121 @@ export default function FleetNodePage() {
                 </Panel>
             </div>
 
-            {registered ? <NodeResourcesPanel node={node} detail={data} /> : null}
-
-            <PlacementPanel tasks={data.tasks} unread={tasksUnread} onRetry={retry} />
+            {registered ? (
+                <NodeResourcesPanel node={node} detail={data} />
+            ) : null}
 
             <DataTable<FleetTask>
                 caption="Tasks on this node"
-                rows={data.tasks}
+                rows={taskRows}
                 getRowId={(task) => task.id}
                 columns={[
-                    { id: 'service', header: 'Service', primary: true, cell: (task) => task.serviceName },
+                    {
+                        id: 'service',
+                        header: 'Service',
+                        primary: true,
+                        cell: (task) => task.serviceName,
+                    },
                     {
                         id: 'state',
                         header: 'State',
+                        sortable: true,
+                        cell: (task) => {
+                            const mark = taskStateMark(task.state)
+                            return (
+                                <StatusMark
+                                    tone={
+                                        task.error !== null
+                                            ? 'fault'
+                                            : mark.tone
+                                    }
+                                    word={mark.word}
+                                />
+                            )
+                        },
+                    },
+                    {
+                        id: 'image',
+                        header: 'Image',
+                        hideBelow: 'md',
                         cell: (task) => (
-                            <StatusMark
-                                tone={
-                                    task.error !== null || task.state === 'failed' || task.state === 'rejected'
-                                        ? 'fault'
-                                        : task.state === 'running'
-                                          ? 'live'
-                                          : task.state === 'complete' || task.state === 'shutdown'
-                                            ? 'idle'
-                                            : 'motion'
-                                }
-                                word={task.state === '' ? 'Unknown' : task.state}
-                            />
+                            <span className="font-mono text-xs">
+                                {task.image}
+                            </span>
                         ),
                     },
-                    { id: 'image', header: 'Image', hideBelow: 'md', cell: (task) => <span className="font-mono text-xs">{task.image}</span> },
-                    { id: 'slot', header: 'Slot', align: 'end', hideBelow: 'sm', cell: (task) => (task.slot === null ? '—' : String(task.slot)) },
-                    { id: 'updated', header: 'Updated', align: 'end', cell: (task) => <Time value={task.updatedAt} /> },
+                    {
+                        id: 'slot',
+                        header: 'Slot',
+                        align: 'end',
+                        hideBelow: 'sm',
+                        cell: (task) =>
+                            task.slot === null ? '—' : String(task.slot),
+                    },
+                    {
+                        id: 'updated',
+                        header: 'Updated',
+                        align: 'end',
+                        sortable: true,
+                        cell: (task) => <Time value={task.updatedAt} />,
+                    },
                 ]}
+                sort={list.sort}
+                onSortChange={(sort) => {
+                    setList({ sort })
+                }}
+                toolbar={
+                    <div className="flex flex-wrap items-center gap-3">
+                        <SearchInput
+                            className="max-w-xs"
+                            aria-label="Search tasks"
+                            placeholder="Search service, image or state"
+                            value={list.q}
+                            onValueChange={(q) => {
+                                setList({ q })
+                            }}
+                            debounceMs={250}
+                        />
+                    </div>
+                }
                 notChecked={
                     tasksUnread ? (
-                        <NotChecked sources={['the tasks on this node']} onRetry={retry} />
+                        <NotChecked
+                            sources={['the tasks on this node']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={
-                    <EmptyState
-                        title="No task runs here"
-                        hint="Services scheduled on this node appear here with their state."
-                    />
+                    needle === '' || data.tasks.length === 0 ? (
+                        <EmptyState
+                            title="No task runs here"
+                            hint="Services scheduled on this node appear here with their state."
+                        />
+                    ) : (
+                        <EmptyState
+                            title="No task matches"
+                            hint="Search the service name, image or state, or clear the search to see every task."
+                            action={
+                                <Button
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setList({ q: '' })
+                                    }}
+                                >
+                                    Clear search
+                                </Button>
+                            }
+                        />
+                    )
+                }
+                footer={
+                    needle === '' || data.tasks.length === 0 ? undefined : (
+                        <p className="text-muted-foreground px-4 py-3 text-sm">
+                            Showing {taskRows.length} of {data.tasks.length}{' '}
+                            tasks.
+                        </p>
+                    )
                 }
             />
 
@@ -446,14 +723,36 @@ export default function FleetNodePage() {
                     node={node}
                     action={action}
                     movingTasks={data.movingTasks}
-                    onClose={() => setAction(null)}
+                    onClose={() => {
+                        setAction(null)
+                    }}
                 />
             ) : null}
-            {sheet === 'ceiling' ? <CeilingSheet node={node} onClose={() => setSheet(null)} /> : null}
-            {sheet === 'budget' ? (
-                <BudgetSheet node={node} allocation={data.allocation} onClose={() => setSheet(null)} />
+            {sheet === 'ceiling' ? (
+                <CeilingSheet
+                    node={node}
+                    onClose={() => {
+                        setSheet(null)
+                    }}
+                />
             ) : null}
-            {sheet === 'settings' ? <NodeSettingsSheet node={node} onClose={() => setSheet(null)} /> : null}
+            {sheet === 'budget' ? (
+                <BudgetSheet
+                    node={node}
+                    allocation={data.allocation}
+                    onClose={() => {
+                        setSheet(null)
+                    }}
+                />
+            ) : null}
+            {sheet === 'settings' ? (
+                <NodeSettingsSheet
+                    node={node}
+                    onClose={() => {
+                        setSheet(null)
+                    }}
+                />
+            ) : null}
             <ConfirmDialog
                 open={sheet === 'removeBudget'}
                 onOpenChange={(open) => {

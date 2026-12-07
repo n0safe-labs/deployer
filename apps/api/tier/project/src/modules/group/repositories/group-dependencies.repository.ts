@@ -1,13 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { groupDependencies } from '@deployer/nest-schema/global/project/group-dependencies'
-import { groups } from '@deployer/nest-schema/global/project/group'
 import {
     projects,
     serviceDependencies,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
+import { groups } from '@deployer/nest-schema/global/project/group'
+import { groupDependencies } from '@deployer/nest-schema/global/project/group-dependencies'
 
 import { attempt } from '@/modules/project/project-effects'
 
@@ -60,17 +60,21 @@ export type GroupDependenciesRepositoryShape = {
     readonly resolve: (
         ownerId: string,
         serviceId: string
-    ) => Effect.Effect<{
-        readonly serviceId: string
-        readonly serviceEdges: readonly ServiceDependencyEdge[]
-        readonly groupEdges: readonly GroupDependencyEdge[]
-        readonly ancestorGroupIds: readonly string[]
-        readonly groupMembers: Readonly<Record<string, readonly string[]>>
-        readonly groupSubtreeServices: Readonly<
-            Record<string, readonly string[]>
-        >
-        readonly names: Readonly<Record<string, string>>
-    } | null, unknown, DatabasePort>
+    ) => Effect.Effect<
+        {
+            readonly serviceId: string
+            readonly serviceEdges: readonly ServiceDependencyEdge[]
+            readonly groupEdges: readonly GroupDependencyEdge[]
+            readonly ancestorGroupIds: readonly string[]
+            readonly groupMembers: Readonly<Record<string, readonly string[]>>
+            readonly groupSubtreeServices: Readonly<
+                Record<string, readonly string[]>
+            >
+            readonly names: Readonly<Record<string, string>>
+        } | null,
+        unknown,
+        DatabasePort
+    >
 }
 
 export class GroupDependenciesRepository extends Context.Service<
@@ -89,7 +93,10 @@ export class GroupDependenciesRepository extends Context.Service<
                         .select({ id: groups.id })
                         .from(groups)
                         .where(
-                            and(eq(groups.id, groupId), eq(groups.ownerId, ownerId))
+                            and(
+                                eq(groups.id, groupId),
+                                eq(groups.ownerId, ownerId)
+                            )
                         )
                         .limit(1)
                     if (!group) return []
@@ -114,7 +121,10 @@ export class GroupDependenciesRepository extends Context.Service<
                         serviceIds.length === 0
                             ? []
                             : await db
-                                  .select({ id: services.id, name: services.name })
+                                  .select({
+                                      id: services.id,
+                                      name: services.name,
+                                  })
                                   .from(services)
                                   .where(inArray(services.id, serviceIds))
                     const names = new Map([
@@ -156,7 +166,10 @@ export class GroupDependenciesRepository extends Context.Service<
                         .select({ id: groups.id })
                         .from(groups)
                         .where(
-                            and(eq(groups.id, groupId), eq(groups.ownerId, ownerId))
+                            and(
+                                eq(groups.id, groupId),
+                                eq(groups.ownerId, ownerId)
+                            )
                         )
                         .limit(1)
                     if (!group) {
@@ -199,7 +212,10 @@ export class GroupDependenciesRepository extends Context.Service<
                         .select({ id: groups.id })
                         .from(groups)
                         .where(
-                            and(eq(groups.id, groupId), eq(groups.ownerId, ownerId))
+                            and(
+                                eq(groups.id, groupId),
+                                eq(groups.ownerId, ownerId)
+                            )
                         )
                         .limit(1)
                     if (!group) return false
@@ -232,7 +248,10 @@ export class GroupDependenciesRepository extends Context.Service<
                             ownerId: projects.ownerId,
                         })
                         .from(services)
-                        .innerJoin(projects, eq(projects.id, services.projectId))
+                        .innerJoin(
+                            projects,
+                            eq(projects.id, services.projectId)
+                        )
                         .where(
                             and(
                                 eq(services.id, serviceId),
@@ -247,13 +266,22 @@ export class GroupDependenciesRepository extends Context.Service<
                         .from(groups)
                         .where(eq(groups.ownerId, ownerId))
                     const ownerServices = await db
-                        .select({ id: services.id, groupId: services.groupId, name: services.name })
+                        .select({
+                            id: services.id,
+                            groupId: services.groupId,
+                            name: services.name,
+                        })
                         .from(services)
-                        .innerJoin(projects, eq(projects.id, services.projectId))
+                        .innerJoin(
+                            projects,
+                            eq(projects.id, services.projectId)
+                        )
                         .where(eq(projects.ownerId, ownerId))
 
                     const parentOf = new Map(
-                        ownerGroups.map((row) => [row.id, row.parentId] as const)
+                        ownerGroups.map(
+                            (row) => [row.id, row.parentId] as const
+                        )
                     )
                     const ancestorGroupIds: string[] = []
                     let current = service.groupId
@@ -295,9 +323,9 @@ export class GroupDependenciesRepository extends Context.Service<
                     }
                     const groupSubtreeServices: Record<string, string[]> = {}
                     for (const group of ownerGroups) {
-                        groupSubtreeServices[group.id] = subtreeOf(group.id).flatMap(
-                            (id) => groupMembers[id] ?? []
-                        )
+                        groupSubtreeServices[group.id] = subtreeOf(
+                            group.id
+                        ).flatMap((id) => groupMembers[id] ?? [])
                     }
 
                     const [groupEdges, serviceEdges] = await Promise.all([

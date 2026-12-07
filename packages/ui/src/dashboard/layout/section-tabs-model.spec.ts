@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { normalizePath, pickCurrentTab, type TabItem } from './section-tabs-model'
+import {
+    normalizePath,
+    pickCurrentTab,
+    type TabItem,
+} from './section-tabs-model'
 
 describe('normalizePath', () => {
     it('drops query, hash and trailing slash', () => {

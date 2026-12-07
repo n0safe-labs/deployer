@@ -1,6 +1,12 @@
 import { Context, Effect } from 'effect'
 
 import { canonicalJson } from '@deployer/capabilities'
+import type {
+    GroupSettingView,
+    GroupTreeView,
+} from '@deployer/project-contracts'
+
+import { DatabasePort } from '@project/core/database/database.port'
 
 import { ProjectInvalid as GroupInvalid } from '../../project/domain/project.errors'
 import {
@@ -8,9 +14,6 @@ import {
     validateGroupSettingValues,
 } from '../group-settings-validation'
 import { GroupStore } from '../repositories/group.repository'
-import { DatabasePort } from '@project/core/database/database.port'
-
-import type { GroupSettingView, GroupTreeView } from '@deployer/project-contracts'
 
 /**
  * A group's own settings, with the ladder and the effective value (`20e-group-settings.md`).
@@ -60,11 +63,7 @@ export type GroupSettingsShape = {
         ownerId: string,
         groupId: string,
         envKind?: string | null
-    ) => Effect.Effect<
-        GroupSettingsView,
-        unknown,
-        GroupStore | DatabasePort
-    >
+    ) => Effect.Effect<GroupSettingsView, unknown, GroupStore | DatabasePort>
     readonly patch: (
         ownerId: string,
         groupId: string,
@@ -74,20 +73,12 @@ export type GroupSettingsShape = {
             readonly enforced: boolean
             readonly expectedEtag?: string
         }
-    ) => Effect.Effect<
-        GroupSettingsView,
-        unknown,
-        GroupStore | DatabasePort
-    >
+    ) => Effect.Effect<GroupSettingsView, unknown, GroupStore | DatabasePort>
     readonly explain: (
         ownerId: string,
         groupId: string,
         key: string
-    ) => Effect.Effect<
-        GroupSettingsExplain,
-        unknown,
-        GroupStore | DatabasePort
-    >
+    ) => Effect.Effect<GroupSettingsExplain, unknown, GroupStore | DatabasePort>
 }
 
 function lineageOf(
@@ -112,7 +103,10 @@ function lineageOf(
     return lineage
 }
 
-function etagOf(rows: readonly GroupSettingView[], lineageIds: readonly string[]): string {
+function etagOf(
+    rows: readonly GroupSettingView[],
+    lineageIds: readonly string[]
+): string {
     const relevant = rows
         .filter((row) => lineageIds.includes(row.groupId))
         .map((row) => [row.id, row.key, row.value, row.enforced, row.envKind])
@@ -139,8 +133,7 @@ function computeEffective(
             (left, right) =>
                 (order.get(left.groupId) ?? 0) -
                     (order.get(right.groupId) ?? 0) ||
-                Number(left.envKind !== null) -
-                    Number(right.envKind !== null)
+                Number(left.envKind !== null) - Number(right.envKind !== null)
         )
     const effective = new Map<string, GroupEffectiveValue>()
     const enforced = new Map<string, GroupSettingView>()
@@ -242,8 +235,7 @@ export class GroupSettingsService extends Context.Service<
                 ) {
                     return yield* Effect.fail(
                         new GroupInvalid({
-                            reason:
-                                'These settings changed since you loaded them; reload before saving.',
+                            reason: 'These settings changed since you loaded them; reload before saving.',
                         })
                     )
                 }
@@ -347,7 +339,7 @@ export class GroupSettingsService extends Context.Service<
                     const name =
                         lineage.find((entry) => entry.id === row.groupId)
                             ?.name ?? row.groupId
-                    if (selected !== null && selected.enforced) {
+                    if (selected?.enforced) {
                         steps.push({
                             groupId: row.groupId,
                             name,

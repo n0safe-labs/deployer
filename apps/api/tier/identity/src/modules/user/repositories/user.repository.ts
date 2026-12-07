@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, count, desc, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
 import {
     account,
     apikey,
@@ -10,7 +11,6 @@ import {
     user,
 } from '@deployer/nest-schema/global/identity/auth'
 import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
-import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
 import {
     buildFilterCondition,
     listBuilder,
@@ -31,6 +31,7 @@ import type {
     SelfExportData,
     User,
     UserPatch,
+    UserSecurityRow,
     UserSessionRow,
 } from '../domain/user.types'
 
@@ -66,6 +67,16 @@ export type UserRepositoryShape = {
     readonly count: (
         filter: UserFilter
     ) => Effect.Effect<number, UserRepositoryFailure, DatabasePort>
+    /**
+     * Real sign-in security facts for a set of accounts.
+     *
+     * One read for the whole page: the two-factor column comes from `user`, and the newest session
+     * activity is `max(coalesce(session.updated_at, session.created_at))` — a session that was never
+     * touched still counts from its creation. A user with no session is `null`, not "now".
+     */
+    readonly listSecurity: (
+        userIds: readonly string[]
+    ) => Effect.Effect<UserSecurityRow[], UserRepositoryFailure, DatabasePort>
     readonly insert: (
         input: NewUser & { email: string }
     ) => Effect.Effect<User, UserRepositoryFailure, DatabasePort>
@@ -333,6 +344,39 @@ export class UserRepository extends Context.Service<
                         .from(user)
                         .where(buildFilterCondition(filter, USER_FILTERS))
                     return rows[0]?.value ?? 0
+                })
+            })
+        }
+
+        listSecurity(
+            userIds: readonly string[]
+        ): ReturnType<UserRepositoryShape['listSecurity']> {
+            return Effect.gen(function* () {
+                if (userIds.length === 0) return []
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({
+                            userId: user.id,
+                            twoFactorEnabled: user.twoFactorEnabled,
+                            // `updatedAt` is set on every touch; `createdAt` is the fallback for a
+                            // session that has never been updated (and for older rows).
+                            lastActiveAt: sql<Date | null>`max(coalesce(${session.updatedAt}, ${session.createdAt}))`,
+                        })
+                        .from(user)
+                        .leftJoin(session, eq(session.userId, user.id))
+                        .where(inArray(user.id, [...userIds]))
+                        .groupBy(user.id, user.twoFactorEnabled)
+
+                    return rows.map((row) => ({
+                        userId: row.userId,
+                        // The column is nullable in the generated schema; unset means not enabled.
+                        twoFactorEnabled: row.twoFactorEnabled ?? false,
+                        lastActiveAt:
+                            row.lastActiveAt === null
+                                ? null
+                                : new Date(row.lastActiveAt),
+                    }))
                 })
             })
         }

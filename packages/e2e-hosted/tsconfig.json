@@ -1,0 +1,14 @@
+{
+    "$schema": "https://json.schemastore.org/tsconfig",
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/base.json",
+    "include": ["src/**/*.ts", "vitest.config.mts", "eslint.config.ts"],
+    "compilerOptions": {
+        "types": ["node", "bun"],
+        "target": "ES2022",
+        "lib": ["ES2022", "DOM"],
+        "emitDecoratorMetadata": true,
+        "experimentalDecorators": true,
+        "module": "ESNext",
+        "moduleResolution": "bundler"
+    }
+}

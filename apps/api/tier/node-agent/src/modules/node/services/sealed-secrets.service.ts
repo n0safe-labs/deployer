@@ -1,5 +1,9 @@
 import { Context, Effect } from 'effect'
 
+import type {
+    MeshNodeSealedSecret,
+    MeshNodeSealedSecretRevocation,
+} from '@deployer/node-agent-contracts'
 import {
     isBoxRecipient,
     openBox,
@@ -9,27 +13,21 @@ import {
     type SealedBox,
     type SealedRecipient,
 } from '@deployer/shared/core/modules/secrets/sealed-box'
-import type {
-    MeshNodeSealedSecret,
-    MeshNodeSealedSecretRevocation,
-} from '@deployer/node-agent-contracts'
 
 import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import {
     WIREGUARD_PRIVATE_KEY_SECRET,
     WIREGUARD_PUBLIC_KEY_SECRET,
 } from '../../../network/overlay'
-
+import { nextStamp, stampOf } from '../../mesh/rules/roster-clock'
+import { NodeAgents } from '../../mesh/services/node-agents.service'
+import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { SettingSigner } from '../../mesh/services/setting-signer.service'
 import {
     SealedSecretNotFound,
     SealedSecretRefused,
     SealedSecretUnreadable,
 } from '../sealed-secret.errors'
-
-import { nextStamp, stampOf } from '../../mesh/rules/roster-clock'
-import { NodeAgents } from '../../mesh/services/node-agents.service'
-import { NodeIdentity } from '../../mesh/services/node-identity.service'
-import { SettingSigner } from '../../mesh/services/setting-signer.service'
 
 export type SealedSecretsShape = {
     /**

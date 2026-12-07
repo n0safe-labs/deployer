@@ -1,6 +1,7 @@
 import { visibleEnvironments, type VisibleEnvironment } from './environments'
 import { pathOfNode } from './path'
 import { resolveSetting, type Resolved } from './settings'
+
 import type { TreeState } from './types'
 
 /**
@@ -76,14 +77,24 @@ export interface PreviewField<K extends PreviewKey = PreviewKey> {
 export type PreviewResolution = { [K in PreviewKey]: PreviewField<K> }
 
 /** Every preview default for a group or service, with where each value comes from. */
-export function resolvePreviewDefaults(state: TreeState, nodeId: string): PreviewResolution {
+export function resolvePreviewDefaults(
+    state: TreeState,
+    nodeId: string
+): PreviewResolution {
     const out: Partial<Record<PreviewKey, PreviewField>> = {}
     for (const key of Object.keys(KEY_OF) as PreviewKey[]) {
         const source = resolveSetting(state, nodeId, KEY_OF[key])
         const raw = source?.value
         const fallback = BASE_PREVIEW_DEFAULTS[key]
-        const value = raw !== undefined && typeof raw === typeof fallback ? raw : fallback
-        out[key] = { value, source: raw !== undefined && typeof raw === typeof fallback ? source : null } as PreviewField
+        const value =
+            raw !== undefined && typeof raw === typeof fallback ? raw : fallback
+        out[key] = {
+            value,
+            source:
+                raw !== undefined && typeof raw === typeof fallback
+                    ? source
+                    : null,
+        } as PreviewField
     }
     return out as PreviewResolution
 }
@@ -101,31 +112,66 @@ export interface BaselineResolution {
     fellBack: boolean
 }
 
-function autoBaseline(visible: readonly VisibleEnvironment[]): VisibleEnvironment | null {
+function autoBaseline(
+    visible: readonly VisibleEnvironment[]
+): VisibleEnvironment | null {
     // The non-production one closest to production (last by order) is the most representative copy.
     const others = visible.filter((entry) => entry.tier === 'other')
-    return others.at(-1) ?? visible.find((entry) => entry.tier === 'production') ?? null
+    return (
+        others.at(-1) ??
+        visible.find((entry) => entry.tier === 'production') ??
+        null
+    )
 }
 
 /** Which environment a preview borrows, and whether it must run in safe mode. */
-export function resolveBaseline(state: TreeState, nodeId: string, choice?: string): BaselineResolution {
-    const requested = choice ?? resolvePreviewDefaults(state, nodeId).baselineKind.value
+export function resolveBaseline(
+    state: TreeState,
+    nodeId: string,
+    choice?: string
+): BaselineResolution {
+    const requested =
+        choice ?? resolvePreviewDefaults(state, nodeId).baselineKind.value
     const visible = visibleEnvironments(state, nodeId)
     const fromAuto = (fellBack: boolean): BaselineResolution => {
         const environment = autoBaseline(visible)
-        return { environment, requested, auto: true, safeMode: environment?.tier === 'production', fellBack }
+        return {
+            environment,
+            requested,
+            auto: true,
+            safeMode: environment?.tier === 'production',
+            fellBack,
+        }
     }
     if (requested === AUTO_BASELINE) return fromAuto(false)
     const byName = visible.find((entry) => entry.name === requested)
-    if (byName !== undefined) return { environment: byName, requested, auto: false, safeMode: false, fellBack: false }
+    if (byName !== undefined)
+        return {
+            environment: byName,
+            requested,
+            auto: false,
+            safeMode: false,
+            fellBack: false,
+        }
     // Values stored before the tier: the last environment that was stored with that kind.
     const legacy = visible.filter((entry) => entry.kind === requested).at(-1)
-    if (legacy !== undefined) return { environment: legacy, requested, auto: false, safeMode: false, fellBack: false }
+    if (legacy !== undefined)
+        return {
+            environment: legacy,
+            requested,
+            auto: false,
+            safeMode: false,
+            fellBack: false,
+        }
     return fromAuto(visible.length > 0)
 }
 
 /** The environment a preview borrows, or null when the node sees none. */
-export function baselineEnvironment(state: TreeState, nodeId: string, choice?: string): VisibleEnvironment | null {
+export function baselineEnvironment(
+    state: TreeState,
+    nodeId: string,
+    choice?: string
+): VisibleEnvironment | null {
     return resolveBaseline(state, nodeId, choice).environment
 }
 
@@ -136,7 +182,10 @@ export interface BaselineChoice {
 }
 
 /** What the baseline control offers: `auto` first, then every environment the node sees by name. */
-export function baselineChoices(state: TreeState, nodeId: string): BaselineChoice[] {
+export function baselineChoices(
+    state: TreeState,
+    nodeId: string
+): BaselineChoice[] {
     const visible = visibleEnvironments(state, nodeId)
     const picked = autoBaseline(visible)
     const autoText =
@@ -150,7 +199,10 @@ export function baselineChoices(state: TreeState, nodeId: string): BaselineChoic
         ...visible.map((entry) => ({
             value: entry.name,
             label: entry.name,
-            description: entry.tier === 'production' ? 'Production. Keep access read-only.' : 'Not production. Safe to write to.',
+            description:
+                entry.tier === 'production'
+                    ? 'Production. Keep access read-only.'
+                    : 'Not production. Safe to write to.',
         })),
     ]
 }
@@ -165,11 +217,15 @@ export interface SafeModePolicy {
 }
 
 /** What a preview is held to when production is its baseline by default; null when it is not. */
-export function previewSafeMode(state: TreeState, nodeId: string): SafeModePolicy | null {
+export function previewSafeMode(
+    state: TreeState,
+    nodeId: string
+): SafeModePolicy | null {
     if (!resolveBaseline(state, nodeId).safeMode) return null
     const resolved = resolvePreviewDefaults(state, nodeId)
     return {
-        access: resolved.access.value === 'namespaced' ? 'namespaced' : 'read-only',
+        access:
+            resolved.access.value === 'namespaced' ? 'namespaced' : 'read-only',
         secrets: 'preview-scoped',
         jobs: false,
         consumers: false,
@@ -179,46 +235,90 @@ export function previewSafeMode(state: TreeState, nodeId: string): SafeModePolic
 }
 
 export interface PreviewProblem {
-    kind: 'no-baseline' | 'no-environments' | 'production-write' | 'production-baseline' | 'pattern'
+    kind:
+        | 'no-baseline'
+        | 'no-environments'
+        | 'production-write'
+        | 'production-baseline'
+        | 'pattern'
     message: string
 }
 
 /** What stops previews from working well for this node, in words that say what to do. */
-export function previewProblems(state: TreeState, nodeId: string): PreviewProblem[] {
+export function previewProblems(
+    state: TreeState,
+    nodeId: string
+): PreviewProblem[] {
     const resolved = resolvePreviewDefaults(state, nodeId)
     if (!resolved.enabled.value) return []
     const problems: PreviewProblem[] = []
     const baseline = resolveBaseline(state, nodeId)
     if (baseline.environment === null) {
-        problems.push({ kind: 'no-environments', message: 'Previews need an environment to borrow from. Declare environments on a group above first.' })
+        problems.push({
+            kind: 'no-environments',
+            message:
+                'Previews need an environment to borrow from. Declare environments on a group above first.',
+        })
     } else if (baseline.fellBack) {
-        problems.push({ kind: 'no-baseline', message: `"${baseline.requested}" is not an environment here, so previews borrow ${baseline.environment.name} instead. Pick another one, or choose automatic.` })
+        problems.push({
+            kind: 'no-baseline',
+            message: `"${baseline.requested}" is not an environment here, so previews borrow ${baseline.environment.name} instead. Pick another one, or choose automatic.`,
+        })
     }
-    if (baseline.environment?.tier === 'production' && !baseline.safeMode && resolved.access.value === 'read-write') {
-        problems.push({ kind: 'production-write', message: 'Previews could write to production data. Choose read-only or namespaced access, or borrow from another environment.' })
+    if (
+        baseline.environment?.tier === 'production' &&
+        !baseline.safeMode &&
+        resolved.access.value === 'read-write'
+    ) {
+        problems.push({
+            kind: 'production-write',
+            message:
+                'Previews could write to production data. Choose read-only or namespaced access, or borrow from another environment.',
+        })
     }
     if (baseline.safeMode) {
         problems.push({
             kind: 'production-baseline',
-            message: 'Previews read production data and cannot change it. Add a non-production environment to give previews somewhere safe to write.',
+            message:
+                'Previews read production data and cannot change it. Add a non-production environment to give previews somewhere safe to write.',
         })
     }
-    if (!resolved.urlPattern.value.includes('{number}') && !resolved.urlPattern.value.includes('{branch}')) {
-        problems.push({ kind: 'pattern', message: 'The address pattern needs {number} or {branch}, or two previews would share one address.' })
+    if (
+        !resolved.urlPattern.value.includes('{number}') &&
+        !resolved.urlPattern.value.includes('{branch}')
+    ) {
+        problems.push({
+            kind: 'pattern',
+            message:
+                'The address pattern needs {number} or {branch}, or two previews would share one address.',
+        })
     }
     return problems
 }
 
 /** `northwind/storefront/shop@pr-142`. */
-export function previewInstanceId(state: TreeState, serviceId: string, change: string | number): string {
+export function previewInstanceId(
+    state: TreeState,
+    serviceId: string,
+    change: string | number
+): string {
     const ref = typeof change === 'number' ? `pr-${String(change)}` : change
     return `${pathOfNode(state, serviceId)}@${ref}`
 }
 
 /** Whether another preview fits under the limit. */
-export function canStartPreview(state: TreeState, serviceId: string, running: number): { ok: boolean; reason: string } {
+export function canStartPreview(
+    state: TreeState,
+    serviceId: string,
+    running: number
+): { ok: boolean; reason: string } {
     const resolved = resolvePreviewDefaults(state, serviceId)
-    if (!resolved.enabled.value) return { ok: false, reason: 'Previews are off for this service.' }
-    if (running >= resolved.maxConcurrent.value) return { ok: false, reason: `This service already runs ${String(running)} previews, the most it may.` }
+    if (!resolved.enabled.value)
+        return { ok: false, reason: 'Previews are off for this service.' }
+    if (running >= resolved.maxConcurrent.value)
+        return {
+            ok: false,
+            reason: `This service already runs ${String(running)} previews, the most it may.`,
+        }
     return { ok: true, reason: '' }
 }

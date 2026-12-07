@@ -18,7 +18,12 @@ type UrlKey = 'section' | 'env' | 'view'
  * Must render under a Suspense boundary (`SettingsEditor` provides one). Nothing is stored in the
  * browser: leaving the node leaves the lens.
  */
-export function useSettingsUrl(): { section: string | null; env: string | null; view: string | null; update: (patch: Partial<Record<UrlKey, string | null>>) => void } {
+export function useSettingsUrl(): {
+    section: string | null
+    env: string | null
+    view: string | null
+    update: (patch: Partial<Record<UrlKey, string | null>>) => void
+} {
     const router = useRouter()
     const pathname = usePathname()
     const params = useSearchParams()
@@ -27,20 +32,30 @@ export function useSettingsUrl(): { section: string | null; env: string | null; 
         (patch: Partial<Record<UrlKey, string | null>>) => {
             const query = new URLSearchParams(params.toString())
             for (const [key, value] of Object.entries(patch)) {
-                if (value === null || value === undefined) query.delete(key)
+                if (value === null) query.delete(key)
                 else query.set(key, value)
             }
             const text = query.toString()
-            router.replace(text === '' ? pathname : `${pathname}?${text}`, { scroll: false })
+            router.replace(text === '' ? pathname : `${pathname}?${text}`, {
+                scroll: false,
+            })
         },
         [params, pathname, router]
     )
 
-    return { section: params.get('section'), env: params.get('env'), view: params.get('view'), update }
+    return {
+        section: params.get('section'),
+        env: params.get('env'),
+        view: params.get('view'),
+        update,
+    }
 }
 
 /** The selected settings page as `?section=` (the overview has no param). */
-export function useSettingsSection(): { section: string; setSection: (next: string) => void } {
+export function useSettingsSection(): {
+    section: string
+    setSection: (next: string) => void
+} {
     const { section, update } = useSettingsUrl()
     const setSection = useCallback(
         (next: string) => {

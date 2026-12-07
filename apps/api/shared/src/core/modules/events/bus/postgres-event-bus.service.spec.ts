@@ -1,7 +1,7 @@
+import { EventEmitter } from 'node:events'
+
 import { Effect, Fiber, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-
-import { EventEmitter } from 'node:events'
 
 import {
     DOMAIN_EVENT_CHANNEL,

@@ -22,9 +22,7 @@ export const groupDependencyTargetSchema = z
         { message: 'Name exactly one target: a group or a service.' }
     )
 
-export type GroupDependencyTarget = z.output<
-    typeof groupDependencyTargetSchema
->
+export type GroupDependencyTarget = z.output<typeof groupDependencyTargetSchema>
 
 export const groupDependencyViewSchema = z.object({
     id: z.uuid(),
@@ -59,15 +57,14 @@ export type EffectiveDependenciesView = z.output<
     typeof effectiveDependenciesSchema
 >
 
-const dependencyOps = standard.zod(
-    groupDependencyViewSchema,
-    'groupDependency'
-)
+const dependencyOps = standard.zod(groupDependencyViewSchema, 'groupDependency')
 
 export const groupDependencyListContract = dependencyOps
     .list()
     .path('/groups/{groupId}/dependencies')
-    .input((b) => b.params((p) => p`/groups/${p('groupId', z.uuid())}/dependencies`))
+    .input((b) =>
+        b.params((p) => p`/groups/${p('groupId', z.uuid())}/dependencies`)
+    )
     .output(z.array(groupDependencyViewSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -105,8 +102,7 @@ export const effectiveDependenciesContract = standard
     .path('/groups/dependencies/effective/{serviceId}')
     .input((b) =>
         b.params(
-            (p) =>
-                p`/groups/dependencies/effective/${p('serviceId', z.uuid())}`
+            (p) => p`/groups/dependencies/effective/${p('serviceId', z.uuid())}`
         )
     )
     .output(effectiveDependenciesSchema)

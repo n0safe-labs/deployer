@@ -124,6 +124,14 @@ export const ADMIN: readonly NavItem[] = [
         description: 'Platform database snapshots, downloads and restores',
     },
     {
+        href: '/upgrade',
+        label: 'Upgrade',
+        icon: Rocket,
+        key: 'u',
+        description:
+            'The platform upgrade journal: plan, begin, apply and rollback',
+    },
+    {
         href: '/settings',
         label: 'Settings',
         icon: Settings,

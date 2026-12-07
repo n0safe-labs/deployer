@@ -2,15 +2,24 @@
 
 import { useState } from 'react'
 
-import { needsBuild, type SourceConnection } from '@/domains/source/model'
-
 import { InlineAlert, SegmentedControl, Select } from '@deployer/ui/dashboard'
 
-import { freshName, newDraft, proposeLinks, renameInLinks, withComposite, type ComponentDraft, type LinkDraft } from '../../create-draft'
+import { needsBuild, type SourceConnection } from '@/domains/source/model'
+
+import {
+    freshName,
+    newDraft,
+    proposeLinks,
+    renameInLinks,
+    withComposite,
+    type ComponentDraft,
+    type LinkDraft,
+} from '../../create-draft'
 import { PRIMITIVES } from '../../types'
 
 import { BuilderChoice } from './builder-choice'
 import { ComponentForm } from './component-form'
+
 import type { ReachChoice } from './ports-editor'
 
 /**
@@ -53,12 +62,14 @@ export function ComponentsStep({
     }
 
     const add = (value: string) => {
-        const primitive = PRIMITIVES.find((entry) => entry.value === value)?.value
+        const primitive = PRIMITIVES.find(
+            (entry) => entry.value === value
+        )?.value
         if (primitive === undefined) return
         let base: ComponentDraft[] = [...drafts]
         let wires: LinkDraft[] = [...links]
         const first = base[0]
-        if (base.length === 1 && first !== undefined && first.name === 'main') {
+        if (base.length === 1 && first?.name === 'main') {
             const renamed = freshName(first.primitive, [])
             base = [{ ...first, name: renamed }]
             wires = renameInLinks(wires, 'main', renamed)
@@ -68,19 +79,26 @@ export function ComponentsStep({
             base.map((entry) => entry.name)
         )
         const created = newDraft(primitive, name, true)
-        const next = [...base.map((entry) => withComposite(entry, true)), created]
+        const next = [
+            ...base.map((entry) => withComposite(entry, true)),
+            created,
+        ]
         onChange(next, proposeLinks(next, wires))
         setActiveKey(created.key)
     }
 
     const remove = (key: string) => {
-        const rest = drafts.filter((entry) => entry.key !== key).map((entry) => withComposite(entry, drafts.length - 1 > 1))
+        const rest = drafts
+            .filter((entry) => entry.key !== key)
+            .map((entry) => withComposite(entry, drafts.length - 1 > 1))
         onChange(rest, proposeLinks(rest, links))
         setActiveKey(null)
     }
 
     const rename = (draft: ComponentDraft, name: string) => {
-        const next = drafts.map((entry) => (entry.key === draft.key ? { ...entry, name } : entry))
+        const next = drafts.map((entry) =>
+            entry.key === draft.key ? { ...entry, name } : entry
+        )
         onChange(next, renameInLinks(links, draft.name, name))
     }
 
@@ -102,15 +120,34 @@ export function ComponentsStep({
                         aria-label="Component to edit"
                         value={active?.key ?? ''}
                         onValueChange={setActiveKey}
-                        options={drafts.map((entry) => ({ value: entry.key, label: entry.name === '' ? 'Unnamed' : entry.name }))}
+                        options={drafts.map((entry) => ({
+                            value: entry.key,
+                            label: entry.name === '' ? 'Unnamed' : entry.name,
+                        }))}
                     />
                 ) : (
-                    <p className="text-muted-foreground text-sm">This service has one component. Add more to make it a stack.</p>
+                    <p className="text-muted-foreground text-sm">
+                        This service has one component. Add more to make it a
+                        stack.
+                    </p>
                 )}
-                <Select aria-label="Add a component" value={undefined} placeholder="Add a component…" className="w-full sm:w-56" onValueChange={add} options={PRIMITIVES.map((entry) => ({ value: entry.value, label: entry.label, description: entry.hint }))} />
+                <Select
+                    aria-label="Add a component"
+                    value={undefined}
+                    placeholder="Add a component…"
+                    className="w-full sm:w-56"
+                    onValueChange={add}
+                    options={PRIMITIVES.map((entry) => ({
+                        value: entry.value,
+                        label: entry.label,
+                        description: entry.hint,
+                    }))}
+                />
             </div>
 
-            {active === undefined || active.key !== drafts[0]?.key || !needsBuild(active.source) ? null : (
+            {active === undefined ||
+            active.key !== drafts[0]?.key ||
+            !needsBuild(active.source) ? null : (
                 <BuilderChoice draft={active} onChange={replace} />
             )}
 
@@ -129,7 +166,13 @@ export function ComponentsStep({
                     onRename={(name) => {
                         rename(active, name)
                     }}
-                    onRemove={composite ? () => { remove(active.key) } : null}
+                    onRemove={
+                        composite
+                            ? () => {
+                                  remove(active.key)
+                              }
+                            : null
+                    }
                 />
             )}
         </div>

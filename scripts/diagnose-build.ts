@@ -225,7 +225,7 @@ function checkDependencyResolution(): void {
     `${DEPLOYER}/packages/contracts/common`,
     `${DEPLOYER}/apps/api/tier/bff`,
     `${DEPLOYER}/apps/api/shared`,
-    `${DEPLOYER}/apps/web`,
+    `${DEPLOYER}/apps/dashboard`,
   ]
 
   for (const path of paths) {
@@ -380,7 +380,7 @@ function generateReport(): void {
   checkNodeModules(`${DEPLOYER}/packages/contracts/bff`, 'BFF Contracts Package')
   checkNodeModules(`${DEPLOYER}/apps/api/tier/bff`, 'BFF Application')
   checkNodeModules(`${DEPLOYER}/apps/api/shared`, 'API Services Shared Package')
-  checkNodeModules(`${DEPLOYER}/apps/web`, 'Web Application')
+  checkNodeModules(`${DEPLOYER}/apps/dashboard`, 'Web Application')
   checkDockerEnvironment()
 
   // Additional directory listings

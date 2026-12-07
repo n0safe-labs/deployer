@@ -1,7 +1,7 @@
-import type { ComponentProps } from 'react'
-
 import { cn } from '../lib/cn'
 import { formatNumber } from '../lib/format'
+
+import type { ComponentProps } from 'react'
 
 /** A neutral label for a category or attribute ("Preview", "Default"). Not a status: use `StatusMark`. */
 export function Badge({ className, ...props }: ComponentProps<'span'>) {

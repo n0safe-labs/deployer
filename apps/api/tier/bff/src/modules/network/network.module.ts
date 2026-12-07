@@ -14,14 +14,23 @@ import { NetworkWriteService } from './services/network-write.service'
  * not: they come from the `@Global()` `ServiceClientModule`, and the port binds the one registry
  * with `useExisting`, so there is no second client instance.
  */
-export class NetworkModule extends createModuleContext({
-    controllers: [NetworkController],
-    providers: [
-        {
-            provide: NetworkClientsPort,
-            useExisting: ServiceClientRegistry,
-        },
-        { provide: NetworkReadService, useClass: NetworkReadService.live },
-        { provide: NetworkWriteService, useClass: NetworkWriteService.live },
-    ],
-}) {}
+export class NetworkModule extends createModuleContext(
+    {
+        controllers: [NetworkController],
+        providers: [
+            {
+                provide: NetworkClientsPort,
+                useExisting: ServiceClientRegistry,
+            },
+            { provide: NetworkReadService, useClass: NetworkReadService.live },
+            {
+                provide: NetworkWriteService,
+                useClass: NetworkWriteService.live,
+            },
+        ],
+        // The config facade reads the same lane settings the Network screen reads.
+        exports: [NetworkReadService, NetworkClientsPort],
+    },
+    NetworkReadService,
+    NetworkClientsPort
+) {}

@@ -87,9 +87,7 @@ try {
     }
     const a = await ask(socket, first, 3_000)
     const b = await ask(socket, second, 3_000)
-    console.log(
-        JSON.stringify({ local: socket.address().port, a, b })
-    )
+    console.log(JSON.stringify({ local: socket.address().port, a, b }))
 } finally {
     socket.close()
 }

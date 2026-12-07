@@ -2,7 +2,7 @@
 
 import { useDebouncer } from '@tanstack/react-pacer'
 import { Search, X } from 'lucide-react'
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useState, type ComponentProps } from 'react'
 
 import { cn } from '../lib/cn'
 
@@ -53,8 +53,6 @@ export function SearchInput({
         },
         { wait: Math.max(0, debounceMs) }
     )
-
-    useEffect(() => () => commit.cancel(), [commit])
 
     function change(next: string) {
         setDraft(next)

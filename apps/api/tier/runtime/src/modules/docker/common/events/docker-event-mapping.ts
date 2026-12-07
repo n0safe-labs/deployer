@@ -3,6 +3,8 @@
  * per-source schema it is parsed with, the request options of the engine call and the pool key subscriptions share.
  * Pure, so the mapping is tested on raw engine events without a daemon.
  */
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     dockerBuilderRuntimeEventSchema,
     dockerConfigRuntimeEventSchema,
@@ -18,7 +20,6 @@ import {
     dockerVolumeRuntimeEventSchema,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     isRuntimeEventFieldFilter,

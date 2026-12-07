@@ -28,7 +28,8 @@ export type Dashboard = 'managed' | 'api-only'
  * decisions about THIS machine, on one screen); `join` is where a joining node pastes its token and
  * picks its role. Each used to be spread over two or three screens of one question each.
  */
-export type StepId = 'start' | 'server' | 'database' | 'account' | 'join' | 'review'
+export type StepId =
+    'start' | 'server' | 'database' | 'account' | 'join' | 'review'
 
 export interface Draft {
     mode: Mode | null
@@ -244,7 +245,10 @@ export function draftFromSaved(saved: SavedDraft | null): Draft {
     draft.mode = saved.strategy
     draft.policy = saved.strategy === 'remote' ? 'worker' : 'auto'
     const policy = saved.cluster?.policy
-    if (policy !== undefined && (POLICIES as readonly string[]).includes(policy)) {
+    if (
+        policy !== undefined &&
+        (POLICIES as readonly string[]).includes(policy)
+    ) {
         draft.policy = policy as Policy
     }
     draft.advertiseAddr = saved.cluster?.advertiseAddr ?? ''

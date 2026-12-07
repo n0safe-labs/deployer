@@ -90,7 +90,9 @@ export function CommandPalette({
                                             key={item.id}
                                             value={`${item.label} ${item.id}`}
                                             keywords={
-                                                item.keywords ? [...item.keywords] : undefined
+                                                item.keywords
+                                                    ? [...item.keywords]
+                                                    : undefined
                                             }
                                             onSelect={() => {
                                                 onOpenChange(false)
@@ -108,7 +110,9 @@ export function CommandPalette({
                                                 </span>
                                             ) : null}
                                             {item.shortcut ? (
-                                                <Shortcut keys={item.shortcut} />
+                                                <Shortcut
+                                                    keys={item.shortcut}
+                                                />
                                             ) : null}
                                         </Command.Item>
                                     ))}
@@ -126,7 +130,10 @@ export function CommandPalette({
 export function useCommandShortcut(onTrigger: () => void): void {
     useEffect(() => {
         function onKeyDown(event: KeyboardEvent) {
-            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            if (
+                (event.metaKey || event.ctrlKey) &&
+                event.key.toLowerCase() === 'k'
+            ) {
                 event.preventDefault()
                 onTrigger()
             }

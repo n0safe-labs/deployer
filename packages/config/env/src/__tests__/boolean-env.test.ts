@@ -36,9 +36,7 @@ describe('booleanEnv', () => {
         const shape = apiEnvSchema.shape
 
         expect(shape.BACKUP_S3_FORCE_PATH_STYLE.parse('')).toBe(false)
-        expect(
-            shape.BACKUP_S3_SECONDARY_FORCE_PATH_STYLE.parse('')
-        ).toBe(false)
+        expect(shape.BACKUP_S3_SECONDARY_FORCE_PATH_STYLE.parse('')).toBe(false)
         expect(shape.ENABLE_MASTER_TOKEN.parse('')).toBe(false)
         expect(shape.MANAGED_WEB_APP_ENABLED.parse('')).toBe(true)
         expect(shape.NODE_AGENT_SWARM_MODE.parse('')).toBe(true)

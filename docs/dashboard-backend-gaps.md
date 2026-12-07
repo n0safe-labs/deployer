@@ -256,7 +256,9 @@ groups with attachments, resolved variables, service-environment links, and a pe
 - **Clone environment** with options (copy variables, secrets as references, domains, service
   settings): the create call needs the options.
 - **Restart-after-change:** changing a variable should be able to flag "restart needed" and offer a
-  rolling restart (gap catalogue E-6).
+  rolling restart (gap catalogue E-6). The Runtime tab now has a real restart (it redeploys the last
+  successful release), and the Variables page links to it; there is still no per-change "restart
+  needed" flag.
 - **Unused variable detection** (a variable no service reads) needs a usage index.
 
 ## 9. Service build configuration
@@ -312,10 +314,15 @@ the full health-check probe, `deploymentRetention`, the declared `processes` and
 `notChecked`/`denied`. `placement({ serviceId })` returns the fleet's real nodes; the project contract
 stores no placement constraints, so it says `constraintsServed: false` and leaves `eligible` null rather
 than inventing a filter. `save` forwards the service PATCH (including the port), and `scale` forwards
-`deployment.scale`, the only service-level scale procedure that exists. Still missing: a per-service
-update strategy (only the deployment planner's `update*` options exist), per-service volume claims
-(fleet's `volumes` is the node's engine inventory), and a service-level restart (container restart is
-per container).
+`deployment.scale`, the only service-level scale procedure that exists. `restart({ serviceId })` lists
+the service's latest successful deployment and asks the runtime to replay it: `deployment.retry`
+refuses anything not failed or cancelled, while `deployment.rollback` replays a sealed manifest and
+recorded image without rebuilding, so the restart uses rollback with the same release as source and
+target. A service with no successful release gets a conflict, never a fresh build. The runtime records
+this replay in the source release's rollback history. Still missing: a per-service update strategy
+(only the deployment planner's `update*` options exist), per-service volume claims (fleet's `volumes`
+is the node's engine inventory), and a first-class runtime restart (the rollback replay is honest but
+carries rollback vocabulary).
 
 **Exposed for the Components tab (2026-11-30):** `bff.serviceHealth.components` returns the
 service's declared `processes` (name, role, command, replicas, resource limits), `portMappings`,
@@ -422,9 +429,12 @@ stream (`/docker/runtime/events/stream`); runtime `docker/networks` (list only);
 container runs on this node),
 `fleet.swarmNetworks` (this node's engine, with container attachments) and `fleet.swarmEvents`
 (this node's engine activity, filtered and paged), plus `scaleSwarmService`, `removeSwarmService`
-and `rollbackSwarmService`. Still missing behind those screens: network writes (create, remove,
-connect, disconnect, encrypted overlay), force-update, per-service update history, mounts and
-update configuration in the service payload, and a fleet-wide node-tagged event collection.
+and `rollbackSwarmService`. The image panel also subscribes to `fleet.imageScan`, which maps the
+runtime scan stream to screen events; a rescan sets `forceScan: true`, and the runtime replays a
+cached `complete` event while its cache window is open, so no separate summary read is needed.
+Still missing behind those screens: network writes (create, remove, connect, disconnect,
+encrypted overlay), force-update, per-service update history, mounts and update configuration in
+the service payload, a fleet-wide node-tagged event collection, and a browsable scan history.
 
 **Missing:**
 - **Expose** swarm node resources to the bff (services and tasks are exposed now; the node detail
@@ -434,8 +444,9 @@ update configuration in the service payload, and a fleet-wide node-tagged event 
   `docker-networks.repository.ts`, section 26.)
 - **Events:** a fleet-wide, node-tagged, filterable, bounded-replay stream (the runtime stream is one
   engine). Needs aggregation across nodes via the mesh.
-- **Image scanning:** the stream exists; store results (CVE list, severities, fixed versions), trigger
-  scans on pull, expose last result per image and an "ignore" list.
+- **Image scanning:** the stream and its persisted last result exist, and the BFF/dashboard now
+  consume them. Still missing: a browsable history per image (the stream replays only the cached
+  result), an ignore list, scan-on-pull, and a severity threshold/gate.
 - **Force-update, remove with guards, per-service update history.** The current update state is
   exposed; the history and the guarded force-update are not.
 - **Image detail** route needs a stable image identifier in the images list.
@@ -637,7 +648,7 @@ These are independent of the features but block or distort them.
 4. **Then the Build items that sit on them:** health checks and uptime, alert rules and evaluator,
    service metrics and monitoring, scheduled jobs, autoscaler, status page.
 5. **Domain gaps:** environment promotion and dynamic variables, preview rules and PR automation,
-   certificate management, build settings, notification preferences, access review and API key scopes.
+   certificate management, build settings, notification preferences and API key scopes.
 
 ## 28. What the dashboard does today for each gap
 
@@ -648,10 +659,10 @@ and deterministic.
 
 ## 29. The infrastructure graph, as a first-class API (Build)
 
-The dashboard now configures the graph from the inspector: rename, set state, add a child, remove a
-node. Those writes live in `apps/dashboard/src/domains/infra/edits-store.ts` for the tab only. The
-read is also assembled in the client (`domains/infra/hooks.ts`) from projects, details, previews,
-releases, providers and fleet containers. Both should move behind one contract.
+The dashboard reads the graph in the client (`domains/infra/tree.ts` with
+`domains/tree/use-tree-graph.ts`) from the tree and the browser topology. The inspector is
+read-only: graph writes (rename, set state, add a child, remove a node) do not exist in the
+dashboard yet. Reads and writes should move behind one contract.
 
 Proposed `@deployer/bff-contracts` surface (names illustrative, follow the module's conventions):
 

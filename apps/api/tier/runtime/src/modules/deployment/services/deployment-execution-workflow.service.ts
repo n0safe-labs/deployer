@@ -1,5 +1,7 @@
 import { Context } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type {
     DeploymentObservabilityContext,
     DeploymentPhase,
@@ -17,7 +19,6 @@ import type {
 } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { RuntimeRunnerRegistryShape } from '@/modules/runners/runtime-runner-registry.service'
 import type {
@@ -186,8 +187,7 @@ export function makeDeploymentExecutionWorkflow(
                         status === 'success'
                             ? 'Deployment succeeded'
                             : 'Deployment failed',
-                    ...(deployment.domainUrl === null ||
-                    deployment.domainUrl === undefined
+                    ...(deployment.domainUrl === null
                         ? {}
                         : { url: deployment.domainUrl }),
                 })
@@ -1127,6 +1127,13 @@ export function makeDeploymentExecutionWorkflow(
         // rollback/audit/GC pins on.
         const imageDigest =
             deployment.imageDigest?.trim() ?? imageDigestFromReference(image)
+        const planHashLabel =
+            typeof manifest.planHash === 'string'
+                ? manifest.planHash
+                : typeof manifest.planHash === 'number' ||
+                    typeof manifest.planHash === 'boolean'
+                  ? String(manifest.planHash)
+                  : deployment.id
         // DEPLOY-052: a pruned image makes a self-replay impossible too.
         if (typeof manifest.imagePrunedAt === 'string') {
             throw new RuntimeInvalid({
@@ -1152,7 +1159,7 @@ export function makeDeploymentExecutionWorkflow(
 
         await appendLog(input.deploymentId, {
             level: 'info',
-            message: `Replaying the sealed artifact ${image} from manifest ${String(manifest.planHash ?? deployment.id)} — no build`,
+            message: `Replaying the sealed artifact ${image} from manifest ${planHashLabel} — no build`,
             phase: 'deploying',
             stage: 'replay',
             step: 'replay_redeploy',
@@ -1820,7 +1827,7 @@ export function makeDeploymentExecutionWorkflow(
 
             // DEPLOY-070: a gate that did not pass must fail the deploy BEFORE the
             // success write, so no row can end `success` on an unverified workload.
-            if (runtimeResult.healthGate.passed !== true) {
+            if (!runtimeResult.healthGate.passed) {
                 await appendLog(deploymentId, {
                     level: 'error',
                     message: 'Readiness health gate failed',
@@ -1846,10 +1853,7 @@ export function makeDeploymentExecutionWorkflow(
                     deploymentId,
                     phase: 'post_deploy',
                     command: lifecycleCommands.postDeployCommand,
-                    image:
-                        runtimeResult.containerImage ??
-                        artifact.containerImage ??
-                        deployment.containerImage,
+                    image: runtimeResult.containerImage,
                     networkMode: runtimeExecutionInput.deployment.networkMode,
                     environmentVariables: runtimeEnvironmentVariables,
                     timeoutSeconds: lifecycleCommands.timeoutSeconds,

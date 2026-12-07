@@ -2,16 +2,10 @@
 
 import { useState } from 'react'
 
-import {
-    useContainerAction,
-    useFleetContainerLogs,
-    useFleetContainers,
-} from '@/domains/fleet/hooks'
-import { CONTAINER_ACTION_COPY, containerMark } from '@/domains/fleet/labels'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type {
+    FleetContainer,
+    FleetContainerAction,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -32,11 +26,27 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
+import {
+    useContainerAction,
+    useFleetContainerLogs,
+    useFleetContainers,
+} from '@/domains/fleet/hooks'
+import { CONTAINER_ACTION_COPY, containerMark } from '@/domains/fleet/labels'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../_components/fleet-tabs'
 
-import type { FleetContainer, FleetContainerAction } from '@deployer/bff-contracts'
-
-const STATUSES = ['all', 'running', 'exited', 'paused', 'restarting', 'created', 'dead'] as const
+const STATUSES = [
+    'all',
+    'running',
+    'exited',
+    'paused',
+    'restarting',
+    'created',
+    'dead',
+] as const
 const STATUS_LABEL: Record<(typeof STATUSES)[number], string> = {
     all: 'All',
     running: 'Running',
@@ -103,7 +113,11 @@ function ContainerLogs({
     return (
         <Panel
             title={`Logs for ${container.name}`}
-            meta={data && !unread ? `${String(data.lines.length)} lines` : undefined}
+            meta={
+                data && !unread
+                    ? `${String(data.lines.length)} lines`
+                    : undefined
+            }
             actions={
                 <Button size="sm" variant="secondary" onClick={onClose}>
                     Close logs
@@ -111,7 +125,10 @@ function ContainerLogs({
             }
         >
             {unread ? (
-                <ReadError what="the container logs" onRetry={() => void logs.refetch()} />
+                <ReadError
+                    what="the container logs"
+                    onRetry={() => void logs.refetch()}
+                />
             ) : (
                 <LogViewer
                     label={`Logs for ${container.name}`}
@@ -122,7 +139,11 @@ function ContainerLogs({
                         level: line.level,
                     }))}
                     lineNumbers
-                    emptyLabel={logs.isPending ? 'Reading the logs' : 'This container has written no logs.'}
+                    emptyLabel={
+                        logs.isPending
+                            ? 'Reading the logs'
+                            : 'This container has written no logs.'
+                    }
                     className="rounded-none border-0"
                 />
             )}
@@ -148,14 +169,27 @@ export default function FleetContainersPage() {
     } | null>(null)
     // Which container's logs are open is a view detail, not a filter: it stays out of the URL so
     // opening it does not send the list back to page 1.
-    const [logTarget, setLogTarget] = useState<{ id: string; name: string } | null>(null)
+    const [logTarget, setLogTarget] = useState<{
+        id: string
+        name: string
+    } | null>(null)
 
     const rowActions = (container: FleetContainer): ActionMenuItem[] => [
-        { label: 'Open details', href: `/fleet/containers/${encodeURIComponent(container.id)}` },
-        { label: 'View logs', onSelect: () => setLogTarget({ id: container.id, name: container.name }) },
+        {
+            label: 'Open details',
+            href: `/fleet/containers/${encodeURIComponent(container.id)}`,
+        },
+        {
+            label: 'View logs',
+            onSelect: () => {
+                setLogTarget({ id: container.id, name: container.name })
+            },
+        },
         ...container.actions.map((action) => ({
             label: CONTAINER_ACTION_COPY[action].button,
-            onSelect: () => setPending({ container, action }),
+            onSelect: () => {
+                setPending({ container, action })
+            },
             tone: CONTAINER_ACTION_COPY[action].destructive
                 ? ('danger' as const)
                 : ('default' as const),
@@ -188,7 +222,9 @@ export default function FleetContainersPage() {
                                 >
                                     {container.name}
                                 </AppLink>
-                                {container.managed ? null : <Badge>Not deployed here</Badge>}
+                                {container.managed ? null : (
+                                    <Badge>Not deployed here</Badge>
+                                )}
                             </span>
                         ),
                     },
@@ -197,7 +233,12 @@ export default function FleetContainersPage() {
                         header: 'Status',
                         sortable: true,
                         cell: (container) => (
-                            <StatusMark {...containerMark(container.status, container.health)} />
+                            <StatusMark
+                                {...containerMark(
+                                    container.status,
+                                    container.health
+                                )}
+                            />
                         ),
                     },
                     {
@@ -205,7 +246,9 @@ export default function FleetContainersPage() {
                         header: 'Image',
                         hideBelow: 'lg',
                         cell: (container) => (
-                            <span className="font-mono text-xs">{container.image ?? '—'}</span>
+                            <span className="font-mono text-xs">
+                                {container.image ?? '—'}
+                            </span>
                         ),
                     },
                     {
@@ -213,7 +256,9 @@ export default function FleetContainersPage() {
                         header: 'Ports',
                         hideBelow: 'md',
                         cell: (container) =>
-                            container.ports.length === 0 ? '—' : container.ports.join(', '),
+                            container.ports.length === 0
+                                ? '—'
+                                : container.ports.join(', '),
                     },
                     {
                         id: 'cpu',
@@ -221,7 +266,9 @@ export default function FleetContainersPage() {
                         align: 'end',
                         hideBelow: 'md',
                         cell: (container) =>
-                            container.cpuPercent === null ? 'No sample' : `${container.cpuPercent.toFixed(1)}%`,
+                            container.cpuPercent === null
+                                ? 'No sample'
+                                : `${container.cpuPercent.toFixed(1)}%`,
                     },
                     {
                         id: 'restarts',
@@ -236,11 +283,15 @@ export default function FleetContainersPage() {
                         align: 'end',
                         sortable: true,
                         hideBelow: 'sm',
-                        cell: (container) => <Time value={container.createdAt} />,
+                        cell: (container) => (
+                            <Time value={container.createdAt} />
+                        ),
                     },
                 ]}
                 sort={state.sort}
-                onSortChange={(sort) => set({ sort })}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -248,13 +299,19 @@ export default function FleetContainersPage() {
                             aria-label="Search containers"
                             placeholder="Search by name"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <SegmentedControl
                             aria-label="Status"
                             value={state.status}
-                            onValueChange={(status) => set({ status: status as (typeof STATUSES)[number] })}
+                            onValueChange={(status) => {
+                                set({
+                                    status: status as (typeof STATUSES)[number],
+                                })
+                            }}
                             options={STATUSES.map((status) => ({
                                 value: status,
                                 label: STATUS_LABEL[status],
@@ -270,7 +327,10 @@ export default function FleetContainersPage() {
                 }
                 notChecked={
                     data?.notChecked.includes('containers') ? (
-                        <NotChecked sources={['the containers on this node']} onRetry={retry} />
+                        <NotChecked
+                            sources={['the containers on this node']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -291,16 +351,27 @@ export default function FleetContainersPage() {
                     <Pagination
                         offset={state.offset}
                         limit={state.limit}
-                        {...(data?.total == null ? { count: data?.items.length ?? 0 } : { total: data.total })}
+                        {...(data?.total == null
+                            ? { count: data?.items.length ?? 0 }
+                            : { total: data.total })}
                         disabled={query.isFetching}
-                        onOffsetChange={(offset) => set({ offset })}
-                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
                     />
                 }
             />
 
             {logTarget ? (
-                <ContainerLogs container={logTarget} onClose={() => setLogTarget(null)} />
+                <ContainerLogs
+                    container={logTarget}
+                    onClose={() => {
+                        setLogTarget(null)
+                    }}
+                />
             ) : null}
 
             {pending ? (
@@ -308,7 +379,9 @@ export default function FleetContainersPage() {
                     key={`${pending.container.id}:${pending.action}`}
                     container={pending.container}
                     action={pending.action}
-                    onClose={() => setPending(null)}
+                    onClose={() => {
+                        setPending(null)
+                    }}
                 />
             ) : null}
         </PageFrame>

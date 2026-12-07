@@ -2,14 +2,7 @@
 
 import { useState } from 'react'
 
-import {
-    useFleetMembership,
-    useRetryOverlay,
-    useRevokeGuest,
-    useRevokeJoinToken,
-} from '@/domains/fleet/hooks'
-import { AppLink } from '@/lib/app-link'
-
+import type { FleetGuest, FleetJoinToken } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -18,19 +11,31 @@ import {
     EmptyState,
     InlineAlert,
     KeyValueList,
+    MonoId,
     NotChecked,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
+    SearchInput,
     StatusMark,
     Time,
+    shortId,
+    type Tone,
 } from '@deployer/ui/dashboard'
+
+import {
+    useFleetMembership,
+    useRetryOverlay,
+    useRevokeGuest,
+    useRevokeJoinToken,
+} from '@/domains/fleet/hooks'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 import { IssueTokenButton } from '../_components/issue-token-button'
-
-import type { FleetGuest, FleetJoinToken } from '@deployer/bff-contracts'
 
 const SOURCE_WORDS: Record<string, string> = {
     members: 'the mesh members',
@@ -39,7 +44,22 @@ const SOURCE_WORDS: Record<string, string> = {
     joinTokens: 'join tokens',
 }
 
+const TOKEN_STATUS: Record<
+    FleetJoinToken['status'],
+    { tone: Tone; word: string }
+> = {
+    active: { tone: 'live', word: 'Active' },
+    expired: { tone: 'idle', word: 'Expired' },
+    revoked: { tone: 'idle', word: 'Revoked' },
+}
+
+/** The admission trail is a running log; keep the most recent entries on the page. */
+const TRAIL_LIMIT = 50
+
+const LIST = { q: param.string() }
+
 export default function FleetMembershipPage() {
+    const { state, set } = useUrlState(LIST)
     const query = useFleetMembership()
     const data = query.data
     const retry = () => void query.refetch()
@@ -53,6 +73,17 @@ export default function FleetMembershipPage() {
     const notChecked = data?.notChecked ?? []
     const unread = (source: string) => notChecked.includes(source as never)
     const wholeFailure = query.isError && !data
+
+    const tokens = data?.joinTokens ?? []
+    const needle = state.q.trim().toLowerCase()
+    const tokenRows = tokens.filter(
+        (row) =>
+            needle === '' ||
+            row.id.toLowerCase().includes(needle) ||
+            TOKEN_STATUS[row.status].word.toLowerCase().includes(needle)
+    )
+    const guestEvents = data?.guestEvents ?? []
+    const trail = guestEvents.slice(-TRAIL_LIMIT)
 
     return (
         <PageFrame>
@@ -68,7 +99,10 @@ export default function FleetMembershipPage() {
             ) : (
                 <>
                     {data?.membersError ? (
-                        <InlineAlert tone="warn" title="The mesh agent did not report the members">
+                        <InlineAlert
+                            tone="warn"
+                            title="The mesh agent did not report the members"
+                        >
                             {data.membersError}
                         </InlineAlert>
                     ) : null}
@@ -90,7 +124,9 @@ export default function FleetMembershipPage() {
                                         >
                                             {member.name}
                                         </AppLink>
-                                        {member.local ? <Badge>This node</Badge> : null}
+                                        {member.local ? (
+                                            <Badge>This node</Badge>
+                                        ) : null}
                                     </span>
                                 ),
                             },
@@ -100,16 +136,21 @@ export default function FleetMembershipPage() {
                                 hideBelow: 'sm',
                                 cell: (member) =>
                                     member.address === null ? (
-                                        <span className="text-muted-foreground">No agent</span>
+                                        <span className="text-muted-foreground">
+                                            No agent
+                                        </span>
                                     ) : (
-                                        <span className="font-mono text-xs">{member.address}</span>
+                                        <span className="font-mono text-xs">
+                                            {member.address}
+                                        </span>
                                     ),
                             },
                             {
                                 id: 'version',
                                 header: 'Agent version',
                                 hideBelow: 'md',
-                                cell: (member) => member.version ?? 'Not reported',
+                                cell: (member) =>
+                                    member.version ?? 'Not reported',
                             },
                             {
                                 id: 'replicas',
@@ -120,15 +161,26 @@ export default function FleetMembershipPage() {
                         ]}
                         loading={query.isPending}
                         notChecked={
-                            unread('members') && (data?.members.length ?? 0) === 0 ? (
-                                <NotChecked sources={[SOURCE_WORDS.members ?? 'members']} onRetry={retry} />
+                            unread('members') &&
+                            (data?.members.length ?? 0) === 0 ? (
+                                <NotChecked
+                                    sources={[
+                                        SOURCE_WORDS.members ?? 'members',
+                                    ]}
+                                    onRetry={retry}
+                                />
                             ) : undefined
                         }
                         empty={
                             <EmptyState
                                 title="No member is connected"
                                 hint="Issue a join token and run the join command on a new machine to add the first one."
-                                action={<IssueTokenButton kind="node" variant="primary" />}
+                                action={
+                                    <IssueTokenButton
+                                        kind="node"
+                                        variant="primary"
+                                    />
+                                }
                             />
                         }
                         link={AppLink}
@@ -140,65 +192,102 @@ export default function FleetMembershipPage() {
                         padded
                         actions={
                             data?.overlay && !data.overlay.admitted ? (
-                                <Button size="sm" variant="secondary" onClick={() => setRetrying(true)}>
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setRetrying(true)
+                                    }}
+                                >
                                     Retry address
                                 </Button>
                             ) : undefined
                         }
                     >
                         {unread('overlay') ? (
-                            <NotChecked sources={[SOURCE_WORDS.overlay ?? 'overlay']} onRetry={retry} />
+                            <NotChecked
+                                sources={[SOURCE_WORDS.overlay ?? 'overlay']}
+                                onRetry={retry}
+                            />
                         ) : data?.overlay ? (
                             <div className="space-y-3">
                                 <KeyValueList
                                     items={[
-                                        { label: 'Address', value: data.overlay.address, mono: true },
-                                        { label: 'Salt', value: String(data.overlay.salt) },
-                                        { label: 'Attempts', value: String(data.overlay.attempts) },
+                                        {
+                                            label: 'Address',
+                                            value: data.overlay.address,
+                                            mono: true,
+                                        },
+                                        {
+                                            label: 'Salt',
+                                            value: String(data.overlay.salt),
+                                        },
+                                        {
+                                            label: 'Attempts',
+                                            value: String(
+                                                data.overlay.attempts
+                                            ),
+                                        },
                                         {
                                             label: 'State',
                                             value: (
                                                 <StatusMark
-                                                    tone={data.overlay.admitted ? 'live' : 'fault'}
-                                                    word={data.overlay.admitted ? 'Admitted' : 'Contested'}
+                                                    tone={
+                                                        data.overlay.admitted
+                                                            ? 'live'
+                                                            : 'fault'
+                                                    }
+                                                    word={
+                                                        data.overlay.admitted
+                                                            ? 'Admitted'
+                                                            : 'Contested'
+                                                    }
                                                 />
                                             ),
                                         },
                                     ]}
                                 />
                                 {data.overlay.admitted ? null : (
-                                    <InlineAlert tone="warn" title="Another member holds this address">
-                                        Every salt in the window is taken by a member with a lower id.
-                                        Retry to settle on the next one.
+                                    <InlineAlert
+                                        tone="warn"
+                                        title="Another member holds this address"
+                                    >
+                                        Every salt in the window is taken by a
+                                        member with a lower id. Retry to settle
+                                        on the next one.
                                     </InlineAlert>
                                 )}
                             </div>
                         ) : (
                             <p className="text-muted-foreground text-sm">
-                                This node has no mesh agent, so it has no mesh address.
+                                This node has no mesh agent, so it has no mesh
+                                address.
                             </p>
                         )}
                     </Panel>
 
                     <DataTable<FleetJoinToken>
                         caption="Join tokens"
-                        rows={data?.joinTokens ?? []}
+                        rows={tokenRows}
                         getRowId={(row) => row.id}
                         columns={[
                             {
                                 id: 'id',
                                 header: 'Token',
                                 primary: true,
-                                cell: (row) => <span className="font-mono text-xs">{row.id.slice(0, 12)}</span>,
+                                cell: (row) => (
+                                    <MonoId
+                                        value={row.id}
+                                        short={12}
+                                        label="join token id"
+                                    />
+                                ),
                             },
                             {
                                 id: 'status',
                                 header: 'Status',
                                 cell: (row) => (
-                                    <StatusMark
-                                        tone={row.status === 'active' ? 'live' : 'idle'}
-                                        word={row.status === 'active' ? 'Active' : row.status === 'expired' ? 'Expired' : 'Revoked'}
-                                    />
+                                    <StatusMark {...TOKEN_STATUS[row.status]} />
                                 ),
                             },
                             {
@@ -209,23 +298,65 @@ export default function FleetMembershipPage() {
                             },
                         ]}
                         toolbar={
-                            <p className="text-muted-foreground text-sm">
-                                Join tokens issued by this process. After a restart a token still expires
-                                on time, but it can no longer be listed or revoked here.
-                            </p>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <SearchInput
+                                    className="max-w-xs"
+                                    aria-label="Search join tokens"
+                                    placeholder="Search token id or state"
+                                    value={state.q}
+                                    onValueChange={(q) => {
+                                        set({ q })
+                                    }}
+                                    debounceMs={250}
+                                />
+                            </div>
                         }
                         loading={query.isPending}
                         notChecked={
                             unread('joinTokens') ? (
-                                <NotChecked sources={[SOURCE_WORDS.joinTokens ?? 'join tokens']} onRetry={retry} />
+                                <NotChecked
+                                    sources={[
+                                        SOURCE_WORDS.joinTokens ??
+                                            'join tokens',
+                                    ]}
+                                    onRetry={retry}
+                                />
                             ) : undefined
                         }
                         empty={
-                            <EmptyState
-                                title="No join token is open"
-                                hint="Tokens you issue for new nodes are listed here until they expire."
-                                action={<IssueTokenButton kind="node" />}
-                            />
+                            needle === '' || tokens.length === 0 ? (
+                                <EmptyState
+                                    title="No join token is open"
+                                    hint="Tokens you issue for new nodes are listed here until they expire."
+                                    action={<IssueTokenButton kind="node" />}
+                                />
+                            ) : (
+                                <EmptyState
+                                    title="No join token matches"
+                                    hint="Search the token id or its state, or clear the search to see every token."
+                                    action={
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                set({ q: '' })
+                                            }}
+                                        >
+                                            Clear search
+                                        </Button>
+                                    }
+                                />
+                            )
+                        }
+                        footer={
+                            tokens.length === 0 ? undefined : (
+                                <p className="text-muted-foreground px-4 py-3 text-sm">
+                                    Showing {tokenRows.length} of{' '}
+                                    {tokens.length} join tokens. This read is
+                                    not paginated. After a restart a token still
+                                    expires on time, but it can no longer be
+                                    listed or revoked here.
+                                </p>
+                            )
                         }
                         rowActions={(row) =>
                             row.status === 'active'
@@ -233,12 +364,16 @@ export default function FleetMembershipPage() {
                                       {
                                           label: 'Revoke token',
                                           tone: 'danger' as const,
-                                          onSelect: () => setToken(row),
+                                          onSelect: () => {
+                                              setToken(row)
+                                          },
                                       },
                                   ]
                                 : []
                         }
-                        rowActionsLabel={(row) => `Actions for token ${row.id.slice(0, 8)}`}
+                        rowActionsLabel={(row) =>
+                            `Actions for token ${shortId(row.id, 8)}`
+                        }
                     />
 
                     <DataTable<FleetGuest>
@@ -250,28 +385,58 @@ export default function FleetMembershipPage() {
                                 id: 'node',
                                 header: 'Guest',
                                 primary: true,
-                                cell: (row) => <span className="font-mono text-xs">{row.nodeId}</span>,
+                                cell: (row) => (
+                                    <MonoId
+                                        value={row.nodeId}
+                                        short={12}
+                                        label="guest id"
+                                    />
+                                ),
                             },
-                            { id: 'kind', header: 'Kind', hideBelow: 'sm', cell: (row) => (row.kind === 'operator' ? 'Operator' : 'Node') },
+                            {
+                                id: 'kind',
+                                header: 'Kind',
+                                hideBelow: 'sm',
+                                cell: (row) =>
+                                    row.kind === 'operator'
+                                        ? 'Operator'
+                                        : 'Node',
+                            },
                             {
                                 id: 'scope',
                                 header: 'May reach',
                                 hideBelow: 'md',
-                                cell: (row) => (row.scope.length === 0 ? 'Default scope' : row.scope.join(', ')),
+                                cell: (row) =>
+                                    row.scope.length === 0
+                                        ? 'Default scope'
+                                        : row.scope.join(', '),
                             },
-                            { id: 'issuer', header: 'Issued by', hideBelow: 'lg', cell: (row) => row.issuer },
+                            {
+                                id: 'issuer',
+                                header: 'Issued by',
+                                hideBelow: 'lg',
+                                cell: (row) => row.issuer,
+                            },
                             {
                                 id: 'expires',
                                 header: 'Expires',
                                 align: 'end',
-                                cell: (row) => (row.expiresAt === null ? 'Never' : <Time value={row.expiresAt} />),
+                                cell: (row) =>
+                                    row.expiresAt === null ? (
+                                        'Never'
+                                    ) : (
+                                        <Time value={row.expiresAt} />
+                                    ),
                             },
                         ]}
                         toolbar={<IssueTokenButton kind="guest" />}
                         loading={query.isPending}
                         notChecked={
                             unread('guests') ? (
-                                <NotChecked sources={[SOURCE_WORDS.guests ?? 'guests']} onRetry={retry} />
+                                <NotChecked
+                                    sources={[SOURCE_WORDS.guests ?? 'guests']}
+                                    onRetry={retry}
+                                />
                             ) : undefined
                         }
                         empty={
@@ -284,37 +449,60 @@ export default function FleetMembershipPage() {
                             {
                                 label: 'Revoke guest',
                                 tone: 'danger' as const,
-                                onSelect: () => setGuest(row),
+                                onSelect: () => {
+                                    setGuest(row)
+                                },
                             },
                         ]}
-                        rowActionsLabel={(row) => `Actions for guest ${row.nodeId}`}
+                        rowActionsLabel={(row) =>
+                            `Actions for guest ${row.nodeId}`
+                        }
                     />
 
-                    <Panel title="Admissions trail" meta={String(data?.guestEvents.length ?? 0)}>
+                    <Panel
+                        title="Admissions trail"
+                        meta={String(data?.guestEvents.length ?? 0)}
+                    >
                         {unread('guests') ? (
-                            <NotChecked sources={[SOURCE_WORDS.guests ?? 'guests']} onRetry={retry} />
-                        ) : (data?.guestEvents.length ?? 0) === 0 ? (
+                            <NotChecked
+                                sources={[SOURCE_WORDS.guests ?? 'guests']}
+                                onRetry={retry}
+                            />
+                        ) : guestEvents.length === 0 ? (
                             <EmptyState
                                 title="No admission event yet"
                                 hint="Issuing, redeeming, expiring and revoking an admission is recorded here."
                             />
                         ) : (
-                            <ul className="divide-border divide-y">
-                                {data?.guestEvents.map((event, index) => (
-                                    <li
-                                        key={`${event.at}:${String(index)}`}
-                                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm"
-                                    >
-                                        <span>
-                                            <span className="font-medium capitalize">{event.action}</span>{' '}
-                                            <span className="font-mono text-xs">{event.subject}</span>
-                                        </span>
-                                        <span className="text-muted-foreground text-xs">
-                                            {event.actor} <Time value={event.at} />
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
+                            <>
+                                <ul className="divide-border divide-y">
+                                    {trail.map((event, index) => (
+                                        <li
+                                            key={`${event.at}:${String(index)}`}
+                                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm"
+                                        >
+                                            <span>
+                                                <span className="font-medium capitalize">
+                                                    {event.action}
+                                                </span>{' '}
+                                                <span className="font-mono text-xs">
+                                                    {event.subject}
+                                                </span>
+                                            </span>
+                                            <span className="text-muted-foreground text-xs">
+                                                {event.actor}{' '}
+                                                <Time value={event.at} />
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                                {guestEvents.length > TRAIL_LIMIT ? (
+                                    <p className="text-muted-foreground border-border border-t px-4 py-2 text-xs">
+                                        Showing the latest {TRAIL_LIMIT} of{' '}
+                                        {guestEvents.length} events.
+                                    </p>
+                                ) : null}
+                            </>
                         )}
                     </Panel>
                 </>
@@ -325,12 +513,14 @@ export default function FleetMembershipPage() {
                 onOpenChange={(open) => {
                     if (!open) setToken(null)
                 }}
-                title={`Revoke token ${token?.id.slice(0, 8) ?? ''}?`}
+                title={`Revoke token ${token === null ? '' : shortId(token.id, 8)}?`}
                 consequence="The agent refuses this token from now on. A node that has not redeemed it cannot join with it."
                 confirmLabel="Revoke token"
                 destructive
                 pending={revokeToken.pending}
-                onConfirm={() => (token ? revokeToken.mutateAsync(token.id) : undefined)}
+                onConfirm={() =>
+                    token ? revokeToken.mutateAsync(token.id) : undefined
+                }
             />
             <ConfirmDialog
                 open={guest !== null}
@@ -342,7 +532,9 @@ export default function FleetMembershipPage() {
                 confirmLabel="Revoke guest"
                 destructive
                 pending={revokeGuest.pending}
-                onConfirm={() => (guest ? revokeGuest.mutateAsync(guest.nodeId) : undefined)}
+                onConfirm={() =>
+                    guest ? revokeGuest.mutateAsync(guest.nodeId) : undefined
+                }
             />
             <ConfirmDialog
                 open={retrying}

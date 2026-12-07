@@ -251,7 +251,7 @@ Would you like me to run tests or proceed with commit?
 ## Real-World Example
 
 ```
-Conflict in: apps/web/components/FileUploader.tsx
+Conflict in: apps/dashboard/components/FileUploader.tsx
 
 ANALYSIS:
 

@@ -19,6 +19,13 @@ import { EnvModule, EnvService } from '../../../../config/env/env.module'
 import { LOCAL_DATABASE_CONNECTION } from '../../database/database-connection'
 import { CoreDockerModule } from '../../docker/docker.module'
 import {
+    ManagedServices,
+    ManagedServicesModule,
+    deactivatedSupervisor,
+    selectManagedSupervisor,
+    type ManagedServicesShape,
+} from '../../managed-services'
+import {
     NodeConfigSnapshot,
     type NodeConfigSnapshotShape,
 } from '../../node-state/node-config.snapshot'
@@ -35,13 +42,14 @@ import { makeLocalDbRegistration } from './local-db.supervisor'
 const DATABASE_SUPERVISORS = Symbol('DATABASE_SUPERVISORS')
 
 export const SupervisorsDatabaseModule = createGlobalModule({
-    imports: [CoreDockerModule, EnvModule],
+    imports: [CoreDockerModule, EnvModule, ManagedServicesModule],
     providers: supervisorProviders({
         token: DATABASE_SUPERVISORS,
         inject: [
             DockerEngine,
             NodeConfigSnapshot,
             EnvService,
+            ManagedServices,
             SupervisorEventBus,
             LOCAL_DATABASE_CONNECTION,
         ],
@@ -49,12 +57,39 @@ export const SupervisorsDatabaseModule = createGlobalModule({
             engine: DockerEngineShape,
             snapshot: NodeConfigSnapshotShape,
             env: EnvService,
+            managed: ManagedServicesShape,
             bus: SupervisorEventBusFacade,
             db: LocalDb
-        ) => [
-            makeGlobalDbRegistration({ engine, snapshot, env, bus }),
-            makeLocalDbRegistration({ db, env, bus }),
-            makeDatabaseServiceRegistration({ engine, env, bus }),
-        ],
+        ) => {
+            const globalDb = makeGlobalDbRegistration({
+                engine,
+                snapshot,
+                env,
+                managed,
+                bus,
+            })
+            const localDb = makeLocalDbRegistration({ db, bus })
+            const database = makeDatabaseServiceRegistration({
+                engine,
+                env,
+                managed,
+                bus,
+            })
+
+            return [
+                selectManagedSupervisor(managed, 'globalDb', {
+                    deployment: deactivatedSupervisor(globalDb),
+                    platform: globalDb,
+                }),
+                selectManagedSupervisor(managed, 'localDb', {
+                    deployment: deactivatedSupervisor(localDb),
+                    platform: localDb,
+                }),
+                selectManagedSupervisor(managed, 'database', {
+                    deployment: deactivatedSupervisor(database),
+                    platform: database,
+                }),
+            ]
+        },
     }),
 })

@@ -50,7 +50,9 @@ describe('pageRange + rangeLabel', () => {
     })
 
     it('never goes below the first row on prev', () => {
-        expect(pageRange({ offset: 5, limit: 20, total: 50 }).prevOffset).toBe(0)
+        expect(pageRange({ offset: 5, limit: 20, total: 50 }).prevOffset).toBe(
+            0
+        )
     })
 })
 

@@ -8,13 +8,13 @@ import {
     ScreenReadService,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { resolveEach } from '../release-names'
 import {
     granularityFor,
     looksLikeId,
     summarizeBuckets,
     topFailureReasons,
 } from '../release-mappers'
+import { resolveEach } from '../release-names'
 import { ReleasesClientsPort } from '../releases.ports'
 
 /** The services a breakdown names at most; the long tail is the caller's to fold. */
@@ -98,7 +98,9 @@ class ReleaseInsightsServiceImpl {
                     releases: bucket.deploymentsCount,
                     rollbacks: bucket.rollbackCount,
                     successRate:
-                        bucket.deploymentsCount === 0 ? null : bucket.successRate,
+                        bucket.deploymentsCount === 0
+                            ? null
+                            : bucket.successRate,
                 })),
                 byService: breakdown.map((entry) => ({
                     label: named.records.get(entry.key)?.name ?? entry.key,

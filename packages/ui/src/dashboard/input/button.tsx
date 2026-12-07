@@ -2,10 +2,11 @@
 
 import { cva, type VariantProps } from 'class-variance-authority'
 import { Slot } from 'radix-ui'
-import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '../lib/cn'
 import { Spinner } from '../misc/spinner'
+
+import type { ComponentProps, ReactNode } from 'react'
 
 /**
  * The one button. Four weights, three sizes. Radius (8px) and the 2px focus ring come from the
@@ -21,7 +22,8 @@ export const buttonVariants = cva(
     {
         variants: {
             variant: {
-                primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
+                primary:
+                    'bg-primary text-primary-foreground hover:bg-primary/90',
                 secondary:
                     'bg-card text-foreground border-input hover:bg-muted border',
                 quiet: 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -40,8 +42,7 @@ export const buttonVariants = cva(
 export type ButtonVariantProps = VariantProps<typeof buttonVariants>
 
 export interface ButtonProps
-    extends ComponentProps<'button'>,
-        ButtonVariantProps {
+    extends ComponentProps<'button'>, ButtonVariantProps {
     /**
      * Render the single child as the button (`<Button asChild><Link href="/x">Go</Link></Button>`),
      * so the app passes its own link. `loading` and `iconStart` are ignored in this mode.
@@ -83,7 +84,7 @@ export function Button({
         <button
             type={type}
             className={classes}
-            disabled={disabled || loading}
+            disabled={disabled ?? loading}
             aria-busy={loading ? true : undefined}
             {...props}
         >

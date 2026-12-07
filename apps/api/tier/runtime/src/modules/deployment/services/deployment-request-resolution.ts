@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type {
     AutoscalingPolicy,
     AutoSleepSchedule,
@@ -28,9 +30,9 @@ import {
     serviceSidecarsSchema,
 } from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+
 import { resolveSecurityScanPolicy } from './deployment-security-scan.policy'
 
 /**
@@ -1016,6 +1018,13 @@ function resolveRuntimeRunnerOptions(input: {
             ? (input.networkMode as 'bridge' | 'host' | 'overlay')
             : undefined
     const restart = input.restartPolicy ?? null
+    const updateParallelism = numberField(input.updateConfig, 'parallelism')
+    const updateDelayMs = numberField(input.updateConfig, 'delayMs')
+    const updateMonitorMs = numberField(input.updateConfig, 'monitorMs')
+    const updateMaxFailureRatio = numberField(
+        input.updateConfig,
+        'maxFailureRatio'
+    )
 
     const options: Record<string, unknown> = {
         runner,
@@ -1107,26 +1116,11 @@ function resolveRuntimeRunnerOptions(input: {
         ...(input.configFiles.length > 0
             ? { configFiles: input.configFiles }
             : {}),
-        ...(numberField(input.updateConfig, 'parallelism') !== null
-            ? {
-                  updateParallelism: numberField(
-                      input.updateConfig,
-                      'parallelism'
-                  ) as number,
-              }
-            : {}),
-        ...(numberField(input.updateConfig, 'delayMs') !== null
-            ? {
-                  updateDelayMs: numberField(
-                      input.updateConfig,
-                      'delayMs'
-                  ) as number,
-              }
-            : {}),
+        ...(updateParallelism !== null ? { updateParallelism } : {}),
+        ...(updateDelayMs !== null ? { updateDelayMs } : {}),
         ...(stringField(input.updateConfig, 'order') !== null
             ? {
-                  updateOrder: stringField(input.updateConfig, 'order') as
-                      'start-first' | 'stop-first',
+                  updateOrder: stringField(input.updateConfig, 'order'),
               }
             : {}),
         ...(stringField(input.updateConfig, 'failureAction') !== null
@@ -1134,25 +1128,11 @@ function resolveRuntimeRunnerOptions(input: {
                   updateFailureAction: stringField(
                       input.updateConfig,
                       'failureAction'
-                  ) as 'rollback' | 'pause' | 'continue',
+                  ),
               }
             : {}),
-        ...(numberField(input.updateConfig, 'monitorMs') !== null
-            ? {
-                  updateMonitorMs: numberField(
-                      input.updateConfig,
-                      'monitorMs'
-                  ) as number,
-              }
-            : {}),
-        ...(numberField(input.updateConfig, 'maxFailureRatio') !== null
-            ? {
-                  updateMaxFailureRatio: numberField(
-                      input.updateConfig,
-                      'maxFailureRatio'
-                  ) as number,
-              }
-            : {}),
+        ...(updateMonitorMs !== null ? { updateMonitorMs } : {}),
+        ...(updateMaxFailureRatio !== null ? { updateMaxFailureRatio } : {}),
         ...(input.mounts.length > 0 ? { mounts: input.mounts } : {}),
         ...(input.placement === null ? {} : { placement: input.placement }),
     }
@@ -1468,7 +1448,7 @@ export function resolveBuildInputs(input: {
     /** The workload's env: every key whose scope is not `build`. */
     runtimeEnvironment: Record<string, string>
 } {
-    const declaredArgs = input.builderConfig?.['buildArgs']
+    const declaredArgs = input.builderConfig?.buildArgs
     const buildArgs: Record<string, string> = isRecord(declaredArgs)
         ? Object.fromEntries(
               Object.entries(declaredArgs).filter(
@@ -1687,11 +1667,11 @@ export function diffDeployableConfig(input: {
     current: DeployableConfigSnapshot
     limit?: number
 }): {
-    changes: Array<{ kind: 'config' | 'environment'; key: string }>
+    changes: { kind: 'config' | 'environment'; key: string }[]
     truncated: boolean
 } {
     const limit = input.limit ?? 50
-    const changes: Array<{ kind: 'config' | 'environment'; key: string }> = []
+    const changes: { kind: 'config' | 'environment'; key: string }[] = []
 
     const deployedConfig = new Map<string, string>()
     const currentConfig = new Map<string, string>()

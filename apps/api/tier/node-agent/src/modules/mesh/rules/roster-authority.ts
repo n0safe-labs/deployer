@@ -214,9 +214,7 @@ export function blockEntryAuthorized(
     const approved = new Set<string>([entry.by])
     for (const approver of entry.approvedBy) {
         if (approved.size >= required) break
-        if (
-            cosignVerdict(state, approver, entry.by, entry.nodeId).approve
-        ) {
+        if (cosignVerdict(state, approver, entry.by, entry.nodeId).approve) {
             approved.add(approver)
         }
     }

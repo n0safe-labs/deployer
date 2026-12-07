@@ -25,8 +25,7 @@ export function scopesOfStatement(value: unknown): string[] {
     )) {
         if (!Array.isArray(actions)) continue
         for (const action of actions) {
-            if (typeof action === 'string')
-                scopes.push(`${resource}:${action}`)
+            if (typeof action === 'string') scopes.push(`${resource}:${action}`)
         }
     }
     return scopes

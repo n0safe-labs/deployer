@@ -1,9 +1,5 @@
 'use client'
 
-import { PasswordInput } from '@/components/password-input'
-import { useChangePassword } from '@/domains/settings/hooks'
-import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
-
 import {
     Checkbox,
     Field,
@@ -11,6 +7,10 @@ import {
     errorMessage,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { PasswordInput } from '@/components/password-input'
+import { useChangePassword } from '@/domains/settings/hooks'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
 
 /**
  * Change the password. Other devices are signed out unless the box is cleared: a password
@@ -112,7 +112,7 @@ export function PasswordSheet({
                 <Checkbox
                     checked={form.values.signOutOthers}
                     onCheckedChange={(checked) => {
-                        form.set('signOutOthers', checked === true)
+                        form.set('signOutOthers', checked)
                     }}
                     label="Also sign out other devices"
                     description="On by default. You stay signed in here."

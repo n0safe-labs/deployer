@@ -1,7 +1,7 @@
-import { oc } from '@orpc/contract'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -121,7 +121,7 @@ describe('the fleet service contract surface', () => {
             .filter(
                 ([key, name]) =>
                     !served.has(key) &&
-                    !sharedServedNames.has(name!.split('.').pop()!)
+                    !sharedServedNames.has(name.split('.').pop())
             )
             .map(([key, name]) => `${key} (${name})`)
             .sort()

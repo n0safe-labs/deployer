@@ -1,6 +1,6 @@
 /**
- * The pure half of the form helpers: validation rules and dirty checks. The dashboard has no form
- * library; forms are controlled state plus these functions (see `useFormState`).
+ * The pure half of the form helpers: validation rules and dirty checks. Values live in TanStack
+ * Form (see `useFormState`); these functions stay pure so they can be tested without a render.
  */
 export type FormErrors<T> = Partial<Record<keyof T & string, string>>
 
@@ -212,7 +212,7 @@ export const rules = {
                 return undefined
             const fields = v.split(/\s+/)
             if (fields.length !== 5) return message
-            const ranges: Array<[number, number]> = [
+            const ranges: [number, number][] = [
                 [0, 59],
                 [0, 23],
                 [1, 31],

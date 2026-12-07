@@ -1,5 +1,6 @@
 'use client'
 
+import type { RowColumn, SettingControl } from '@deployer/capabilities'
 import {
     Button,
     Checkbox,
@@ -8,9 +9,9 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { NumberField } from './number-field'
+import { textValue } from '@/lib/text'
 
-import type { RowColumn, SettingControl } from '@deployer/capabilities'
+import { NumberField } from './number-field'
 
 type Row = Record<string, unknown>
 
@@ -57,7 +58,9 @@ function CellControl({
             return (
                 <Checkbox
                     checked={value === true}
-                    onCheckedChange={(next) => onChange(next === true)}
+                    onCheckedChange={(next) => {
+                        onChange(next)
+                    }}
                     label={column.label}
                 />
             )
@@ -65,7 +68,9 @@ function CellControl({
             return (
                 <Select
                     value={typeof value === 'string' ? value : undefined}
-                    onValueChange={(next) => onChange(next)}
+                    onValueChange={(next) => {
+                        onChange(next)
+                    }}
                     options={column.control.options.map((option) => ({
                         value: option.value,
                         label: option.label ?? option.value,
@@ -76,8 +81,10 @@ function CellControl({
         default:
             return (
                 <TextInput
-                    value={value === undefined || value === null ? '' : String(value)}
-                    onChange={(event) => onChange(event.target.value)}
+                    value={textValue(value)}
+                    onChange={(event) => {
+                        onChange(event.target.value)
+                    }}
                     mono
                     aria-label={column.label}
                 />
@@ -98,12 +105,13 @@ export function RowsEditor({
     disabled?: boolean
 }) {
     const rows = asRows(value)
-    const update = (index: number, key: string, next: unknown) =>
+    const update = (index: number, key: string, next: unknown) => {
         onChange(
             rows.map((row, current) =>
                 current === index ? { ...row, [key]: next } : row
             )
         )
+    }
     const move = (index: number, offset: number) => {
         const next = [...rows]
         const target = index + offset
@@ -113,13 +121,17 @@ export function RowsEditor({
         onChange(next)
     }
 
+    const uniqueBy = control.uniqueBy
     const duplicates =
-        control.uniqueBy === undefined
+        uniqueBy === undefined
             ? new Set<string>()
             : new Set(
                   rows
-                      .map((row) => String(row[control.uniqueBy as string] ?? ''))
-                      .filter((id, index, all) => id !== '' && all.indexOf(id) !== index)
+                      .map((row) => textValue(row[uniqueBy]))
+                      .filter(
+                          (id, index, all) =>
+                              id !== '' && all.indexOf(id) !== index
+                      )
               )
 
     return (
@@ -131,7 +143,7 @@ export function RowsEditor({
                 const duplicateKey =
                     control.uniqueBy === undefined
                         ? ''
-                        : String(row[control.uniqueBy] ?? '')
+                        : textValue(row[control.uniqueBy])
                 return (
                     <div
                         key={`${control.uniqueBy ?? 'row'}-${String(index)}`}
@@ -145,9 +157,9 @@ export function RowsEditor({
                                 <CellControl
                                     column={column}
                                     value={row[column.key]}
-                                    onChange={(next) =>
+                                    onChange={(next) => {
                                         update(index, column.key, next)
-                                    }
+                                    }}
                                 />
                             </div>
                         ))}
@@ -161,8 +173,10 @@ export function RowsEditor({
                                 <Button
                                     size="sm"
                                     variant="secondary"
-                                    disabled={disabled || index === 0}
-                                    onClick={() => move(index, -1)}
+                                    disabled={disabled ?? index === 0}
+                                    onClick={() => {
+                                        move(index, -1)
+                                    }}
                                 >
                                     Up
                                 </Button>
@@ -170,9 +184,11 @@ export function RowsEditor({
                                     size="sm"
                                     variant="secondary"
                                     disabled={
-                                        disabled || index === rows.length - 1
+                                        disabled ?? index === rows.length - 1
                                     }
-                                    onClick={() => move(index, 1)}
+                                    onClick={() => {
+                                        move(index, 1)
+                                    }}
                                 >
                                     Down
                                 </Button>
@@ -181,9 +197,13 @@ export function RowsEditor({
                         <IconButton
                             aria-label={`Remove row ${String(index + 1)}`}
                             disabled={disabled}
-                            onClick={() =>
-                                onChange(rows.filter((_, current) => current !== index))
-                            }
+                            onClick={() => {
+                                onChange(
+                                    rows.filter(
+                                        (_, current) => current !== index
+                                    )
+                                )
+                            }}
                         >
                             ×
                         </IconButton>
@@ -194,7 +214,7 @@ export function RowsEditor({
                 size="sm"
                 variant="secondary"
                 disabled={disabled}
-                onClick={() =>
+                onClick={() => {
                     onChange([
                         ...rows,
                         Object.fromEntries(
@@ -208,7 +228,7 @@ export function RowsEditor({
                             ])
                         ),
                     ])
-                }
+                }}
             >
                 Add row
             </Button>
@@ -233,8 +253,9 @@ export function MapEditor({
               )
             : []
 
-    const commit = (next: [string, string][]) =>
+    const commit = (next: [string, string][]) => {
         onChange(Object.fromEntries(next))
+    }
 
     return (
         <div className="space-y-2">
@@ -244,7 +265,7 @@ export function MapEditor({
                         value={key}
                         mono
                         aria-label="Key"
-                        onChange={(event) =>
+                        onChange={(event) => {
                             commit(
                                 entries.map((pair, current) =>
                                     current === index
@@ -252,13 +273,13 @@ export function MapEditor({
                                         : pair
                                 )
                             )
-                        }
+                        }}
                     />
                     <TextInput
                         value={entry}
                         mono
                         aria-label="Value"
-                        onChange={(event) =>
+                        onChange={(event) => {
                             commit(
                                 entries.map((pair, current) =>
                                     current === index
@@ -266,14 +287,18 @@ export function MapEditor({
                                         : pair
                                 )
                             )
-                        }
+                        }}
                     />
                     <IconButton
                         aria-label={`Remove ${key}`}
                         disabled={disabled}
-                        onClick={() =>
-                            commit(entries.filter((_, current) => current !== index))
-                        }
+                        onClick={() => {
+                            commit(
+                                entries.filter(
+                                    (_, current) => current !== index
+                                )
+                            )
+                        }}
                     >
                         ×
                     </IconButton>
@@ -283,7 +308,9 @@ export function MapEditor({
                 size="sm"
                 variant="secondary"
                 disabled={disabled}
-                onClick={() => commit([...entries, ['', '']])}
+                onClick={() => {
+                    commit([...entries, ['', '']])
+                }}
             >
                 Add entry
             </Button>
@@ -303,7 +330,7 @@ export function ListEditor({
     onChange: (next: unknown[]) => void
     disabled?: boolean
 }) {
-    const items = Array.isArray(value) ? value : []
+    const items: unknown[] = Array.isArray(value) ? value : []
     const itemAt = (index: number, next: unknown) =>
         items.map((item, current) => (current === index ? next : item))
 
@@ -312,14 +339,23 @@ export function ListEditor({
             {items.map((item, index) => (
                 <div key={String(index)} className="flex gap-2">
                     <TextInput
-                        value={item === undefined || item === null ? '' : String(item)}
+                        value={textValue(item)}
                         mono={control.item === 'text'}
-                        inputMode={control.item === 'number' ? 'decimal' : undefined}
+                        inputMode={
+                            control.item === 'number' ? 'decimal' : undefined
+                        }
                         aria-label={`Item ${String(index + 1)}`}
                         onChange={(event) => {
                             if (control.item === 'number') {
                                 const parsed = Number(event.target.value)
-                                onChange(itemAt(index, Number.isFinite(parsed) ? parsed : event.target.value))
+                                onChange(
+                                    itemAt(
+                                        index,
+                                        Number.isFinite(parsed)
+                                            ? parsed
+                                            : event.target.value
+                                    )
+                                )
                             } else {
                                 onChange(itemAt(index, event.target.value))
                             }
@@ -328,9 +364,11 @@ export function ListEditor({
                     <IconButton
                         aria-label={`Remove item ${String(index + 1)}`}
                         disabled={disabled}
-                        onClick={() =>
-                            onChange(items.filter((_, current) => current !== index))
-                        }
+                        onClick={() => {
+                            onChange(
+                                items.filter((_, current) => current !== index)
+                            )
+                        }}
                     >
                         ×
                     </IconButton>
@@ -340,7 +378,9 @@ export function ListEditor({
                 size="sm"
                 variant="secondary"
                 disabled={disabled}
-                onClick={() => onChange([...items, control.item === 'number' ? 0 : ''])}
+                onClick={() => {
+                    onChange([...items, control.item === 'number' ? 0 : ''])
+                }}
             >
                 Add item
             </Button>
@@ -361,7 +401,9 @@ export function MultiSelectEditor({
     disabled?: boolean
 }) {
     const selected = new Set(
-        Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+        Array.isArray(value)
+            ? value.filter((item): item is string => typeof item === 'string')
+            : []
     )
 
     return (
@@ -370,10 +412,10 @@ export function MultiSelectEditor({
                 <Checkbox
                     key={option.value}
                     checked={selected.has(option.value)}
-                    disabled={disabled || option.disabled === true}
+                    disabled={disabled ?? option.disabled === true}
                     onCheckedChange={(next) => {
                         const result = new Set(selected)
-                        if (next === true) result.add(option.value)
+                        if (next) result.add(option.value)
                         else result.delete(option.value)
                         onChange([...result])
                     }}

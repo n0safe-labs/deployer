@@ -3,31 +3,14 @@
 import { useParams, useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
-import {
-    useApproveRelease,
-    useCancelRelease,
-    useDiagnoseRelease,
-    useDownloadReleaseLogs,
-    useProbeRelease,
-    useRejectRelease,
-    useRelease,
-    useReleaseLogs,
-    useReleaseLogStream,
-    useLiveUsage,
-    useRetryRelease,
-    useRollbackRelease,
-} from '@/domains/releases/hooks'
-import { PromoteRelease } from '@/domains/insights/components/promote-release'
-import {
-    diagnosisCount,
-    diagnosisEvidenceSource,
-    DIAGNOSIS_SEVERITY,
-    releaseTitle,
-    shortCommit,
-    sourceLabel,
-} from '@/domains/releases/models'
-import { AppLink } from '@/lib/app-link'
-
+import type {
+    ReleaseComparison,
+    ReleaseDetail,
+    ReleaseDiagnosis,
+    ReleaseDiagnosisFinding,
+    ReleasePhase,
+    ReleaseSecurityScan,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Breadcrumbs,
@@ -63,14 +46,30 @@ import {
     type LogLine,
 } from '@deployer/ui/dashboard'
 
-import type {
-    ReleaseComparison,
-    ReleaseDetail,
-    ReleaseDiagnosis,
-    ReleaseDiagnosisFinding,
-    ReleasePhase,
-    ReleaseSecurityScan,
-} from '@deployer/bff-contracts'
+import { PromoteRelease } from '@/domains/insights/components/promote-release'
+import {
+    useApproveRelease,
+    useCancelRelease,
+    useDiagnoseRelease,
+    useDownloadReleaseLogs,
+    useProbeRelease,
+    useRejectRelease,
+    useRelease,
+    useReleaseLogs,
+    useReleaseLogStream,
+    useLiveUsage,
+    useRetryRelease,
+    useRollbackRelease,
+} from '@/domains/releases/hooks'
+import {
+    diagnosisCount,
+    diagnosisEvidenceSource,
+    DIAGNOSIS_SEVERITY,
+    releaseTitle,
+    shortCommit,
+    sourceLabel,
+} from '@/domains/releases/models'
+import { AppLink } from '@/lib/app-link'
 
 const PHASE_STATE: Record<
     ReleasePhase['state'],
@@ -168,7 +167,9 @@ function ReleaseView({
     const [rejectOpen, setRejectOpen] = useState(false)
     const [promoteOpen, setPromoteOpen] = useState(false)
 
-    const open = (releaseId: string) => router.push(`/releases/${releaseId}`)
+    const open = (releaseId: string) => {
+        router.push(`/releases/${releaseId}`)
+    }
     const cancel = useCancelRelease({
         onDone: () => {
             setCancelOpen(false)
@@ -182,8 +183,16 @@ function ReleaseView({
             open(started)
         },
     })
-    const approve = useApproveRelease({ onDone: () => setApproveOpen(false) })
-    const reject = useRejectRelease({ onDone: () => setRejectOpen(false) })
+    const approve = useApproveRelease({
+        onDone: () => {
+            setApproveOpen(false)
+        },
+    })
+    const reject = useRejectRelease({
+        onDone: () => {
+            setRejectOpen(false)
+        },
+    })
     const probe = useProbeRelease()
     const diagnose = useDiagnoseRelease()
 
@@ -330,11 +339,11 @@ function ReleaseView({
                             <Button
                                 variant="secondary"
                                 loading={diagnose.isPending}
-                                onClick={() =>
+                                onClick={() => {
                                     diagnose.mutate({
                                         params: { id: release.id },
                                     })
-                                }
+                                }}
                             >
                                 Diagnose failure
                             </Button>
@@ -343,7 +352,9 @@ function ReleaseView({
                             <Button
                                 variant="primary"
                                 loading={retry.pending}
-                                onClick={() => retry.mutate({ id: release.id })}
+                                onClick={() => {
+                                    retry.mutate({ id: release.id })
+                                }}
                             >
                                 Retry release
                             </Button>
@@ -351,7 +362,9 @@ function ReleaseView({
                         {canRollBack ? (
                             <Button
                                 variant="secondary"
-                                onClick={() => setRollbackOpen(true)}
+                                onClick={() => {
+                                    setRollbackOpen(true)
+                                }}
                             >
                                 {`Roll back to ${chosenTarget.name}`}
                             </Button>
@@ -360,7 +373,9 @@ function ReleaseView({
                         release.projectId !== null ? (
                             <Button
                                 variant="secondary"
-                                onClick={() => setPromoteOpen(true)}
+                                onClick={() => {
+                                    setPromoteOpen(true)
+                                }}
                             >
                                 Promote to…
                             </Button>
@@ -368,7 +383,9 @@ function ReleaseView({
                         {release.canCancel ? (
                             <Button
                                 variant="danger"
-                                onClick={() => setCancelOpen(true)}
+                                onClick={() => {
+                                    setCancelOpen(true)
+                                }}
                             >
                                 Cancel release
                             </Button>
@@ -404,9 +421,9 @@ function ReleaseView({
                     diagnosis={diagnose.data}
                     pending={diagnose.isPending}
                     error={diagnose.error}
-                    onDiagnose={() =>
+                    onDiagnose={() => {
                         diagnose.mutate({ params: { id: release.id } })
-                    }
+                    }}
                 />
             ) : null}
 
@@ -461,13 +478,17 @@ function ReleaseView({
                                             ? 'You asked for this release, so a different approver has to decide it.'
                                             : undefined
                                     }
-                                    onClick={() => setApproveOpen(true)}
+                                    onClick={() => {
+                                        setApproveOpen(true)
+                                    }}
                                 >
                                     Approve release
                                 </Button>
                                 <Button
                                     variant="danger"
-                                    onClick={() => setRejectOpen(true)}
+                                    onClick={() => {
+                                        setRejectOpen(true)
+                                    }}
                                 >
                                     Reject release
                                 </Button>
@@ -619,11 +640,7 @@ function ReleaseView({
                                         {phaseTime(phase) === null ? null : (
                                             <span className="text-muted-foreground">
                                                 <Time
-                                                    value={
-                                                        phaseTime(
-                                                            phase
-                                                        ) as string
-                                                    }
+                                                    value={phaseTime(phase)}
                                                 />
                                             </span>
                                         )}
@@ -645,9 +662,9 @@ function ReleaseView({
                                 <Button
                                     variant="secondary"
                                     loading={probe.pending}
-                                    onClick={() =>
+                                    onClick={() => {
                                         probe.mutate({ id: release.id })
-                                    }
+                                    }}
                                 >
                                     Check health
                                 </Button>
@@ -727,7 +744,7 @@ function ReleaseView({
                 meta={
                     release.notChecked.includes('rollbacks')
                         ? undefined
-                        : `${String(release.rollbacks.length)}`
+                        : String(release.rollbacks.length)
                 }
             >
                 {release.notChecked.includes('rollbacks') ? (
@@ -844,9 +861,9 @@ function ReleaseView({
                     <Textarea
                         rows={3}
                         value={cancelReason}
-                        onChange={(event) =>
+                        onChange={(event) => {
                             setCancelReason(event.target.value)
-                        }
+                        }}
                     />
                 </Field>
             </ConfirmDialog>
@@ -885,18 +902,19 @@ function ReleaseView({
                         <Select
                             value={chosenTarget?.id}
                             onValueChange={setTargetId}
-                            options={rollbackTargets.map((target) => ({
-                                value: target.id,
-                                label: target.name,
-                                ...(sourceLabel(null, target.commit) === null
-                                    ? {}
-                                    : {
-                                          description: sourceLabel(
-                                              null,
-                                              target.commit
-                                          ) as string,
-                                      }),
-                            }))}
+                            options={rollbackTargets.map((target) => {
+                                const description = sourceLabel(
+                                    null,
+                                    target.commit
+                                )
+                                return {
+                                    value: target.id,
+                                    label: target.name,
+                                    ...(description === null
+                                        ? {}
+                                        : { description }),
+                                }
+                            })}
                         />
                     </Field>
                 ) : null}
@@ -1008,7 +1026,10 @@ function LogsPanel({
     const history = useReleaseLogs(releaseId, filter, false)
     const download = useDownloadReleaseLogs()
     const data = inFlight ? undefined : history.data
-    const entries = inFlight ? stream.lines : (data?.lines ?? [])
+    const entries = useMemo(
+        () => (inFlight ? stream.lines : (history.data?.lines ?? [])),
+        [inFlight, stream.lines, history.data]
+    )
 
     const lines = useMemo<LogLine[]>(
         () =>
@@ -1044,7 +1065,9 @@ function LogsPanel({
                     variant="secondary"
                     size="sm"
                     loading={download.pending}
-                    onClick={() => download.mutate({ id: releaseId })}
+                    onClick={() => {
+                        download.mutate({ id: releaseId })
+                    }}
                 >
                     Download logs
                 </Button>

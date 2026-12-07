@@ -45,7 +45,9 @@ describe('buildTrustedOrigins', () => {
     // Regression: signing in from the new dashboard returned 403 `Invalid origin` because Better
     // Auth's derived list had no `dashboard` host, while the CORS gateway allowed it.
     it('trusts the dashboard and its edge', () => {
-        const origins = buildTrustedOrigins({ AUTH_BASE_DOMAIN: '.deployer.localhost' })
+        const origins = buildTrustedOrigins({
+            AUTH_BASE_DOMAIN: '.deployer.localhost',
+        })
         expect(origins).toContain('http://dashboard.deployer.localhost')
     })
 
@@ -100,7 +102,10 @@ describe('originSiblingOfRequest', () => {
 
     it('refuses anything for a host without a parent domain', () => {
         expect(
-            originSiblingOfRequest('http://api.localhost/api/auth', 'http://web.localhost')
+            originSiblingOfRequest(
+                'http://api.localhost/api/auth',
+                'http://web.localhost'
+            )
         ).toBeNull()
     })
 })
@@ -109,7 +114,9 @@ describe('platformSiblingOrigins', () => {
     // One instance answers on several domains; the console of the domain a request
     // arrived on is first-party without listing every deployment domain.
     it('derives the console siblings of the API host', () => {
-        expect(platformSiblingOrigins('https://api.deployer.sebille.dev/api/auth')).toEqual([
+        expect(
+            platformSiblingOrigins('https://api.deployer.sebille.dev/api/auth')
+        ).toEqual([
             'https://deployer.sebille.dev',
             'https://web.deployer.sebille.dev',
             'https://dashboard.deployer.sebille.dev',
@@ -119,9 +126,9 @@ describe('platformSiblingOrigins', () => {
     })
 
     it('keeps the scheme of the request', () => {
-        expect(platformSiblingOrigins('http://api.deployer.localhost')).toContain(
-            'http://web.deployer.localhost'
-        )
+        expect(
+            platformSiblingOrigins('http://api.deployer.localhost')
+        ).toContain('http://web.deployer.localhost')
     })
 
     // `web.localhost` must never be trusted because the API answered on a bare host.

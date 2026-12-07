@@ -1,15 +1,17 @@
 'use client'
 
 import { Slot } from 'radix-ui'
-import type { ComponentProps } from 'react'
 
 import { cn } from '../lib/cn'
 import { Tooltip } from '../overlay/tooltip'
 
 import { buttonVariants, type ButtonVariantProps } from './button'
 
+import type { ComponentProps } from 'react'
+
 export interface IconButtonProps
-    extends Omit<ComponentProps<'button'>, 'aria-label' | 'size'>,
+    extends
+        Omit<ComponentProps<'button'>, 'aria-label' | 'size'>,
         Pick<ButtonVariantProps, 'variant'> {
     /** Required: an icon has no text. It is also the tooltip. */
     'aria-label': string

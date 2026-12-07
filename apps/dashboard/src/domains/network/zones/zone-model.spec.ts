@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
+import type {
+    NetworkDnsRecord,
+    NetworkDnsRecordCheck,
+    NetworkDnsZone,
+    NetworkLaneRecord,
+} from '@deployer/bff-contracts'
+
+import { EMPTY_TREE, type TreeState } from '../../tree/types'
+
 import {
     bulkConfirmPhrase,
     conflictNote,
@@ -19,16 +28,9 @@ import {
     zoneStatus,
 } from './zone-model'
 
-import type {
-    NetworkDnsRecord,
-    NetworkDnsRecordCheck,
-    NetworkDnsZone,
-    NetworkLaneRecord,
-} from '@deployer/bff-contracts'
-
-import { EMPTY_TREE, type TreeState } from '../../tree/types'
-
-const record = (overrides: Partial<NetworkDnsRecord> = {}): NetworkDnsRecord => ({
+const record = (
+    overrides: Partial<NetworkDnsRecord> = {}
+): NetworkDnsRecord => ({
     id: 'r1',
     type: 'A',
     name: 'shop.example.com',
@@ -69,7 +71,9 @@ describe('toFqdn', () => {
     it('makes a typed name a full name', () => {
         expect(toFqdn('shop', 'example.com')).toBe('shop.example.com')
         expect(toFqdn('@', 'Example.com.')).toBe('example.com')
-        expect(toFqdn('shop.example.com', 'example.com')).toBe('shop.example.com')
+        expect(toFqdn('shop.example.com', 'example.com')).toBe(
+            'shop.example.com'
+        )
         expect(toFqdn('example.com', 'example.com')).toBe('example.com')
         expect(toFqdn('notexample.com', 'example.com')).toBe(
             'notexample.com.example.com'
@@ -122,34 +126,59 @@ describe('zoneStatus', () => {
 
 describe('filterZones and sortZones', () => {
     const zones = [
-        zone({ id: 'z2', name: 'other.org', status: 'pending', nameServers: ['cy.ns.cloudflare.com'] }),
+        zone({
+            id: 'z2',
+            name: 'other.org',
+            status: 'pending',
+            nameServers: ['cy.ns.cloudflare.com'],
+        }),
         zone(),
     ]
 
     it('filters by name, status and name server', () => {
-        expect(filterZones(zones, 'ORG').map((entry) => entry.id)).toEqual(['z2'])
-        expect(filterZones(zones, 'pend').map((entry) => entry.id)).toEqual(['z2'])
-        expect(filterZones(zones, 'ada').map((entry) => entry.id)).toEqual(['z1'])
+        expect(filterZones(zones, 'ORG').map((entry) => entry.id)).toEqual([
+            'z2',
+        ])
+        expect(filterZones(zones, 'pend').map((entry) => entry.id)).toEqual([
+            'z2',
+        ])
+        expect(filterZones(zones, 'ada').map((entry) => entry.id)).toEqual([
+            'z1',
+        ])
         expect(filterZones(zones, '')).toHaveLength(2)
         expect(filterZones(zones, 'zzz')).toEqual([])
     })
 
     it('sorts by name unless a column is chosen', () => {
-        expect(sortZones(zones, null).map((entry) => entry.id)).toEqual(['z1', 'z2'])
+        expect(sortZones(zones, null).map((entry) => entry.id)).toEqual([
+            'z1',
+            'z2',
+        ])
         expect(
-            sortZones(zones, { id: 'name', direction: 'desc' }).map((entry) => entry.id)
+            sortZones(zones, { id: 'name', direction: 'desc' }).map(
+                (entry) => entry.id
+            )
         ).toEqual(['z2', 'z1'])
         expect(
-            sortZones(zones, { id: 'status', direction: 'asc' }).map((entry) => entry.id)
+            sortZones(zones, { id: 'status', direction: 'asc' }).map(
+                (entry) => entry.id
+            )
         ).toEqual(['z1', 'z2'])
         expect(
-            sortZones(zones, { id: 'status', direction: 'desc' }).map((entry) => entry.id)
+            sortZones(zones, { id: 'status', direction: 'desc' }).map(
+                (entry) => entry.id
+            )
         ).toEqual(['z2', 'z1'])
     })
 })
 
 describe('groupsUsingZone', () => {
-    const group = (id: string, parentId: string | null, slug: string, name: string) => ({
+    const group = (
+        id: string,
+        parentId: string | null,
+        slug: string,
+        name: string
+    ) => ({
         id,
         parentId,
         slug,
@@ -158,7 +187,12 @@ describe('groupsUsingZone', () => {
         projectId: null,
         reserved: false,
     })
-    const setting = (id: string, nodeId: string, key: string, value: string) => ({
+    const setting = (
+        id: string,
+        nodeId: string,
+        key: string,
+        value: string
+    ) => ({
         id,
         nodeId,
         key,
@@ -180,25 +214,42 @@ describe('groupsUsingZone', () => {
             setting('s3', 'g-root', 'domains.domain', 'other.org'),
             setting('s4', 'g-shop', 'domains.dnsProvider', 'example.com'),
             setting('s5', 'g-fake', 'domains.domain', 'notexample.com'),
-            { ...setting('s6', 'g-root', 'domains.domain', ''), value: null as never },
+            {
+                ...setting('s6', 'g-root', 'domains.domain', ''),
+                value: null as never,
+            },
         ],
     }
 
     it('lists the groups on the zone or below it, by path', () => {
         const uses = groupsUsingZone(state, 'example.com')
-        expect(uses.map((use) => use.path)).toEqual(['northwind/docs', 'northwind/shop'])
-        expect(uses.map((use) => use.domain)).toEqual(['example.com', 'shop.example.com'])
+        expect(uses.map((use) => use.path)).toEqual([
+            'northwind/docs',
+            'northwind/shop',
+        ])
+        expect(uses.map((use) => use.domain)).toEqual([
+            'example.com',
+            'shop.example.com',
+        ])
         expect(uses[1]?.groupName).toBe('Shop')
-        expect(uses[1]?.href).toBe('/groups/northwind/shop?tab=settings&section=domains')
+        expect(uses[1]?.href).toBe(
+            '/groups/northwind/shop?tab=settings&section=domains'
+        )
     })
 
     it('does not count a longer name that only ends the same way, or another key', () => {
-        expect(groupsUsingZone(state, 'example.com').map((use) => use.groupId)).not.toContain('g-fake')
-        expect(groupsUsingZone(state, 'shop.example.com').map((use) => use.groupId)).toEqual(['g-shop'])
+        expect(
+            groupsUsingZone(state, 'example.com').map((use) => use.groupId)
+        ).not.toContain('g-fake')
+        expect(
+            groupsUsingZone(state, 'shop.example.com').map((use) => use.groupId)
+        ).toEqual(['g-shop'])
     })
 
     it('counts a group once and skips a setting with no value', () => {
-        expect(groupsUsingZone(state, 'other.org').map((use) => use.path)).toEqual(['northwind'])
+        expect(
+            groupsUsingZone(state, 'other.org').map((use) => use.path)
+        ).toEqual(['northwind'])
         expect(groupsUsingZone(state, 'nothing.io')).toEqual([])
     })
 })
@@ -206,7 +257,9 @@ describe('groupsUsingZone', () => {
 describe('platformDomainRole', () => {
     it('tells the zone that is the domain from the zone that holds it', () => {
         expect(platformDomainRole('example.com', 'example.com')).toBe('exact')
-        expect(platformDomainRole('example.com', 'Apps.Example.com')).toBe('contains')
+        expect(platformDomainRole('example.com', 'Apps.Example.com')).toBe(
+            'contains'
+        )
         expect(platformDomainRole('example.com', 'apps.other.org')).toBeNull()
         expect(platformDomainRole('example.com', null)).toBeNull()
         expect(platformDomainRole('apps.example.com', 'example.com')).toBeNull()
@@ -217,12 +270,27 @@ describe('records', () => {
     it('filters by name or content', () => {
         const records = [
             record(),
-            record({ id: 'r2', type: 'CNAME', name: 'www.example.com', content: 'shop.example.com' }),
-            record({ id: 'r3', name: 'api.example.com', content: '198.51.100.7' }),
+            record({
+                id: 'r2',
+                type: 'CNAME',
+                name: 'www.example.com',
+                content: 'shop.example.com',
+            }),
+            record({
+                id: 'r3',
+                name: 'api.example.com',
+                content: '198.51.100.7',
+            }),
         ]
-        expect(filterRecords(records, 'API').map((entry) => entry.id)).toEqual(['r3'])
-        expect(filterRecords(records, 'shop').map((entry) => entry.id)).toEqual(['r1', 'r2'])
-        expect(filterRecords(records, '198.51').map((entry) => entry.id)).toEqual(['r3'])
+        expect(filterRecords(records, 'API').map((entry) => entry.id)).toEqual([
+            'r3',
+        ])
+        expect(filterRecords(records, 'shop').map((entry) => entry.id)).toEqual(
+            ['r1', 'r2']
+        )
+        expect(
+            filterRecords(records, '198.51').map((entry) => entry.id)
+        ).toEqual(['r3'])
         expect(filterRecords(records, ' ')).toHaveLength(3)
     })
 
@@ -252,16 +320,47 @@ describe('laneUsing', () => {
     it('matches on name, type and value, ignoring case and a trailing dot', () => {
         expect(
             laneUsing(
-                record({ type: 'CNAME', name: 'Apps.example.com', content: 'Tunnel.cfargotunnel.com.' }),
+                record({
+                    type: 'CNAME',
+                    name: 'Apps.example.com',
+                    content: 'Tunnel.cfargotunnel.com.',
+                }),
                 [lane]
             )
         ).toBe('public')
     })
 
     it('does not match another value, type or name', () => {
-        expect(laneUsing(record({ type: 'CNAME', name: 'apps.example.com', content: 'x.example.com' }), [lane])).toBeNull()
-        expect(laneUsing(record({ type: 'A', name: 'apps.example.com', content: 'tunnel.cfargotunnel.com' }), [lane])).toBeNull()
-        expect(laneUsing(record({ type: 'CNAME', name: 'www.example.com', content: 'tunnel.cfargotunnel.com' }), [lane])).toBeNull()
+        expect(
+            laneUsing(
+                record({
+                    type: 'CNAME',
+                    name: 'apps.example.com',
+                    content: 'x.example.com',
+                }),
+                [lane]
+            )
+        ).toBeNull()
+        expect(
+            laneUsing(
+                record({
+                    type: 'A',
+                    name: 'apps.example.com',
+                    content: 'tunnel.cfargotunnel.com',
+                }),
+                [lane]
+            )
+        ).toBeNull()
+        expect(
+            laneUsing(
+                record({
+                    type: 'CNAME',
+                    name: 'www.example.com',
+                    content: 'tunnel.cfargotunnel.com',
+                }),
+                [lane]
+            )
+        ).toBeNull()
         expect(laneUsing(record(), [])).toBeNull()
     })
 })
@@ -277,7 +376,12 @@ describe('ttlChoices', () => {
 
     it('keeps a lifetime the list does not offer, in place', () => {
         const choices = ttlChoices(90)
-        expect(choices.map((choice) => choice.value).slice(0, 4)).toEqual(['1', '60', '90', '120'])
+        expect(choices.map((choice) => choice.value).slice(0, 4)).toEqual([
+            '1',
+            '60',
+            '90',
+            '120',
+        ])
         expect(choices[2]?.label).toBe('90 s')
         expect(ttlChoices(300)).toHaveLength(12)
     })
@@ -323,13 +427,23 @@ describe('recordPreview', () => {
     })
 
     it('shortens a long text', () => {
-        const text = recordPreview({ ...base, type: 'TXT', content: 'x'.repeat(70), proxied: false })
-        expect(text).toBe(`Creates a text record at shop.example.com: “${'x'.repeat(60)}…”`)
+        const text = recordPreview({
+            ...base,
+            type: 'TXT',
+            content: 'x'.repeat(70),
+            proxied: false,
+        })
+        expect(text).toBe(
+            `Creates a text record at shop.example.com: “${'x'.repeat(60)}…”`
+        )
     })
 })
 
 describe('conflictNote', () => {
-    type Check = Pick<NetworkDnsRecordCheck, 'exists' | 'records' | 'notChecked' | 'detail'>
+    type Check = Pick<
+        NetworkDnsRecordCheck,
+        'exists' | 'records' | 'notChecked' | 'detail'
+    >
     const check = (overrides: Partial<Check> = {}): Check => ({
         exists: false,
         records: [],
@@ -345,7 +459,11 @@ describe('conflictNote', () => {
 
     it('says when the check did not run, with the reason', () => {
         const note = conflictNote(
-            check({ exists: null, notChecked: ['record'], detail: 'Zone read failed' }),
+            check({
+                exists: null,
+                notChecked: ['record'],
+                detail: 'Zone read failed',
+            }),
             input
         )
         expect(note.kind).toBe('unknown')
@@ -353,25 +471,36 @@ describe('conflictNote', () => {
     })
 
     it('calls the same record a duplicate', () => {
-        const note = conflictNote(check({ exists: true, records: [record()] }), input)
+        const note = conflictNote(
+            check({ exists: true, records: [record()] }),
+            input
+        )
         expect(note.kind).toBe('duplicate')
     })
 
     it('warns when the same type answers something else', () => {
         const note = conflictNote(
-            check({ exists: true, records: [record({ content: '198.51.100.1' })] }),
+            check({
+                exists: true,
+                records: [record({ content: '198.51.100.1' })],
+            }),
             input
         )
         expect(note.kind).toBe('conflict')
-        expect(note.text).toContain('already exists at this name with different content')
+        expect(note.text).toContain(
+            'already exists at this name with different content'
+        )
         expect(note.text).toContain('198.51.100.1')
     })
 
     it('ignores the record being edited', () => {
-        const note = conflictNote(check({ exists: true, records: [record()] }), {
-            ...input,
-            ignoreId: 'r1',
-        })
+        const note = conflictNote(
+            check({ exists: true, records: [record()] }),
+            {
+                ...input,
+                ignoreId: 'r1',
+            }
+        )
         expect(note.kind).toBe('clear')
     })
 
@@ -384,7 +513,15 @@ describe('conflictNote', () => {
         ).toContain('cannot share')
         expect(
             conflictNote(
-                check({ exists: true, records: [record({ type: 'CNAME', content: 'target.example.com' })] }),
+                check({
+                    exists: true,
+                    records: [
+                        record({
+                            type: 'CNAME',
+                            content: 'target.example.com',
+                        }),
+                    ],
+                }),
                 input
             ).text
         ).toContain('A CNAME already exists')
@@ -392,7 +529,10 @@ describe('conflictNote', () => {
 
     it('leaves records of another type alone', () => {
         const note = conflictNote(
-            check({ exists: true, records: [record({ type: 'MX', editable: false })] }),
+            check({
+                exists: true,
+                records: [record({ type: 'MX', editable: false })],
+            }),
             input
         )
         expect(note.kind).toBe('other')

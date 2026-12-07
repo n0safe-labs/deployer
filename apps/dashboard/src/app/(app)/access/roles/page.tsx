@@ -2,15 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import {
-    useAccessCapabilities,
-    useDeleteRole,
-    useRoleCatalogue,
-} from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { AccessRole } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -23,11 +15,18 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
+import {
+    useAccessCapabilities,
+    useDeleteRole,
+    useRoleCatalogue,
+} from '@/domains/access/hooks'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
 import { RoleEditor } from './role-editor'
-
-import type { AccessRole } from '@deployer/bff-contracts'
 
 const MATRIX = { q: param.string() }
 
@@ -46,7 +45,9 @@ export default function RolesPage() {
     const { state, set } = useUrlState(MATRIX)
     const [editing, setEditing] = useState<AccessRole | 'new' | null>(null)
     const [deleting, setDeleting] = useState<AccessRole | null>(null)
-    const remove = useDeleteRole(() => setDeleting(null))
+    const remove = useDeleteRole(() => {
+        setDeleting(null)
+    })
     const canWrite = caps.can('role:write')
 
     const rows = useMemo<MatrixRow[]>(() => {
@@ -98,7 +99,12 @@ export default function RolesPage() {
                 getRowId={(row) => row.id}
                 minWidth={680}
                 columns={[
-                    { id: 'label', header: 'Role', primary: true, cell: (row) => row.label },
+                    {
+                        id: 'label',
+                        header: 'Role',
+                        primary: true,
+                        cell: (row) => row.label,
+                    },
                     {
                         id: 'kind',
                         header: 'Kind',
@@ -121,7 +127,9 @@ export default function RolesPage() {
                         align: 'end',
                         cell: (row) =>
                             row.holders === null ? (
-                                <span className="text-muted-foreground">Not counted</span>
+                                <span className="text-muted-foreground">
+                                    Not counted
+                                </span>
                             ) : (
                                 <AppLink
                                     href={`/access/users?role=${encodeURIComponent(row.name)}`}
@@ -142,14 +150,16 @@ export default function RolesPage() {
                 toolbar={
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-muted-foreground">
-                            Built-in roles are re-seeded from code, so they can’t be edited
-                            here.
+                            Built-in roles are re-seeded from code, so they
+                            can’t be edited here.
                         </p>
                         {canWrite ? (
                             <Button
                                 variant="primary"
                                 disabled={blocked}
-                                onClick={() => setEditing('new')}
+                                onClick={() => {
+                                    setEditing('new')
+                                }}
                             >
                                 New role
                             </Button>
@@ -171,7 +181,12 @@ export default function RolesPage() {
                         hint="The catalogue answered no platform role. Built-in roles are seeded with the install; you can add a custom one."
                         action={
                             canWrite ? (
-                                <Button variant="primary" onClick={() => setEditing('new')}>
+                                <Button
+                                    variant="primary"
+                                    onClick={() => {
+                                        setEditing('new')
+                                    }}
+                                >
                                     New role
                                 </Button>
                             ) : undefined
@@ -185,14 +200,18 @@ export default function RolesPage() {
                               {
                                   label: 'Edit role',
                                   disabled: blocked,
-                                  onSelect: () => setEditing(row),
+                                  onSelect: () => {
+                                      setEditing(row)
+                                  },
                               },
                               {
                                   label: 'Delete role',
                                   tone: 'danger',
                                   separatorBefore: true,
                                   disabled: blocked || (row.holders ?? 0) > 0,
-                                  onSelect: () => setDeleting(row),
+                                  onSelect: () => {
+                                      setDeleting(row)
+                                  },
                               },
                           ]
                 }
@@ -226,7 +245,9 @@ export default function RolesPage() {
                                 role.permissions.includes(row.key) ? (
                                     <StatusMark tone="live" word="Granted" />
                                 ) : (
-                                    <span className="text-muted-foreground">Not granted</span>
+                                    <span className="text-muted-foreground">
+                                        Not granted
+                                    </span>
                                 ),
                         })),
                     ]}
@@ -236,7 +257,9 @@ export default function RolesPage() {
                             aria-label="Filter capabilities"
                             placeholder="Filter capabilities"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={200}
                         />
                     }
@@ -245,7 +268,13 @@ export default function RolesPage() {
                             title="No capability matches"
                             hint="Change the filter to see more capabilities."
                             action={
-                                <Button onClick={() => set({ q: '' })}>Clear filter</Button>
+                                <Button
+                                    onClick={() => {
+                                        set({ q: '' })
+                                    }}
+                                >
+                                    Clear filter
+                                </Button>
                             }
                         />
                     }
@@ -256,7 +285,9 @@ export default function RolesPage() {
                 <RoleEditor
                     role={editing === 'new' ? null : editing}
                     catalog={data.catalog}
-                    onClose={() => setEditing(null)}
+                    onClose={() => {
+                        setEditing(null)
+                    }}
                 />
             ) : null}
             <ConfirmDialog

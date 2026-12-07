@@ -9,7 +9,7 @@ import type {
     BackupRemoteStatus,
 } from '@deployer/bff-contracts'
 
-export type BackupStatusMark = {
+export interface BackupStatusMark {
     tone: 'live' | 'motion' | 'fault'
     word: string
 }

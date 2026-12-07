@@ -2,9 +2,9 @@ import { Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
-import { provideTo } from './testing'
 
 import { RegistryCredentials } from './registry-credentials.service'
+import { provideTo } from './testing'
 
 type Row = {
     host: string

@@ -7,11 +7,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../core/database/runtime-db'
+import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
@@ -22,7 +22,6 @@ import {
     type BuilderRegistryShape,
 } from './builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
-import type { BuilderSelection } from './detect/builder-detection'
 import {
     DeploymentArtifactBuilder,
     createImageTag,
@@ -37,6 +36,8 @@ import {
     RAILPACK,
     type Toolchain,
 } from './strategies/toolchain'
+
+import type { BuilderSelection } from './detect/builder-detection'
 
 /**
  * The builder registry the real module wires, assembled here with the same shape.

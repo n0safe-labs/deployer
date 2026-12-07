@@ -2,23 +2,6 @@
 
 import { useMemo, useState } from 'react'
 
-import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
-import { useReview } from '@/domains/access-extras/hooks'
-import { personSecurity } from '@/domains/access-extras/mock-data'
-import {
-    INACTIVE_LIMIT_DAYS,
-    inactiveDays,
-    needsReview,
-    reviewReasons,
-    summarizeReview,
-    type ReviewDecision,
-    type ReviewPerson,
-} from '@/domains/access-extras/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-import { PreviewNote } from '@/mocks/preview-note'
-
 import {
     Badge,
     Button,
@@ -33,6 +16,21 @@ import {
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
+
+import { useAccessCapabilities, usePeople } from '@/domains/access/hooks'
+import { useReview } from '@/domains/access-extras/hooks'
+import {
+    INACTIVE_LIMIT_DAYS,
+    inactiveDays,
+    needsReview,
+    reviewReasons,
+    summarizeReview,
+    type ReviewDecision,
+    type ReviewPerson,
+} from '@/domains/access-extras/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const VIEWS = ['needs', 'all'] as const
 
@@ -70,7 +68,9 @@ function DecisionButtons({
                 variant={decision === 'keep' ? 'primary' : 'quiet'}
                 aria-pressed={decision === 'keep'}
                 aria-label={`Keep access for ${person.name}`}
-                onClick={() => onDecide(decision === 'keep' ? null : 'keep')}
+                onClick={() => {
+                    onDecide(decision === 'keep' ? null : 'keep')
+                }}
             >
                 Keep
             </Button>
@@ -80,7 +80,9 @@ function DecisionButtons({
                 aria-pressed={decision === 'remove'}
                 aria-label={`Remove access for ${person.name}`}
                 disabled={person.isYou}
-                onClick={() => onDecide(decision === 'remove' ? null : 'remove')}
+                onClick={() => {
+                    onDecide(decision === 'remove' ? null : 'remove')
+                }}
             >
                 Remove access
             </Button>
@@ -99,19 +101,16 @@ export default function AccessReviewPage() {
     const now = useMemo(() => new Date(), [])
     const people = useMemo<Row[]>(
         () =>
-            (data?.items ?? []).map((user) => {
-                const security = personSecurity(user.id, user.isYou)
-                return {
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    roleLabel: user.roleLabel,
-                    suspended: user.suspended,
-                    isYou: user.isYou,
-                    lastActiveAt: security.lastActiveAt,
-                    mfa: security.mfa,
-                }
-            }),
+            (data?.items ?? []).map((user) => ({
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                roleLabel: user.roleLabel,
+                suspended: user.suspended,
+                isYou: user.isYou,
+                lastActiveAt: user.lastActiveAt,
+                mfa: user.twoFactorEnabled,
+            })),
         [data]
     )
     const flagged = useMemo(
@@ -146,7 +145,9 @@ export default function AccessReviewPage() {
     const flaggedUndecided = flagged.filter(
         (person) => review.decisions[person.id] === undefined
     ).length
-    const toRemove = people.filter((person) => review.decisions[person.id] === 'remove')
+    const toRemove = people.filter(
+        (person) => review.decisions[person.id] === 'remove'
+    )
     const completed = review.completed
     const removedPeople =
         completed === null
@@ -155,13 +156,13 @@ export default function AccessReviewPage() {
 
     return (
         <>
-            <PreviewNote what="Last-active times, multi-factor status and review decisions" />
             {completed === null ? null : (
                 <InlineAlert tone="info" title="Review completed">
                     <p>
                         {`Recorded ${String(completed.summary.kept)} kept and ${String(completed.summary.removed)} marked for removal. `}
-                        <Time value={completed.at} />. This preview does not change anyone’s
-                        access: apply each removal on the person’s page.
+                        <Time value={completed.at} />. This preview does not
+                        change anyone’s access: apply each removal on the
+                        person’s page.
                     </p>
                     {removedPeople.length > 0 ? (
                         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
@@ -185,7 +186,10 @@ export default function AccessReviewPage() {
                 </InlineAlert>
             )}
             {data && data.notChecked.length > 0 ? (
-                <NotChecked sources={data.notChecked} onRetry={() => void query.refetch()} />
+                <NotChecked
+                    sources={data.notChecked}
+                    onRetry={() => void query.refetch()}
+                />
             ) : null}
             {data !== undefined && data.total > data.items.length ? (
                 <InlineAlert tone="warn" title="Only part of the list is here">
@@ -213,13 +217,22 @@ export default function AccessReviewPage() {
                                         {row.name}
                                     </AppLink>
                                     {row.isYou ? <Badge>You</Badge> : null}
-                                    {row.suspended ? <Badge>Suspended</Badge> : null}
+                                    {row.suspended ? (
+                                        <Badge>Suspended</Badge>
+                                    ) : null}
                                 </span>
-                                <span className="text-muted-foreground text-xs">{row.email}</span>
+                                <span className="text-muted-foreground text-xs">
+                                    {row.email}
+                                </span>
                             </span>
                         ),
                     },
-                    { id: 'role', header: 'Role', hideBelow: 'sm', cell: (row) => row.roleLabel ?? '—' },
+                    {
+                        id: 'role',
+                        header: 'Role',
+                        hideBelow: 'sm',
+                        cell: (row) => row.roleLabel ?? '—',
+                    },
                     {
                         id: 'active',
                         header: 'Last active',
@@ -234,7 +247,9 @@ export default function AccessReviewPage() {
                         cell: (row) => {
                             const days = inactiveDays(row.lastActiveAt, now)
                             if (days === null) return '—'
-                            return days === 0 ? 'Active today' : `${String(days)} days`
+                            return days === 0
+                                ? 'Active today'
+                                : `${String(days)} days`
                         },
                     },
                     {
@@ -257,7 +272,9 @@ export default function AccessReviewPage() {
                         cell: (row) => {
                             const reasons = reviewReasons(row, now)
                             return reasons.length === 0 ? (
-                                <span className="text-muted-foreground">No concern</span>
+                                <span className="text-muted-foreground">
+                                    No concern
+                                </span>
                             ) : (
                                 reasons.join(', ')
                             )
@@ -270,7 +287,9 @@ export default function AccessReviewPage() {
                             <DecisionButtons
                                 person={row}
                                 decision={review.decisions[row.id]}
-                                onDecide={(decision) => review.decide(row.id, decision)}
+                                onDecide={(decision) => {
+                                    review.decide(row.id, decision)
+                                }}
                             />
                         ),
                     },
@@ -280,12 +299,18 @@ export default function AccessReviewPage() {
                         <SegmentedControl
                             aria-label="Who to show"
                             value={state.view}
-                            onValueChange={(view) =>
+                            onValueChange={(view) => {
                                 set({ view: view === 'all' ? 'all' : 'needs' })
-                            }
+                            }}
                             options={[
-                                { value: 'needs', label: `Needs review (${String(flagged.length)})` },
-                                { value: 'all', label: `Everyone (${String(people.length)})` },
+                                {
+                                    value: 'needs',
+                                    label: `Needs review (${String(flagged.length)})`,
+                                },
+                                {
+                                    value: 'all',
+                                    label: `Everyone (${String(people.length)})`,
+                                },
                             ]}
                         />
                         <SearchInput
@@ -293,7 +318,9 @@ export default function AccessReviewPage() {
                             aria-label="Search people"
                             placeholder="Search name or email"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <p className="text-muted-foreground text-sm">
@@ -303,7 +330,9 @@ export default function AccessReviewPage() {
                             variant="primary"
                             className="ml-auto"
                             disabled={summary.kept + summary.removed === 0}
-                            onClick={() => setCompleting(true)}
+                            onClick={() => {
+                                setCompleting(true)
+                            }}
                         >
                             Complete review
                         </Button>
@@ -312,7 +341,10 @@ export default function AccessReviewPage() {
                 loading={query.isPending}
                 error={
                     query.isError && !data ? (
-                        <ReadError what="the people list" onRetry={() => void query.refetch()} />
+                        <ReadError
+                            what="the people list"
+                            onRetry={() => void query.refetch()}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -320,13 +352,29 @@ export default function AccessReviewPage() {
                         <EmptyState
                             title="No one matches"
                             hint="Change the search, or switch to everyone."
-                            action={<Button onClick={() => set({ q: '' })}>Clear search</Button>}
+                            action={
+                                <Button
+                                    onClick={() => {
+                                        set({ q: '' })
+                                    }}
+                                >
+                                    Clear search
+                                </Button>
+                            }
                         />
                     ) : state.view === 'needs' ? (
                         <EmptyState
                             title="No one needs review"
                             hint="Everyone has signed in recently and uses multi-factor sign-in. Switch to everyone to review the full list."
-                            action={<Button onClick={() => set({ view: 'all' })}>Show everyone</Button>}
+                            action={
+                                <Button
+                                    onClick={() => {
+                                        set({ view: 'all' })
+                                    }}
+                                >
+                                    Show everyone
+                                </Button>
+                            }
                         />
                     ) : (
                         <EmptyState
@@ -357,7 +405,9 @@ export default function AccessReviewPage() {
                         <p className="font-medium">To remove</p>
                         <ul className="text-muted-foreground list-disc pl-5">
                             {toRemove.map((person) => (
-                                <li key={person.id}>{`${person.name} (${person.email})`}</li>
+                                <li
+                                    key={person.id}
+                                >{`${person.name} (${person.email})`}</li>
                             ))}
                         </ul>
                     </div>

@@ -293,21 +293,24 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                     format === 'csv'
                         ? 'text/csv; charset=utf-8'
                         : 'application/x-ndjson; charset=utf-8',
+                contentDisposition: `attachment; filename="${filename}"`,
                 text:
-                    format === 'csv'
-                        ? renderCsv(events)
-                        : renderNdjson(events),
+                    format === 'csv' ? renderCsv(events) : renderNdjson(events),
                 manifest: {
                     format,
                     generatedAt,
                     filters,
                     count: events.length,
                     truncated: result.truncated,
+                    complete: !result.truncated,
+                    rowCap: PLATFORM_AUDIT_EXPORT_MAX,
                     first:
                         events.length === 0
                             ? null
                             : {
                                   id: events[0]?.id ?? 0,
+                                  occurredAt: events[0]?.occurredAt ?? '',
+                                  prevHash: events[0]?.prevHash ?? null,
                                   hash: events[0]?.hash ?? '',
                               },
                     last:
@@ -315,6 +318,12 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                             ? null
                             : {
                                   id: events[events.length - 1]?.id ?? 0,
+                                  occurredAt:
+                                      events[events.length - 1]?.occurredAt ??
+                                      '',
+                                  prevHash:
+                                      events[events.length - 1]?.prevHash ??
+                                      null,
                                   hash: events[events.length - 1]?.hash ?? '',
                               },
                 },

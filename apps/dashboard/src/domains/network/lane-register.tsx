@@ -2,6 +2,12 @@
 
 import { useState } from 'react'
 
+import type {
+    NetworkLane,
+    NetworkLaneCheck,
+    NetworkLaneKey,
+    NetworkOverview,
+} from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
@@ -24,13 +30,6 @@ import {
 } from './hooks'
 import { ServeSheet } from './serve-sheet'
 import { LANE_BLURB, edgeMark, laneMark, probeLine } from './words'
-
-import type {
-    NetworkLane,
-    NetworkLaneCheck,
-    NetworkLaneKey,
-    NetworkOverview,
-} from '@deployer/bff-contracts'
 
 type Probes = Partial<Record<NetworkLaneKey, NetworkLaneCheck | 'checking'>>
 
@@ -124,18 +123,28 @@ function LaneRow({
                     <h3 className="font-medium">{lane.label}</h3>
                     <StatusMark tone={mark.tone} word={mark.word} />
                     {lane.hostname === null ? (
-                        <span className="text-muted-foreground text-sm">No hostname</span>
+                        <span className="text-muted-foreground text-sm">
+                            No hostname
+                        </span>
                     ) : (
-                        <MonoId value={lane.hostname} label={`${lane.label} hostname`} />
+                        <MonoId
+                            value={lane.hostname}
+                            label={`${lane.label} hostname`}
+                        />
                     )}
                 </div>
-                <p className="text-muted-foreground text-sm">{LANE_BLURB[lane.key]}</p>
+                <p className="text-muted-foreground text-sm">
+                    {LANE_BLURB[lane.key]}
+                </p>
                 <p className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="text-muted-foreground">Console</span>
                     {lane.consoleUrl === null ? (
                         <span>Not served on this lane</span>
                     ) : (
-                        <MonoId value={lane.consoleUrl} label={`${lane.label} console address`} />
+                        <MonoId
+                            value={lane.consoleUrl}
+                            label={`${lane.label} console address`}
+                        />
                     )}
                 </p>
                 {lane.doorFault === null ? null : (
@@ -151,15 +160,24 @@ function LaneRow({
                             word={edgeMark(edge.health).word}
                         />
                         <span className="text-muted-foreground">
-                            {edge.provisioned ? 'Created at the provider' : 'Not created at the provider'}
+                            {edge.provisioned
+                                ? 'Created at the provider'
+                                : 'Not created at the provider'}
                         </span>
                         {edge.detail === null ? null : (
-                            <span className="text-muted-foreground">{edge.detail}</span>
+                            <span className="text-muted-foreground">
+                                {edge.detail}
+                            </span>
                         )}
                         {edge.facts.map((fact) => (
                             <span key={fact.label}>
-                                <span className="text-muted-foreground">{fact.label} </span>
-                                <MonoId value={fact.value} label={fact.label.toLowerCase()} />
+                                <span className="text-muted-foreground">
+                                    {fact.label}{' '}
+                                </span>
+                                <MonoId
+                                    value={fact.value}
+                                    label={fact.label.toLowerCase()}
+                                />
                             </span>
                         ))}
                     </div>
@@ -175,9 +193,17 @@ function LaneRow({
                 </p>
             </div>
             <div className="flex flex-wrap items-start gap-3">
-                {lane.key === 'private' ? <PrivateControls overview={overview} /> : null}
-                {lane.key === 'public' ? <PublicControls overview={overview} lane={lane} /> : null}
-                <Button size="sm" disabled={probe === 'checking'} onClick={onCheck}>
+                {lane.key === 'private' ? (
+                    <PrivateControls overview={overview} />
+                ) : null}
+                {lane.key === 'public' ? (
+                    <PublicControls overview={overview} lane={lane} />
+                ) : null}
+                <Button
+                    size="sm"
+                    disabled={probe === 'checking'}
+                    onClick={onCheck}
+                >
                     {`Check ${lane.label.toLowerCase()} lane`}
                 </Button>
             </div>
@@ -204,7 +230,10 @@ function PrivateControls({ overview }: { overview: NetworkOverview }) {
                 checked={settings.exposeOnLan}
                 disabled={update.pending || !settings.privateEnabled}
                 onCheckedChange={(exposeOnLan) => {
-                    update.mutate({ enabled: settings.privateEnabled, exposeOnLan })
+                    update.mutate({
+                        enabled: settings.privateEnabled,
+                        exposeOnLan,
+                    })
                 }}
                 label="Allow same-network join"
                 description={
@@ -245,7 +274,7 @@ function PublicControls({
             action: 'Change console visibility',
             error: consoleVisibility.error,
         },
-    ].find((entry) => entry.error !== null && entry.error !== undefined)
+    ].find((entry) => entry.error !== null)
     const failure =
         mutationFailure !== undefined
             ? {
@@ -263,7 +292,10 @@ function PublicControls({
         return (
             <div className="flex max-w-xs flex-col gap-2">
                 {failure === null ? null : (
-                    <InlineAlert tone="danger" title={`${failure.action} failed`}>
+                    <InlineAlert
+                        tone="danger"
+                        title={`${failure.action} failed`}
+                    >
                         {failure.message}
                     </InlineAlert>
                 )}
@@ -279,8 +311,8 @@ function PublicControls({
                 </Button>
                 {providers.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
-                        No edge provider is registered on this API, so there is nothing to serve the
-                        public lane on.
+                        No edge provider is registered on this API, so there is
+                        nothing to serve the public lane on.
                     </p>
                 ) : null}
                 <ServeSheet
@@ -356,12 +388,13 @@ function PublicControls({
             </div>
             {preview === null ? (
                 <p className="text-muted-foreground text-sm">
-                    The API reports no edge for this lane, so there is no tunnel or DNS record to name
-                    before deleting it.
+                    The API reports no edge for this lane, so there is no tunnel
+                    or DNS record to name before deleting it.
                 </p>
             ) : (
                 <p className="text-muted-foreground text-sm">
-                    Pausing keeps the provider’s tunnel and stops publishing. Tearing down deletes it.
+                    Pausing keeps the provider’s tunnel and stops publishing.
+                    Tearing down deletes it.
                 </p>
             )}
             {preview === null ? null : (

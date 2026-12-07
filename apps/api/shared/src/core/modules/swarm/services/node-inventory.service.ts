@@ -23,9 +23,9 @@ import type { SwarmClusterShape } from '@deployer/swarm'
 
 import { DatabaseNotReadyReporter } from '../../database/services/db-not-ready'
 
-import type { GlobalClusterNodesRepositoryShape } from '../repositories/global-cluster-nodes.repository'
-
 import { buildNodeResourceSample } from './node-resource-sample'
+
+import type { GlobalClusterNodesRepositoryShape } from '../repositories/global-cluster-nodes.repository'
 
 /** Cadence of the fleet inventory sweep. */
 const SYNC_INTERVAL_MS = 30_000
@@ -157,9 +157,7 @@ export class NodeInventoryService extends Context.Service<
                     // `health` is where the engine's CPU-delta arithmetic lives;
                     // sampling it here keeps one formula, and a container that
                     // answers no stats contributes nothing rather than a zero.
-                    const health = yield* engine.containers.health(
-                        container.Id
-                    )
+                    const health = yield* engine.containers.health(container.Id)
                     cpuPercent += health.resources.cpuUsage ?? 0
                     memoryBytes += health.resources.memoryUsage ?? 0
                 }

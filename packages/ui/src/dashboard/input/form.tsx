@@ -1,6 +1,6 @@
-import type { FormEvent, ReactNode } from 'react'
-
 import { cn } from '../lib/cn'
+
+import type { ReactNode, SyntheticEvent } from 'react'
 
 /**
  * A `<form>` with the house rhythm (20px between fields) and browser validation switched off
@@ -11,12 +11,16 @@ export function Form({
     className,
     children,
 }: {
-    onSubmit: (event: FormEvent<HTMLFormElement>) => void
+    onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void
     className?: string
     children: ReactNode
 }) {
     return (
-        <form noValidate onSubmit={onSubmit} className={cn('space-y-5', className)}>
+        <form
+            noValidate
+            onSubmit={onSubmit}
+            className={cn('space-y-5', className)}
+        >
             {children}
         </form>
     )

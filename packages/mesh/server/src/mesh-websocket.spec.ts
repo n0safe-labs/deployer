@@ -460,7 +460,9 @@ describe('attachMeshWebSocket', () => {
                     forever: os.handler(async function* () {
                         for (;;) {
                             yield 'tick'
-                            await new Promise((resolve) => setTimeout(resolve, 5))
+                            await new Promise((resolve) =>
+                                setTimeout(resolve, 5)
+                            )
                         }
                     }),
                 } as never,

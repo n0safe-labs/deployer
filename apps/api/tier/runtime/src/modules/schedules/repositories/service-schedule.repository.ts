@@ -463,8 +463,7 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                 const last = lastBySchedule.get(row.id)
                 return {
                     schedule: toSchedule(row),
-                    lastRunAt:
-                        last === null || last === undefined ? null : last,
+                    lastRunAt: last ?? null,
                     running: runningBySchedule.get(row.id) ?? [],
                 }
             })

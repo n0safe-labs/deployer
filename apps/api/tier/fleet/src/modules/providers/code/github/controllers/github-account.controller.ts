@@ -96,7 +96,7 @@ const resolveInstallationId = (
                         }
                         if (options.warn) {
                             yield* Effect.logInfo(
-                                `Discovered GitHub installation ${String(first.id)} for app ${app.appId}`
+                                `Discovered GitHub installation ${String(first.id)} for app ${String(app.appId)}`
                             )
                         }
                     }
@@ -104,7 +104,7 @@ const resolveInstallationId = (
                 (error) =>
                     options.warn
                         ? Effect.logWarning(
-                              `Could not discover GitHub installation for app ${app.appId}: ${describeFailure(error)}`
+                              `Could not discover GitHub installation for app ${String(app.appId)}: ${describeFailure(error)}`
                           )
                         : Effect.void
             )
@@ -123,8 +123,11 @@ const installationForOwner = (
 ) =>
     Effect.gen(function* () {
         const gitHub = yield* GitHub
-        let installations: { id: number; accountLogin: string; accountType: string }[] =
-            []
+        let installations: {
+            id: number
+            accountLogin: string
+            accountType: string
+        }[] = []
         yield* recover(
             Effect.map(gitHub.listInstallations(app.id), (list) => {
                 installations = list
@@ -777,7 +780,10 @@ export class GitHubAppsController {
 
                     const { owner, repo } = input.params
                     // No detection is possible without an installation: it is looked up by owner.
-                    const installationId = yield* installationForOwner(app, owner)
+                    const installationId = yield* installationForOwner(
+                        app,
+                        owner
+                    )
                     if (!isInstalled(installationId)) {
                         return { detected: [], defaultBuilder: null }
                     }
@@ -1031,7 +1037,7 @@ export const packageJsonSchema = z
         devDependencies: stringRecordSchema.optional().catch(undefined),
         peerDependencies: stringRecordSchema.optional().catch(undefined),
     })
-    .passthrough()
+    .loose()
 
 type PackageJson = z.infer<typeof packageJsonSchema>
 

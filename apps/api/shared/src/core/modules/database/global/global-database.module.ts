@@ -32,7 +32,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { Context } from 'effect'
 import { Client, Pool } from 'pg'
 
-import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
+import { resolveManagedGlobalDbUrl } from '@deployer/env'
 import {
     createGlobalModule,
     effectHostProvider,
@@ -41,7 +41,11 @@ import {
 import * as globalSchema from '@deployer/nest-schema/global'
 
 import { EnvModule } from '../../../../config/env/env.module'
-import { EnvService } from '../../../../config/env/env.module'
+import {
+    ManagedServices,
+    ManagedServicesModule,
+    type ManagedServicesShape,
+} from '../../managed-services'
 import {
     NodeConfigSnapshot,
     type NodeConfigSnapshotShape,
@@ -160,8 +164,11 @@ export class GlobalDatabasePool extends Context.Service<
     static readonly live = class GlobalDatabasePoolImpl implements GlobalDatabasePoolShape {
         readonly pool: Pool
 
-        constructor(snapshot: NodeConfigSnapshotShape, env: EnvService) {
-            this.pool = buildSharedPool(snapshot, env)
+        constructor(
+            snapshot: NodeConfigSnapshotShape,
+            managed: ManagedServicesShape
+        ) {
+            this.pool = buildSharedPool(snapshot, managed)
         }
     }
 }
@@ -171,12 +178,12 @@ export type GlobalDatabasePoolShape = { readonly pool: Pool }
 
 function buildSharedPool(
     snapshot: Pick<NodeConfigSnapshotShape, 'current'>,
-    env: EnvService
+    managedServices: ManagedServicesShape
 ): Pool {
     let announced = false
 
     const resolveUrl = (): string => {
-        const managed = splitManagedEnv(env).globalDb
+        const managed = managedServices.configFor('globalDb')
         const url = managed.enabled
             ? resolveManagedGlobalDbUrl(managed)
             : (snapshot.current()?.databaseUrl?.trim() ?? '')
@@ -209,7 +216,12 @@ function buildSharedPool(
 }
 
 export const GlobalDatabaseModule = createGlobalModule({
-    imports: [LocalDatabaseModule, EnvModule, NodeStateModule],
+    imports: [
+        LocalDatabaseModule,
+        EnvModule,
+        ManagedServicesModule,
+        NodeStateModule,
+    ],
     providers: [
         // NodeConfigRepository is imported from NodeStateModule (its single
         // owner) rather than redeclared: two declarations = two instances,
@@ -229,9 +241,11 @@ export const GlobalDatabaseModule = createGlobalModule({
         serviceLifecycle(GlobalDatabasePoolLifecycle),
         {
             provide: GlobalDatabasePool,
-            useFactory: (snapshot: NodeConfigSnapshotShape, env: EnvService) =>
-                new GlobalDatabasePool.live(snapshot, env),
-            inject: [NodeConfigSnapshot, EnvService],
+            useFactory: (
+                snapshot: NodeConfigSnapshotShape,
+                managed: ManagedServicesShape
+            ) => new GlobalDatabasePool.live(snapshot, managed),
+            inject: [NodeConfigSnapshot, ManagedServices],
         },
         {
             provide: GLOBAL_DATABASE_POOL,

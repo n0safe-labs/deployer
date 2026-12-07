@@ -49,10 +49,12 @@ If you have ideas on how to fix this, please describe them here.
 
 ## 📦 Related Packages
 Which packages/apps are affected?
-- [ ] Web App (`apps/web`)
-- [ ] API (`apps/api`)
+- [ ] Dashboard (`apps/dashboard`)
+- [ ] API (`apps/api/tier/*`, `apps/api/shared`)
+- [ ] Setup (`apps/setup`, `apps/setup/ui`)
 - [ ] UI Components (`packages/ui`)
-- [ ] Types (`packages/types`)
+- [ ] Contracts (`packages/contracts/*`)
+- [ ] Docker / compose (`infra/docker/*`)
 - [ ] Other: ___________
 
 ## 🚨 Error Logs

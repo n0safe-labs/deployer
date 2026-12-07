@@ -1,5 +1,10 @@
 'use client'
 
+import type {
+    IntegrationChannel,
+    IntegrationChannelKind,
+    IntegrationEvent,
+} from '@deployer/bff-contracts'
 import {
     Checkbox,
     errorMessage,
@@ -24,12 +29,7 @@ import {
     toggleEvent,
 } from '../model'
 
-import type {
-    IntegrationChannel,
-    IntegrationChannelKind,
-    IntegrationEvent,
-} from '@deployer/bff-contracts'
-
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
 type Values = {
     kind: IntegrationChannelKind
     name: string
@@ -136,7 +136,11 @@ export function ChannelSheet({
                 ? { userIds: recipients }
                 : {}),
         }
-        const done = { onSuccess: () => { close(false) } }
+        const done = {
+            onSuccess: () => {
+                close(false)
+            },
+        }
         if (channel === null) {
             create.mutate(
                 {
@@ -216,7 +220,11 @@ export function ChannelSheet({
 
             {postsToAddress(kind) ? (
                 <Field
-                    label={kind === 'webhook' ? 'Endpoint address' : `${CHANNEL_KIND_LABEL[kind]} webhook address`}
+                    label={
+                        kind === 'webhook'
+                            ? 'Endpoint address'
+                            : `${CHANNEL_KIND_LABEL[kind]} webhook address`
+                    }
                     hint={
                         editing
                             ? `Stored: ${channel.maskedTarget ?? 'none'}. Leave empty to keep it.`
@@ -293,7 +301,11 @@ export function ChannelSheet({
                             onCheckedChange={(on) => {
                                 form.set(
                                     'events',
-                                    toggleEvent(form.values.events, event.type, on)
+                                    toggleEvent(
+                                        form.values.events,
+                                        event.type,
+                                        on
+                                    )
                                 )
                             }}
                             label={event.label}
@@ -305,7 +317,10 @@ export function ChannelSheet({
             {planned.length > 0 ? (
                 <p className="text-muted-foreground text-sm">
                     Not offered because nothing sends them yet:{' '}
-                    {planned.map((event) => event.label.toLowerCase()).join(', ')}.
+                    {planned
+                        .map((event) => event.label.toLowerCase())
+                        .join(', ')}
+                    .
                 </p>
             ) : null}
             {channel !== null && channel.unknownEventTypes.length > 0 ? (
@@ -325,16 +340,23 @@ export function ChannelSheet({
 
             {channel === null ? null : (
                 <div className="border-border rounded-lg border p-4">
-                    <p className="mb-2 text-sm font-medium">What this channel can do</p>
+                    <p className="mb-2 text-sm font-medium">
+                        What this channel can do
+                    </p>
                     <ul className="space-y-2">
                         {channelCapabilities({
                             kind: channel.kind,
                             enabled: channel.enabled,
                             lastAttempt: channel.lastAttempt?.status ?? null,
                         }).map((capability) => (
-                            <li key={capability.id} className="flex items-start justify-between gap-3">
+                            <li
+                                key={capability.id}
+                                className="flex items-start justify-between gap-3"
+                            >
                                 <span className="min-w-0">
-                                    <span className="block text-sm">{capability.label}</span>
+                                    <span className="block text-sm">
+                                        {capability.label}
+                                    </span>
                                     {capability.detail === undefined ? null : (
                                         <span className="text-muted-foreground block text-xs">
                                             {capability.detail}

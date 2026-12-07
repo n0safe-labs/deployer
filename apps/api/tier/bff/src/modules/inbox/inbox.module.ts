@@ -7,11 +7,11 @@ import { AttentionClientsPort } from '../attention/attention.ports'
 import { AttentionStateService } from '../attention/services/attention-state.service'
 import { AttentionService } from '../attention/services/attention.service'
 
-import { IncidentController } from './controllers/incident.controller'
 import { InboxController } from './controllers/inbox.controller'
+import { IncidentController } from './controllers/incident.controller'
 import { IncidentRepository } from './repositories/incident.repository'
-import { IncidentService } from './services/incident.service'
 import { InboxService } from './services/inbox.service'
+import { IncidentService } from './services/incident.service'
 
 /**
  * Inbox: the operations inbox, the incident ledger and approval decisions.
@@ -43,6 +43,7 @@ export class InboxModule extends createModuleContext(
             { provide: IncidentRepository, useClass: IncidentRepository.live },
             { provide: IncidentService, useClass: IncidentService.live },
         ],
+        exports: [IncidentService, IncidentRepository, AttentionClientsPort],
     },
     DatabasePort
 ) {}

@@ -73,10 +73,22 @@ export interface SetupPhaseShape {
 const INITIAL: SetupPhaseSnapshot = {
     phase: 'awaiting',
     detail: 'Setup has not started yet',
+    failedPhase: null,
     apiUp: false,
     apiReady: false,
     updatedAt: new Date(0).toISOString(),
 }
+
+/**
+ * Phases after which the API may exist. Entering one LATCHES the gate open:
+ * a later failure is a run failure, not a permission reversal.
+ */
+const GATE_OPEN_PHASES: ReadonlySet<SetupPhaseName> = new Set([
+    'launching',
+    'provisioning',
+    'handover',
+    'ready',
+])
 
 export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
     'orchestrator/SetupPhase'
@@ -105,6 +117,18 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
          */
         private readonly transitions$: Subject<SetupPhaseEvent> =
             new Subject<SetupPhaseEvent>()
+
+        /**
+         * Set the first time the API is allowed to exist.
+         *
+         * `isReady()` used to derive the gate from the CURRENT phase, so a
+         * later `failed` closed it again. That is wrong once the gate has
+         * opened: compose would tear the API back down, and swarm would make
+         * the healthcheck report a decision that was already made. The latch is
+         * deliberately not cleared by `reset()` — a retry after a post-gate
+         * failure must not re-close the gate either.
+         */
+        private gateLatched = false
 
         readonly events$ = this.transitions$.asObservable()
         readonly snapshot$ = this.state$.asObservable()
@@ -139,7 +163,12 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
                           live
                       )
                     : live
-            }).pipe(distinctUntilChanged((a, b) => a.at === b.at))
+            }).pipe(
+                distinctUntilChanged(
+                    (a, b) =>
+                        a.at === b.at && a.from === b.from && a.to === b.to
+                )
+            )
         }
 
         /**
@@ -193,15 +222,10 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
          * The phases AFTER `launching` still report ready: a `503` there would tear the API back down mid-provision.
          */
         isReady(): boolean {
-            switch (this.state$.value.phase) {
-                case 'launching':
-                case 'provisioning':
-                case 'handover':
-                case 'ready':
-                    return true
-                default:
-                    return false
-            }
+            return (
+                this.gateLatched ||
+                GATE_OPEN_PHASES.has(this.state$.value.phase)
+            )
         }
 
         /**
@@ -218,9 +242,15 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
             isFailure = false
         ): void {
             const previous = this.state$.value
+            if (GATE_OPEN_PHASES.has(phase)) this.gateLatched = true
             const snapshot: SetupPhaseSnapshot = {
                 phase,
                 detail,
+                failedPhase: isFailure
+                    ? previous.phase === 'failed'
+                        ? previous.failedPhase
+                        : previous.phase
+                    : null,
                 apiUp: flags.apiUp ?? previous.apiUp,
                 apiReady: flags.apiReady ?? previous.apiReady,
                 updatedAt: new Date().toISOString(),

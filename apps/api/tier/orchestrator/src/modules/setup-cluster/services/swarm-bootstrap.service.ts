@@ -1,3 +1,5 @@
+import { networkInterfaces } from 'node:os'
+
 import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
@@ -231,12 +233,25 @@ export async function resolveSwarmNodeAddress(): Promise<string> {
         if (ip !== undefined && !loopback(ip)) return ip
     }
 
-    // 2. Any non-loopback IPv4 the OS reports for this host.
+    // 2. Any non-loopback IPv4 the OS reports for this host. `hostname -I`
+    //    is Linux-only; `networkInterfaces` is the cross-platform answer
+    //    (macOS and Windows included) and reports the same addresses.
     const reported = runCommand('hostname', ['-I'])
     if (reported !== null) {
         for (const candidate of reported.split(/\s+/)) {
             if (/^\d+\.\d+\.\d+\.\d+$/.test(candidate) && !loopback(candidate))
                 return candidate
+        }
+    }
+    for (const addresses of Object.values(networkInterfaces())) {
+        for (const address of addresses ?? []) {
+            if (
+                address.family === 'IPv4' &&
+                !address.internal &&
+                !loopback(address.address)
+            ) {
+                return address.address
+            }
         }
     }
 

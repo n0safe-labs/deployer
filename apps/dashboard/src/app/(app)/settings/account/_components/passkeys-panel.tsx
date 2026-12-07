@@ -4,13 +4,6 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import {
-    useAddPasskey,
-    useDeletePasskey,
-    usePasskeys,
-    type PasskeyRow,
-} from '@/domains/settings/hooks'
-
-import {
     Badge,
     Button,
     ConfirmDialog,
@@ -25,6 +18,13 @@ import {
     errorMessage,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import {
+    useAddPasskey,
+    useDeletePasskey,
+    usePasskeys,
+    type PasskeyRow,
+} from '@/domains/settings/hooks'
 
 function AddPasskeySheet({
     open,
@@ -62,7 +62,11 @@ function AddPasskeySheet({
                 hint="Helps you tell your passkeys apart, such as Work laptop."
                 optional
             >
-                <TextInput {...form.bind('name')} autoComplete="off" maxLength={64} />
+                <TextInput
+                    {...form.bind('name')}
+                    autoComplete="off"
+                    maxLength={64}
+                />
             </Field>
         </FormSheet>
     )
@@ -79,7 +83,7 @@ export function PasskeysPanel() {
     return (
         <Panel
             title="Passkeys"
-            meta={query.data ? `${String(rows.length)}` : undefined}
+            meta={query.data ? String(rows.length) : undefined}
             description="Sign in without a password, and prove it is you before critical actions."
             actions={
                 <Button

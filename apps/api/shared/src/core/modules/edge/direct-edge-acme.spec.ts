@@ -43,6 +43,7 @@ import {
     LANE_ENTRYPOINTS,
     TRAEFIK_ACME_RESOLVER,
 } from '../platform-ingress/services/lane-traefik-config'
+
 import { DirectEdgeProvider } from './providers/direct.edge-provider'
 
 import type { EdgeContext } from './edge-provider'
@@ -282,8 +283,7 @@ function setupIngress(
     }
 }
 
-const run = <A>(effect: Effect.Effect<A, unknown>) =>
-    Effect.runPromise(effect)
+const run = <A>(effect: Effect.Effect<A, unknown>) => Effect.runPromise(effect)
 
 describe('DirectEdgeProvider — multi-node HTTP-01', () => {
     it('points the wildcard at every node, so a challenge can land where the token is not', async () => {
@@ -466,9 +466,7 @@ describe('DirectEdgeProvider — ACME ingress arguments', () => {
             expect.objectContaining({ publishedPort: 80, targetPort: 8002 }),
         ])
         expect(
-            (spec.args ?? []).some((arg) =>
-                arg.includes('certificatesresolvers')
-            )
+            spec.args.some((arg) => arg.includes('certificatesresolvers'))
         ).toBe(false)
         expect(spec.mounts).toEqual([])
     })
@@ -488,9 +486,9 @@ describe('DNS-01 fallback', () => {
         expect(spec.args).toContain(
             '--certificatesresolvers.letsencrypt.acme.dnschallenge.provider=cloudflare'
         )
-        expect(
-            (spec.args ?? []).some((arg) => arg.includes('httpchallenge'))
-        ).toBe(false)
+        expect(spec.args.some((arg) => arg.includes('httpchallenge'))).toBe(
+            false
+        )
         expect(spec.env).toEqual(['CF_DNS_API_TOKEN=token-1'])
     })
 
@@ -551,13 +549,13 @@ describe('renewal', () => {
         const ca = new MockAcme()
         const host = `web.${DIRECT_DOMAIN}`
 
-        expect(ca.ensureCertificate(host, new Date('2026-01-01T00:00:00Z'))).toBe(
-            'issued'
-        )
+        expect(
+            ca.ensureCertificate(host, new Date('2026-01-01T00:00:00Z'))
+        ).toBe('issued')
         // ~31 days left: still outside the 30-day renewal window, so no CA call.
-        expect(ca.ensureCertificate(host, new Date('2026-03-01T00:00:00Z'))).toBe(
-            'cached'
-        )
+        expect(
+            ca.ensureCertificate(host, new Date('2026-03-01T00:00:00Z'))
+        ).toBe('cached')
         const renewedAt = new Date('2026-03-25T00:00:00Z')
         expect(ca.ensureCertificate(host, renewedAt)).toBe('renewed')
         expect(ca.notAfter(host)?.getTime()).toBe(
@@ -588,7 +586,9 @@ describe('failure surfacing', () => {
         const provider = new DirectEdgeProvider.live()
         const status = await run(provider.status(edgeContext([])))
         expect(status).toMatchObject({ provisioned: false, health: 'down' })
-        expect(status.detail).toContain('No node has declared a public IP address')
+        expect(status.detail).toContain(
+            'No node has declared a public IP address'
+        )
     })
 })
 

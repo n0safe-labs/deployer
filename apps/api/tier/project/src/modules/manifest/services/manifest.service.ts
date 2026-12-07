@@ -18,10 +18,7 @@ import {
     ProjectConflict,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
-import {
-    ProjectService,
-    type ProjectManifestLock,
-} from '@/modules/project/services/project.service'
+import { ProjectService } from '@/modules/project/services/project.service'
 import { ServiceService } from '@/modules/service/services/service.service'
 
 import type { Actor } from '@project/core/utils/actor.utils'
@@ -81,15 +78,9 @@ function loadState(projectId: string, actor: Actor, environment: string) {
                     type: service.type,
                     description: service.description,
                     providerId: service.providerId,
-                    providerConfig: service.providerConfig as Record<
-                        string,
-                        unknown
-                    > | null,
+                    providerConfig: service.providerConfig,
                     builderId: service.builderId,
-                    builderConfig: service.builderConfig as Record<
-                        string,
-                        unknown
-                    > | null,
+                    builderConfig: service.builderConfig,
                     port: service.port,
                     environmentVariables: service.environmentVariables,
                     resourceLimits: service.resourceLimits,
@@ -127,7 +118,7 @@ function loadState(projectId: string, actor: Actor, environment: string) {
                 description: project.description,
                 baseDomain: project.baseDomain,
                 env: projectEnv,
-                lock: lock as ProjectManifestLock | null,
+                lock: lock,
             },
             environments: environments.map((entry) => ({
                 id: entry.id,
@@ -225,7 +216,7 @@ export class ManifestServiceImpl {
                     project: manifest.project.name,
                     ownerId: actor.userId,
                     projectId,
-                    manifest: manifest as unknown as Record<string, unknown>,
+                    manifest: manifest,
                     manifestHash: diff.manifestHash,
                     resolvedConfig: diff.resolvedConfig,
                     diff,

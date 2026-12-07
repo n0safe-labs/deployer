@@ -14,25 +14,49 @@ type Dismissed = Record<string, true>
 const NONE: Dismissed = {}
 
 function parse(raw: unknown): Dismissed {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return NONE
-    return Object.fromEntries(Object.keys(raw).map((key) => [key, true as const]))
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+        return NONE
+    return Object.fromEntries(
+        Object.keys(raw).map((key) => [key, true as const])
+    )
 }
 
 const store = createBrowserStore<Dismissed>(DISMISSALS_KEY, NONE, parse)
 
-export const dismissalKey = (groupId: string, requirementId: string): string => `${groupId}|${requirementId}`
+export const dismissalKey = (groupId: string, requirementId: string): string =>
+    `${groupId}|${requirementId}`
 
-export function dismiss(groupId: string, requirementIds: readonly string[]): void {
-    store.update((current) => ({ ...current, ...Object.fromEntries(requirementIds.map((id) => [dismissalKey(groupId, id), true as const])) }))
+export function dismiss(
+    groupId: string,
+    requirementIds: readonly string[]
+): void {
+    store.update((current) => ({
+        ...current,
+        ...Object.fromEntries(
+            requirementIds.map((id) => [
+                dismissalKey(groupId, id),
+                true as const,
+            ])
+        ),
+    }))
 }
 
 /** Forget dismissals of this group for rows that are no longer unmet. */
-export function pruneDismissals(groupId: string, stillUnmet: readonly string[]): void {
+export function pruneDismissals(
+    groupId: string,
+    stillUnmet: readonly string[]
+): void {
     const prefix = `${groupId}|`
     const keep = new Set(stillUnmet.map((id) => dismissalKey(groupId, id)))
-    const stale = Object.keys(store.get()).filter((key) => key.startsWith(prefix) && !keep.has(key))
+    const stale = Object.keys(store.get()).filter(
+        (key) => key.startsWith(prefix) && !keep.has(key)
+    )
     if (stale.length === 0) return
-    store.update((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !stale.includes(key))))
+    store.update((current) =>
+        Object.fromEntries(
+            Object.entries(current).filter(([key]) => !stale.includes(key))
+        )
+    )
 }
 
 export function useDismissed(): Dismissed {

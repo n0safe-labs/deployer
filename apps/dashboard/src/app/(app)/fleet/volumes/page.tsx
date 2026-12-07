@@ -2,10 +2,6 @@
 
 import { useState } from 'react'
 
-import { useFleetVolumes, useRemoveVolume } from '@/domains/fleet/hooks'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
 import {
     Bytes,
     Button,
@@ -22,6 +18,10 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { useFleetVolumes, useRemoveVolume } from '@/domains/fleet/hooks'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../_components/fleet-tabs'
 
 const LIST = {
@@ -36,7 +36,10 @@ export default function FleetVolumesPage() {
     const data = query.data
     const retry = () => void query.refetch()
     const remove = useRemoveVolume()
-    const [removing, setRemoving] = useState<{ name: string; usedBy: number } | null>(null)
+    const [removing, setRemoving] = useState<{
+        name: string
+        usedBy: number
+    } | null>(null)
 
     return (
         <PageFrame>
@@ -52,18 +55,29 @@ export default function FleetVolumesPage() {
                 rowActions={(volume) => [
                     {
                         label: 'Remove volume',
-                        onSelect: () =>
+                        onSelect: () => {
                             setRemoving({
                                 name: volume.name,
                                 usedBy: volume.usedBy,
-                            }),
+                            })
+                        },
                         tone: 'danger' as const,
                     },
                 ]}
                 rowActionsLabel={(volume) => `Actions for ${volume.name}`}
                 columns={[
-                    { id: 'name', header: 'Volume', primary: true, cell: (volume) => volume.name },
-                    { id: 'driver', header: 'Driver', hideBelow: 'sm', cell: (volume) => volume.driver },
+                    {
+                        id: 'name',
+                        header: 'Volume',
+                        primary: true,
+                        cell: (volume) => volume.name,
+                    },
+                    {
+                        id: 'driver',
+                        header: 'Driver',
+                        hideBelow: 'sm',
+                        cell: (volume) => volume.driver,
+                    },
                     {
                         id: 'use',
                         header: 'In use',
@@ -89,7 +103,9 @@ export default function FleetVolumesPage() {
                         header: 'Mount point',
                         hideBelow: 'lg',
                         cell: (volume) => (
-                            <span className="font-mono text-xs">{volume.mountpoint ?? '—'}</span>
+                            <span className="font-mono text-xs">
+                                {volume.mountpoint ?? '—'}
+                            </span>
                         ),
                     },
                     {
@@ -106,7 +122,9 @@ export default function FleetVolumesPage() {
                         aria-label="Search volumes"
                         placeholder="Search by name"
                         value={state.q}
-                        onValueChange={(q) => set({ q })}
+                        onValueChange={(q) => {
+                            set({ q })
+                        }}
                         debounceMs={250}
                     />
                 }
@@ -118,7 +136,10 @@ export default function FleetVolumesPage() {
                 }
                 notChecked={
                     data?.notChecked.includes('volumes') ? (
-                        <NotChecked sources={['the volumes on this node']} onRetry={retry} />
+                        <NotChecked
+                            sources={['the volumes on this node']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -136,10 +157,16 @@ export default function FleetVolumesPage() {
                     <Pagination
                         offset={state.offset}
                         limit={state.limit}
-                        {...(data?.total == null ? { count: data?.items.length ?? 0 } : { total: data.total })}
+                        {...(data?.total == null
+                            ? { count: data?.items.length ?? 0 }
+                            : { total: data.total })}
                         disabled={query.isFetching}
-                        onOffsetChange={(offset) => set({ offset })}
-                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
                     />
                 }
             />

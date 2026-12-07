@@ -30,7 +30,8 @@
         "build": "bun --bun pkg-build",
         "dev": "bun --bun pkg-build --watch",
         "build:types": "bun --bun pkg-build --types",
-        "clean": "rimraf dist"
+        "clean": "rimraf dist",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
     },
     "dependencies": {
         "yaml": "catalog:utils",

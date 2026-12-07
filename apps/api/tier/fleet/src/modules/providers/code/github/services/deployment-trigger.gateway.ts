@@ -1,12 +1,11 @@
 import { Context, Effect } from 'effect'
 
-
 import {
     deploymentContract,
     type DeployPreviewRunOutput,
     type PreviewRunPlan,
     type PreviewRunTeardownOutput,
-   deploymentPeerContract,
+    deploymentPeerContract,
 } from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
@@ -102,8 +101,8 @@ export type DeploymentTriggerGatewayShape = {
         deliveryId: string
         /**
          * Which code provider owns the ref. Defaults to `github` for existing callers; the GitLab
-         * MR preview passes `gitlab` and the Gitea PR preview passes `gitea` so the ref is decoded
-         * by the provider's checkout.
+         * MR preview passes `gitlab`, the Gitea PR preview passes `gitea`, and the Bitbucket PR
+         * preview passes `bitbucket` so the ref is decoded by the provider's checkout.
          */
         sourceType?: 'github' | 'gitlab' | 'gitea' | 'bitbucket'
         /** GitLab merge request iid, used by the checkout fallback and provenance. */
@@ -124,7 +123,9 @@ export class DeploymentTriggerGateway extends Context.Service<
 >()('fleet/DeploymentTriggerGateway') {
     static readonly live = class DeploymentTriggerGatewayImpl implements DeploymentTriggerGatewayShape {
         /** Sign a runtime-audience claim and bind the runtime deployment client. */
-        private runtimeClient<C extends RouterContract = typeof deploymentContract>(
+        private runtimeClient<
+            C extends RouterContract = typeof deploymentContract,
+        >(
             source: string,
             deliveryId: string,
             contract: C = deploymentContract as unknown as C
@@ -213,19 +214,17 @@ export class DeploymentTriggerGateway extends Context.Service<
             })
         }
 
-        triggerDeployment(
-            input: {
-                serviceId: string
-                repositoryUrl: string
-                branch: string
-                commitSha: string
-                environment: string
-                deliveryId: string
-                sourceType?: 'github' | 'gitlab' | 'gitea' | 'bitbucket'
-                mergeRequestIid?: number
-                pullRequestNumber?: number
-            }
-        ): ReturnType<DeploymentTriggerGatewayShape['triggerDeployment']> {
+        triggerDeployment(input: {
+            serviceId: string
+            repositoryUrl: string
+            branch: string
+            commitSha: string
+            environment: string
+            deliveryId: string
+            sourceType?: 'github' | 'gitlab' | 'gitea' | 'bitbucket'
+            mergeRequestIid?: number
+            pullRequestNumber?: number
+        }): ReturnType<DeploymentTriggerGatewayShape['triggerDeployment']> {
             return Effect.gen({ self: this }, function* () {
                 const client = yield* this.runtimeClient(
                     'fleet-branch-preview',
@@ -254,7 +253,10 @@ export class DeploymentTriggerGateway extends Context.Service<
                         },
                     })
                 )
-                return { deploymentId: started.deploymentId, status: started.status }
+                return {
+                    deploymentId: started.deploymentId,
+                    status: started.status,
+                }
             })
         }
 

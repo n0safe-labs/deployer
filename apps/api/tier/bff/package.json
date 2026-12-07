@@ -15,11 +15,13 @@
         "lint": "bun lint --no-script --type-aware",
         "lint:fix": "bun lint --no-script --fix --type-aware",
         "format": "bun fmt .",
-        "format:check": "bun fmt --check ."
+        "format:check": "bun fmt --check .",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
     },
     "dependencies": {
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
+        "@deployer/configurator-protocol": "*",
         "@deployer/contracts-entities": "*",
         "@deployer/effect-orpc": "*",
         "@deployer/env": "*",

@@ -1,11 +1,11 @@
 import { Effect, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { SetupStreamEvent } from '@deployer/contracts-entities'
 import type {
     CreateContainerOptions,
     DockerEngineShape,
 } from '@deployer/docker'
-import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
@@ -59,7 +59,9 @@ function fakeEngine(options: FakeOptions = {}) {
                     calls.push('create')
                     created.push(create)
                     if (options.createError !== undefined)
-                        return yield* Effect.fail(new Error(options.createError))
+                        return yield* Effect.fail(
+                            new Error(options.createError)
+                        )
                     return { id: 'job-1' }
                 }),
             start: (id: string) =>
@@ -167,9 +169,9 @@ describe('InstallJobService.run', () => {
         const plainOptions = plain.created[0]
         expect(plainOptions?.HostConfig?.NetworkMode).toBeUndefined()
         expect(plainOptions?.HostConfig?.Binds).toBeUndefined()
-        expect(plainOptions?.Env?.some((e) => e.startsWith('WAIT_FOR_DEPS'))).toBe(
-            false
-        )
+        expect(
+            plainOptions?.Env?.some((e) => e.startsWith('WAIT_FOR_DEPS'))
+        ).toBe(false)
 
         const wired = make(
             {},
@@ -195,9 +197,12 @@ describe('InstallJobService.run', () => {
         )
     })
 
-    it('bridges the steps, logs and completion onto the stream', async () => {
+    it('bridges the steps and logs onto the stream, and completes only when told to', async () => {
         const { service, events } = make()
-        await service.run(INPUT)
+        const result = await service.run(INPUT)
+
+        expect(events.some((e) => e.type === 'completed')).toBe(false)
+        service.complete(result)
 
         const types = new Set(events.map((e) => e.type))
         expect(types).toEqual(
@@ -218,8 +223,18 @@ describe('InstallJobService.run', () => {
         expect(
             events.some((e) => e.type === 'log' && e.line === '12 applied')
         ).toBe(true)
-        // The completion event comes last.
+        // The completion event comes last: the node is configured and the
+        // ingress has converged by the time `complete()` emits it.
         expect(events.at(-1)?.type).toBe('completed')
+    })
+
+    it('does not emit `completed` from run(), even on success', async () => {
+        const { service, events } = make()
+        await service.run(INPUT)
+
+        // The handover still has to call `markDone` and swap the ingress; a
+        // terminal here would claim success before the platform is reachable.
+        expect(events.some((e) => e.type === 'completed')).toBe(false)
     })
 
     it('never puts a password in the stream or the logs it builds', async () => {
@@ -236,7 +251,11 @@ describe('InstallJobService.run', () => {
         const { service, calls, events } = make({
             exitCode: 1,
             stdout: [
-                json({ type: 'step', id: 'run_migrations', status: 'in_progress' }),
+                json({
+                    type: 'step',
+                    id: 'run_migrations',
+                    status: 'in_progress',
+                }),
                 json({
                     type: 'failed',
                     stepId: 'run_migrations',
@@ -304,7 +323,8 @@ describe('InstallJobService.run', () => {
 
     it('re-reads the log when the live stream drops, so the verdict survives', async () => {
         const { service } = make({ streamError: true })
-        await expect(service.run(INPUT)).resolves.toBeUndefined()
+        const result = await service.run(INPUT)
+        expect(result.nodeId.length).toBeGreaterThan(0)
     })
 
     it('fails loudly naming DEPLOYER_INSTALL_IMAGE, and touches no container', async () => {
@@ -317,9 +337,9 @@ describe('InstallJobService.run', () => {
 
 describe('InstallJobService.enabled', () => {
     it('follows ORCHESTRATOR_RUNS_INSTALL', () => {
-        expect(make({}, { ORCHESTRATOR_RUNS_INSTALL: 'true' }).service.enabled()).toBe(
-            true
-        )
+        expect(
+            make({}, { ORCHESTRATOR_RUNS_INSTALL: 'true' }).service.enabled()
+        ).toBe(true)
         expect(make({}, {}).service.enabled()).toBe(false)
     })
 })

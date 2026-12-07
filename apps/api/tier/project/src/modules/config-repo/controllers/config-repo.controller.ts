@@ -5,13 +5,13 @@ import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { configRepoContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { ConfigRepoForbidden } from '../domain/config-repo.errors'
-import { ConfigRepoService } from '../services/config-repo.service'
-
 import {
     actorFromContext,
     isPlatformAdmin,
 } from '@project/core/utils/actor.utils'
+
+import { ConfigRepoForbidden } from '../domain/config-repo.errors'
+import { ConfigRepoService } from '../services/config-repo.service'
 
 const DEFERRED =
     'the config repository is platform-wide: there is no project id to check a grant on, and every write is refused for a non-operator in the handler'

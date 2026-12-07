@@ -50,12 +50,13 @@ import { Cause, Context, Effect } from 'effect'
 // The migration directory is owned by the schema package; resolving it there is
 // what keeps the restart path's "apply pending migrations" step from silently
 // finding nothing (see `resolveMigrationsFolder`).
-import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
 import { AppError } from '@n0safe-labs/errors'
 import {
     AppLifecyclePhase,
     type AppLifecycleShape,
 } from '@n0safe-labs/lifecycle'
+
+import { resolveManagedGlobalDbUrl } from '@deployer/env'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
@@ -71,6 +72,7 @@ import { BootstrapFailed } from './bootstrap.errors'
 import type { GlobalDatabase } from '../database/global/global-database.service'
 import type { BootstrapAdvisoryLockServiceShape } from '../database/services/bootstrap-advisory-lock.service'
 import type { DatabaseStartupGuardShape } from '../database/services/database-startup-guard.service'
+import type { ManagedServicesShape } from '../managed-services'
 import type { Pool } from 'pg'
 
 export type BootstrapOrchestratorServiceShape = ServiceLifecycleShape
@@ -102,6 +104,8 @@ export type BootstrapOrchestratorOptions = {
      * supervisor creates is reachable.
      */
     readonly bootstrapLock: BootstrapAdvisoryLockServiceShape
+    /** The parsed MANAGED_* ownership flags. */
+    readonly managed: ManagedServicesShape
     /**
      * Converges the GLOBAL POSTGRES supervisor during boot. The database is a swarm service this API's own supervisor
      * creates, so waiting for it without first asking that supervisor to converge waits for something nothing has made.
@@ -126,6 +130,7 @@ export class BootstrapOrchestratorService extends Context.Service<
         private readonly startupGuard: DatabaseStartupGuardShape
         private readonly bootstrapLock: BootstrapAdvisoryLockServiceShape
         private readonly orchestrator: SupervisorOrchestratorShape
+        private readonly managed: ManagedServicesShape
 
         constructor(options: BootstrapOrchestratorOptions) {
             this.pool = options.pool
@@ -135,6 +140,7 @@ export class BootstrapOrchestratorService extends Context.Service<
             this.startupGuard = options.startupGuard
             this.bootstrapLock = options.bootstrapLock
             this.orchestrator = options.orchestrator
+            this.managed = options.managed
         }
 
         // Runs once every module has finished initialising (the supervisors registered their work), and a failure fails
@@ -229,7 +235,7 @@ export class BootstrapOrchestratorService extends Context.Service<
                 //    ── WHY THIS STEP EXISTS, AND WHAT IT FIXES ─────────────────
                 //    The global Postgres is a SWARM SERVICE that this API's own
                 //    supervisor creates. Nothing else makes it: on a swarm-managed
-                //    profile (`dev-supervised`, `prod`) compose starts no database,
+                //    profile (`prod`) compose starts no database,
                 //    and setup only schedules THIS API.
                 //
                 //    So waiting for the database before anything has created it
@@ -344,7 +350,7 @@ export class BootstrapOrchestratorService extends Context.Service<
         private resolveDatabaseUrl(
             configuredUrl: string | null
         ): string | null {
-            const managed = splitManagedEnv(process.env).globalDb
+            const managed = this.managed.configFor('globalDb')
             if (managed.enabled) {
                 // With `MANAGED_GLOBAL_DB_ENABLED=true` the deployment owns the
                 // database and the URL is derived from env — the persisted row is a

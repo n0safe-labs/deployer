@@ -2,3 +2,4 @@ dist
 .next
 node_modules
 content/docs/**/*.mdx
+content-archive/

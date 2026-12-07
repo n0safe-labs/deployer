@@ -4,6 +4,7 @@ import { Context, Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+
 import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
@@ -284,7 +285,7 @@ describe('GitHubAppsController', () => {
             expect(await call(controller.listRepos())).toEqual({ repos: [] })
         })
 
-        it('discovers the installation from GitHub when the database has none, and stores it', async () => {
+        it('discovers the installation from GitHub when the database has none', async () => {
             gitHub.listInstallations.mockReturnValue(
                 Effect.succeed([{ id: 42 }])
             )
@@ -312,9 +313,8 @@ describe('GitHubAppsController', () => {
                 'a1',
                 expect.objectContaining({ appId: '100', privateKey: 'pem' })
             )
-            expect(store.updateById).toHaveBeenCalledWith('a1', {
-                installationId: '42',
-            })
+            // Listing repositories is a read: the discovered id is used, not persisted here.
+            expect(store.updateById).not.toHaveBeenCalled()
             expect(gitHub.listInstallationRepositories).toHaveBeenCalledWith(
                 'a1',
                 42
@@ -324,13 +324,15 @@ describe('GitHubAppsController', () => {
         })
 
         it('says the app is not installed when GitHub knows no installation, and when discovery fails', async () => {
-            gitHub.listInstallations.mockReturnValueOnce(Effect.succeed([]))
+            // Both the installation discovery and the repo listing ask GitHub, so the
+            // fake answers the same way for every call rather than only the first.
+            gitHub.listInstallations.mockReturnValue(Effect.succeed([]))
             expect(await call(controller.listRepos())).toMatchObject({
                 repos: [],
                 _meta: { installed: false },
             })
 
-            gitHub.listInstallations.mockReturnValueOnce(
+            gitHub.listInstallations.mockReturnValue(
                 Effect.fail(new Error('github down'))
             )
             expect(await call(controller.listRepos())).toMatchObject({

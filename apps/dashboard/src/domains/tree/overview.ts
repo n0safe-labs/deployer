@@ -1,8 +1,16 @@
 import { instancesOf, visibleEnvironments } from './environments'
 import { boundaryOf } from './exposure'
 import { ancestorChain, depthOf, pathOfGroup, pathOfService } from './path'
-import { ANY_SERVICE, ATTENTION_ADVICE, readiness, type Fix, type ReadinessContext, type Requirement } from './readiness'
+import {
+    ANY_SERVICE,
+    ATTENTION_ADVICE,
+    readiness,
+    type Fix,
+    type ReadinessContext,
+    type Requirement,
+} from './readiness'
 import { EMPTY_CONTEXT } from './schema/types'
+
 import type { GroupNode, ServiceNode, TreeState } from './types'
 
 /**
@@ -26,7 +34,8 @@ export interface OverviewFigures {
     enforced: number
 }
 
-export type AttentionKind = 'setup' | 'no-environment' | 'too-deep' | 'preview' | 'no-owner' | 'empty'
+export type AttentionKind =
+    'setup' | 'no-environment' | 'too-deep' | 'preview' | 'no-owner' | 'empty'
 
 export interface AttentionItem {
     id: string
@@ -52,7 +61,14 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
     empty: 'Empty',
 }
 
-const KIND_ORDER: readonly AttentionKind[] = ['setup', 'no-environment', 'too-deep', 'preview', 'no-owner', 'empty']
+const KIND_ORDER: readonly AttentionKind[] = [
+    'setup',
+    'no-environment',
+    'too-deep',
+    'preview',
+    'no-owner',
+    'empty',
+]
 
 function plural(count: number, one: string, many: string): string {
     return `${String(count)} ${count === 1 ? one : many}`
@@ -77,20 +93,38 @@ function shownServices(state: TreeState): ServiceNode[] {
 }
 
 /** `no-owner` is a view of the `owner.set` requirement: the same answer the Setup card gives. */
-function lacksOwner(state: TreeState, groupId: string, ctx: ReadinessContext): boolean {
-    return readiness(state, groupId, ctx, ANY_SERVICE).some((entry) => entry.id === 'owner.set' && entry.state === 'unmet')
+function lacksOwner(
+    state: TreeState,
+    groupId: string,
+    ctx: ReadinessContext
+): boolean {
+    return readiness(state, groupId, ctx, ANY_SERVICE).some(
+        (entry) => entry.id === 'owner.set' && entry.state === 'unmet'
+    )
 }
 
 export function figuresOf(state: TreeState): OverviewFigures {
     const groups = shownGroups(state)
     const shown = new Set(groups.map((entry) => entry.id))
-    const names = new Set(state.environments.filter((entry) => shown.has(entry.nodeId)).map((entry) => entry.name))
+    const names = new Set(
+        state.environments
+            .filter((entry) => shown.has(entry.nodeId))
+            .map((entry) => entry.name)
+    )
     return {
         groups: groups.filter((entry) => entry.parentId !== null).length,
         services: shownServices(state).length,
         environments: names.size,
-        boundaries: groups.filter((entry) => boundaryOf(state, entry.id)?.id === entry.id).length,
-        enforced: state.settings.filter((entry) => entry.enforced && shown.has(entry.nodeId)).length + state.environments.filter((entry) => entry.enforced && shown.has(entry.nodeId)).length,
+        boundaries: groups.filter(
+            (entry) => boundaryOf(state, entry.id)?.id === entry.id
+        ).length,
+        enforced:
+            state.settings.filter(
+                (entry) => entry.enforced && shown.has(entry.nodeId)
+            ).length +
+            state.environments.filter(
+                (entry) => entry.enforced && shown.has(entry.nodeId)
+            ).length,
     }
 }
 
@@ -100,14 +134,19 @@ function withoutEnvironment(state: TreeState): AttentionItem[] {
     for (const service of shownServices(state)) {
         if (visibleEnvironments(state, service.id).length === 0) continue
         if (instancesOf(state, service.id)[0]?.environment !== null) continue
-        byGroup.set(service.groupId, [...(byGroup.get(service.groupId) ?? []), service])
+        byGroup.set(service.groupId, [
+            ...(byGroup.get(service.groupId) ?? []),
+            service,
+        ])
     }
     const items: AttentionItem[] = []
     for (const [groupId, services] of byGroup) {
         const group = state.groups.find((entry) => entry.id === groupId)
         const first = services[0]
         if (group === undefined || first === undefined) continue
-        const names = visibleEnvironments(state, first.id).map((entry) => entry.name).join(', ')
+        const names = visibleEnvironments(state, first.id)
+            .map((entry) => entry.name)
+            .join(', ')
         const path = pathOfGroup(state, groupId)
         const single = services.length === 1
         items.push({
@@ -127,7 +166,10 @@ function withoutEnvironment(state: TreeState): AttentionItem[] {
 
 function tooDeep(state: TreeState): AttentionItem[] {
     return shownServices(state)
-        .map((service) => ({ service, level: depthOf(state, service.groupId) + 1 }))
+        .map((service) => ({
+            service,
+            level: depthOf(state, service.groupId) + 1,
+        }))
         .filter((entry) => entry.level > SUGGESTED_DEPTH)
         .map(({ service, level }) => ({
             id: `too-deep:${service.id}`,
@@ -145,8 +187,15 @@ function previewGroups(state: TreeState): AttentionItem[] {
     const items: AttentionItem[] = []
     for (const group of shownGroups(state)) {
         if (group.parentId === null) continue
-        if (ancestorChain(state, group.id).some((entry) => entry.projectId !== null)) continue
-        const count = state.services.filter((entry) => entry.groupId === group.id).length
+        if (
+            ancestorChain(state, group.id).some(
+                (entry) => entry.projectId !== null
+            )
+        )
+            continue
+        const count = state.services.filter(
+            (entry) => entry.groupId === group.id
+        ).length
         if (count === 0) continue
         const path = pathOfGroup(state, group.id)
         items.push({
@@ -163,19 +212,31 @@ function previewGroups(state: TreeState): AttentionItem[] {
 }
 
 /** The highest groups with no owner; a group under one of them is counted in its sentence, not listed again. */
-function withoutOwner(state: TreeState, ctx: ReadinessContext): AttentionItem[] {
-    const unowned = shownGroups(state).filter((entry) => lacksOwner(state, entry.id, ctx))
+function withoutOwner(
+    state: TreeState,
+    ctx: ReadinessContext
+): AttentionItem[] {
+    const unowned = shownGroups(state).filter((entry) =>
+        lacksOwner(state, entry.id, ctx)
+    )
     const ids = new Set(unowned.map((entry) => entry.id))
     const items: AttentionItem[] = []
     for (const group of unowned) {
         if (group.parentId !== null && ids.has(group.parentId)) continue
-        const below = unowned.filter((entry) => entry.id !== group.id && ancestorChain(state, entry.id).some((up) => up.id === group.id)).length
+        const below = unowned.filter(
+            (entry) =>
+                entry.id !== group.id &&
+                ancestorChain(state, entry.id).some((up) => up.id === group.id)
+        ).length
         const path = pathOfGroup(state, group.id)
         items.push({
             id: `no-owner:${group.id}`,
             kind: 'no-owner',
             label: ATTENTION_LABEL['no-owner'],
-            message: below === 0 ? `${group.name} has no owner, so nobody is named to ask about it.` : `${group.name} has no owner, and neither do ${plural(below, 'group', 'groups')} below it.`,
+            message:
+                below === 0
+                    ? `${group.name} has no owner, so nobody is named to ask about it.`
+                    : `${group.name} has no owner, and neither do ${plural(below, 'group', 'groups')} below it.`,
             actionLabel: 'Open group',
             href: groupHref(path),
             path,
@@ -187,7 +248,11 @@ function withoutOwner(state: TreeState, ctx: ReadinessContext): AttentionItem[] 
 function emptyGroups(state: TreeState): AttentionItem[] {
     return shownGroups(state)
         .filter((group) => group.parentId !== null)
-        .filter((group) => !state.groups.some((entry) => entry.parentId === group.id) && !state.services.some((entry) => entry.groupId === group.id))
+        .filter(
+            (group) =>
+                !state.groups.some((entry) => entry.parentId === group.id) &&
+                !state.services.some((entry) => entry.groupId === group.id)
+        )
         .map((group) => {
             const path = pathOfGroup(state, group.id)
             return {
@@ -229,7 +294,8 @@ function setupHref(path: string, fix: Fix | null): string {
     const base = groupHref(path)
     const section = fix !== null && 'section' in fix ? fix.section : undefined
     if (section === undefined) return base
-    if (section === 'environments' || section === 'access') return `${base}?tab=${section}`
+    if (section === 'environments' || section === 'access')
+        return `${base}?tab=${section}`
     return `${base}?tab=settings&section=${section}`
 }
 
@@ -244,27 +310,50 @@ function setupItems(state: TreeState, ctx: ReadinessContext): AttentionItem[] {
     if (ctx.providersChecked === false) return []
     const groups = shownGroups(state)
     const services = shownServices(state)
-    const countBelow = (groupId: string): number => services.filter((service) => ancestorChain(state, service.groupId).some((entry) => entry.id === groupId)).length
+    const countBelow = (groupId: string): number =>
+        services.filter((service) =>
+            ancestorChain(state, service.groupId).some(
+                (entry) => entry.id === groupId
+            )
+        ).length
     const unmetBy = new Map<string, Requirement[]>()
     for (const group of groups) {
         const holds = countBelow(group.id) > 0
         unmetBy.set(
             group.id,
-            readiness(state, group.id, ctx, ANY_SERVICE).filter((entry) => entry.state === 'unmet' && entry.id !== 'owner.set' && (entry.blocking || (holds && ATTENTION_ADVICE.includes(entry.id))))
+            readiness(state, group.id, ctx, ANY_SERVICE).filter(
+                (entry) =>
+                    entry.state === 'unmet' &&
+                    entry.id !== 'owner.set' &&
+                    (entry.blocking ||
+                        (holds && ATTENTION_ADVICE.includes(entry.id)))
+            )
         )
     }
     const items: AttentionItem[] = []
     for (const group of groups) {
-        const above = group.parentId === null ? [] : (unmetBy.get(group.parentId) ?? [])
-        const own = (unmetBy.get(group.id) ?? []).filter((entry) => !above.some((up) => up.id === entry.id))
+        const above =
+            group.parentId === null ? [] : (unmetBy.get(group.parentId) ?? [])
+        const own = (unmetBy.get(group.id) ?? []).filter(
+            (entry) => !above.some((up) => up.id === entry.id)
+        )
         if (own.length === 0) continue
-        const ordered = [...own.filter((entry) => entry.blocking), ...own.filter((entry) => !entry.blocking)]
+        const ordered = [
+            ...own.filter((entry) => entry.blocking),
+            ...own.filter((entry) => !entry.blocking),
+        ]
         const drift = ordered.filter((entry) => entry.drift === true)
         const missing = ordered.filter((entry) => entry.drift !== true)
         const affected = countBelow(group.id)
         const sentences: string[] = []
-        if (drift.length > 0) sentences.push(`${group.name}: ${drift.map((entry) => entry.why).join(' ')}${affected > 0 ? ` ${plural(affected, 'service', 'services')} below may be affected.` : ''}`)
-        if (missing.length > 0) sentences.push(`${group.name} has no ${missing.map(nounOf).join(' and no ')}.`)
+        if (drift.length > 0)
+            sentences.push(
+                `${group.name}: ${drift.map((entry) => entry.why).join(' ')}${affected > 0 ? ` ${plural(affected, 'service', 'services')} below may be affected.` : ''}`
+            )
+        if (missing.length > 0)
+            sentences.push(
+                `${group.name} has no ${missing.map(nounOf).join(' and no ')}.`
+            )
         const path = pathOfGroup(state, group.id)
         const first = ordered[0]
         items.push({
@@ -275,7 +364,11 @@ function setupItems(state: TreeState, ctx: ReadinessContext): AttentionItem[] {
             actionLabel: actionOf(first?.fix ?? null),
             href: setupHref(path, first?.fix ?? null),
             path,
-            setup: { groupId: group.id, requirementIds: ordered.map((entry) => entry.id), blocking: ordered.some((entry) => entry.blocking) },
+            setup: {
+                groupId: group.id,
+                requirementIds: ordered.map((entry) => entry.id),
+                blocking: ordered.some((entry) => entry.blocking),
+            },
         })
     }
     return items
@@ -285,7 +378,8 @@ function attentionOrder(a: AttentionItem, b: AttentionItem): number {
     const kinds = KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)
     if (kinds !== 0) return kinds
     // Setup that stops services comes before setup that only helps.
-    const blocking = Number(b.setup?.blocking === true) - Number(a.setup?.blocking === true)
+    const blocking =
+        Number(b.setup?.blocking === true) - Number(a.setup?.blocking === true)
     return blocking || a.path.localeCompare(b.path)
 }
 
@@ -294,7 +388,17 @@ function attentionOrder(a: AttentionItem, b: AttentionItem): number {
  * connected providers, once they are loaded) to include `setup` items; without it only the
  * tree-only kinds are listed, so nothing is claimed about providers that were not read.
  */
-export function attentionOf(state: TreeState, ctx?: ReadinessContext): AttentionItem[] {
+export function attentionOf(
+    state: TreeState,
+    ctx?: ReadinessContext
+): AttentionItem[] {
     const context = ctx ?? EMPTY_CONTEXT
-    return [...(ctx === undefined ? [] : setupItems(state, ctx)), ...withoutEnvironment(state), ...tooDeep(state), ...previewGroups(state), ...withoutOwner(state, context), ...emptyGroups(state)].sort(attentionOrder)
+    return [
+        ...(ctx === undefined ? [] : setupItems(state, ctx)),
+        ...withoutEnvironment(state),
+        ...tooDeep(state),
+        ...previewGroups(state),
+        ...withoutOwner(state, context),
+        ...emptyGroups(state),
+    ].sort(attentionOrder)
 }

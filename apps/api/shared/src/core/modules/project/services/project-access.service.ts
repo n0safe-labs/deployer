@@ -1,7 +1,8 @@
 import { Context, Effect } from 'effect'
 
-import type { ProjectRole } from '@deployer/auth'
 import { domainError } from '@n0safe-labs/effect-core'
+
+import type { ProjectRole } from '@deployer/auth'
 
 import {
     ProjectAccessRepository,

@@ -1,0 +1,6 @@
+dist
+.next
+out
+coverage
+.turbo
+node_modules

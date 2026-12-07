@@ -54,8 +54,10 @@ export function MeshStories() {
     const [story, setStory] = useState(0)
     const [step, setStep] = useState(0)
     const current = STORIES[story]
+    if (current === undefined) return null
     const steps = current.steps
     const active = steps[step] ?? steps[0]
+    if (active === undefined) return null
 
     return (
         <figure style={{ margin: '1.5rem 0' }}>

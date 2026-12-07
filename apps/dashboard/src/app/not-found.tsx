@@ -1,6 +1,6 @@
-import { AppLink } from '@/lib/app-link'
-
 import { Button } from '@deployer/ui/dashboard'
+
+import { AppLink } from '@/lib/app-link'
 
 import type { Metadata } from 'next'
 
@@ -19,8 +19,9 @@ export default function NotFound() {
                         This page does not exist
                     </h1>
                     <p className="text-muted-foreground">
-                        The address may be mistyped, or the thing it named was deleted. Go back to
-                        the Board, or press ⌘K (Ctrl K) there to search for it.
+                        The address may be mistyped, or the thing it named was
+                        deleted. Go back to the Board, or press ⌘K (Ctrl K)
+                        there to search for it.
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">

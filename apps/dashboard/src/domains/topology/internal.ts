@@ -12,7 +12,8 @@
  * whom, so the links come from the platform's own compose definitions and are labelled as such.
  */
 
-export type InternalRole = 'control-plane' | 'edge' | 'data' | 'interface' | 'mesh' | 'tooling'
+export type InternalRole =
+    'control-plane' | 'edge' | 'data' | 'interface' | 'mesh' | 'tooling'
 
 export const INTERNAL_ROLE_LABEL: Record<InternalRole, string> = {
     'control-plane': 'Control plane',
@@ -100,13 +101,17 @@ export function roleOf(name: string): InternalRole {
 const DESCRIPTIONS: Record<string, string> = {
     traefik: 'The edge: terminates TLS and routes hostnames to services.',
     'global-db': 'The platform database: projects, services, releases, access.',
-    'services-redis': 'Shared cache and coordination for the platform services.',
+    'services-redis':
+        'Shared cache and coordination for the platform services.',
     redis: 'Shared cache and coordination for the platform services.',
-    'svc-fleet': 'Nodes, mesh membership, DNS providers, registries and previews.',
+    'svc-fleet':
+        'Nodes, mesh membership, DNS providers, registries and previews.',
     'svc-identity': 'Sign-in, roles, invitations, API keys and the audit log.',
     'svc-project': 'Projects, services, environments, variables and domains.',
-    'svc-runtime': 'Builds and deploys: releases, the queue, containers and databases.',
-    'svc-orchestrator': 'Boots the platform, installs, and decides when it is ready.',
+    'svc-runtime':
+        'Builds and deploys: releases, the queue, containers and databases.',
+    'svc-orchestrator':
+        'Boots the platform, installs, and decides when it is ready.',
     'svc-health': 'Health checks across the platform services.',
     'bff-v2': 'The dashboard’s API: one procedure per screen.',
     bff: 'The dashboard’s API: one procedure per screen.',
@@ -149,7 +154,9 @@ export function parsePortString(raw: string): InternalPort | null {
  * the same, so a replicated service shows its replicas as processes. Only containers the
  * platform did NOT deploy for a customer (`managed === false`) belong here.
  */
-export function groupInternal(containers: readonly InternalContainerLike[]): InternalService[] {
+export function groupInternal(
+    containers: readonly InternalContainerLike[]
+): InternalService[] {
     const byName = new Map<string, InternalContainerLike[]>()
     for (const container of containers) {
         if (container.managed) continue
@@ -164,7 +171,9 @@ export function groupInternal(containers: readonly InternalContainerLike[]): Int
             status: container.status,
             health: container.health,
             image: container.image,
-            ports: container.ports.map(parsePortString).filter((port): port is InternalPort => port !== null),
+            ports: container.ports
+                .map(parsePortString)
+                .filter((port): port is InternalPort => port !== null),
             cpuPercent: container.cpuPercent,
             memoryPercent: container.memoryPercent,
             restartCount: container.restartCount,
@@ -177,16 +186,24 @@ export function groupInternal(containers: readonly InternalContainerLike[]): Int
             description: describeInternal(name),
             processes,
             ports,
-            running: processes.filter((process) => process.status === 'running').length,
-            healthy: processes.filter((process) => process.status === 'running' && process.health !== 'unhealthy').length,
+            running: processes.filter((process) => process.status === 'running')
+                .length,
+            healthy: processes.filter(
+                (process) =>
+                    process.status === 'running' &&
+                    process.health !== 'unhealthy'
+            ).length,
         })
     }
-    return services.sort((a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name))
+    return services.sort(
+        (a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name)
+    )
 }
 
 function dedupePorts(ports: readonly InternalPort[]): InternalPort[] {
     const seen = new Map<string, InternalPort>()
-    for (const port of ports) seen.set(`${String(port.container)}/${port.protocol}`, port)
+    for (const port of ports)
+        seen.set(`${String(port.container)}/${port.protocol}`, port)
     return [...seen.values()].sort((a, b) => a.container - b.container)
 }
 
@@ -198,11 +215,26 @@ function dedupePorts(ports: readonly InternalPort[]): InternalPort[] {
  */
 export const PLATFORM_LINKS: readonly InternalLink[] = [
     { from: 'traefik', to: 'bff-v2', label: 'api host', kind: 'route' },
-    { from: 'traefik', to: 'dashboard', label: 'dashboard host', kind: 'route' },
+    {
+        from: 'traefik',
+        to: 'dashboard',
+        label: 'dashboard host',
+        kind: 'route',
+    },
     { from: 'traefik', to: 'setup-v2', label: 'setup host', kind: 'route' },
     { from: 'dashboard', to: 'bff-v2', label: 'screens', kind: 'http' },
-    { from: 'setup-v2', to: 'svc-orchestrator', label: 'install', kind: 'http' },
-    { from: 'bff-v2', to: 'svc-orchestrator', label: 'boot gate', kind: 'http' },
+    {
+        from: 'setup-v2',
+        to: 'svc-orchestrator',
+        label: 'install',
+        kind: 'http',
+    },
+    {
+        from: 'bff-v2',
+        to: 'svc-orchestrator',
+        label: 'boot gate',
+        kind: 'http',
+    },
     { from: 'bff-v2', to: 'svc-fleet', label: 'nodes, network', kind: 'http' },
     { from: 'bff-v2', to: 'svc-identity', label: 'access', kind: 'http' },
     { from: 'bff-v2', to: 'svc-project', label: 'projects', kind: 'http' },
@@ -213,17 +245,54 @@ export const PLATFORM_LINKS: readonly InternalLink[] = [
     { from: 'svc-identity', to: 'global-db', label: 'sql', kind: 'database' },
     { from: 'svc-project', to: 'global-db', label: 'sql', kind: 'database' },
     { from: 'svc-runtime', to: 'global-db', label: 'sql', kind: 'database' },
-    { from: 'svc-identity', to: 'services-redis', label: 'cache', kind: 'cache' },
-    { from: 'svc-runtime', to: 'services-redis', label: 'queue', kind: 'cache' },
-    { from: 'svc-fleet', to: 'node-agent', label: 'agent socket', kind: 'socket' },
-    { from: 'svc-runtime', to: 'node-agent', label: 'agent socket', kind: 'socket' },
-    { from: 'svc-project', to: 'node-agent', label: 'agent socket', kind: 'socket' },
-    { from: 'svc-orchestrator', to: 'node-agent', label: 'launch, supervise', kind: 'socket' },
-    { from: 'drizzle-gateway', to: 'global-db', label: 'browse', kind: 'database' },
+    {
+        from: 'svc-identity',
+        to: 'services-redis',
+        label: 'cache',
+        kind: 'cache',
+    },
+    {
+        from: 'svc-runtime',
+        to: 'services-redis',
+        label: 'queue',
+        kind: 'cache',
+    },
+    {
+        from: 'svc-fleet',
+        to: 'node-agent',
+        label: 'agent socket',
+        kind: 'socket',
+    },
+    {
+        from: 'svc-runtime',
+        to: 'node-agent',
+        label: 'agent socket',
+        kind: 'socket',
+    },
+    {
+        from: 'svc-project',
+        to: 'node-agent',
+        label: 'agent socket',
+        kind: 'socket',
+    },
+    {
+        from: 'svc-orchestrator',
+        to: 'node-agent',
+        label: 'launch, supervise',
+        kind: 'socket',
+    },
+    {
+        from: 'drizzle-gateway',
+        to: 'global-db',
+        label: 'browse',
+        kind: 'database',
+    },
 ]
 
 /** Links whose two ends both exist in the grouped services (a stack without redis shows none to it). */
 export function linksFor(services: readonly InternalService[]): InternalLink[] {
     const names = new Set(services.map((service) => service.name))
-    return PLATFORM_LINKS.filter((link) => names.has(link.from) && names.has(link.to))
+    return PLATFORM_LINKS.filter(
+        (link) => names.has(link.from) && names.has(link.to)
+    )
 }

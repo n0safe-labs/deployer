@@ -1,6 +1,6 @@
-import type { ComponentProps } from 'react'
-
 import { cn } from '../lib/cn'
+
+import type { ComponentProps } from 'react'
 
 /** Gap steps on the 8px grid (4, 8, 12, 16, 24, 32). Static classes, so Tailwind can see them. */
 const GAP = {
@@ -20,7 +20,9 @@ export function Stack({
     className,
     ...props
 }: ComponentProps<'div'> & { gap?: Gap }) {
-    return <div className={cn('flex flex-col', GAP[gap], className)} {...props} />
+    return (
+        <div className={cn('flex flex-col', GAP[gap], className)} {...props} />
+    )
 }
 
 /** Children in a row that wraps (buttons, filters, chips), centred on the cross axis. */

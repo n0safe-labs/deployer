@@ -2,7 +2,14 @@
 
 import { useState } from 'react'
 
-import { Button, EmptyState, InlineAlert, NotChecked, SkeletonCard } from '@deployer/ui/dashboard'
+import type { NetworkTunnel } from '@deployer/bff-contracts'
+import {
+    Button,
+    EmptyState,
+    InlineAlert,
+    NotChecked,
+    SkeletonCard,
+} from '@deployer/ui/dashboard'
 
 import { CreateTunnelSheet } from './tunnels/create-tunnel-sheet'
 import { NotAvailableYet } from './tunnels/not-available'
@@ -10,8 +17,6 @@ import { RemoveTunnelDialog } from './tunnels/remove-tunnel-dialog'
 import { TunnelCard, type EdgeContext } from './tunnels/tunnel-card'
 import { orderTunnels } from './tunnels/tunnel-model'
 import { useProviderTunnels } from './tunnels/use-tunnels'
-
-import type { NetworkTunnel } from '@deployer/bff-contracts'
 
 /**
  * The tunnels of one provider, as cards: running ones first, and the one that carries the public
@@ -34,7 +39,8 @@ export function TunnelsView({ providerId }: { providerId: string }) {
                     </Button>
                 }
             >
-                The API did not answer. This is not the same as the account having no tunnel.
+                The API did not answer. This is not the same as the account
+                having no tunnel.
             </InlineAlert>
         )
     }
@@ -46,12 +52,15 @@ export function TunnelsView({ providerId }: { providerId: string }) {
         records: data.laneRecords,
         routes: data.routes,
     }
-    const sources = data.notChecked.map((source) => (source === 'dnsProviders' ? 'the DNS accounts' : 'the lanes'))
+    const sources = data.notChecked.map((source) =>
+        source === 'dnsProviders' ? 'the DNS accounts' : 'the lanes'
+    )
 
     return (
         <div className="space-y-6">
             <p className="text-muted-foreground max-w-prose text-sm">
-                Tunnels carry traffic from Cloudflare to the platform without opening a port.
+                Tunnels carry traffic from Cloudflare to the platform without
+                opening a port.
             </p>
 
             {data.stale ? (
@@ -64,7 +73,8 @@ export function TunnelsView({ providerId }: { providerId: string }) {
                         </Button>
                     }
                 >
-                    The last refresh failed, so you are seeing what was read before.
+                    The last refresh failed, so you are seeing what was read
+                    before.
                 </InlineAlert>
             ) : null}
 
@@ -108,7 +118,9 @@ export function TunnelsView({ providerId }: { providerId: string }) {
                 <CreateTunnelSheet
                     providerId={providerId}
                     providerName={account.providerName}
-                    takenNames={account.tunnels.flatMap((tunnel) => (tunnel.name === null ? [] : [tunnel.name]))}
+                    takenNames={account.tunnels.flatMap((tunnel) =>
+                        tunnel.name === null ? [] : [tunnel.name]
+                    )}
                     onClose={() => {
                         setCreating(false)
                     }}
@@ -156,7 +168,8 @@ function AccountTunnels({
                     </Button>
                 }
             >
-                {providerName} did not return the list. This is not the same as having no tunnel.
+                {providerName} did not return the list. This is not the same as
+                having no tunnel.
             </InlineAlert>
         )
     }
@@ -174,10 +187,15 @@ function AccountTunnels({
         )
     }
     return (
-        <section aria-label={`Tunnels of ${providerName}`} className="space-y-4">
+        <section
+            aria-label={`Tunnels of ${providerName}`}
+            className="space-y-4"
+        >
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-xl leading-[26px] font-semibold">
-                    {tunnels.length === 1 ? '1 tunnel' : `${String(tunnels.length)} tunnels`}
+                    {tunnels.length === 1
+                        ? '1 tunnel'
+                        : `${String(tunnels.length)} tunnels`}
                 </h2>
                 <Button variant="primary" size="sm" onClick={onCreate}>
                     Create a tunnel

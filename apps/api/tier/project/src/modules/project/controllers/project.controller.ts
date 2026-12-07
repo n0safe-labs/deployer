@@ -9,6 +9,8 @@ import {
 import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
+
 import {
     EnvVar,
     Member,
@@ -16,13 +18,11 @@ import {
     Template,
 } from '@project/core/access/project.resources'
 import { requireProjectReads } from '@project/core/access/require-reads'
-import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 import {
     actorFromContext,
     isPlatformAdmin,
 } from '@project/core/utils/actor.utils'
-
-import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
+import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
 import { DeploymentRuleService } from '../services/deployment-rule.service'
 import { EnvironmentStatusService } from '../services/environment-status.service'

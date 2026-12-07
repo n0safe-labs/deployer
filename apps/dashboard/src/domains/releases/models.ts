@@ -1,9 +1,9 @@
-import type { SortState } from '@deployer/ui/dashboard'
 import type {
     ReleaseDiagnosisEvidence,
     ReleaseDiagnosisSeverity,
     ReleaseListInput,
 } from '@deployer/bff-contracts'
+import type { SortState } from '@deployer/ui/dashboard'
 
 /** Every status the ledger can filter by, with the operator's word for it. */
 export const STATUS_OPTIONS = [
@@ -34,7 +34,7 @@ export const ENVIRONMENT_OPTIONS = [
 /** The columns the runtime can sort by. Anything else would sort one page and call it the list. */
 export const SORTABLE = ['createdAt', 'status'] as const
 
-export type LedgerState = {
+export interface LedgerState {
     q: string
     status: string
     env: string
@@ -216,7 +216,7 @@ export function diagnosisEvidenceSource(
             ? 'Recorded metadata'
             : `Recorded metadata · ${evidence.step}`
     }
-    const phase = evidence.phase === null ? 'unknown phase' : evidence.phase
+    const phase = evidence.phase ?? 'unknown phase'
     const step = evidence.step === null ? '' : ` · ${evidence.step}`
     return `Log · ${phase}${step}`
 }

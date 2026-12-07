@@ -53,7 +53,6 @@ import type {
     CollaboratorCreateInput,
     CollaboratorUpdateInput,
     EnvironmentCreateInput,
-    EnvironmentRow,
     EnvironmentUpdateInput,
     ProjectCreateInput,
     ProjectStats,
@@ -520,10 +519,9 @@ export class ProjectStoreImpl {
                             )
                             .where(
                                 and(
-                                    inArray(
-                                        projectCollaborators.projectId,
-                                        [...ids]
-                                    ),
+                                    inArray(projectCollaborators.projectId, [
+                                        ...ids,
+                                    ]),
                                     ne(
                                         projectCollaborators.userId,
                                         projects.ownerId
@@ -777,11 +775,7 @@ export class ProjectStoreImpl {
      * keeps access as `maintainer`: a hand-over is not an eviction, and deleting
      * their row made them disappear from the team list (`P1-11`).
      */
-    transferOwnership(
-        projectId: string,
-        fromUserId: string,
-        toUserId: string
-    ) {
+    transferOwnership(projectId: string, fromUserId: string, toUserId: string) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const row = yield* database.transaction(
@@ -814,10 +808,7 @@ export class ProjectStoreImpl {
                                         projectCollaborators.projectId,
                                         projectId
                                     ),
-                                    eq(
-                                        projectCollaborators.userId,
-                                        fromUserId
-                                    )
+                                    eq(projectCollaborators.userId, fromUserId)
                                 )
                             )
                     )
@@ -1152,7 +1143,7 @@ export class ProjectStoreImpl {
                         ...(data.requireApproval === undefined
                             ? {}
                             : { requireApproval: data.requireApproval }),
-                    } as EnvironmentRow['metadata']
+                    }
                 }
 
                 const [row] = await db

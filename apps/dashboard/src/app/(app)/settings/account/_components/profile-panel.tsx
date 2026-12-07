@@ -2,13 +2,6 @@
 
 import { useState } from 'react'
 
-import { roleLabel } from '@/domains/settings/format'
-import {
-    useAccount,
-    useChangeEmail,
-    useUpdateProfile,
-} from '@/domains/settings/hooks'
-
 import {
     Avatar,
     Badge,
@@ -26,6 +19,13 @@ import {
     rules,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { roleLabel } from '@/domains/settings/format'
+import {
+    useAccount,
+    useChangeEmail,
+    useUpdateProfile,
+} from '@/domains/settings/hooks'
 
 /** The display name: remounted by its parent when the saved name changes, so it never goes stale. */
 function NameForm({ initialName }: { initialName: string }) {
@@ -55,7 +55,11 @@ function NameForm({ initialName }: { initialName: string }) {
                 required
                 className="min-w-64 flex-1"
             >
-                <TextInput {...form.bind('name')} autoComplete="name" maxLength={120} />
+                <TextInput
+                    {...form.bind('name')}
+                    autoComplete="name"
+                    maxLength={120}
+                />
             </Field>
             <Button
                 type="submit"
@@ -141,16 +145,22 @@ export function ProfilePanel() {
     } else if (profile === null) {
         body = (
             <NotChecked sources={['your profile']} onRetry={retry}>
-                Your name, email and role could not be read, so none of them are shown.
+                Your name, email and role could not be read, so none of them are
+                shown.
             </NotChecked>
         )
     } else {
         body = (
             <div className="space-y-6">
                 <div className="flex items-center gap-4">
-                    <Avatar name={profile.name} src={profile.image ?? undefined} />
+                    <Avatar
+                        name={profile.name}
+                        src={profile.image ?? undefined}
+                    />
                     <div className="min-w-0">
-                        <p className="font-medium break-words">{profile.name}</p>
+                        <p className="font-medium break-words">
+                            {profile.name}
+                        </p>
                         <p className="text-muted-foreground break-words">
                             {profile.email}
                         </p>
@@ -186,7 +196,12 @@ export function ProfilePanel() {
                         },
                         {
                             label: 'Member since',
-                            value: <Time value={profile.createdAt} mode="absolute" />,
+                            value: (
+                                <Time
+                                    value={profile.createdAt}
+                                    mode="absolute"
+                                />
+                            ),
                         },
                     ]}
                 />

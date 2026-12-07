@@ -1,9 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import {
-    resolveEffectiveDependencies,
-    type EffectiveDependenciesInput,
-} from './group-dependency-resolution'
+import type { DatabasePort } from '@project/core/database/database.port'
 
 import {
     GroupDependenciesRepository,
@@ -11,7 +8,7 @@ import {
     type GroupDependencyView,
 } from '../repositories/group-dependencies.repository'
 
-import type { DatabasePort } from '@project/core/database/database.port'
+import { resolveEffectiveDependencies } from './group-dependency-resolution'
 
 export type GroupDependenciesShape = {
     readonly list: (
@@ -108,9 +105,7 @@ export class GroupDependenciesService extends Context.Service<
                 const repository = yield* GroupDependenciesRepository
                 const data = yield* repository.resolve(ownerId, serviceId)
                 if (data === null) return null
-                const resolved = resolveEffectiveDependencies(
-                    data as EffectiveDependenciesInput
-                )
+                const resolved = resolveEffectiveDependencies(data)
                 return {
                     serviceId,
                     edges: resolved.edges.map((edge) => ({

@@ -1,6 +1,6 @@
 /**
- * Publishes the generated ingress configuration into the shared file volume when the
- * deployment owns Traefik (`MANAGED_TRAEFIK_ENABLED=true`).
+ * Publishes the generated ingress configuration into the shared file volume for the
+ * DEPLOYMENT-MANAGED Traefik (compose/operator owns the process).
  *
  * Swarm Traefik polls `/internal/ingress/traefik-config`; a compose/operator-owned Traefik
  * has no HTTP provider here, only `--providers.file.directory`. The setup handover files
@@ -22,15 +22,13 @@ import { rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { Context, Effect } from 'effect'
-import { type ServiceLifecycleShape } from '@deployer/nest-effect'
-import { splitManagedEnv } from '@deployer/env'
 import { stringify } from 'yaml'
 
+import { type ServiceLifecycleShape } from '@deployer/nest-effect'
+
 import { EnvService } from '../../../../config/env/env.module'
-import {
-    TraefikIngressConfigService,
-    type TraefikIngressConfigServiceShape,
-} from './traefik-ingress-config.service'
+
+import type { TraefikIngressConfigServiceShape } from './traefik-ingress-config.service'
 
 /** The file the file provider picks up. YAML: the one format every Traefik build parses. */
 export const MANAGED_CONFIG_FILE = 'dynamic-lanes.yml'
@@ -89,19 +87,18 @@ export class ManagedIngressConfigPublisher extends Context.Service<
 
         publish(): ReturnType<ManagedIngressConfigPublisherShape['publish']> {
             return Effect.gen({ self: this }, function* () {
-                if (!splitManagedEnv(this.env).traefik.enabled) return false
-
-                const base = (this.env.get('TRAEFIK_CONFIG_BASE_PATH') ?? '').trim()
+                const base = this.env.get('TRAEFIK_CONFIG_BASE_PATH').trim()
                 if (base === '') return false
                 const directory = yield* writableBase(base)
                 if (directory === null) return false
 
-                const next = stringify(
-                    yield* this.config.buildDynamicConfig()
-                )
+                const next = stringify(yield* this.config.buildDynamicConfig())
                 if (next === this.published) return true
 
-                yield* writeAtomically(join(directory, MANAGED_CONFIG_FILE), next)
+                yield* writeAtomically(
+                    join(directory, MANAGED_CONFIG_FILE),
+                    next
+                )
                 this.published = next
                 yield* Effect.logInfo(
                     `Ingress routes published to ${join(directory, MANAGED_CONFIG_FILE)}`
@@ -116,16 +113,29 @@ export class ManagedIngressConfigPublisher extends Context.Service<
             )
         }
 
-        run(): Effect.Effect<
-            void,
-            unknown,
-            ManagedIngressConfigRequirements
-        > {
+        run(): Effect.Effect<void, unknown, ManagedIngressConfigRequirements> {
             return Effect.forever(
                 this.publish().pipe(
                     Effect.andThen(Effect.sleep(PUBLISH_INTERVAL_MS))
                 )
             )
         }
+    }
+}
+
+/**
+ * The platform/swarm shape: Traefik polls the HTTP endpoint, so there is no
+ * file volume to write and no process to keep alive.
+ *
+ * A no-op instead of a runtime `if` inside the publisher: the module selects
+ * this class with `selectManaged` when the deployment does not own the ingress.
+ */
+export class NoopIngressConfigPublisher implements ManagedIngressConfigPublisherShape {
+    publish(): ReturnType<ManagedIngressConfigPublisherShape['publish']> {
+        return Effect.succeed(false)
+    }
+
+    run(): Effect.Effect<void, unknown, ManagedIngressConfigRequirements> {
+        return Effect.void
     }
 }

@@ -2,14 +2,14 @@
 
 import { usePathname } from 'next/navigation'
 
-import { AppLink } from '@/lib/app-link'
-
 import {
     Breadcrumbs,
     PageFrame,
     PageHeader,
     SectionTabs,
 } from '@deployer/ui/dashboard'
+
+import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
 
@@ -20,7 +20,11 @@ const TABS = [
     { href: '/settings/integrations/deliveries', label: 'Delivery log' },
 ] as const
 
-export default function IntegrationsLayout({ children }: { children: ReactNode }) {
+export default function IntegrationsLayout({
+    children,
+}: {
+    children: ReactNode
+}) {
     const pathname = usePathname()
     return (
         <PageFrame>

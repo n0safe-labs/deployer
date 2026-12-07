@@ -96,7 +96,10 @@ describe('ingress lanes', () => {
         expect(
             ingressExposure(
                 lanes,
-                descriptor({ usesProviderAccount: true, opensInboundPorts: true })
+                descriptor({
+                    usesProviderAccount: true,
+                    opensInboundPorts: true,
+                })
             )
         ).toEqual({
             reachableOffMachine: false,

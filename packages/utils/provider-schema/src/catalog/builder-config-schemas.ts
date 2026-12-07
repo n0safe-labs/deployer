@@ -62,9 +62,49 @@ export const builderSchemasCatalog: Record<string, ConfigSchema> = {
             },
         ],
     },
-    // `static` used to live here. It was not a builder — no strategy registers it and
-    // `deploymentBuilderKindSchema` rejects it — so its config schema documented a
-    // feature that could never run. Replaced by the four builders that DO exist.
+    static: {
+        id: 'static',
+        version: '1.0.0',
+        title: 'Static Site Builder Configuration',
+        description: 'Build a static site and serve it through nginx',
+        fields: [
+            {
+                key: 'buildCommand',
+                label: 'Build Command',
+                type: 'text',
+                required: false,
+                schema: { type: 'string' },
+                ui: { order: 1, fullWidth: true },
+            },
+            {
+                key: 'outputDir',
+                label: 'Output Directory',
+                type: 'text',
+                required: false,
+                defaultValue: 'dist',
+                schema: { type: 'string' },
+                ui: { order: 2 },
+            },
+            {
+                key: 'buildImage',
+                label: 'Build Image',
+                type: 'text',
+                required: false,
+                defaultValue: 'node:22-alpine',
+                schema: { type: 'string' },
+                ui: { order: 3 },
+            },
+            {
+                key: 'spaFallback',
+                label: 'Single-page fallback',
+                type: 'boolean',
+                required: false,
+                defaultValue: true,
+                schema: { type: 'boolean' },
+                ui: { order: 4 },
+            },
+        ],
+    },
     docker_compose: {
         id: 'docker_compose',
         version: '1.0.0',

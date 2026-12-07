@@ -58,7 +58,9 @@ export type MeteringReadInput = {
  * fake it without a database and the arithmetic tests stay pure.
  */
 export type MeteringRepositoryShape = {
-    readonly recordSamples: (samples: readonly MeteringSample[]) => Promise<number>
+    readonly recordSamples: (
+        samples: readonly MeteringSample[]
+    ) => Promise<number>
     readonly listSamples: (
         from: Date,
         to: Date

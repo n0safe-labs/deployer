@@ -3,19 +3,6 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
-import {
-    useDeleteOverride,
-    useDeletePolicy,
-    useDeleteSchedule,
-    useOnCallOverview,
-} from '@/domains/on-call/hooks'
-import {
-    coverageWords,
-    currentTone,
-    eventStatusWords,
-    eventTone,
-    weekdayLabel,
-} from '@/domains/on-call/model'
 import type {
     OnCallEscalationEvent,
     OnCallEscalationState,
@@ -36,6 +23,20 @@ import {
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
+
+import {
+    useDeleteOverride,
+    useDeletePolicy,
+    useDeleteSchedule,
+    useOnCallOverview,
+} from '@/domains/on-call/hooks'
+import {
+    coverageWords,
+    currentTone,
+    eventStatusWords,
+    eventTone,
+    weekdayLabel,
+} from '@/domains/on-call/model'
 
 import { OverrideSheet } from './_components/override-sheet'
 import { PolicySheet } from './_components/policy-sheet'
@@ -63,7 +64,6 @@ export default function OnCallPage() {
     // The API requires `settings:manage` for every write. The page has no
     // client-side capability reader yet, so it shows the controls and lets the
     // server refuse; hiding them would be UX, not the authorization boundary.
-    const canWrite = true
     const [sheet, setSheet] = useState<Sheet | null>(null)
     const [doomed, setDoomed] = useState<Doomed | null>(null)
     const deleteSchedule = useDeleteSchedule()
@@ -71,7 +71,9 @@ export default function OnCallPage() {
     const deleteOverride = useDeleteOverride()
     const data = query.data
 
-    const close = () => setSheet(null)
+    const close = () => {
+        setSheet(null)
+    }
 
     return (
         <PageFrame>
@@ -79,39 +81,39 @@ export default function OnCallPage() {
                 title="On-call"
                 description="Who is paged, when the next step fires, and what the escalation worker actually attempted."
                 actions={
-                    canWrite ? (
-                        <>
-                            <Button
-                                variant="primary"
-                                onClick={() =>
-                                    setSheet({
-                                        kind: 'schedule',
-                                        value: null,
-                                    })
-                                }
-                            >
-                                <Plus aria-hidden />
-                                Add schedule
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                onClick={() =>
-                                    setSheet({
-                                        kind: 'policy',
-                                        value: null,
-                                    })
-                                }
-                            >
-                                Add policy
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                onClick={() => setSheet({ kind: 'override' })}
-                            >
-                                Add override
-                            </Button>
-                        </>
-                    ) : null
+                    <>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setSheet({
+                                    kind: 'schedule',
+                                    value: null,
+                                })
+                            }}
+                        >
+                            <Plus aria-hidden />
+                            Add schedule
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setSheet({
+                                    kind: 'policy',
+                                    value: null,
+                                })
+                            }}
+                        >
+                            Add policy
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setSheet({ kind: 'override' })
+                            }}
+                        >
+                            Add override
+                        </Button>
+                    </>
                 }
             />
 
@@ -207,19 +209,17 @@ export default function OnCallPage() {
                                     title="No enabled schedule"
                                     hint="Add a schedule and at least one member so the escalation worker has somebody to page."
                                     action={
-                                        canWrite ? (
-                                            <Button
-                                                variant="secondary"
-                                                onClick={() =>
-                                                    setSheet({
-                                                        kind: 'schedule',
-                                                        value: null,
-                                                    })
-                                                }
-                                            >
-                                                Add schedule
-                                            </Button>
-                                        ) : undefined
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                setSheet({
+                                                    kind: 'schedule',
+                                                    value: null,
+                                                })
+                                            }}
+                                        >
+                                            Add schedule
+                                        </Button>
                                     }
                                 />
                             }
@@ -229,7 +229,7 @@ export default function OnCallPage() {
                     <Panel
                         title="Schedules"
                         description="Weekly rotations. The handoff is local wall-clock time in the schedule's zone, including across daylight saving."
-                        meta={`${String(data.schedules.length)}`}
+                        meta={String(data.schedules.length)}
                     >
                         <DataTable
                             caption="On-call schedules"
@@ -298,30 +298,28 @@ export default function OnCallPage() {
                                                   .join(' → '),
                                 },
                             ]}
-                            rowActions={(row) =>
-                                canWrite
-                                    ? [
-                                          {
-                                              label: 'Edit schedule',
-                                              onSelect: () =>
-                                                  setSheet({
-                                                      kind: 'schedule',
-                                                      value: row,
-                                                  }),
-                                          },
-                                          {
-                                              label: 'Delete schedule',
-                                              tone: 'danger',
-                                              separatorBefore: true,
-                                              onSelect: () =>
-                                                  setDoomed({
-                                                      kind: 'schedule',
-                                                      value: row,
-                                                  }),
-                                          },
-                                      ]
-                                    : []
-                            }
+                            rowActions={(row) => [
+                                {
+                                    label: 'Edit schedule',
+                                    onSelect: () => {
+                                        setSheet({
+                                            kind: 'schedule',
+                                            value: row,
+                                        })
+                                    },
+                                },
+                                {
+                                    label: 'Delete schedule',
+                                    tone: 'danger',
+                                    separatorBefore: true,
+                                    onSelect: () => {
+                                        setDoomed({
+                                            kind: 'schedule',
+                                            value: row,
+                                        })
+                                    },
+                                },
+                            ]}
                             rowActionsLabel={(row) => `Actions for ${row.name}`}
                             empty={
                                 <EmptyState
@@ -335,7 +333,7 @@ export default function OnCallPage() {
                     <Panel
                         title="Overrides"
                         description="Bounded swaps. The latest active override wins; it disappears when its end passes."
-                        meta={`${String(data.overrides.length)}`}
+                        meta={String(data.overrides.length)}
                     >
                         <DataTable
                             caption="On-call overrides"
@@ -372,21 +370,18 @@ export default function OnCallPage() {
                                     cell: (row) => row.reason ?? '—',
                                 },
                             ]}
-                            rowActions={(row) =>
-                                canWrite
-                                    ? [
-                                          {
-                                              label: 'Delete override',
-                                              tone: 'danger',
-                                              onSelect: () =>
-                                                  setDoomed({
-                                                      kind: 'override',
-                                                      value: row,
-                                                  }),
-                                          },
-                                      ]
-                                    : []
-                            }
+                            rowActions={(row) => [
+                                {
+                                    label: 'Delete override',
+                                    tone: 'danger',
+                                    onSelect: () => {
+                                        setDoomed({
+                                            kind: 'override',
+                                            value: row,
+                                        })
+                                    },
+                                },
+                            ]}
                             rowActionsLabel={(row) =>
                                 `Actions for ${row.scheduleName}`
                             }
@@ -402,7 +397,7 @@ export default function OnCallPage() {
                     <Panel
                         title="Escalation policies"
                         description="Ordered steps and the repeat policy. The default policy is what the worker applies to a new incident."
-                        meta={`${String(data.policies.length)}`}
+                        meta={String(data.policies.length)}
                     >
                         <DataTable
                             caption="Escalation policies"
@@ -481,30 +476,28 @@ export default function OnCallPage() {
                                     ),
                                 },
                             ]}
-                            rowActions={(row) =>
-                                canWrite
-                                    ? [
-                                          {
-                                              label: 'Edit policy',
-                                              onSelect: () =>
-                                                  setSheet({
-                                                      kind: 'policy',
-                                                      value: row,
-                                                  }),
-                                          },
-                                          {
-                                              label: 'Delete policy',
-                                              tone: 'danger',
-                                              separatorBefore: true,
-                                              onSelect: () =>
-                                                  setDoomed({
-                                                      kind: 'policy',
-                                                      value: row,
-                                                  }),
-                                          },
-                                      ]
-                                    : []
-                            }
+                            rowActions={(row) => [
+                                {
+                                    label: 'Edit policy',
+                                    onSelect: () => {
+                                        setSheet({
+                                            kind: 'policy',
+                                            value: row,
+                                        })
+                                    },
+                                },
+                                {
+                                    label: 'Delete policy',
+                                    tone: 'danger',
+                                    separatorBefore: true,
+                                    onSelect: () => {
+                                        setDoomed({
+                                            kind: 'policy',
+                                            value: row,
+                                        })
+                                    },
+                                },
+                            ]}
                             rowActionsLabel={(row) => `Actions for ${row.name}`}
                             empty={
                                 <EmptyState
@@ -518,7 +511,7 @@ export default function OnCallPage() {
                     <Panel
                         title="Recent escalations"
                         description="One state row per open incident campaign. Acknowledgement stops the remaining steps; recovery resolves the state."
-                        meta={`${String(data.escalations.length)}`}
+                        meta={String(data.escalations.length)}
                     >
                         <DataTable<OnCallEscalationState>
                             caption="Recent escalation state"
@@ -595,7 +588,7 @@ export default function OnCallPage() {
                     <Panel
                         title="Attempt history"
                         description="Every claimed step and what each target answered. A failed target does not suppress the other targets in the same step."
-                        meta={`${String(data.events.length)}`}
+                        meta={String(data.events.length)}
                     >
                         <DataTable<OnCallEscalationEvent>
                             caption="Recent escalation attempts"

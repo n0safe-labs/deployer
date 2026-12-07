@@ -63,7 +63,7 @@ export class DockerContainersRepository extends Context.Service<
             return parseDockerodeContainers(raw)
         })
 
-        inspect = (containerId) =>
+        inspect = (containerId: string) =>
             Effect.gen(function* () {
                 const engine = yield* DockerEngine
                 const inspect = yield* engine.containers

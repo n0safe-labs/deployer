@@ -1,6 +1,5 @@
 import { RouteLoading } from '@/components/states/route-loading'
 
 export default function Loading() {
-    return <RouteLoading
-            variant="form" label="Loading secrets" />
+    return <RouteLoading variant="form" label="Loading secrets" />
 }

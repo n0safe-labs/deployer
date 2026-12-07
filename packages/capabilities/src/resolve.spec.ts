@@ -16,7 +16,9 @@ const spec = (overrides: Partial<SettingSpec> = {}): SettingSpec => ({
     ...overrides,
 })
 
-const layer = (input: Partial<SettingLayer> & { id: SettingLayer['id'] }): SettingLayer => ({
+const layer = (
+    input: Partial<SettingLayer> & { id: SettingLayer['id'] }
+): SettingLayer => ({
     values: {},
     ...input,
 })
@@ -61,36 +63,47 @@ describe('resolveSettings', () => {
     })
 
     it('applies a default only when nothing sets the key', () => {
-        const withDefault = resolveOne([
-            layer({ id: 'project', values: { 'runtime.replicas': 5 } }),
-        ], { mode: 'default' })
+        const withDefault = resolveOne(
+            [layer({ id: 'project', values: { 'runtime.replicas': 5 } })],
+            { mode: 'default' }
+        )
 
         expect(withDefault.value).toBe(5)
         expect(withDefault.source).toBe('project')
 
-        const overridden = resolveOne([
-            layer({ id: 'project', values: { 'runtime.replicas': 5 } }),
-            layer({ id: 'service', values: { 'runtime.replicas': 3 } }),
-        ], { mode: 'default' })
+        const overridden = resolveOne(
+            [
+                layer({ id: 'project', values: { 'runtime.replicas': 5 } }),
+                layer({ id: 'service', values: { 'runtime.replicas': 3 } }),
+            ],
+            { mode: 'default' }
+        )
 
         expect(overridden.value).toBe(3)
     })
 
     it('unions arrays for a merge key', () => {
-        const resolved = resolveOne([
-            layer({ id: 'group', values: { 'build.args': ['A'] } }),
-            layer({ id: 'service', values: { 'build.args': ['B'] } }),
-        ], {
-            key: 'build.args',
-            mode: 'merge',
-            control: {
-                kind: 'rows',
-                columns: [
-                    { key: 'name', label: 'Name', control: { kind: 'text' } },
-                ],
-            },
-            binding: { consumer: 'plan', target: 'build.args' },
-        })
+        const resolved = resolveOne(
+            [
+                layer({ id: 'group', values: { 'build.args': ['A'] } }),
+                layer({ id: 'service', values: { 'build.args': ['B'] } }),
+            ],
+            {
+                key: 'build.args',
+                mode: 'merge',
+                control: {
+                    kind: 'rows',
+                    columns: [
+                        {
+                            key: 'name',
+                            label: 'Name',
+                            control: { kind: 'text' },
+                        },
+                    ],
+                },
+                binding: { consumer: 'plan', target: 'build.args' },
+            }
+        )
 
         expect(resolved.value).toEqual(['A', 'B'])
     })
@@ -105,17 +118,22 @@ describe('resolveSettings', () => {
         })
 
         expect(result.settings.get('runtime.replicas')?.value).toBe(1)
-        expect(result.issues.map((issue) => issue.code)).toContain('wrong-scope')
+        expect(result.issues.map((issue) => issue.code)).toContain(
+            'wrong-scope'
+        )
     })
 
     it('lets an environment set an environment-scoped key', () => {
-        const resolved = resolveOne([
-            layer({ id: 'service', values: { 'runtime.cpuCores': 1 } }),
-            layer({ id: 'environment', values: { 'runtime.cpuCores': 2 } }),
-        ], {
-            key: 'runtime.cpuCores',
-            scope: 'environment',
-        })
+        const resolved = resolveOne(
+            [
+                layer({ id: 'service', values: { 'runtime.cpuCores': 1 } }),
+                layer({ id: 'environment', values: { 'runtime.cpuCores': 2 } }),
+            ],
+            {
+                key: 'runtime.cpuCores',
+                scope: 'environment',
+            }
+        )
 
         expect(resolved.value).toBe(2)
         expect(resolved.source).toBe('environment')
@@ -140,7 +158,9 @@ describe('resolveSettings', () => {
         })
 
         expect(result.settings.get('runtime.replicas')?.value).toBe(4)
-        expect(result.issues.map((issue) => issue.code)).toContain('not-allowed')
+        expect(result.issues.map((issue) => issue.code)).toContain(
+            'not-allowed'
+        )
     })
 
     it('reports an unknown key instead of dropping it', () => {
@@ -150,7 +170,10 @@ describe('resolveSettings', () => {
         })
 
         expect(result.issues).toContainEqual(
-            expect.objectContaining({ key: 'runtime.typo', code: 'unknown-key' })
+            expect.objectContaining({
+                key: 'runtime.typo',
+                code: 'unknown-key',
+            })
         )
     })
 
@@ -164,7 +187,11 @@ describe('explainSetting', () => {
         const explanation = explainSetting(
             'runtime.replicas',
             [
-                layer({ id: 'group', values: { 'runtime.replicas': 2 }, enforced: ['runtime.replicas'] }),
+                layer({
+                    id: 'group',
+                    values: { 'runtime.replicas': 2 },
+                    enforced: ['runtime.replicas'],
+                }),
                 layer({ id: 'service', values: { 'runtime.replicas': 3 } }),
             ],
             [spec()]
@@ -175,7 +202,10 @@ describe('explainSetting', () => {
         expect(explanation.steps).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({ layer: 'group', action: 'set' }),
-                expect.objectContaining({ layer: 'service', action: 'skip-locked' }),
+                expect.objectContaining({
+                    layer: 'service',
+                    action: 'skip-locked',
+                }),
             ])
         )
     })

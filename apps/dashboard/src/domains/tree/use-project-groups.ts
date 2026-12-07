@@ -28,7 +28,9 @@ export function useProjectGroups(): { items: ProjectGroup[]; ready: boolean } {
                     name: group.name,
                     groupId: group.id,
                     path: pathOfGroup(state, group.id),
-                    services: state.services.filter((service) => service.groupId === group.id).length,
+                    services: state.services.filter(
+                        (service) => service.groupId === group.id
+                    ).length,
                     archived: false,
                 }))
                 .sort((a, b) => a.name.localeCompare(b.name)),
@@ -38,10 +40,30 @@ export function useProjectGroups(): { items: ProjectGroup[]; ready: boolean } {
 }
 
 /** The environments declared above the group that backs a project. */
-export function useProjectEnvironments(projectId: string): { items: { id: string; name: string; slug: string; kind: string; active: boolean; requireApproval: boolean }[]; pending: boolean } {
+export function useProjectEnvironments(projectId: string): {
+    items: {
+        id: string
+        name: string
+        slug: string
+        kind: string
+        active: boolean
+        requireApproval: boolean
+    }[]
+    pending: boolean
+} {
     const { state, ready } = useTree()
     const group = state.groups.find((entry) => entry.projectId === projectId)
-    const items = group === undefined ? [] : visibleEnvironments(state, group.id).map((environment) => ({ id: environment.declarationIds[0] ?? environment.name, name: environment.name, slug: environment.name, kind: environment.kind, active: true, requireApproval: false }))
+    const items =
+        group === undefined
+            ? []
+            : visibleEnvironments(state, group.id).map((environment) => ({
+                  id: environment.declarationIds[0] ?? environment.name,
+                  name: environment.name,
+                  slug: environment.name,
+                  kind: environment.kind,
+                  active: true,
+                  requireApproval: false,
+              }))
     return { items, pending: !ready }
 }
 
@@ -49,11 +71,23 @@ export function useProjectEnvironments(projectId: string): { items: { id: string
 export function useProjectContext(projectId: string) {
     const { state, ready } = useTree()
     const group = state.groups.find((entry) => entry.projectId === projectId)
-    const domain = group === undefined ? null : resolveSetting(state, group.id, 'domains.domain')?.value
+    const domain =
+        group === undefined
+            ? null
+            : resolveSetting(state, group.id, 'domains.domain')?.value
     return {
         pending: !ready,
-        project: group === undefined ? null : { id: projectId, name: group.name },
-        services: state.services.filter((service) => service.projectId === projectId).map((service) => ({ id: service.id, name: service.name, type: service.type ?? 'application', providerId: service.providerId ?? '', port: service.port ?? null })),
+        project:
+            group === undefined ? null : { id: projectId, name: group.name },
+        services: state.services
+            .filter((service) => service.projectId === projectId)
+            .map((service) => ({
+                id: service.id,
+                name: service.name,
+                type: service.type ?? 'application',
+                providerId: service.providerId ?? '',
+                port: service.port ?? null,
+            })),
         baseDomain: typeof domain === 'string' ? domain : null,
     }
 }

@@ -1,10 +1,9 @@
 import { Context, Effect, Schedule } from 'effect'
 
-import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
-import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
-import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
-
 import { planScheduleTick } from '@deployer/capabilities'
+import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
+import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
+import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import {
     ServiceScheduleRepository,

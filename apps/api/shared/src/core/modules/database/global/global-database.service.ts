@@ -1,11 +1,10 @@
+import { defineRelations } from 'drizzle-orm'
 import { Context, type Effect } from 'effect'
 
 import { DatabaseHandle, type DatabaseHandleShape } from '@deployer/database'
 import * as globalSchema from '@deployer/nest-schema/global'
 
 import { DatabaseNotInitialized } from '../database.errors'
-
-import { defineRelations } from 'drizzle-orm'
 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 

@@ -108,7 +108,7 @@ upstream proxy are removed. **Accept:** a fresh install completes the wizard end
 
 ### Phase 6 — cutover and deletion
 `bff` takes `api.deployer.localhost`. Delete `apps/api/tier/bff`, `@deployer/bff-contracts`,
-`apps/web`, the generated delegation and the `views/`. **Accept:** the full e2e suite passes on
+`apps/dashboard`, the generated delegation and the `views/`. **Accept:** the full e2e suite passes on
 the new edge alone.
 
 ## Risks and how this plan contains them

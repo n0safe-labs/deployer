@@ -38,9 +38,9 @@ its DNS name.
 | Entities (shared shapes) | `packages/contracts/entities` | Referenced by several contracts, so it cannot live in one |
 | Core infrastructure | `apps/api/shared/src/core` | Shared by every app, addressed as `@/core/*` |
 | Shared server runtime | `apps/api/shared/src/server` | `createOrpcModule`, preflight, health indicators, service catalog |
-| Service apps | `apps/api/services/<name>` | One Nest app per bounded context |
-| BFF app | `apps/api/bff` | Public edge, session authority, SSR views |
-| Ops CLI | `apps/api/bff/src/cli` (+ `src/cli.ts`) | Node-scoped administration: migrations, seed, admin, startup check. It writes `node_config` and can run BEFORE any network exists, so it belongs on the node's own process (the BFF), not in a service |
+| Service apps | `apps/api/tier/<name>` | One Nest app per bounded context |
+| BFF app | `apps/api/tier/bff` | Public edge, session authority, SSR views |
+| Ops CLI | `apps/api/tier/bff/src/cli` (+ `src/cli.ts`) | Node-scoped administration: migrations, seed, admin, startup check. It writes `node_config` and can run BEFORE any network exists, so it belongs on the node's own process (the BFF), not in a service |
 | Local node state | `<app>/node_config` (SQLite) | Node-scoped facts; survives a profile switch |
 
 ## Build and run
@@ -103,12 +103,12 @@ genuinely absent. Three consequences, each of which bit during the migration:
    imported `@deployer/nest-database-core` without declaring it.
 2. **Every workspace's `node_modules` must reach the image.** The runner stage copies
    them by glob, and the list must name each depth a workspace can sit at
-   (`apps/*/*/node_modules` was missing, so `apps/api/services/health/node_modules` was
+   (`apps/*/*/node_modules` was missing, so `apps/api/tier/health/node_modules` was
    never copied).
 3. **A package whose `bin` target is absent cannot be invoked.** `@n0safe-labs/pkg-build`'s bin
    is `./dist/cjs/main.js`, and `dist` is in `.dockerignore`, so its own build has to run
-   before any consumer's — see the bootstrap note in
-   `infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev`.
+   before any consumer's — see the bootstrap note in the `workspace` stage of
+   `infra/docker/builder/app/Dockerfile.app.dev`.
 
 ### The build gate, and the two races it had
 
@@ -185,7 +185,7 @@ exceeds the source's line count — `apps/api/src` is the reference, not a depen
 
 ### The ops CLI
 
-Ported to `apps/api/bff/src/cli` with `src/cli.ts` as the entry:
+Ported to `apps/api/tier/bff/src/cli` with `src/cli.ts` as the entry:
 
 ```bash
 bun --bun run cli --help
@@ -209,7 +209,7 @@ providers — invisible to an imported module. The CLI now imports the shared
 ## Adding a service
 
 1. Create `packages/contracts/<name>` with the Zod schemas and the contract router.
-2. Create `apps/api/services/<name>` with `src/app.module.ts` and `src/main.ts`
+2. Create `apps/api/tier/<name>` with `src/app.module.ts` and `src/main.ts`
    (`bootstrapApiServer` derives the port from the catalog).
 3. Add the name to `API_SERVICES` in `apps/api/shared/src/server/service-address.ts`.
 4. Add an entry to `infra/docker/compose/common/api/docker-compose.config.services.yml`

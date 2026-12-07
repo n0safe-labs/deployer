@@ -20,7 +20,6 @@ import {
 } from '../../config/node-agent.env'
 import { AgentLocalModule } from '../../local/agent-local.module'
 import { SwarmCredential } from '../../local/swarm-credential'
-import { NodeAgentObservabilityModule } from '../../observability/observability.module'
 import {
     DockerEngine,
     DockerSocket,
@@ -37,13 +36,12 @@ import {
     OverlaySettings,
     WireguardTick,
 } from '../../network/wireguard-tick.service'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-} from '../../network/wireguard.service'
-import { NodeDoorController } from '../node/node-door.controller'
+import { HostCommands } from '../../network/host-commands.port'
+import { WireguardPaths } from '../../network/wireguard-paths.port'
+import { WireguardDriver } from '../../network/wireguard.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
+import { NodeAgentObservabilityModule } from '../../observability/observability.module'
+import { NodeDoorController } from '../node/node-door.controller'
 import { ImageBlobStore } from '../node/services/image-blob-store.service'
 import { ImageDistribution } from '../node/services/image-distribution.service'
 import { NodeStatus } from '../node/services/node-status.service'
@@ -52,6 +50,7 @@ import { SealedSecrets } from '../node/services/sealed-secrets.service'
 import { AccessController } from './controllers/access.controller'
 import { DirectoryController } from './controllers/directory.controller'
 import { ImagesController } from './controllers/images.controller'
+import { LogsController } from './controllers/logs.controller'
 import { RelayController } from './controllers/relay.controller'
 import { RosterController } from './controllers/roster.controller'
 import { MeshDirectoryRepository } from './repositories/directory.repository'
@@ -72,24 +71,25 @@ import { LeaseSigner, leaseSignerOver } from './services/lease-signer.service'
 import { MeshClock } from './services/mesh-clock.service'
 import { MeshDns } from './services/mesh-dns.service'
 import { NodeAgents } from './services/node-agents.service'
+import { NodeLogs } from './services/node-logs.service'
+import { PendingSeeds } from './services/pending-seeds.service'
 import { PlatformSecretOps } from './services/platform-secret-ops.service'
 import { PlatformSecretSync } from './services/platform-secret-sync.service'
-import { PendingSeeds } from './services/pending-seeds.service'
 import { RelayMetrics } from './services/relay-metrics.service'
 import { RelaySettings } from './services/relay-settings.service'
 import { MeshRelay } from './services/relay.service'
-import { RosterAuthority } from './services/roster-authority.service'
-import { RosterCheckpoints } from './services/roster-checkpoints.service'
-import { RosterQuorum } from './services/roster-quorum.service'
 import {
     ReplicaLinks,
     replicaLinksOver,
 } from './services/replica-links.service'
+import { RosterAuthority } from './services/roster-authority.service'
+import { RosterCheckpoints } from './services/roster-checkpoints.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
 } from './services/roster-gossip.service'
+import { RosterQuorum } from './services/roster-quorum.service'
 import { SettingSigner } from './services/setting-signer.service'
 
 import type { NodeAgentsShape } from './services/node-agents.service'
@@ -121,6 +121,7 @@ export class MeshDomainModule extends createModuleContext({
         AccessController,
         DirectoryController,
         ImagesController,
+        LogsController,
         RelayController,
         RosterController,
         NodeDoorController,
@@ -169,6 +170,7 @@ export class MeshDomainModule extends createModuleContext({
                 new NodeAgents.live(),
         },
         { provide: AgentLoad, useClass: AgentLoad.live },
+        { provide: NodeLogs, useClass: NodeLogs.live },
         { provide: AuditTrail, useClass: AuditTrail.live },
         { provide: RosterGossip, useClass: RosterGossip.live },
         { provide: RosterAuthority, useClass: RosterAuthority.live },

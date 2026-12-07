@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-
 import type { DockerodeTaskSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 
@@ -330,12 +329,9 @@ describe('ScheduleExecutor on Swarm', () => {
         const spec = docker.created[0]
         const containerSpec = (
             spec?.TaskTemplate as
-                | { ContainerSpec?: Record<string, unknown> }
-                | undefined
+                { ContainerSpec?: Record<string, unknown> } | undefined
         )?.ContainerSpec
-        expect(spec?.Name).toBe(
-            'deployer-schedule-22222222-444444444444-s1-1'
-        )
+        expect(spec?.Name).toBe('deployer-schedule-22222222-444444444444-s1-1')
         expect(containerSpec).toMatchObject({
             Image: 'ghcr.io/acme/api:abc123',
             Args: ['/bin/sh', '-lc', 'bun run backup'],

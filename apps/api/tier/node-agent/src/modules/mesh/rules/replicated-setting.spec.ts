@@ -21,7 +21,10 @@ const content = {
     revision: 0,
 }
 
-const signed = { ...content, signature: signSetting(content, writer.privateKey) }
+const signed = {
+    ...content,
+    signature: signSetting(content, writer.privateKey),
+}
 
 const verdict = (
     overrides: Partial<{
@@ -50,15 +53,15 @@ describe('signed replicated settings (F-01)', () => {
             ])
         )
         // A relay cannot re-stamp a value to change the merge without invalidating the signature.
-        expect(
-            canonicalSettingContent({ ...content, counter: 1 })
-        ).not.toBe(canonicalSettingContent(content))
-        expect(
-            canonicalSettingContent({ ...content, revision: 2 })
-        ).not.toBe(canonicalSettingContent(content))
-        expect(
-            canonicalSettingContent({ ...content, writer: 'B' })
-        ).not.toBe(canonicalSettingContent(content))
+        expect(canonicalSettingContent({ ...content, counter: 1 })).not.toBe(
+            canonicalSettingContent(content)
+        )
+        expect(canonicalSettingContent({ ...content, revision: 2 })).not.toBe(
+            canonicalSettingContent(content)
+        )
+        expect(canonicalSettingContent({ ...content, writer: 'B' })).not.toBe(
+            canonicalSettingContent(content)
+        )
     })
 
     it('round-trips: the writer key verifies what it signed, and nothing else does', () => {

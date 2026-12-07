@@ -1,9 +1,10 @@
 import { CountBadge } from '../data/badge'
 import { cn } from '../lib/cn'
 import { DefaultLink } from '../lib/default-link'
-import type { LinkComponent } from '../lib/types'
 
 import { pickCurrentTab, type TabItem } from './section-tabs-model'
+
+import type { LinkComponent } from '../lib/types'
 
 /**
  * Route-based tabs: every tab is a link to its own URL (so it can be bookmarked and the back
@@ -34,7 +35,10 @@ export function SectionTabs({
 }) {
     const active = pickCurrentTab(items, current)
     return (
-        <nav aria-label={label} className={cn('border-border border-b', className)}>
+        <nav
+            aria-label={label}
+            className={cn('border-border border-b', className)}
+        >
             <ul
                 className={cn(
                     // WRAP, not scroll. A project has twelve sections; on a laptop the

@@ -118,7 +118,8 @@ export function parsePhase(body: unknown): PhaseSnapshot | null {
         if (typeof phase !== 'string' || !isPhaseName(phase)) continue
         return {
             phase,
-            detail: typeof candidate.detail === 'string' ? candidate.detail : '',
+            detail:
+                typeof candidate.detail === 'string' ? candidate.detail : '',
             apiUp: candidate.apiUp === true,
             apiReady: candidate.apiReady === true,
         }

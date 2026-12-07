@@ -16,18 +16,16 @@ import {
     admitOverlayAddress,
     parseOverlaySelf,
 } from '../../../network/overlay'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-} from '../../../network/wireguard.service'
+import { chooseRelay } from '../../../network/relay-plan'
 import { OverlaySettings } from '../../../network/wireguard-tick.service'
+import { HostCommands } from '../../../network/host-commands.port'
+import { WireguardPaths } from '../../../network/wireguard-paths.port'
+import { WireguardDriver } from '../../../network/wireguard.service'
 import { AgentLoad } from '../../mesh/services/agent-load.service'
 import { NodeAgents } from '../../mesh/services/node-agents.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 import { RelayMetrics } from '../../mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../../mesh/services/roster-gossip.service'
-import { chooseRelay } from '../../../network/relay-plan'
 
 /**
  * How this node's traffic reaches one peer, as one state: the question the dashboard asks is not "is it relayed".

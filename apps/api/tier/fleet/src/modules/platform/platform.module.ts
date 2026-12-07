@@ -12,7 +12,7 @@ import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/
 import { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
-import { SupervisorOrchestrator } from '@deployer/supervision'
+import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { ProvidersModule } from '@/modules/providers/providers.module'
 
@@ -23,8 +23,9 @@ import {
     PlatformEnvPort,
     PlatformHostnamesPort,
     PlatformRefresherPort,
-    SupervisorsPort,
+    ManagedWebSupervisorPort,
 } from './platform.ports'
+import { OrchestratorManagedWebSupervisor } from './services/orchestrator-managed-web-supervisor'
 import { PlatformManagedWebService } from './services/platform-managed-web.service'
 
 /**
@@ -48,7 +49,14 @@ export class PlatformModule extends createModuleContext({
         { provide: PlatformEnvPort, useExisting: EnvService },
         { provide: PlatformHostnamesPort, useExisting: HostnameService },
         { provide: PlatformConfigPort, useExisting: PlatformConfigService },
-        { provide: SupervisorsPort, useExisting: SupervisorOrchestrator },
+        {
+            // The orchestrator is the supervisor host; fleet only asks it for
+            // the process state and the converge action.
+            provide: ManagedWebSupervisorPort,
+            useFactory: (clients: ServiceClientShape) =>
+                new OrchestratorManagedWebSupervisor(clients),
+            inject: [ServiceClient],
+        },
         { provide: PlatformRefresherPort, useExisting: TraefikConfigRefresher },
         {
             provide: PlatformManagedWebService,

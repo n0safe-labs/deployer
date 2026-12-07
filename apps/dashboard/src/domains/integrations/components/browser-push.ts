@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { urlBase64ToBytes } from '../model'
 
-export type BrowserPushState = {
+export interface BrowserPushState {
     /** The browser has been inspected (false during the first render, so nothing flashes). */
     checked: boolean
     supported: boolean
@@ -47,10 +47,12 @@ export function useBrowserPush() {
             })
             return
         }
-        let endpoint: string | null = null
+        let endpoint: string | null
         try {
-            const registration = await navigator.serviceWorker.getRegistration('/')
-            const subscription = await registration?.pushManager.getSubscription()
+            const registration =
+                await navigator.serviceWorker.getRegistration('/')
+            const subscription =
+                await registration?.pushManager.getSubscription()
             endpoint = subscription?.endpoint ?? null
         } catch {
             endpoint = null
@@ -64,6 +66,7 @@ export function useBrowserPush() {
     }, [])
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- notification permission and the push subscription are browser state read after mount
         void refresh()
     }, [refresh])
 
@@ -82,9 +85,12 @@ export function useBrowserPush() {
             }
             let registration: ServiceWorkerRegistration
             try {
-                registration = await navigator.serviceWorker.register('/sw.js', {
-                    scope: '/',
-                })
+                registration = await navigator.serviceWorker.register(
+                    '/sw.js',
+                    {
+                        scope: '/',
+                    }
+                )
             } catch {
                 throw new Error(
                     'The notification worker (/sw.js) could not be registered. Check that this site serves it.'
@@ -93,13 +99,17 @@ export function useBrowserPush() {
             await navigator.serviceWorker.ready
             const subscription = await registration.pushManager.subscribe({
                 userVisibleOnly: true,
-                applicationServerKey: urlBase64ToBytes(publicKey) as BufferSource,
+                applicationServerKey: urlBase64ToBytes(
+                    publicKey
+                ) as BufferSource,
             })
             const json = subscription.toJSON()
             const p256dh = json.keys?.p256dh
             const auth = json.keys?.auth
             if (p256dh === undefined || auth === undefined) {
-                throw new Error('The browser returned an incomplete subscription.')
+                throw new Error(
+                    'The browser returned an incomplete subscription.'
+                )
             }
             await refresh()
             return { endpoint: subscription.endpoint, p256dh, auth }
@@ -110,8 +120,10 @@ export function useBrowserPush() {
     /** Drop this browser's own subscription (after the server forgot it). */
     const release = useCallback(async () => {
         try {
-            const registration = await navigator.serviceWorker.getRegistration('/')
-            const subscription = await registration?.pushManager.getSubscription()
+            const registration =
+                await navigator.serviceWorker.getRegistration('/')
+            const subscription =
+                await registration?.pushManager.getSubscription()
             await subscription?.unsubscribe()
         } finally {
             await refresh()

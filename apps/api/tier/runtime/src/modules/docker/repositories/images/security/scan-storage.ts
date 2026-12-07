@@ -89,6 +89,10 @@ export function isMissingScanTableError(error: unknown): boolean {
             (message.includes('docker_image_security_scans') &&
                 message.includes('does not exist')) ||
             (message.includes('docker_image_security_scans') &&
+                message.includes('42p01')) ||
+            (message.includes('docker_image_security_scan_history') &&
+                message.includes('does not exist')) ||
+            (message.includes('docker_image_security_scan_history') &&
                 message.includes('42p01'))
         ) {
             return true

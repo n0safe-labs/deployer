@@ -89,9 +89,7 @@ export class MeshDns extends Context.Service<MeshDns, MeshDnsShape>()(
         }
 
         resolve(name: string) {
-            return Effect.map(this.plan(), (plan) =>
-                lookupMeshDns(plan, name)
-            )
+            return Effect.map(this.plan(), (plan) => lookupMeshDns(plan, name))
         }
     }
 }

@@ -2,8 +2,8 @@
 
 import { useParams } from 'next/navigation'
 
-import { ZonesTable } from '@/domains/network/zones/zones-table'
 import { decodeSegment } from '@/domains/network/zones/zone-model'
+import { ZonesTable } from '@/domains/network/zones/zones-table'
 
 /**
  * The zones of one provider account. The provider layout above draws the header and the tabs;

@@ -21,18 +21,18 @@ import { ConfigHistoryModule } from '@/modules/config-history/config-history.mod
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
 import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@project/core/database/database.port'
-import {
     ProjectScopeLive,
     ServiceScopeLive,
 } from '@project/core/access/scope-resolvers'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@project/core/database/database.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ServiceController } from './controllers/service.controller'
-
+import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 import { ServiceStore } from './repositories/service.repository'
 import { PreviewTopologyService } from './services/preview-topology.service'
 import {
@@ -44,9 +44,8 @@ import {
     ServiceEventServiceImpl,
 } from './services/service-event.service'
 import { ServiceNetworkService } from './services/service-network.service'
-import { ServiceService } from './services/service.service'
 import { ServiceSettingsService } from './services/service-settings.service'
-import { ServiceSettingsRepository } from './repositories/service-settings.repository'
+import { ServiceService } from './services/service.service'
 
 /**
  * Services: the deployable units inside a project, their hierarchy, their

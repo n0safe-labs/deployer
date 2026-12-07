@@ -54,13 +54,7 @@ export class AccessController {
                 const directory = yield* AccessDirectoryService
                 return yield* directory.users(
                     context.auth.requireAuth().user.id,
-                    input.query ?? {
-                        status: 'all',
-                        sort: 'createdAt',
-                        direction: 'desc',
-                        limit: 20,
-                        offset: 0,
-                    }
+                    input.query
                 )
             })
     }
@@ -73,7 +67,11 @@ export class AccessController {
             .effect(function* ({ context, input }) {
                 const directory = yield* AccessDirectoryService
                 const { user, session } = context.auth.requireAuth()
-                return yield* directory.user(user.id, session.id, input.params.id)
+                return yield* directory.user(
+                    user.id,
+                    session.id,
+                    input.params.id
+                )
             })
     }
 
@@ -315,7 +313,7 @@ export class AccessController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const audit = yield* AccessAuditService
-                return yield* audit.list(input.query ?? { limit: 50 })
+                return yield* audit.list(input.query)
             })
     }
 

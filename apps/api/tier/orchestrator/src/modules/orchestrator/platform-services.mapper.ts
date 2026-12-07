@@ -5,13 +5,12 @@ import {
     apiServiceUrl,
     type ApiServiceName,
 } from '@deployer/env'
-
-import { SERVICE_TIER } from '../provisioning/services-tier-provisioner.service'
-
 import type {
     PlatformProcess,
     PlatformService,
 } from '@deployer/orchestrator-contracts'
+
+import { SERVICE_TIER } from '../provisioning/services-tier-provisioner.service'
 
 /**
  * Pure mapping for `GET /orchestrator/services`: what the orchestrator KNOWS about the platform's own services
@@ -94,13 +93,11 @@ export function platformCatalog(
         role: ROLE.bff,
         description: BFF_DESCRIPTION,
         dependsOn: [
-            ...tier.map(
-                (service): Dependency => ({
-                    service,
-                    label: 'dials',
-                    kind: 'http',
-                })
-            ),
+            ...tier.map((service): Dependency => ({
+                service,
+                label: 'dials',
+                kind: 'http',
+            })),
             agent,
         ],
     }
@@ -199,14 +196,18 @@ export function toPorts(
     for (const port of ports) {
         if (port.Type !== 'tcp' && port.Type !== 'udp') continue
         const published = port.PublicPort ?? null
-        seen.set(`${String(port.PrivatePort)}/${port.Type}/${String(published)}`, {
-            container: port.PrivatePort,
-            published,
-            protocol: port.Type,
-        })
+        seen.set(
+            `${String(port.PrivatePort)}/${port.Type}/${String(published)}`,
+            {
+                container: port.PrivatePort,
+                published,
+                protocol: port.Type,
+            }
+        )
     }
     return [...seen.values()].sort(
-        (a, b) => a.container - b.container || (a.published ?? 0) - (b.published ?? 0)
+        (a, b) =>
+            a.container - b.container || (a.published ?? 0) - (b.published ?? 0)
     )
 }
 
@@ -232,7 +233,12 @@ export interface SwarmServiceLike {
     ID?: string | undefined
     Spec: {
         Name: string
-        Mode?: { Replicated?: { Replicas?: number | null | undefined } | undefined } | undefined
+        Mode?:
+            | {
+                  Replicated?:
+                      { Replicas?: number | null | undefined } | undefined
+              }
+            | undefined
     }
 }
 export interface SwarmTaskLike {

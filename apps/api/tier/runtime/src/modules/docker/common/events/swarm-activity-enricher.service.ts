@@ -1,8 +1,9 @@
 import { Logger } from '@nestjs/common'
 
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 /** A synthesized activity: the docker event enriched with real swarm state. */
 export type SwarmActivityEnrichment = {
@@ -171,8 +172,8 @@ export class SwarmActivityEnricherService {
             serviceName: nameById.get(task.ServiceID) ?? '',
             nodeId: task.NodeID ?? null,
             slot: task.Slot ?? null,
-            state: task.Status.State ?? '',
-            desiredState: task.DesiredState ?? '',
+            state: task.Status.State,
+            desiredState: task.DesiredState,
             // THE reason this service exists: the failure text lives on the task and
             // nowhere in the event stream.
             error: task.Status.Err ?? null,

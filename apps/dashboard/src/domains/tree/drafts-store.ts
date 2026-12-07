@@ -1,6 +1,7 @@
 'use client'
 
 import { createBrowserStore, useBrowserStore } from './browser-store'
+
 import type { Intent } from './readiness'
 
 /**
@@ -25,29 +26,60 @@ export type ServiceDrafts = Record<string, ServiceDraft>
 const NONE: ServiceDrafts = {}
 
 function parseDrafts(raw: unknown): ServiceDrafts {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return NONE
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+        return NONE
     const out: ServiceDrafts = {}
     for (const [id, value] of Object.entries(raw)) {
         if (typeof value !== 'object' || value === null) continue
         const entry = value as Partial<ServiceDraft>
-        if (!Array.isArray(entry.unmet) || typeof entry.intent !== 'object' || entry.intent === null || typeof entry.at !== 'string') continue
-        out[id] = { unmet: entry.unmet.filter((item): item is string => typeof item === 'string'), intent: entry.intent, at: entry.at }
+        if (
+            !Array.isArray(entry.unmet) ||
+            typeof entry.intent !== 'object' ||
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the stored JSON can hold null behind the parsed object type
+            entry.intent === null ||
+            typeof entry.at !== 'string'
+        )
+            continue
+        out[id] = {
+            unmet: entry.unmet.filter(
+                (item): item is string => typeof item === 'string'
+            ),
+            intent: entry.intent,
+            at: entry.at,
+        }
     }
     return out
 }
 
-export const serviceDraftsStore = createBrowserStore<ServiceDrafts>(DRAFTS_KEY, NONE, parseDrafts)
+export const serviceDraftsStore = createBrowserStore<ServiceDrafts>(
+    DRAFTS_KEY,
+    NONE,
+    parseDrafts
+)
 
 /** Record a service as a draft, with what blocked it. */
-export function markDraft(serviceId: string, unmet: readonly string[], intent: Intent): void {
-    serviceDraftsStore.update((current) => ({ ...current, [serviceId]: { unmet: [...unmet], intent, at: new Date().toISOString() } }))
+export function markDraft(
+    serviceId: string,
+    unmet: readonly string[],
+    intent: Intent
+): void {
+    serviceDraftsStore.update((current) => ({
+        ...current,
+        [serviceId]: {
+            unmet: [...unmet],
+            intent,
+            at: new Date().toISOString(),
+        },
+    }))
 }
 
 /** The service is finished: it is no longer a draft. */
 export function clearDraft(serviceId: string): void {
     serviceDraftsStore.update((current) => {
         if (!(serviceId in current)) return current
-        return Object.fromEntries(Object.entries(current).filter(([id]) => id !== serviceId))
+        return Object.fromEntries(
+            Object.entries(current).filter(([id]) => id !== serviceId)
+        )
     })
 }
 

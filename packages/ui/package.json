@@ -110,5 +110,6 @@
         "react-dom": "catalog:react",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"
-    }
+    },
+    "private": true
 }

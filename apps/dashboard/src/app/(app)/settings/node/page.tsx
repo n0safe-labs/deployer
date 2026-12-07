@@ -1,17 +1,22 @@
 'use client'
 
+import type { SettingNodeSource } from '@deployer/bff-contracts'
+import {
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    Panel,
+} from '@deployer/ui/dashboard'
+
 import { useNode } from '@/domains/settings/hooks'
 
 import { SourceGate } from '../_components/source-gate'
-
-import { NotChecked, PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
 
 import { AgentPanel } from './_components/agent-panel'
 import { ConfigPanel } from './_components/config-panel'
 import { InstancesPanel } from './_components/instances-panel'
 import { WebPanel } from './_components/web-panel'
 
-import type { SettingNodeSource } from '@deployer/bff-contracts'
 import type { ReactNode } from 'react'
 
 const WORDS: Record<SettingNodeSource, string> = {

@@ -1,9 +1,9 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '@/config/env/env.module'
+import { CorePlatformIngressModule } from '@/core/modules/platform-ingress/platform-ingress.module'
 import { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
 import { PlatformConfigService } from '@/core/modules/platform-ingress/services/platform-config.service'
-import { CorePlatformIngressModule } from '@/core/modules/platform-ingress/platform-ingress.module'
 import { CoreReachabilityModule } from '@/core/modules/reachability/core-reachability.module'
 import { CoreInitializationModule } from '@/core/modules/setup/initialization.module'
 

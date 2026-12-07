@@ -61,9 +61,9 @@ describe('toProfile and toStepUp', () => {
 
 describe('maskDatabaseUrl', () => {
     it('hides the password and keeps the rest', () => {
-        expect(maskDatabaseUrl('postgresql://app:s3cret@db:5432/deployer')).toBe(
-            'postgresql://app:••••@db:5432/deployer'
-        )
+        expect(
+            maskDatabaseUrl('postgresql://app:s3cret@db:5432/deployer')
+        ).toBe('postgresql://app:••••@db:5432/deployer')
     })
 
     it('masks a password that contains an at sign', () => {
@@ -108,7 +108,10 @@ describe('toMeshAgent', () => {
             available: false,
             error: 'socket missing',
         })
-        expect(agent).toMatchObject({ available: false, error: 'socket missing' })
+        expect(agent).toMatchObject({
+            available: false,
+            error: 'socket missing',
+        })
     })
 })
 

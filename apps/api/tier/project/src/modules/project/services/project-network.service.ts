@@ -10,10 +10,10 @@ import {
 import { type ProjectNetworkView } from '@deployer/project-contracts'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 
-import { DnsProvider } from '@project/core/ports/dns-provider.port'
-
 import { isProvisionableRecordType } from '@/modules/network/dns-record-validation'
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
+
+import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
 import {
     FILE_MANAGED_PROJECT_REFUSAL,
@@ -26,6 +26,7 @@ import {
 } from '../domain/project.errors'
 import { attempt, refuse } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
+
 import { assertProjectAccess } from './project-access'
 
 /** Validate a provider record type against the contract's full enum. */

@@ -27,10 +27,23 @@ describe('postSetupRedirect', () => {
     })
 
     it('carries a captured path, and refuses one that leaves the site', () => {
-        expect(postSetupRedirect(at('setup.deployer.localhost', '?redirectTo=%2Fprojects'))).toBe(
-            'http://web.deployer.localhost/projects'
-        )
-        expect(postSetupRedirect(at('web.deployer.localhost', '?redirectTo=%2F%2Fevil.test'))).toBe('/')
-        expect(postSetupRedirect(at('web.deployer.localhost', '?redirectTo=https%3A%2F%2Fevil.test'))).toBe('/')
+        expect(
+            postSetupRedirect(
+                at('setup.deployer.localhost', '?redirectTo=%2Fprojects')
+            )
+        ).toBe('http://web.deployer.localhost/projects')
+        expect(
+            postSetupRedirect(
+                at('web.deployer.localhost', '?redirectTo=%2F%2Fevil.test')
+            )
+        ).toBe('/')
+        expect(
+            postSetupRedirect(
+                at(
+                    'web.deployer.localhost',
+                    '?redirectTo=https%3A%2F%2Fevil.test'
+                )
+            )
+        ).toBe('/')
     })
 })

@@ -3,7 +3,7 @@
 #
 # ── INCLUDE-ONLY ────────────────────────────────────────────────────────
 # This file declares no services an orchestrator would override; the orchestrators
-# (docker-compose.services.dev.yml, …services.dev-supervised.yml) include it and add only per-project
+# (docker-compose.services.dev.yml, docker-compose.prod.yml) include it and add only per-project
 # wiring (container_name, networks).
 #
 # ── THE START ORDER, AND WHY IT IS A CHAIN AND NOT A LIST ───────────────
@@ -216,10 +216,10 @@ x-api-service-common: &api-service-common
     BACKUP_S3_SECONDARY_SESSION_TOKEN: ${BACKUP_S3_SECONDARY_SESSION_TOKEN:-}
     BACKUP_S3_SECONDARY_PREFIX: ${BACKUP_S3_SECONDARY_PREFIX:-}
     BACKUP_S3_SECONDARY_FORCE_PATH_STYLE: ${BACKUP_S3_SECONDARY_FORCE_PATH_STYLE:-}
-    # ── BACKUP ENCRYPTION AT REST ─────────────────────────────────────────
-    # Set exactly one: a raw 32-byte key or a >=32-char KDF passphrase. Neither
-    # means "local backups, unencrypted"; a partial/invalid set refuses backups
-    # rather than silently writing plaintext.
+    # ── BACKUP ENCRYPTION AT REST (AES-256-GCM) ────────────────────────────
+    # Set AT MOST ONE. Empty means "local backups, unencrypted" (honest
+    # sidecar state). An invalid/partial value is a named misconfiguration and
+    # new backups refuse rather than silently writing plaintext.
     BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
     BACKUP_ENCRYPTION_KDF_SECRET: ${BACKUP_ENCRYPTION_KDF_SECRET:-}
     # A versioned keyring may be used instead of the single-key form.
@@ -236,15 +236,6 @@ x-api-service-common: &api-service-common
     MANAGED_REDIS_PORT: "6379"
     MANAGED_LOCAL_DB_ENABLED: "true"
     MANAGED_LOCAL_DB_PATH: /app/data/local.db
-    # Outbound SMTP for the notification `email` channel. Empty = not configured.
-    SMTP_HOST: ${SMTP_HOST:-}
-    SMTP_PORT: ${SMTP_PORT:-}
-    SMTP_SECURE: ${SMTP_SECURE:-}
-    SMTP_STARTTLS: ${SMTP_STARTTLS:-}
-    SMTP_USER: ${SMTP_USER:-}
-    SMTP_PASS: ${SMTP_PASS:-}
-    SMTP_FROM: ${SMTP_FROM:-}
-    SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
     # ── THE SESSION SIGNING SECRET — EVERY APP THAT VALIDATES A COOKIE ─────
     # The `svc-*` never received these, and the consequence was a 500 on every
     # authenticated call through the BFF:
@@ -324,10 +315,10 @@ x-api-service-common: &api-service-common
     # readers (`readUrlOverride` / `readPortOverride`) treat an empty string as
     # absent — so it would be a key that exists only to be ignored.
   # ── SOURCE SYNC ────────────────────────────────────────────────────────────
-  # The image carries a PRUNED copy of this app and nothing bind-mounts the
-  # source, so without a `develop.watch` rule an edit on the host never reaches
-  # the container and `bun --watch` has nothing to restart. Every app file shares
-  # this anchor, so one rule covers the BFF and all five services.
+  # The image carries a full-workspace copy of the source and nothing
+  # bind-mounts it, so without a `develop.watch` rule an edit on the host never
+  # reaches the container and `bun --watch` has nothing to restart. Every app
+  # file shares this anchor, so one rule covers the BFF and all five services.
   #
   # A SYNC, not a bind mount: inotify does not deliver events across a bind mount
   # for host-side writes, so `bun --watch` would never see the edit. A synced file
@@ -386,6 +377,22 @@ x-api-service-common: &api-service-common
         path: ../../../../../packages/contracts/runtime
         target: /app/packages/contracts/runtime
         ignore: *api-watch-ignore
+      # A dependency/manifest change cannot be fixed by a file sync: recreate
+      # this service so the image's shared-workspace install runs again.
+      - action: rebuild
+        path: ../../../../..
+        include:
+          - package.json
+          - bun.lock*
+          - turbo.json
+          - infra/docker/builder/Dockerfile.base
+          - infra/docker/builder/app/Dockerfile.app.dev
+          - infra/docker/builder/app/entrypoint-app.sh
+          - apps/api/**/package.json
+          - packages/**/package.json
+          - tooling/**/package.json
+          - vendor/**/package.json
+          - infra/**/package.json
   # NOTE: no `volumes: &anchor` here on purpose. An anchored LIST cannot be extended
   # by a service: `- *anchor` nests the list inside itself, and compose rejects it
   # with "volumes.N must be a string". YAML merge keys do not help — they merge
@@ -451,7 +458,6 @@ services:
         - APP=@deployer/svc-orchestrator
         - APP_SRC_DIR=api/tier/orchestrator
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator:latest"
     environment:
@@ -496,7 +502,6 @@ services:
         - APP=@deployer/svc-health
         - APP_SRC_DIR=api/tier/health
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       # `image`, NOT `tags`: `bff` extends THIS service (smallest tier definition),
       # and `extends` APPENDS sequences — `tags` here would be inherited, so the
       # BFF build retagged itself as `compose-svc-health:latest` and won the race.
@@ -533,7 +538,6 @@ services:
         - APP=@deployer/svc-identity
         - APP_SRC_DIR=api/tier/identity
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity:latest"
     environment:
@@ -554,7 +558,6 @@ services:
         - APP=@deployer/svc-project
         - APP_SRC_DIR=api/tier/project
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-project:latest"
     environment:
@@ -579,7 +582,6 @@ services:
         - APP=@deployer/svc-runtime
         - APP_SRC_DIR=api/tier/runtime
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-runtime:latest"
     environment:
@@ -621,7 +623,6 @@ services:
         - APP=@deployer/svc-fleet
         - APP_SRC_DIR=api/tier/fleet
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       tags:
         - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-fleet:latest"
     environment:

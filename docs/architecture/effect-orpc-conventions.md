@@ -69,7 +69,7 @@ time.
 
 ## 2. A service: tag, shape, ports, `live`  ✅
 
-Read `apps/api/services/fleet/src/modules/cluster/` end to end first; it is the model. Four files, four jobs.
+Read `apps/api/tier/fleet/src/modules/cluster/` end to end first; it is the model. Four files, four jobs.
 
 ### 2.1 Ports — what the service depends on
 
@@ -151,7 +151,7 @@ export class ClusterModule extends createModuleContext({
 `createModuleContext` is not Nest sugar: it records, **in types**, what the module provides, what its controllers need,
 and what it exports. A controller that needs a service the module neither provides nor imports is a compile error at the
 root (`Missing<…>`) and, with the architecture gate, an ESLint error at the module *and* at the code that uses the service
-(`bun run lint:architecture`, see `tooling/eslint/AGENTS.md`).
+(`bun run lint:architecture`, see `tooling/config-eslint/AGENTS.md`).
 
 ### 2.5 The procedure — how a service is used
 
@@ -502,7 +502,7 @@ Answered 2026-11-04 ("Approve, start"); recorded in `docs/qa/nest-roles-migratio
 ## 12. Enforcement: one ESLint rule per concept ✅
 
 A convention that is not enforced is a suggestion. Each concept has **one rule** (plugin `deployer-effect`, in
-`tooling/eslint/src/rules/`), all syntactic so they run natively under `bun lint`. A role is recognised by what it **imports**
+`tooling/config-eslint/src/rules/`), all syntactic so they run natively under `bun lint`. A role is recognised by what it **imports**
 from Nest (the decorator, the interface and the token all come from a Nest package), so it is caught however it is spelt. Each
 message says what to write instead and points here.
 
@@ -530,8 +530,8 @@ that have **not** migrated yet; each rule is switched off for exactly those file
 - an empty ledger (`{}`) means the app is done: there is no escape hatch left;
 - **to migrate a file: fix it, delete its entry.** Never add one for new code.
 
-State when the rules landed (files listed, by workspace): `apps/api/shared` 112 entries, `apps/api/services/runtime` 57,
-`apps/setup` 31, `apps/api/bff` 24, `fleet` 4, `identity` 4, `packages/nest/effect` 3 (the bridge itself, by design),
+State when the rules landed (files listed, by workspace): `apps/api/shared` 112 entries, `apps/api/tier/runtime` 57,
+`apps/setup` 31, `apps/api/tier/bff` 24, `fleet` 4, `identity` 4, `packages/nest/effect` 3 (the bridge itself, by design),
 `node-agent` 2, `project` 1, `health` 0. Guards, pipes, interceptors, middleware, gateways and Passport were already at **zero**
 everywhere. What remains is `@Injectable` services, lifecycle hooks, thrown Nest HTTP exceptions and request scope.
 

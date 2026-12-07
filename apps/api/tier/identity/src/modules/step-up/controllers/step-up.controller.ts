@@ -2,6 +2,8 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
+import { ForbiddenError } from '@n0safe-labs/errors'
+
 import {
     stepUpAssertCriticalContract,
     stepUpStatusContract,
@@ -11,8 +13,6 @@ import {
     requireAuth,
     requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
-
-import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { StepUpService } from '../step-up.service'
 

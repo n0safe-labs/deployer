@@ -54,7 +54,9 @@ export function pageRange(input: {
 export function rangeLabel(range: PageRange): string {
     if (range.to === 0) return 'No results'
     const span = `${formatNumber(range.from)}–${formatNumber(range.to)}`
-    return range.total === undefined ? span : `${span} of ${formatNumber(range.total)}`
+    return range.total === undefined
+        ? span
+        : `${span} of ${formatNumber(range.total)}`
 }
 
 /** Pull an out-of-range offset back to the last page (the list shrank under you). */

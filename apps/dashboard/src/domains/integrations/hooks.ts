@@ -2,15 +2,14 @@
 
 import {
     keepPreviousData,
-    useInfiniteQuery,
     useMutation,
-    useQuery,
     useQueryClient,
 } from '@tanstack/react-query'
 
 import { notify } from '@deployer/ui/dashboard'
 
 import { orpc } from '@/lib/orpc'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
@@ -88,11 +87,7 @@ export function useGithubBranches(
             },
         }),
         enabled:
-            enabled &&
-            id !== null &&
-            id !== '' &&
-            owner !== '' &&
-            repo !== '',
+            enabled && id !== null && id !== '' && owner !== '' && repo !== '',
         staleTime: 60_000,
         retry: false,
     })
@@ -288,7 +283,9 @@ export function useDeliveries(filter: { channelId: string }) {
     return useInfiniteQuery({
         ...orpc.integrations.deliveries.infiniteOptions({
             input: (cursor: string | undefined) => ({
-                ...(filter.channelId === '' ? {} : { channelId: filter.channelId }),
+                ...(filter.channelId === ''
+                    ? {}
+                    : { channelId: filter.channelId }),
                 ...(cursor === undefined ? {} : { cursor }),
             }),
             initialPageParam: undefined as string | undefined,

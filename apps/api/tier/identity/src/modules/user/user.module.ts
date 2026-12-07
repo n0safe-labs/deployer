@@ -13,6 +13,7 @@ import {
     GrantsService,
     type GrantsServiceShape,
 } from './services/grants.service'
+import { UserSecurityService } from './services/user-security.service'
 import { UserService } from './services/user.service'
 
 import type { UserRepositoryShape } from './repositories/user.repository'
@@ -20,8 +21,9 @@ import type { UserRepositoryShape } from './repositories/user.repository'
 /**
  * The user domain.
  *
- * `UserService` and `UserRepository` are constants provided here; the repository reads `DatabasePort`
- * and the service reads the repository from the Effect context when a method runs.
+ * `UserService`, `UserSecurityService` and `UserRepository` are constants provided here; the
+ * repository reads `DatabasePort` and the services read the repository from the Effect context when
+ * a method runs.
  */
 export class UserDomainModule extends createModuleContext(
     {
@@ -45,6 +47,10 @@ export class UserDomainModule extends createModuleContext(
             },
             { provide: UserRepository, useClass: UserRepository.live },
             { provide: GrantsService, useClass: GrantsService.live },
+            {
+                provide: UserSecurityService,
+                useClass: UserSecurityService.live,
+            },
         ],
     },
     DatabasePort

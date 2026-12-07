@@ -14,7 +14,8 @@ export function getErrorMessage(
         const data: unknown = error.data
         if (typeof data === 'object' && data !== null && 'message' in data) {
             const message = (data as { message?: unknown }).message
-            if (typeof message === 'string' && message.length > 0) return message
+            if (typeof message === 'string' && message.length > 0)
+                return message
         }
     }
     if (error instanceof Error && error.message) return error.message

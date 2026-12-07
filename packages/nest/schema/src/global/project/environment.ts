@@ -280,51 +280,53 @@ export const environmentVariables = pgTable(
             onDelete: 'cascade',
         }),
         key: text('key').notNull(),
-    // Encrypted at rest. This was `text("value")` — the highest-volume secret
-    // store in the product, and the one place encryption was not applied, while
-    // DNS/GitHub/GitLab credentials and cluster keys all used `encryptedText`.
-    // A DB backup, a log line, or a read-only grant leaked every user's
-    // credentials. `is_secret` only labels a row; encryption is unconditional so
-    // the guarantee does not depend on a form setting the flag correctly.
-    value: encryptedText('value').notNull(),
-    isSecret: boolean('is_secret').default(false).notNull(),
-    // PROJ-034: the value a PREVIEW deployment gets instead of `value`. Sealed
-    // like `value` — a preview override is usually the less-privileged
-    // credential, but it is still a credential.
-    previewValue: encryptedText('preview_value'),
-    // PROJ-034: the row exists only for previews; a stable environment never
-    // receives it (`is_preview` in the roadmap item).
-    isPreview: boolean('is_preview').default(false).notNull(),
-    description: text('description'),
-    category: text('category'), // for grouping in UI
-    // Dynamic variable support
-    isDynamic: boolean('is_dynamic').default(false).notNull(),
-    template: text('template'), // Template with ${} placeholders for dynamic variables
-    resolutionStatus:
-        variableResolutionStatusEnum('resolution_status').default('resolved'),
-    resolvedValue: encryptedText('resolved_value'), // Resolved value for dynamic variables — a secret too, so sealed like `value`.
-    resolutionError: text('resolution_error'), // Error message if resolution fails
-    lastResolved: timestamp('last_resolved'),
-    // Variable references for dependency tracking
-    references: jsonb('references')
-        .$type<
-            {
-                type: 'project' | 'service' | 'environment' | 'database'
-                id: string
-                property: string
-                path?: string
-            }[]
-        >()
-        .default([]),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
+        // Encrypted at rest. This was `text("value")` — the highest-volume secret
+        // store in the product, and the one place encryption was not applied, while
+        // DNS/GitHub/GitLab credentials and cluster keys all used `encryptedText`.
+        // A DB backup, a log line, or a read-only grant leaked every user's
+        // credentials. `is_secret` only labels a row; encryption is unconditional so
+        // the guarantee does not depend on a form setting the flag correctly.
+        value: encryptedText('value').notNull(),
+        isSecret: boolean('is_secret').default(false).notNull(),
+        // PROJ-034: the value a PREVIEW deployment gets instead of `value`. Sealed
+        // like `value` — a preview override is usually the less-privileged
+        // credential, but it is still a credential.
+        previewValue: encryptedText('preview_value'),
+        // PROJ-034: the row exists only for previews; a stable environment never
+        // receives it (`is_preview` in the roadmap item).
+        isPreview: boolean('is_preview').default(false).notNull(),
+        description: text('description'),
+        category: text('category'), // for grouping in UI
+        // Dynamic variable support
+        isDynamic: boolean('is_dynamic').default(false).notNull(),
+        template: text('template'), // Template with ${} placeholders for dynamic variables
+        resolutionStatus:
+            variableResolutionStatusEnum('resolution_status').default(
+                'resolved'
+            ),
+        resolvedValue: encryptedText('resolved_value'), // Resolved value for dynamic variables — a secret too, so sealed like `value`.
+        resolutionError: text('resolution_error'), // Error message if resolution fails
+        lastResolved: timestamp('last_resolved'),
+        // Variable references for dependency tracking
+        references: jsonb('references')
+            .$type<
+                {
+                    type: 'project' | 'service' | 'environment' | 'database'
+                    id: string
+                    property: string
+                    path?: string
+                }[]
+            >()
+            .default([]),
+        createdBy: text('created_by')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [
         index('environment_variables_environment_service_idx').on(

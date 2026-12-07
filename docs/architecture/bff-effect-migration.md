@@ -15,14 +15,14 @@ There are **two parallel Promise client layers** doing the same job, plus the 33
 
 | Layer | Where | Depends on | Depended on by |
 |---|---|---|---|
-| **A. BFF registry** | `apps/api/bff/src/clients/service-registry.ts` (`ServiceClientRegistry extends PackageRegistry`, `.for`, `.describeCatalog`) | `@deployer/service-client` registry, `@deployer/mesh-client` (`nodeAgentLink`, `serviceLink`), `@deployer/env` (`API_SERVICES`), ALS credentials | `service-client.module.ts`, `service-clients.module.ts`, the 21 generated delegation files (through a `client` getter that calls `.for`), `managed-web.client.ts`, `analytics-read.service.ts`, `orchestration.module.ts`, `platform-console.module.ts`, `delegation.module.ts`, `node-agent/src/boot/service-clients.spec.ts` |
-| A′. Typed client classes | `apps/api/bff/src/clients/{fleet,health,identity,project,runtime}/*.client.ts` (6 classes, `@Injectable`, `BaseClient` subclasses) | `BaseClient`, `FlatLeaves`, `collectContractLeaves` (`packages/service-client`) | `screen-read.service.ts`, `orchestration.module.ts` |
+| **A. BFF registry** | `apps/api/tier/bff/src/clients/service-registry.ts` (`ServiceClientRegistry extends PackageRegistry`, `.for`, `.describeCatalog`) | `@deployer/service-client` registry, `@deployer/mesh-client` (`nodeAgentLink`, `serviceLink`), `@deployer/env` (`API_SERVICES`), ALS credentials | `service-client.module.ts`, `service-clients.module.ts`, the 21 generated delegation files (through a `client` getter that calls `.for`), `managed-web.client.ts`, `analytics-read.service.ts`, `orchestration.module.ts`, `platform-console.module.ts`, `delegation.module.ts`, `node-agent/src/boot/service-clients.spec.ts` |
+| A′. Typed client classes | `apps/api/tier/bff/src/clients/{fleet,health,identity,project,runtime}/*.client.ts` (6 classes, `@Injectable`, `BaseClient` subclasses) | `BaseClient`, `FlatLeaves`, `collectContractLeaves` (`packages/service-client`) | `screen-read.service.ts`, `orchestration.module.ts` |
 | A″. Caller credentials | `service-auth-context.ts` + `.edge.ts` (AsyncLocalStorage, seeded by an Express edge) | `AsyncLocalStorage` | the registry's `headers()` and `link()` options, `bff/src/main.ts`, `bff/src/e2e/runtime.ts` |
 | **B. Services' client** | `apps/api/shared/src/server/service-client.ts` (`ServiceClient`, `ServiceClientShape`: `clientFor`, `systemActorClientFor`, `ServiceClientModule`) | `@deployer/mesh-client`, `OpenAPILink`, `@deployer/env` | fleet `SystemActorClients` port (→ `step-up.gateway`, `deployment-trigger.gateway`), project `dns-provider.gateway`, shared `ApprovalGuard` (project, runtime-docker, shared module), `fleet/providers.module`, `fleet/secrets.module`, `project/app.module`, `runtime/docker.module` |
 | C. Package | `packages/service-client` (`BaseClient`, `ServiceClientRegistry`, `contract-leaves`, `FlatLeaves`, `callService`, `normalize-error-response`, `reviveDates`, `ServiceUnreachable`) | oRPC, Effect | A, A′, node-agent spec; `packages/mesh/service` uses `reviveDates` only (stays) |
 | D. Generated handlers | `bff/src/modules/delegation/generated/*.delegation.ts` (21 files, 330 handlers, `implement(c).handler(...)`) + `scripts/gen-bff-delegation.py` | A | `delegation.module.ts`; the web through the contracts |
 | E. Hand-written BFF | orchestration controller (7 handlers), console-control controller (6), `domains/setup` controller (1); services `CliAuthService` (544), `OverviewCompor so oser` (321), `ScreenRead` (148), `AnalyticsRead` (60), `ManagedWebClient` (61), `PlatformHealthService` | A, A′, A″ | the BFF's HTTP surface, the CLI |
-| F. Surface lists | `apps/api/bff/src/orpc/service-surface.ts`, `apps/web/src/lib/orpc/service-surface.ts`, `scripts/check-service-surface-parity.py` | contracts | web routing |
+| F. Surface lists | `apps/api/tier/bff/src/orpc/service-surface.ts`, `apps/dashboard/src/lib/orpc/service-surface.ts`, `scripts/check-service-surface-parity.py` | contracts | web routing |
 
 Two things are already Effect and are reused, not rewritten: `callService` (one outgoing call as an Effect, interrupt-aware,
 `ServiceUnreachable`) and `procedure()` / `effectMiddleware` (the request boundary).
@@ -130,7 +130,7 @@ The only overlap allowed is *inside* this change set, between steps 1 and 6.
 3. **Edge.** `provideCallerCredentials()` middleware in `@deployer/shared` (it is also what services need for `systemActor`
    calls: `CallerCredentials.system(claim)` replaces `systemActorClientFor`).
 4. **Generator + D.** Update `scripts/gen-bff-delegation.py`, regenerate the 21 files, format (`git checkout` the other generated
-   files first, then `cd apps/api/bff && bun fmt`). The generator's `< 300 procedures` guard stays.
+   files first, then `cd apps/api/tier/bff && bun fmt`). The generator's `< 300 procedures` guard stays.
 5. **BFF hand-written (E).** In this order: `domains/setup` controller and its two `serviceOver` files → `live`; orchestration and
    console-control controllers `.handler(async)` → `.effect`; `AnalyticsRead`, `ScreenRead`, `OverviewComposer`,
    `ManagedWebClient`, `PlatformHealthService`, `CliAuthService` → `live` classes over `ServiceClients`; the CLI boundary per §2.6.
@@ -152,9 +152,9 @@ The only overlap allowed is *inside* this change set, between steps 1 and 6.
 # nothing may import what was deleted
 grep -rnE "ServiceClientRegistry|BaseClient|FlatLeaves|collectContractLeaves|runWithServiceAuth|serviceAuthHeaders|currentServiceAuth|systemActorClientFor|SystemActorClients|ServiceClientShape|ServiceClientModule" apps packages --include='*.ts' --exclude-dir=node_modules --exclude-dir=dist
 # no Promise handler left in the BFF
-grep -rn "\.handler(async\|implement(" apps/api/bff/src --include='*.ts'
+grep -rn "\.handler(async\|implement(" apps/api/tier/bff/src --include='*.ts'
 # no injectable service left in the BFF
-grep -rn "@Injectable" apps/api/bff/src --include='*.ts'
+grep -rn "@Injectable" apps/api/tier/bff/src --include='*.ts'
 ```
 
 Plus `bun x turbo run type-check test lint --filter=@deployer/service-client --filter=@deployer/effect-orpc --filter=@deployer/shared

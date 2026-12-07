@@ -1,0 +1,151 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    PlatformHealthView,
+    PlatformServiceHealth,
+} from '@deployer/bff-contracts'
+import {
+    API_SERVICE_NAMES,
+    apiServiceUrl,
+    type ApiServiceName,
+} from '@deployer/env'
+
+/**
+ * Services whose absence must not fail the platform verdict.
+ *
+ * `node-agent` is one-per-node and only scheduled on some deployments; a stack
+ * with every API service green and no agent is not degraded. It is still probed
+ * and listed, with its reason, because "not scheduled" is useful information.
+ */
+const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['node-agent'])
+
+/** A hung service must not hang the roll-up, or `deployer health` fails exactly when it is needed. */
+const PROBE_TIMEOUT_MS = 3_000
+
+/** How a service answers its own readiness question. */
+type Probe = Readonly<{
+    name: string
+    healthy: boolean
+    url: string
+    reason?: string
+    latencyMs?: number
+}>
+
+class PlatformHealthServiceImpl {
+    constructor(private readonly fetchReady: typeof fetch = globalThis.fetch) {}
+
+    private async probe(
+        name: ApiServiceName,
+        fetchReady: typeof fetch
+    ): Promise<Probe> {
+        const url = apiServiceUrl(name)
+        const started = Date.now()
+        try {
+            const response = await fetchReady(`${url}/health/ready`, {
+                signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+            })
+            const latencyMs = Date.now() - started
+            if (response.ok) return { name, healthy: true, url, latencyMs }
+            return {
+                name,
+                healthy: false,
+                url,
+                latencyMs,
+                reason:
+                    response.status === 503
+                        ? 'not ready (starting or a dependency is down)'
+                        : `HTTP ${String(response.status)}`,
+            }
+        } catch (error: unknown) {
+            return {
+                name,
+                healthy: false,
+                url,
+                reason: error instanceof Error ? error.message : String(error),
+            }
+        }
+    }
+
+    /**
+     * The roll-up: every service's `/health/ready`, probed in parallel.
+     *
+     * Never fails. An unreachable service is the ANSWER, not an exception — the
+     * procedure is what an operator calls when things are broken.
+     *
+     * `ingress`/`engine` come from facts the edge itself can see (the public API
+     * URL and the deployment mode). The lane and Docker-engine detail is owned by
+     * the fleet service and needs the caller's credential; the public probe has
+     * none, so those blocks are null rather than a guessed value. The authenticated
+     * oRPC caller gets the same shape today; extending it from fleet facts is a
+     * separate composition because a public route must keep answering when fleet
+     * does not.
+     */
+    getHealth() {
+        return Effect.promise(async (): Promise<PlatformHealthView> => {
+            const results = await Promise.all(
+                API_SERVICE_NAMES.map((name) =>
+                    this.probe(name, this.fetchReady)
+                )
+            )
+
+            const reachable = results.filter(
+                (result) => result.latencyMs !== undefined
+            )
+            const required = results.filter(
+                (result) => !OPTIONAL_SERVICES.has(result.name)
+            )
+            const state = required.every((result) => result.healthy)
+                ? 'healthy'
+                : reachable.length === 0
+                  ? 'unreachable'
+                  : 'degraded'
+
+            const publicUrl = process.env.NEXT_PUBLIC_API_URL ?? null
+            const privateUrl = process.env.DEPLOYER_API_URL ?? null
+            const ingress =
+                publicUrl === null && privateUrl === null
+                    ? null
+                    : {
+                          public: {
+                              url: publicUrl,
+                              edge: null,
+                          },
+                          private: { url: privateUrl },
+                      }
+
+            const services: PlatformServiceHealth[] = results
+
+            return {
+                state,
+                convergedAt: null,
+                services,
+                ingress,
+                engine: null,
+                mode:
+                    process.env.DEPLOYER_ENV === 'local'
+                        ? ('local' as const)
+                        : ('production' as const),
+                // The artifact catalog is a CLIENT-side fact (local images / release
+                // manifest). The BFF has no resolver and must not invent references.
+                artifacts: [],
+                generatedAt: new Date().toISOString(),
+            }
+        })
+    }
+}
+
+export type PlatformHealthServiceShape = PlatformHealthServiceImpl
+
+/**
+ * The platform roll-up, as an Effect service.
+ *
+ * `fetch` is a constructor argument so a spec passes a fake instead of reaching
+ * the network. The `Context.Service` tag lets the oRPC controller `yield*` it;
+ * the plain HTTP probe controller injects the same provider and runs it.
+ */
+export class PlatformHealthService extends Context.Service<
+    PlatformHealthService,
+    PlatformHealthServiceShape
+>()('bff/PlatformHealthService') {
+    static readonly live = PlatformHealthServiceImpl
+}

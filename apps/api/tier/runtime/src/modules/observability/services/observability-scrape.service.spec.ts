@@ -49,10 +49,9 @@ function setup(input: {
                 DeploymentRepositoryPort,
                 repository as never
             ),
-            Effect.provideService(
-                ProjectAccessService,
-                { assertProjectAccess } as never
-            ),
+            Effect.provideService(ProjectAccessService, {
+                assertProjectAccess,
+            } as never),
             // The real service reads collaborators through the repository; the fake
             // asserts directly, so an empty stub satisfies the channel.
             Effect.provideService(ProjectAccessRepository, {} as never)
@@ -93,11 +92,12 @@ describe('ObservabilityScrapeService', () => {
                 },
             },
         })
-        expect(assertProjectAccess).toHaveBeenCalledWith(
-            PROJECT_ID,
-            USER_ID,
-            ['owner', 'maintainer', 'deployer', 'member']
-        )
+        expect(assertProjectAccess).toHaveBeenCalledWith(PROJECT_ID, USER_ID, [
+            'owner',
+            'maintainer',
+            'deployer',
+            'member',
+        ])
     })
 
     it('refuses enabled scraping whose settings row has no port, with the reason', async () => {

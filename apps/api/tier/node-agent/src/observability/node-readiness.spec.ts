@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 
 import { AgentStore, AgentStoreError } from '../local/agent-store'
 import { DockerEngine, DockerEngineError } from '../network/doors/docker-engine'
+import { HostCommands } from '../network/host-commands.port'
+import { WireguardPaths } from '../network/wireguard-paths.port'
 import {
-    HostCommands,
     WireguardDriver,
     type WireguardDriverShape,
-    WireguardPaths,
 } from '../network/wireguard.service'
 
 import { NodeReadiness } from './node-readiness.service'
@@ -36,9 +36,7 @@ const store = (options: {
         setting: () => Effect.succeed(options.doors),
     }) as unknown as AgentStore['Service']
 
-const docker = (
-    reachable: boolean
-): DockerEngine['Service'] =>
+const docker = (reachable: boolean): DockerEngine['Service'] =>
     ({
         imageExists: () =>
             reachable
@@ -62,19 +60,21 @@ const check = (
     }
 ) =>
     Effect.runPromise(
-        readiness.check().pipe(
-            Effect.provideService(AgentStore, services.store),
-            Effect.provideService(
-                DockerEngine,
-                services.docker ?? docker(true)
-            ),
-            Effect.provideService(
-                WireguardDriver,
-                services.wireguard ?? wireguard(() => Effect.succeed(null))
-            ),
-            Effect.provideService(HostCommands, new HostCommands.live()),
-            Effect.provideService(WireguardPaths, new WireguardPaths.live())
-        )
+        readiness
+            .check()
+            .pipe(
+                Effect.provideService(AgentStore, services.store),
+                Effect.provideService(
+                    DockerEngine,
+                    services.docker ?? docker(true)
+                ),
+                Effect.provideService(
+                    WireguardDriver,
+                    services.wireguard ?? wireguard(() => Effect.succeed(null))
+                ),
+                Effect.provideService(HostCommands, new HostCommands.live()),
+                Effect.provideService(WireguardPaths, new WireguardPaths.live())
+            )
     )
 
 describe('NodeReadiness', () => {
@@ -174,7 +174,9 @@ describe('NodeReadiness', () => {
     it('never probes the overlay on a deployment that does not enable it', async () => {
         const report = await check(new NodeReadiness.live(), {
             store: store({}),
-            wireguard: wireguard(() => Effect.die('wireguard must not be read')),
+            wireguard: wireguard(() =>
+                Effect.die('wireguard must not be read')
+            ),
         })
 
         expect(report.ready).toBe(true)

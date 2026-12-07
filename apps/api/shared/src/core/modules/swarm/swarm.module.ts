@@ -37,10 +37,8 @@
 
 import { Effect } from 'effect'
 
-import { splitManagedEnv } from '@deployer/env'
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-
 import {
     DEFAULT_SWARM_QUORUM_MAX,
     SwarmBootPolicyService,
@@ -57,27 +55,13 @@ import {
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { CoreDockerModule } from '../docker/docker.module'
+import {
+    ManagedServices,
+    ManagedServicesModule,
+    type ManagedServicesShape,
+} from '../managed-services'
 import { MeshNodeModule } from '../mesh-node/mesh-node.module'
 import { NodeStateModule } from '../node-state/node-state.module'
-
-/**
- * Whether the DEPLOYMENT owns every platform service (compose / operator).
- *
- * True for the plain `dev` profile, where all of `MANAGED_*_ENABLED` are `true`:
- * no supervisor registers, nothing is scheduled onto a cluster, and founding one
- * would mutate the developer's Docker engine for no purpose.
- *
- * Read from the SAME `splitManagedEnv` source the supervisors use, so this can
- * never disagree with them about who owns what.
- */
-function isFullyDeploymentManaged(env: EnvService): boolean {
-    const managed = splitManagedEnv(env)
-    return (
-        managed.traefik.enabled &&
-        managed.redis.enabled &&
-        managed.localDb.enabled
-    )
-}
 
 export class SwarmCoreModule extends createModuleContext({
     // NodeStateModule supplies NodeConfigRepository + ClusterNodeRepository
@@ -87,7 +71,13 @@ export class SwarmCoreModule extends createModuleContext({
     // CoreDockerModule is IMPORTED, not merely assumed: it is @Global, but a global module's
     // providers exist in the container only once something in the app imports it. Swarm's layer
     // requires `DockerEngine`, so that something has to be here.
-    imports: [NodeStateModule, CoreDockerModule, EnvModule, MeshNodeModule],
+    imports: [
+        NodeStateModule,
+        CoreDockerModule,
+        EnvModule,
+        ManagedServicesModule,
+        MeshNodeModule,
+    ],
     providers: [
         // ── THE WHOLE SWARM WIRING, IN ONE ENTRY ─────────────────────────────────
         // Expanded into a holder plus one provider per service the layer builds. The
@@ -105,8 +95,8 @@ export class SwarmCoreModule extends createModuleContext({
         },
         {
             provide: SwarmParticipationDefaultsService,
-            inject: [EnvService],
-            useFactory: (env: EnvService) => ({
+            inject: [EnvService, ManagedServices],
+            useFactory: (env: EnvService, managed: ManagedServicesShape) => ({
                 // ── SWARM RIDES THE MESH ─────────────────────────────────────
                 // This node's mesh address, from its mesh agent — but only once the
                 // kernel interface carries it: Swarm cannot bind an address the host
@@ -118,7 +108,7 @@ export class SwarmCoreModule extends createModuleContext({
                         ? status.meshAddress
                         : null
                 }),
-                swarmManaged: !isFullyDeploymentManaged(env),
+                swarmManaged: !managed.isFullyManaged(),
             }),
         },
         {

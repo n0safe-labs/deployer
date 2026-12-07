@@ -4,12 +4,40 @@ import { Copy, Download, Minus, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import type {
+    ServiceRuntimeHealthCheck,
+    ServiceRuntimeOverview,
+    ServiceRuntimePlacement,
+    ServiceRuntimePlacementNode,
+    ServiceRuntimeVolume,
+    ServiceRuntimeVolumeBackup,
+} from '@deployer/bff-contracts'
 import {
-    NumberField,
-    QuantityField,
-    UnsavedBar,
-    useDraft,
-} from '@/domains/service-config/fields'
+    Button,
+    Checkbox,
+    ConfirmDialog,
+    DataTable,
+    Disclosure,
+    EmptyState,
+    errorMessage,
+    Field,
+    formatBytes,
+    FormSheet,
+    IconButton,
+    InlineAlert,
+    KeyValueList,
+    Panel,
+    ReadError,
+    Select,
+    SkeletonCard,
+    StatusMark,
+    Textarea,
+    TextInput,
+    Time,
+    useFormState,
+    type DataTableColumn,
+} from '@deployer/ui/dashboard'
+
 import {
     backupEncryptionStatus,
     backupRemoteStatus,
@@ -17,6 +45,12 @@ import {
     drillStatus,
     encryptionKeyStatus,
 } from '@/domains/backups/model'
+import {
+    NumberField,
+    QuantityField,
+    UnsavedBar,
+    useDraft,
+} from '@/domains/service-config/fields'
 import {
     countRuntimeDraftErrors,
     draftFromOverview,
@@ -44,41 +78,6 @@ import {
     type RuntimeProcessDraft,
 } from '@/domains/service-config/runtime-hooks'
 import { AppLink } from '@/lib/app-link'
-
-import {
-    Button,
-    Checkbox,
-    ConfirmDialog,
-    DataTable,
-    Disclosure,
-    EmptyState,
-    errorMessage,
-    Field,
-    formatBytes,
-    FormSheet,
-    IconButton,
-    InlineAlert,
-    KeyValueList,
-    Panel,
-    ReadError,
-    Select,
-    SkeletonCard,
-    StatusMark,
-    Textarea,
-    TextInput,
-    Time,
-    useFormState,
-    type DataTableColumn,
-} from '@deployer/ui/dashboard'
-
-import type {
-    ServiceRuntimeHealthCheck,
-    ServiceRuntimeOverview,
-    ServiceRuntimePlacement,
-    ServiceRuntimePlacementNode,
-    ServiceRuntimeVolume,
-    ServiceRuntimeVolumeBackup,
-} from '@deployer/bff-contracts'
 
 const STRATEGY_OPTIONS = [
     {
@@ -1860,16 +1859,16 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                                 : `Last prune of ${lastPrune.volumeName} ${backupTime(lastPrune.at)}: ${String(lastPrune.prunedCount)} removed${lastPrune.skippedRemoteOnlyCount > 0 ? `; ${String(lastPrune.skippedRemoteOnlyCount)} kept because only a remote copy remains` : ''}${lastPrune.failed ? `; the pass failed: ${lastPrune.error ?? 'unknown error'}` : ''}.`}
                         </p>
                         <p className="text-muted-foreground mt-1 max-w-prose text-sm">
-                            {destination?.configured === true
+                            {destination?.configured
                                 ? `Primary destination: s3://${destination.bucket ?? ''}/${destination.prefix ?? ''} (${destination.healthy === true ? 'healthy' : destination.healthy === false ? 'unreachable' : 'not checked'}).`
-                                : destination?.misconfigured === true
+                                : destination?.misconfigured
                                   ? `Primary destination is misconfigured: ${destination.reason ?? 'check the BACKUP_S3_* variables'}. Local backups continue.`
                                   : 'Primary destination: not configured; backups stay on this node.'}
                         </p>
                         <p className="text-muted-foreground mt-1 max-w-prose text-sm">
-                            {secondaryDestination?.configured === true
+                            {secondaryDestination?.configured
                                 ? `Secondary destination: s3://${secondaryDestination.bucket ?? ''}/${secondaryDestination.prefix ?? ''} (${secondaryDestination.healthy === true ? 'healthy' : secondaryDestination.healthy === false ? 'unreachable' : 'not checked'}).`
-                                : secondaryDestination?.misconfigured === true
+                                : secondaryDestination?.misconfigured
                                   ? `Secondary destination is misconfigured: ${secondaryDestination.reason ?? 'check the BACKUP_S3_SECONDARY_* variables'}. The primary is unaffected.`
                                   : 'Secondary destination: not configured.'}
                         </p>
@@ -1919,10 +1918,9 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                                         disabled: download.pending,
                                     },
                                     ...(backup.source === 'local' &&
-                                    ((destination?.configured === true &&
+                                    ((destination?.configured &&
                                         backup.remote.status !== 'ok') ||
-                                        (secondaryDestination?.configured ===
-                                            true &&
+                                        (secondaryDestination?.configured &&
                                             backup.secondary.status !== 'ok'))
                                         ? [
                                               {

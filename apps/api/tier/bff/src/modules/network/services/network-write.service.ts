@@ -6,7 +6,6 @@ import type {
     NetworkDnsRecord,
     NetworkDnsRecordType,
     NetworkDomainQuery,
-    NetworkDomainState,
     NetworkHostnameCheck,
     NetworkLaneCheck,
     NetworkLaneKey,
@@ -76,7 +75,10 @@ function recordBody(input: RecordFields) {
 class NetworkWriteServiceImpl {
     // ─── Lanes ────────────────────────────────────────────────────────────
 
-    setPrivateLane(input: { enabled: boolean; exposeOnLan?: boolean | undefined }) {
+    setPrivateLane(input: {
+        enabled: boolean
+        exposeOnLan?: boolean | undefined
+    }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
             const reachability = clients.effectFor(
@@ -363,8 +365,7 @@ class NetworkWriteServiceImpl {
             )
             const refreshed = yield* reachability.refreshCertificates({})
             const answer: NetworkCertificates = {
-                certificates:
-                    refreshed.certificates.map(toNetworkCertificate),
+                certificates: refreshed.certificates.map(toNetworkCertificate),
                 notChecked: [],
                 denied: [],
                 detail: null,

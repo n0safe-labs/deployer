@@ -23,10 +23,14 @@ async function handle(request: NextRequest): Promise<Response> {
     const env = readSetupEnv()
     const { pathname, search } = request.nextUrl
 
-    return forward(request, buildUpstreamUrl(env.SETUP_API_URL, pathname, search), {
-        unreachable: (host) =>
-            `The platform API is not reachable yet (${host}/api/auth). It starts after setup hands over; check SETUP_API_URL if this persists.`,
-    })
+    return forward(
+        request,
+        buildUpstreamUrl(env.SETUP_API_URL, pathname, search),
+        {
+            unreachable: (host) =>
+                `The platform API is not reachable yet (${host}/api/auth). It starts after setup hands over; check SETUP_API_URL if this persists.`,
+        }
+    )
 }
 
 export {

@@ -1,6 +1,6 @@
-import type { ComponentProps } from 'react'
-
 import { cn } from '../lib/cn'
+
+import type { ComponentProps } from 'react'
 
 /**
  * A placeholder bar. Skeletons should have the SHAPE of what is loading (same row height, same
@@ -26,7 +26,10 @@ export function SkeletonRows({
     className?: string
 }) {
     return (
-        <div aria-busy="true" className={cn('divide-border divide-y', className)}>
+        <div
+            aria-busy="true"
+            className={cn('divide-border divide-y', className)}
+        >
             {Array.from({ length: rows }, (_, i) => (
                 <div key={i} className="flex items-center gap-4 px-4 py-3.5">
                     <Skeleton className="w-40" />

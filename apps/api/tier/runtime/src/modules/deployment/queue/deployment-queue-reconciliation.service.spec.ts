@@ -140,7 +140,7 @@ describe('DeploymentQueueReconciliationService', () => {
             repository as never,
             queueLifecycle as never,
             undefined,
-            { cleanupDeployment } as never
+            { cleanupDeployment }
         )
         repository.findMany.mockImplementation(
             rowsByStatus([

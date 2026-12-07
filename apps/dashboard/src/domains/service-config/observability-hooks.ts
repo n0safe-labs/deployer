@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
 import type {
@@ -12,6 +12,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 /**
  * Hooks for the service log and metric tabs.
@@ -43,7 +44,7 @@ function mergeLines(
 
 // ─── Logs ───────────────────────────────────────────────────────────────────
 
-export type ServiceLogWindow = {
+export interface ServiceLogWindow {
     /** Oldest first, merged across the service's containers. */
     lines: readonly ServiceObservabilityLogLine[]
     containers: readonly ServiceObservabilityContainer[]
@@ -65,7 +66,9 @@ export type ServiceLogWindow = {
  * missed: there is no buffer on the runtime to replay from.
  */
 export function useServiceLogStream(serviceId: string): ServiceLogWindow {
-    const [lines, setLines] = useState<readonly ServiceObservabilityLogLine[]>([])
+    const [lines, setLines] = useState<readonly ServiceObservabilityLogLine[]>(
+        []
+    )
     const [paused, setPaused] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
@@ -79,6 +82,7 @@ export function useServiceLogStream(serviceId: string): ServiceLogWindow {
     })
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
         setLines([])
     }, [serviceId])
 
@@ -86,6 +90,7 @@ export function useServiceLogStream(serviceId: string): ServiceLogWindow {
         const seeded = query.data
         if (seeded === undefined) return
         const seededLines = seeded.lines
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
         setLines((current) => mergeLines(seededLines, current))
     }, [query.data])
 
@@ -93,6 +98,7 @@ export function useServiceLogStream(serviceId: string): ServiceLogWindow {
         if (serviceId === '' || paused) return
         const controller = new AbortController()
         let stop: (() => void) | null = null
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
         setError(null)
 
         void (async () => {
@@ -107,7 +113,8 @@ export function useServiceLogStream(serviceId: string): ServiceLogWindow {
                         setLines((current) => mergeLines(current, [line]))
                     },
                     error: (cause: unknown) => {
-                        if (!controller.signal.aborted) setError(messageOf(cause))
+                        if (!controller.signal.aborted)
+                            setError(messageOf(cause))
                     },
                 })
                 stop = () => {
@@ -139,7 +146,7 @@ export function useServiceLogStream(serviceId: string): ServiceLogWindow {
 
 // ─── Metrics ────────────────────────────────────────────────────────────────
 
-export type ServiceMetricsWindow = {
+export interface ServiceMetricsWindow {
     /** The current read: container status and the newest sample the live feed gave it. */
     snapshot: ServiceObservabilityMetrics | undefined
     /** Samples appended since this tab subscribed, oldest first. */
@@ -152,7 +159,7 @@ export type ServiceMetricsWindow = {
     refetch: () => void
 }
 
-export type ServiceMetricsHistory = {
+export interface ServiceMetricsHistory {
     times: readonly string[]
     cpu: readonly number[]
     memory: readonly number[]
@@ -246,6 +253,7 @@ export function useServiceMetrics(serviceId: string): ServiceMetricsWindow {
         if (serviceId === '') return
         const controller = new AbortController()
         let stop: (() => void) | null = null
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
         setSamples([])
         setError(null)
         setStreaming(true)
@@ -290,10 +298,7 @@ export function useServiceMetrics(serviceId: string): ServiceMetricsWindow {
         }
     }, [serviceId])
 
-    const history = useMemo(
-        () => aggregateMetricHistory(samples),
-        [samples]
-    )
+    const history = useMemo(() => aggregateMetricHistory(samples), [samples])
 
     return {
         snapshot: query.data,

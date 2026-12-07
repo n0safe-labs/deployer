@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest'
+
+import { localManifest, registryManifest } from './__tests__/fixtures'
+import {
+    DEFAULT_LOCAL_BUILD_DOCKERFILES,
+    PLATFORM_IMAGE_ENV,
+    toComposeRelease,
+} from './compose'
+import { PLATFORM_IMAGE_KEYS } from './manifest'
+
+describe('toComposeRelease', () => {
+    it('maps every registry image to its existing Compose variable', () => {
+        const manifest = registryManifest()
+        const release = toComposeRelease(manifest.images, {
+            source: 'registry',
+            releaseVersion: manifest.release.version,
+        })
+
+        expect(release.action).toBe('pull')
+        expect(release.noBuild).toBe(true)
+        expect(release.args[0]).toBe('pull')
+        expect(release.env.DEPLOYER_SVC_ORCHESTRATOR_IMAGE).toBe(
+            manifest.images.orchestrator.ref
+        )
+        expect(release.env.DEPLOYER_SETUP_IMAGE).toBe(manifest.images.setup.ref)
+        expect(release.env.DEPLOYER_BFF_IMAGE).toBe(manifest.images.bff.ref)
+        expect(release.env.MANAGED_WEB_APP_IMAGE).toBe(manifest.images.web.ref)
+        expect(release.env.DEPLOYER_WEB_IMAGE).toBe(manifest.images.web.ref)
+        expect(release.env.NODE_AGENT_IMAGE).toBe(manifest.images.nodeAgent.ref)
+        expect(release.env.DEPLOYER_SCANNER_RUNNER_IMAGE).toBe(
+            manifest.images.scannerRunner.ref
+        )
+        expect(release.env.DEPLOYER_INSTALL_IMAGE).toBe(
+            manifest.images.identity.ref
+        )
+        expect(release.env.DEPLOYER_IMAGE_SOURCE).toBe('registry')
+        expect(release.env.DEPLOYER_RELEASE_VERSION).toBe('1.4.2')
+        for (const key of PLATFORM_IMAGE_KEYS) {
+            expect(PLATFORM_IMAGE_ENV[key].length).toBeGreaterThan(0)
+        }
+    })
+
+    it('pulls orchestrator, setup and node agent producers but not setup', () => {
+        const release = toComposeRelease(registryManifest().images, {
+            source: 'registry',
+        })
+        expect(release.services).toContain('build-svc-orchestrator')
+        expect(release.services).toContain('build-svc-node-agent')
+        expect(release.services).toContain('build-svc-bff')
+        // setup has no image: in Compose; it is pulled and retagged separately.
+        expect(release.services).not.toContain('setup-prod')
+        expect(release.services).not.toContain('scanner-runner')
+        expect(release.warnings.join(' ')).toMatch(/setup has no image/)
+    })
+
+    it('builds from the production Dockerfiles for local-build', () => {
+        const manifest = localManifest()
+        const source = manifest.source
+        if (source.kind !== 'local-build')
+            throw new Error('expected a local-build manifest')
+        const release = toComposeRelease(manifest.images, {
+            source: 'local-build',
+            releaseVersion: manifest.release.version,
+            dockerfiles: source.dockerfiles,
+        })
+
+        expect(release.action).toBe('build')
+        expect(release.noBuild).toBe(false)
+        expect(release.args[0]).toBe('build')
+        expect(release.services).toContain('setup-prod')
+        expect(release.services).toContain('build-svc-orchestrator')
+        expect(release.services).toContain('build-svc-node-agent')
+        expect(release.services).toContain('doc-prod')
+        expect(release.dockerfiles).toEqual(source.dockerfiles)
+        expect(release.env.DEPLOYER_SETUP_IMAGE).toBe('deployer-setup:local')
+        expect(release.env.NODE_AGENT_IMAGE).toBe(
+            'deployer-svc-node-agent:local'
+        )
+    })
+
+    it('exposes the production Dockerfiles as the local default', () => {
+        expect(DEFAULT_LOCAL_BUILD_DOCKERFILES).toContain(
+            'infra/docker/builder/setup/Dockerfile.setup.prod'
+        )
+        expect(DEFAULT_LOCAL_BUILD_DOCKERFILES).toContain(
+            'infra/docker/builder/api/Dockerfile.api.prod'
+        )
+        expect(DEFAULT_LOCAL_BUILD_DOCKERFILES).toContain(
+            'infra/docker/builder/node-agent/Dockerfile.svc-node-agent'
+        )
+    })
+})

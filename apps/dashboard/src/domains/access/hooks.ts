@@ -1,19 +1,16 @@
 'use client'
 
-import {
-    keepPreviousData,
-    useInfiniteQuery,
-    useQuery,
-} from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import type {
     AccessApiKey,
     AccessAuditExport,
     AccessOverview,
 } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * The Access section's data, one hook per screen read and one per action.
@@ -168,7 +165,8 @@ export function useStepUp(): StepUpState {
     if (stepUp === undefined || stepUp === null) return { kind: 'unknown' }
     const live =
         stepUp.critical &&
-        (stepUp.expiresAt === null || Date.parse(stepUp.expiresAt) > Date.now())
+        (stepUp.expiresAt === null ||
+            Date.parse(stepUp.expiresAt) > new Date().getTime())
     return live
         ? { kind: 'unlocked', expiresAt: stepUp.expiresAt }
         : { kind: 'needed', steppedUp: stepUp.steppedUp }
@@ -266,8 +264,9 @@ export function useInvite(onIssued: (token: string, email: string) => void) {
         label: 'Create invitation',
         success: 'Invitation created',
         invalidate: ACCESS_SCOPE(),
-        onSuccess: (issued) =>
-            onIssued(issued.token, issued.invitation.email),
+        onSuccess: (issued) => {
+            onIssued(issued.token, issued.invitation.email)
+        },
     })
 }
 
@@ -289,7 +288,9 @@ export function useMintKey(
         label: 'Create API key',
         success: 'API key created',
         invalidate: ACCESS_SCOPE(),
-        onSuccess: (minted) => onMinted(minted.key, minted.apiKey),
+        onSuccess: (minted) => {
+            onMinted(minted.key, minted.apiKey)
+        },
     })
 }
 
@@ -306,7 +307,9 @@ export function useRevokeKey(onDone?: () => void) {
 // ── Audit export ─────────────────────────────────────────────────────────────
 
 /** Exports every row the filters select, not only the rows scrolled into view. */
-export function useAuditExport(onExported: (result: AccessAuditExport) => void) {
+export function useAuditExport(
+    onExported: (result: AccessAuditExport) => void
+) {
     return useMutationToast({
         mutationFn: (filters: AuditFilters) =>
             orpcClient.access.audit.export({ query: auditQuery(filters) }),
@@ -315,6 +318,8 @@ export function useAuditExport(onExported: (result: AccessAuditExport) => void) 
             result.truncated
                 ? `Audit log exported: first ${String(result.rows)} rows`
                 : 'Audit log exported',
-        onSuccess: (result) => onExported(result),
+        onSuccess: (result) => {
+            onExported(result)
+        },
     })
 }

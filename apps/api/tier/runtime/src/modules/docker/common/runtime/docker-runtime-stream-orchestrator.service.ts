@@ -1,6 +1,7 @@
 import { Duration, Effect, Option, Schedule, Stream } from 'effect'
 
-import type { DockerError } from '@deployer/docker'
+import { AppLogger } from '@n0safe-labs/logger'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     dockerContainerInspectDetailSchema,
@@ -10,12 +11,11 @@ import {
     type DockerImageInspectDetail,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import { AppLogger } from '@n0safe-labs/logger'
+import type { DockerError } from '@deployer/docker'
 import { type EffectHostShape } from '@deployer/nest-effect'
 import type { DockerContainerInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 import type { DockerImageInspectStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/images/stream-inspect'
 import type { DockerRuntimeEventsStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/runtime/shared'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { DockerContainerMetricsStreamService } from '../../domains/containers/events/docker-container-metrics-stream.service'
 import { DockerContainerResolution } from '../../domains/containers/orchestration/docker-container-resolution'

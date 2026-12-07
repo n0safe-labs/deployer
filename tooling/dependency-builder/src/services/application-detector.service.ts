@@ -72,9 +72,9 @@ export class ApplicationDetector {
         // Turbo reports nothing under `apps/` only when the manifest no longer lists them, which is
         // the dev image (`stripApplications`). The manifests are still on disk, so the scanner has the
         // same edges — it is the same graph, read one layer lower.
-        const fromManifests = ApplicationDetector.applications(
-            [...this.scanner.scan(root).workspaces.values()]
-        )
+        const fromManifests = ApplicationDetector.applications([
+            ...this.scanner.scan(root).workspaces.values(),
+        ])
         if (fromManifests.length === 0) {
             throw new NoEnabledApplicationsError(
                 `no application workspace under ${ApplicationDetector.APPLICATIONS_ROOT}/ — every one of them is imported by another package`

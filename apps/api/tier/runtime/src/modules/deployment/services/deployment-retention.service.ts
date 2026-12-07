@@ -10,12 +10,11 @@
  * in-memory and owns no delete) and DNS routes (fleet owns those). Both are
  * reported as follow-ups rather than guessed at.
  */
+import { Logger } from '@nestjs/common'
 import { Context, Effect, Option, Schedule } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
-
-import { Logger } from '@nestjs/common'
 
 import { attempt } from '../../../core/effects'
 import { DeploymentRepositoryPort } from '../deployment.ports'
@@ -24,7 +23,6 @@ import {
     logRetentionCutoff,
     retentionLimit,
     selectDeploymentsToPrune,
-    type DeploymentRetentionConfig,
 } from './deployment-retention.policy'
 
 export const RETENTION_SWEEP_INTERVAL_MS = 5 * 60 * 1000 // 5 minutes
@@ -55,9 +53,7 @@ export class DeploymentRetentionService extends Context.Service<
                 const candidate = yield* Effect.serviceOption(
                     DeploymentRepositoryPort
                 )
-                const repository = candidate.pipe(
-                    Option.filter((value) => value != null)
-                )
+                const repository = candidate
                 if (Option.isNone(repository)) {
                     yield* Effect.logWarning(
                         'Deployment retention skipped: no deployment repository is wired on this host'
@@ -75,8 +71,7 @@ export class DeploymentRetentionService extends Context.Service<
                 )
 
                 for (const target of targets) {
-                    const config =
-                        target.deploymentRetention as DeploymentRetentionConfig | null
+                    const config = target.deploymentRetention
                     const limit = retentionLimit(config)
 
                     yield* Effect.gen(function* () {
@@ -112,13 +107,14 @@ export class DeploymentRetentionService extends Context.Service<
                                 config?.keepArtifacts === false &&
                                 candidate.containerImage
                             ) {
+                                const image = candidate.containerImage
                                 const docker = yield* DockerEngine
                                 yield* docker.images
-                                    .remove(candidate.containerImage)
+                                    .remove(image)
                                     .pipe(
                                         Effect.catch((error) =>
                                             Effect.logWarning(
-                                                `Retention: could not remove image ${candidate.containerImage}: ${String(error)}`
+                                                `Retention: could not remove image ${image}: ${String(error)}`
                                             )
                                         )
                                     )

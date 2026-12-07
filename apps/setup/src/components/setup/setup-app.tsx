@@ -113,7 +113,9 @@ export function SetupApp() {
         setTriggeredHere(false)
     }, [staleFlag])
 
-    const preflight = useSetupPreflight({ enabled: booted && surface === 'wizard' })
+    const preflight = useSetupPreflight({
+        enabled: booted && surface === 'wizard',
+    })
     const stream = useSetupStream({ enabled: surface === 'running', session })
 
     const refresh = useCallback(() => {
@@ -181,7 +183,10 @@ export function SetupApp() {
         if (state.isError && state.data === undefined) {
             return (
                 <ConnectionProblem
-                    message={getErrorMessage(state.error, 'The setup service did not answer.')}
+                    message={getErrorMessage(
+                        state.error,
+                        'The setup service did not answer.'
+                    )}
                     retrying={state.isFetching}
                     onRetry={() => {
                         void state.refetch()
@@ -247,7 +252,10 @@ export function SetupApp() {
                             </Button>
                         }
                     >
-                        {getErrorMessage(preflight.error, 'The host checks did not answer.')}
+                        {getErrorMessage(
+                            preflight.error,
+                            'The host checks did not answer.'
+                        )}
                         {claimHeld
                             ? ''
                             : ' If this says a claim is required, open the claim link the installer printed in this browser.'}
@@ -274,7 +282,10 @@ export function SetupApp() {
     const failure = previousFailure(phase, triggeredHere)
     const initialDraft = lastDraft ?? draftFromSaved(saved)
     const noticeText =
-        notice ?? (failure === null ? null : `The previous setup attempt failed: ${failure}`)
+        notice ??
+        (failure === null
+            ? null
+            : `The previous setup attempt failed: ${failure}`)
 
     return (
         <PageFrame>
@@ -287,7 +298,9 @@ export function SetupApp() {
                 key={`${String(wizardKey)}-${saved?.savedAt ?? 'fresh'}`}
                 initialDraft={initialDraft}
                 initialStep={lastDraft ? 'review' : 'start'}
-                serverUrl={typeof window === 'undefined' ? '' : window.location.origin}
+                serverUrl={
+                    typeof window === 'undefined' ? '' : window.location.origin
+                }
                 facts={
                     <ServerFacts
                         report={report}
@@ -307,8 +320,8 @@ export function SetupApp() {
             {saved && !lastDraft ? (
                 <p className="text-muted-foreground flex flex-wrap items-center justify-between gap-2">
                     <span>
-                        Restored your earlier answers from this tab. Passwords and tokens are never
-                        saved, so they are asked again.
+                        Restored your earlier answers from this tab. Passwords
+                        and tokens are never saved, so they are asked again.
                     </span>
                     <Button
                         size="sm"

@@ -3,12 +3,11 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import { DockerEngine, DockerNotFound } from '@deployer/docker'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../core/database/runtime-db'
-
+import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { RegistryCredentials } from '../registry-credentials.service'
 
 import { SwarmComposeRealizer } from './swarm-compose-realizer.service'

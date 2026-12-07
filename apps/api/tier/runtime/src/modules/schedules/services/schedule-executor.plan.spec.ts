@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-    buildScheduleContainerPlan,
-} from './schedule-executor.plan'
+import { DEFAULT_SECURITY_SCAN_POLICY } from '../../deployment/services/deployment-security-scan.policy'
+
+import { buildScheduleContainerPlan } from './schedule-executor.plan'
 
 import type { ResolvedDeploymentSettings } from '../../deployment/services/deployment-request-resolution'
 
@@ -17,6 +17,7 @@ const settings = (
     runner: 'docker',
     runtimeRunnerOptions: { runner: 'docker' },
     lifecycleCommands: null,
+    securityScan: DEFAULT_SECURITY_SCAN_POLICY,
     effectiveConfig: {},
     ...overrides,
 })

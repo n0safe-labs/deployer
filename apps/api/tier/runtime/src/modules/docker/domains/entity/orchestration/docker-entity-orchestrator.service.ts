@@ -1,10 +1,11 @@
 import { Context, Effect } from 'effect'
 
+import { AppLogger } from '@n0safe-labs/logger'
+
 import type {
     DockerEntityKind,
     DockerEntityStreamChunk,
 } from '@deployer/contracts-entities'
-import { AppLogger } from '@n0safe-labs/logger'
 import type {
     DockerEntityListInput,
     DockerEntityInspectInput,

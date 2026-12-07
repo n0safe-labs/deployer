@@ -3,14 +3,14 @@
  * admin tiers each see more, and a field a tier may not see is dropped and named in `redactedFields`.
  * Pure, so the redaction rules are tested without a database.
  */
+import z from 'zod/v4'
+
 import {
     dockerContainerLinkedDeploymentSchema,
     dockerContainerLinkedProjectSchema,
     dockerContainerLinkedServiceSchema,
     type DockerContainerLinkPath,
 } from '@deployer/contracts-entities'
-
-import z from 'zod/v4'
 
 export type DockerRoleTier = 'admin' | 'developer' | 'viewer'
 

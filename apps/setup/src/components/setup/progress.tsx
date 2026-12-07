@@ -4,7 +4,10 @@ import { StatusMark, Duration, cn } from '@deployer/ui/dashboard'
 
 import type { ProgressTask, TaskStatus } from '@/lib/setup/tasks'
 
-const STATUS: Record<TaskStatus, { tone: 'idle' | 'motion' | 'live' | 'fault'; word: string }> = {
+const STATUS: Record<
+    TaskStatus,
+    { tone: 'idle' | 'motion' | 'live' | 'fault'; word: string }
+> = {
     pending: { tone: 'idle', word: 'Waiting' },
     running: { tone: 'motion', word: 'Running' },
     done: { tone: 'live', word: 'Done' },
@@ -41,15 +44,19 @@ export function TaskList({
                         <div className="min-w-0 flex-1 space-y-0.5">
                             <p className="font-medium">
                                 {task.label}
-                                {task.status === 'done' && task.durationMs !== undefined ? (
+                                {task.status === 'done' &&
+                                task.durationMs !== undefined ? (
                                     <span className="text-muted-foreground font-normal">
                                         {' '}
                                         · <Duration ms={task.durationMs} />
                                     </span>
                                 ) : null}
                             </p>
-                            {task.status === 'pending' || task.status === 'done' ? (
-                                <p className="text-muted-foreground">{task.description}</p>
+                            {task.status === 'pending' ||
+                            task.status === 'done' ? (
+                                <p className="text-muted-foreground">
+                                    {task.description}
+                                </p>
                             ) : null}
                             {task.status === 'running' && last !== undefined ? (
                                 <p className="text-muted-foreground font-mono text-xs break-words">

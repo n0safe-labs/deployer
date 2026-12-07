@@ -1,7 +1,7 @@
+import { cn } from '../lib/cn'
+
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-
-import { cn } from '../lib/cn'
 
 /**
  * An empty list says what it would hold and offers the next action. Left-aligned, no
@@ -26,10 +26,16 @@ export function EmptyState({
 }) {
     return (
         <div
-            className={cn('flex flex-col items-start gap-1 px-4 py-8', className)}
+            className={cn(
+                'flex flex-col items-start gap-1 px-4 py-8',
+                className
+            )}
         >
             {Icon ? (
-                <Icon aria-hidden className="text-muted-foreground mb-2 size-5" />
+                <Icon
+                    aria-hidden
+                    className="text-muted-foreground mb-2 size-5"
+                />
             ) : null}
             <p className="font-medium">{title}</p>
             {hint ? (

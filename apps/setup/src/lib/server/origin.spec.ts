@@ -10,7 +10,10 @@ const FALLBACK = 'http://127.0.0.1:3016'
 describe('publicOrigin', () => {
     it('uses the host the browser used, behind the ingress', () => {
         expect(
-            publicOrigin(headers({ host: 'setup.deployer.localhost' }), FALLBACK)
+            publicOrigin(
+                headers({ host: 'setup.deployer.localhost' }),
+                FALLBACK
+            )
         ).toBe('http://setup.deployer.localhost')
     })
 
@@ -28,9 +31,9 @@ describe('publicOrigin', () => {
     })
 
     it('keeps a port', () => {
-        expect(publicOrigin(headers({ host: '127.0.0.1:3016' }), FALLBACK)).toBe(
-            'http://127.0.0.1:3016'
-        )
+        expect(
+            publicOrigin(headers({ host: '127.0.0.1:3016' }), FALLBACK)
+        ).toBe('http://127.0.0.1:3016')
     })
 
     it('falls back when there is no usable host', () => {
@@ -39,15 +42,25 @@ describe('publicOrigin', () => {
     })
 
     it('ignores a header that smuggles a URL or a path into the host', () => {
-        for (const evil of ['evil.example/path', 'a b', 'https://evil.example', 'evil.example@x']) {
-            expect(publicOrigin(headers({ 'x-forwarded-host': evil }), FALLBACK)).toBe(FALLBACK)
+        for (const evil of [
+            'evil.example/path',
+            'a b',
+            'https://evil.example',
+            'evil.example@x',
+        ]) {
+            expect(
+                publicOrigin(headers({ 'x-forwarded-host': evil }), FALLBACK)
+            ).toBe(FALLBACK)
         }
     })
 
     it('ignores an unknown scheme', () => {
         expect(
             publicOrigin(
-                headers({ host: 'setup.deployer.localhost', 'x-forwarded-proto': 'javascript' }),
+                headers({
+                    host: 'setup.deployer.localhost',
+                    'x-forwarded-proto': 'javascript',
+                }),
                 FALLBACK
             )
         ).toBe('http://setup.deployer.localhost')
@@ -56,10 +69,18 @@ describe('publicOrigin', () => {
 
 describe('absoluteOnOrigin', () => {
     it('resolves a path on the public origin, so a redirect is never relative', () => {
-        const url = absoluteOnOrigin('/', headers({ host: 'setup.deployer.localhost' }), FALLBACK)
+        const url = absoluteOnOrigin(
+            '/',
+            headers({ host: 'setup.deployer.localhost' }),
+            FALLBACK
+        )
         expect(url.toString()).toBe('http://setup.deployer.localhost/')
         expect(
-            absoluteOnOrigin('/?tab=2', headers({ host: 'setup.deployer.localhost' }), FALLBACK).search
+            absoluteOnOrigin(
+                '/?tab=2',
+                headers({ host: 'setup.deployer.localhost' }),
+                FALLBACK
+            ).search
         ).toBe('?tab=2')
     })
 })

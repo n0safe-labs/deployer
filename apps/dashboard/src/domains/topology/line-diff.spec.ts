@@ -21,8 +21,14 @@ describe('diffLines', () => {
     })
 
     it('treats an empty before as all added and an empty after as all removed', () => {
-        expect(diffLines('', 'a\nb').map((line) => line.kind)).toEqual(['added', 'added'])
-        expect(diffLines('a\nb', '').map((line) => line.kind)).toEqual(['removed', 'removed'])
+        expect(diffLines('', 'a\nb').map((line) => line.kind)).toEqual([
+            'added',
+            'added',
+        ])
+        expect(diffLines('a\nb', '').map((line) => line.kind)).toEqual([
+            'removed',
+            'removed',
+        ])
         expect(diffLines('', '')).toEqual([])
     })
 

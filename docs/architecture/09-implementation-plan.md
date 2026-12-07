@@ -88,7 +88,7 @@ prod config has exactly one domain variable.
 
 ## Phase 4 — BFF, rebuilt as a real app
 
-The current `apps/api/bff` is the rejected generated forwarder. Replace it.
+The current `apps/api/tier/bff` is the rejected generated forwarder. Replace it.
 
 - [x] `bff/src/main.ts` + `bff.module.ts` on `shared/server`.
 - [x] `clients/service-registry.ts` — typed clients per service, built from the
@@ -125,7 +125,7 @@ starts — no half-migrated platform):
 
 Per service ([05](./05-service-anatomy.md) §5.8):
 
-- [x] (`health`) `apps/api/services/<name>/` scaffolded from the catalog row.
+- [x] (`health`) `apps/api/tier/<name>/` scaffolded from the catalog row.
 - [x] (`health`) One directory per domain; entity / repository / service / controller.
 - [x] (`health`) Business rules **recreated** (not relocated).
 - [x] (`health`) Its contracts implemented; tables owned by one repository.
@@ -168,13 +168,13 @@ the dev stack; no other service's table is written.
 
 - [ ] **plain dev** compose: one entry per catalog row, ports from the offsets,
       no swarm ([10](./10-developer-journeys.md) §10.1).
-- [ ] **dev-supervised** compose: image-build jobs + the production start flow,
-      and **no** compose-managed platform services
+- [ ] **prod** compose: image-build jobs + the production start flow, and **no**
+      compose-managed platform services after the handover
       ([10](./10-developer-journeys.md) §10.2).
 - [ ] **local** (`turbo run dev`) keeps working with the same port offsets.
 
 **Verify:** each of the three profiles brings up a working stack; killing a task
-in dev-supervised is rescheduled by the swarm with no config change.
+in prod is rescheduled by the swarm with no config change.
 
 ## Phase 7 — Docs & repo hygiene
 - [ ] Rewrite `apps/api/AGENTS.md` and `apps/api/ARCHITECTURE.md` for the new

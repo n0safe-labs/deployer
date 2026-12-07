@@ -22,7 +22,7 @@ import { Cause, Context, Effect, Semaphore, Stream } from 'effect'
 import z from 'zod/v4'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
+
 import {
     RUNTIME_RUNNER_KINDS,
     runtimeRunnerOptionsSchema,
@@ -42,46 +42,46 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
+import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
+import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
+import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { createBuildOutputLogSink } from '../builders/build-output.log'
-import {
-    isEnvironmentReference,
-    legacyEnvironmentValues,
-} from '../services/environment-references'
 import { BuilderRegistry } from '../builders/builder-registry.service'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
     BuildCacheProbePort,
 } from '../builders/builders.ports'
-import type { BuilderSelection } from '../builders/detect/builder-detection'
 import {
     DeploymentArtifactBuilder,
     type DeploymentArtifactBuilderRequirements,
     type DeploymentArtifactBuilderShape,
 } from '../builders/deployment-artifact-builder.service'
+import {
+    DeploymentRepositoryPort,
+    type QueueDeploymentsPort,
+} from '../deployment.ports'
 import { TERMINAL_DEPLOYMENT_STATUSES } from '../repositories/deployment.repository'
-import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
-import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
-import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
-import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
+import {
+    isEnvironmentReference,
+    legacyEnvironmentValues,
+} from '../services/environment-references'
 import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
 } from '../storage/base/storage-provider.interface'
-
-import { JobRunner } from './worker/job-runner'
 
 import {
     classifyDeploymentFailure,
     deploymentRetryPolicyFor,
     retryDelayMs,
 } from './deployment-queue-policy'
+import { JobRunner } from './worker/job-runner'
 
-import {
-    DeploymentRepositoryPort,
-    type QueueDeploymentsPort,
-} from '../deployment.ports'
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
+import type { BuilderSelection } from '../builders/detect/builder-detection'
 
 type ClaimedJob = {
     readonly id: string

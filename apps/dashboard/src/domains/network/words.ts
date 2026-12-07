@@ -26,9 +26,7 @@ export const LANE_BLURB: Record<NetworkLane['key'], string> = {
     public: 'The internet, carried by one edge provider for the whole stack.',
 }
 
-export function laneMark(
-    lane: Pick<NetworkLane, 'state' | 'doorFault'>
-): Mark {
+export function laneMark(lane: Pick<NetworkLane, 'state' | 'doorFault'>): Mark {
     switch (lane.state) {
         case 'serving':
             return lane.doorFault === null
@@ -124,7 +122,9 @@ export function recordMark(status: NetworkLaneRecord['status']): Mark {
 }
 
 /** One line under a lane for its last probe. A probe that did not run says why. */
-export function probeLine(check: NetworkLaneCheck | 'checking' | undefined): string {
+export function probeLine(
+    check: NetworkLaneCheck | 'checking' | undefined
+): string {
     if (check === undefined) return 'Not checked'
     if (check === 'checking') return 'Checking'
     switch (check.outcome) {

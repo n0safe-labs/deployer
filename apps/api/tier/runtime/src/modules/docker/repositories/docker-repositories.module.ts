@@ -173,6 +173,7 @@ export class DockerRepositoriesModule extends createModuleContext({
         },
     ],
     exports: [
+        CoreDockerModule,
         DockerRepository,
         ContainerDockerodeNormalizer,
         DockerContainerLinks,

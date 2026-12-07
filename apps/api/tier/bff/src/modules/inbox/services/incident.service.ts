@@ -8,10 +8,7 @@ import type {
     InboxIncidentVerification,
 } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
-import {
-    deploymentContract,
-    dockerContract,
-} from '@deployer/runtime-contracts'
+import { deploymentContract, dockerContract } from '@deployer/runtime-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AttentionClientsPort } from '../../attention/attention.ports'
@@ -102,11 +99,7 @@ export type IncidentServiceShape = {
         userId: string,
         incidentId: string,
         reason: string | undefined
-    ) => Effect.Effect<
-        { state: 'resolved'; closedAt: string },
-        unknown,
-        Writes
-    >
+    ) => Effect.Effect<{ state: 'resolved'; closedAt: string }, unknown, Writes>
     readonly verify: (
         incidentId: string
     ) => Effect.Effect<InboxIncidentVerification, unknown, Reads>
@@ -331,7 +324,11 @@ class IncidentServiceImpl implements IncidentServiceShape {
         noteCount: number | null
     } {
         if (audit === null) {
-            return { acknowledgedAt: null, acknowledgedBy: null, noteCount: null }
+            return {
+                acknowledgedAt: null,
+                acknowledgedBy: null,
+                noteCount: null,
+            }
         }
         const entries = audit.filter((entry) => entry.targetId === incidentId)
         const ack = entries.filter(
@@ -487,7 +484,9 @@ class IncidentServiceImpl implements IncidentServiceShape {
                           sections,
                           'rollbacks',
                           this.listWindowRollbacks(
-                              windowDeployments.map((deployment) => deployment.id)
+                              windowDeployments.map(
+                                  (deployment) => deployment.id
+                              )
                           )
                       ),
                 serviceId === null

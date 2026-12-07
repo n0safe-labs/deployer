@@ -58,7 +58,10 @@ describe('InstallTimeline', () => {
         const step = lastSnapshot(events).steps.find(
             (s) => s.id === 'run_migrations'
         )
-        expect(step).toMatchObject({ status: 'in_progress', logs: ['applying'] })
+        expect(step).toMatchObject({
+            status: 'in_progress',
+            logs: ['applying'],
+        })
     })
 
     it('maps a failed step to the step error and a log line to a log event', () => {
@@ -70,7 +73,12 @@ describe('InstallTimeline', () => {
         )
         applyInstallLine(
             timeline,
-            { type: 'step', id: 'ensure_empty', status: 'failed', detail: 'not empty' },
+            {
+                type: 'step',
+                id: 'ensure_empty',
+                status: 'failed',
+                detail: 'not empty',
+            },
             identity
         )
         expect(events[0]).toMatchObject({ type: 'log', line: 'checking' })
@@ -89,7 +97,11 @@ describe('InstallTimeline', () => {
         )
         applyInstallLine(
             timeline,
-            { type: 'failed', stepId: 'seed_initial_data', reason: 'bad hunter22' },
+            {
+                type: 'failed',
+                stepId: 'seed_initial_data',
+                reason: 'bad hunter22',
+            },
             redact
         )
         expect(JSON.stringify(events)).not.toContain('hunter22')

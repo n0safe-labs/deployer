@@ -92,9 +92,7 @@ export const ENV_NAME_VALUES = envNameSchema.options
 export const REQUIRED_ENV_NAMES = ['production'] as const
 export const SPECIAL_ENV_NAMES = ['preview', 'development'] as const
 
-export const withRequiredEnvironments = <T extends z.ZodType>(
-    valueSchema: T
-) =>
+export const withRequiredEnvironments = <T extends z.ZodType>(valueSchema: T) =>
     z
         .object({
             production: valueSchema,

@@ -154,7 +154,8 @@ const cloudflareDnsRecordCreateInputSchema = z.object({
  * server refuses an edit that would change it, so an MX/SRV/CAA record can never be rewritten
  * as an A record.
  */
-const cloudflareDnsRecordUpdateInputSchema = cloudflareDnsRecordCreateInputSchema
+const cloudflareDnsRecordUpdateInputSchema =
+    cloudflareDnsRecordCreateInputSchema
 
 // ─── Contract Builders ────────────────────────────────────────────────────
 
@@ -199,9 +200,7 @@ export const cloudflareDomainStateSchema = z.object({
     managedByDeployer: z.boolean(),
     detail: z.string(),
 })
-export type CloudflareDomainState = z.output<
-    typeof cloudflareDomainStateSchema
->
+export type CloudflareDomainState = z.output<typeof cloudflareDomainStateSchema>
 
 const cloudflareDomainOps = standard.zod(
     cloudflareDomainStateSchema,
@@ -213,8 +212,7 @@ export const cloudflareInspectDomainContract = cloudflareDomainOps
     .input((b) =>
         b
             .params(
-                (p) =>
-                    p`/dns/cloudflare/${p('providerId', z.string())}/domains`
+                (p) => p`/dns/cloudflare/${p('providerId', z.string())}/domains`
             )
             .query(z.object({ domain: z.string().min(3).max(253) }))
     )
@@ -231,8 +229,7 @@ export const cloudflarePrepareDomainContract = cloudflareDomainOps
     .input((b) =>
         b
             .params(
-                (p) =>
-                    p`/dns/cloudflare/${p('providerId', z.string())}/domains`
+                (p) => p`/dns/cloudflare/${p('providerId', z.string())}/domains`
             )
             .body(z.object({ domain: z.string().min(3).max(253) }))
     )

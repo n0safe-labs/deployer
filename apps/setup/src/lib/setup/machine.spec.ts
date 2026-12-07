@@ -31,7 +31,13 @@ describe('stepsFor', () => {
     })
 
     it('lists each path in order', () => {
-        expect(stepsFor('local')).toEqual(['start', 'server', 'database', 'account', 'review'])
+        expect(stepsFor('local')).toEqual([
+            'start',
+            'server',
+            'database',
+            'account',
+            'review',
+        ])
         expect(stepsFor('remote')).toEqual(['start', 'join', 'review'])
     })
 })
@@ -105,7 +111,10 @@ describe('reduce: moving between steps', () => {
 
     it('only jumps backwards', () => {
         const draft = completeLocal()
-        const back = reduce(at('account', draft), { type: 'go', step: 'server' })
+        const back = reduce(at('account', draft), {
+            type: 'go',
+            step: 'server',
+        })
         expect(back.step).toBe('server')
         const forward = reduce(at('server', draft), {
             type: 'go',
@@ -134,7 +143,9 @@ describe('stepProblem', () => {
 
 describe('startBlockers and buildTrigger', () => {
     it('blocks an install with nothing chosen', () => {
-        expect(startBlockers(emptyDraft())).toEqual(['a choice of how to start'])
+        expect(startBlockers(emptyDraft())).toEqual([
+            'a choice of how to start',
+        ])
         expect(buildTrigger(emptyDraft(), 'http://setup.test')).toBeNull()
     })
 

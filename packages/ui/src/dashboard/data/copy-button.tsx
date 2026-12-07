@@ -3,9 +3,9 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { notify } from '../feedback/toast'
 import { IconButton } from '../input/icon-button'
 import { copyText } from '../lib/clipboard'
-import { notify } from '../feedback/toast'
 
 /**
  * Copies `value` to the clipboard. The icon turns into a check for 1.5 seconds and a hidden
@@ -33,7 +33,10 @@ export function CopyButton({
     async function copy() {
         const ok = await copyText(value)
         if (!ok) {
-            notify.failure(`Copy ${label}`, 'The browser blocked clipboard access.')
+            notify.failure(
+                `Copy ${label}`,
+                'The browser blocked clipboard access.'
+            )
             return
         }
         setCopied(true)

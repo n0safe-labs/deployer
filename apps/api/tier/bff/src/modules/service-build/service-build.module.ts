@@ -30,7 +30,10 @@ export class ServiceBuildModule extends createModuleContext(
                 useExisting: ServiceClientRegistry,
             },
             { provide: ScreenReadService, useClass: ScreenReadService.live },
-            { provide: ServiceBuildService, useClass: ServiceBuildService.live },
+            {
+                provide: ServiceBuildService,
+                useClass: ServiceBuildService.live,
+            },
         ],
     },
     ScreenReadService,

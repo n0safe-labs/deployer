@@ -47,8 +47,8 @@ export function SecretDialog({
             >
                 <div className="space-y-3">
                     <InlineAlert tone="warn" title="Copy it now">
-                        It is shown once. The platform keeps only a digest and cannot
-                        show it again.
+                        It is shown once. The platform keeps only a digest and
+                        cannot show it again.
                     </InlineAlert>
                     <CodeBlock code={value} label={label} wrap />
                 </div>

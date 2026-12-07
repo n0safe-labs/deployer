@@ -2,7 +2,6 @@ import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
 import { gitlabSourceCheckoutContextSchema } from '@deployer/contracts-entities'
-
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
@@ -11,6 +10,7 @@ import {
     matchesSourceType,
     type CodeProviderShape,
 } from '../../shared/code-provider.interface'
+
 import { GitlabCredentials } from './gitlab-credentials.service'
 
 const gitlabSourceContextSchema = z.object({

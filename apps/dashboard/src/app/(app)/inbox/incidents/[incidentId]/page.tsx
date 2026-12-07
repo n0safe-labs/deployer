@@ -3,15 +3,7 @@
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
-import {
-    useAcknowledgeIncident,
-    useAddIncidentNote,
-    useCloseIncident,
-    useIncident,
-    useVerifyIncident,
-} from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
-
+import type { InboxIncidentVerification } from '@deployer/bff-contracts'
 import {
     Breadcrumbs,
     Button,
@@ -38,14 +30,21 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    useAcknowledgeIncident,
+    useAddIncidentNote,
+    useCloseIncident,
+    useIncident,
+    useVerifyIncident,
+} from '@/domains/inbox/hooks'
+import { AppLink } from '@/lib/app-link'
+
+import {
     entryKindWord,
     entryMark,
     incidentSeverityMark,
     incidentSourceWords,
     incidentStateMark,
 } from '../../_components/inbox-model'
-
-import type { InboxIncidentVerification } from '@deployer/bff-contracts'
 
 const NOTE_MAX = 4000
 const REASON_MAX = 500
@@ -63,7 +62,11 @@ function Verdict({
             <div className="flex flex-wrap items-center gap-3">
                 <StatusMark
                     tone={verdict.verified ? 'live' : 'fault'}
-                    word={verdict.verified ? 'Recovery verified' : 'Recovery not verified'}
+                    word={
+                        verdict.verified
+                            ? 'Recovery verified'
+                            : 'Recovery not verified'
+                    }
                 />
                 <span className="text-muted-foreground text-sm">
                     {when} <Time value={verdict.checkedAt} />
@@ -86,7 +89,8 @@ function Verdict({
                                 ? 'No URL was probed'
                                 : verdict.url.ok
                                   ? `Answered ${verdict.url.statusCode === null ? 'with success' : String(verdict.url.statusCode)}`
-                                  : (verdict.url.error ?? 'Did not answer with success'),
+                                  : (verdict.url.error ??
+                                    'Did not answer with success'),
                     },
                     {
                         label: 'Probed address',
@@ -119,7 +123,10 @@ export default function IncidentPage() {
         rules: {
             body: [
                 rules.required('Enter a note'),
-                rules.maxLength(NOTE_MAX, `Keep the note under ${String(NOTE_MAX)} characters`),
+                rules.maxLength(
+                    NOTE_MAX,
+                    `Keep the note under ${String(NOTE_MAX)} characters`
+                ),
             ],
         },
     })
@@ -130,7 +137,9 @@ export default function IncidentPage() {
     const unread = data ? incidentSourceWords(data.notChecked) : []
     const auditUnread = data?.notChecked.includes('audit') ?? false
     const verdict = verify.data ?? data?.verification ?? null
-    const verdictWhen = verify.data ? 'Checked just now,' : 'Last recorded probe,'
+    const verdictWhen = verify.data
+        ? 'Checked just now,'
+        : 'Last recorded probe,'
 
     const crumbs = (
         <Breadcrumbs
@@ -171,8 +180,12 @@ export default function IncidentPage() {
                 breadcrumbs={crumbs}
                 meta={
                     <span className="flex flex-wrap items-center gap-3">
-                        <StatusMark {...incidentStateMark(data.incident.state)} />
-                        <StatusMark {...incidentSeverityMark(data.incident.severity)} />
+                        <StatusMark
+                            {...incidentStateMark(data.incident.state)}
+                        />
+                        <StatusMark
+                            {...incidentSeverityMark(data.incident.severity)}
+                        />
                     </span>
                 }
                 actions={
@@ -219,13 +232,17 @@ export default function IncidentPage() {
 
             {unread.length > 0 ? (
                 <NotChecked sources={unread} onRetry={retry}>
-                    The history below is missing what these sources hold. That is not the same as nothing having happened.
+                    The history below is missing what these sources hold. That
+                    is not the same as nothing having happened.
                 </NotChecked>
             ) : null}
 
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="space-y-6">
-                    <Panel title="Timeline" meta={`${String(data.timeline.length)} entries`}>
+                    <Panel
+                        title="Timeline"
+                        meta={`${String(data.timeline.length)} entries`}
+                    >
                         <ol className="divide-border divide-y">
                             {data.timeline.map((entry, index) => (
                                 <li
@@ -234,7 +251,9 @@ export default function IncidentPage() {
                                 >
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <span className="flex flex-wrap items-center gap-3">
-                                            <StatusMark {...entryMark(entry.tone)} />
+                                            <StatusMark
+                                                {...entryMark(entry.tone)}
+                                            />
                                             <span className="text-muted-foreground text-sm">
                                                 {entryKindWord(entry.kind)}
                                             </span>
@@ -247,12 +266,16 @@ export default function IncidentPage() {
                                         {entry.to === null ? (
                                             entry.title
                                         ) : (
-                                            <AppLink href={entry.to} className="hover:underline">
+                                            <AppLink
+                                                href={entry.to}
+                                                className="hover:underline"
+                                            >
                                                 {entry.title}
                                             </AppLink>
                                         )}
                                     </p>
-                                    {entry.detail !== null && entry.detail !== '' ? (
+                                    {entry.detail !== null &&
+                                    entry.detail !== '' ? (
                                         <p className="text-muted-foreground text-sm whitespace-pre-wrap">
                                             {entry.detail}
                                         </p>
@@ -275,7 +298,10 @@ export default function IncidentPage() {
                                     primary: true,
                                     cell: (row) =>
                                         row.channelName ?? (
-                                            <MonoId value={row.channelId} short />
+                                            <MonoId
+                                                value={row.channelId}
+                                                short
+                                            />
                                         ),
                                 },
                                 {
@@ -314,7 +340,9 @@ export default function IncidentPage() {
                                     id: 'at',
                                     header: 'Sent',
                                     align: 'end',
-                                    cell: (row) => <Time value={row.createdAt} />,
+                                    cell: (row) => (
+                                        <Time value={row.createdAt} />
+                                    ),
                                 },
                             ]}
                             notChecked={
@@ -340,27 +368,45 @@ export default function IncidentPage() {
                     <Panel title="Summary" padded>
                         <KeyValueList
                             items={[
-                                { label: 'Opened', value: <Time value={data.incident.openedAt} /> },
+                                {
+                                    label: 'Opened',
+                                    value: (
+                                        <Time value={data.incident.openedAt} />
+                                    ),
+                                },
                                 {
                                     label: 'Closed',
                                     value:
                                         data.incident.closedAt === null ? (
                                             'Still open'
                                         ) : (
-                                            <Time value={data.incident.closedAt} />
+                                            <Time
+                                                value={data.incident.closedAt}
+                                            />
                                         ),
                                 },
                                 {
                                     label: 'Acknowledged',
                                     value: !ownerKnown ? (
                                         'Not checked'
-                                    ) : data.incident.acknowledgedAt === null ? (
+                                    ) : data.incident.acknowledgedAt ===
+                                      null ? (
                                         'Not yet'
                                     ) : (
                                         <span className="flex flex-wrap items-center gap-2">
-                                            <Time value={data.incident.acknowledgedAt} />
-                                            {data.incident.ownerId === null ? null : (
-                                                <MonoId value={data.incident.ownerId} short />
+                                            <Time
+                                                value={
+                                                    data.incident.acknowledgedAt
+                                                }
+                                            />
+                                            {data.incident.ownerId ===
+                                            null ? null : (
+                                                <MonoId
+                                                    value={
+                                                        data.incident.ownerId
+                                                    }
+                                                    short
+                                                />
                                             )}
                                         </span>
                                     ),
@@ -372,9 +418,19 @@ export default function IncidentPage() {
                                             ? 'Not checked'
                                             : String(data.incident.noteCount),
                                 },
-                                { label: 'Channels paged', value: String(data.incident.channelCount) },
-                                { label: 'Attempts', value: String(data.incident.notifyCount) },
-                                { label: 'Resource', value: data.incident.key, mono: true },
+                                {
+                                    label: 'Channels paged',
+                                    value: String(data.incident.channelCount),
+                                },
+                                {
+                                    label: 'Attempts',
+                                    value: String(data.incident.notifyCount),
+                                },
+                                {
+                                    label: 'Resource',
+                                    value: data.incident.key,
+                                    mono: true,
+                                },
                             ]}
                         />
                     </Panel>
@@ -391,7 +447,9 @@ export default function IncidentPage() {
                                     <Button
                                         loading={verify.pending}
                                         onClick={() => {
-                                            verify.mutate({ params: { incidentId } })
+                                            verify.mutate({
+                                                params: { incidentId },
+                                            })
                                         }}
                                     >
                                         Verify recovery
@@ -418,7 +476,10 @@ export default function IncidentPage() {
                 error={addNote.error ? errorMessage(addNote.error) : undefined}
                 onSubmit={noteForm.submit((values) => {
                     addNote.mutate(
-                        { params: { incidentId }, body: { body: values.body.trim() } },
+                        {
+                            params: { incidentId },
+                            body: { body: values.body.trim() },
+                        },
                         {
                             onSuccess: () => {
                                 noteForm.reset()

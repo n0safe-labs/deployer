@@ -2,8 +2,6 @@
 
 import { useState } from 'react'
 
-import { useApprovals, useApproveRequest, useDenyRequest } from '@/domains/inbox/hooks'
-
 import {
     Button,
     errorMessage,
@@ -20,6 +18,12 @@ import {
     Textarea,
     Time,
 } from '@deployer/ui/dashboard'
+
+import {
+    useApprovals,
+    useApproveRequest,
+    useDenyRequest,
+} from '@/domains/inbox/hooks'
 
 import { approvalAction, approvalFacts } from './inbox-model'
 
@@ -69,9 +73,10 @@ export function ApprovalSheet({
         const variables = {
             params: { id: request.id },
             // `reason` must be at least one character on the wire: an untouched field is omitted.
-            body: reason.trim() === ''
-                ? { decision }
-                : { decision, reason: reason.trim() },
+            body:
+                reason.trim() === ''
+                    ? { decision }
+                    : { decision, reason: reason.trim() },
         }
         const options = {
             onSuccess: () => {
@@ -139,10 +144,14 @@ export function ApprovalSheet({
                         sources={['approval requests']}
                         onRetry={() => void query.refetch()}
                     >
-                        Without the list, this request cannot be shown or decided.
+                        Without the list, this request cannot be shown or
+                        decided.
                     </NotChecked>
                 ) : request === undefined ? (
-                    <InlineAlert tone="info" title="This request is no longer pending">
+                    <InlineAlert
+                        tone="info"
+                        title="This request is no longer pending"
+                    >
                         It was decided or it expired. The inbox refreshes on its
                         own; close this panel to go back to the list.
                     </InlineAlert>
@@ -156,9 +165,12 @@ export function ApprovalSheet({
                                 </span>
                             </p>
                             <p className="text-muted-foreground text-sm">
-                                Asked by {request.requesterName ?? 'an unknown requester'}
+                                Asked by{' '}
+                                {request.requesterName ??
+                                    'an unknown requester'}
                                 , {String(request.approvals)} of{' '}
-                                {String(request.requiredApprovals)} approvals so far
+                                {String(request.requiredApprovals)} approvals so
+                                far
                             </p>
                         </div>
 
@@ -191,9 +203,12 @@ export function ApprovalSheet({
                         />
 
                         {request.isOwn ? (
-                            <InlineAlert tone="info" title="This is your own request">
-                                Another approver has to decide it. Nobody approves
-                                their own request.
+                            <InlineAlert
+                                tone="info"
+                                title="This is your own request"
+                            >
+                                Another approver has to decide it. Nobody
+                                approves their own request.
                             </InlineAlert>
                         ) : (
                             <Field
@@ -217,7 +232,10 @@ export function ApprovalSheet({
                         )}
 
                         {failure ? (
-                            <InlineAlert tone="danger" title="The decision was not recorded">
+                            <InlineAlert
+                                tone="danger"
+                                title="The decision was not recorded"
+                            >
                                 {errorMessage(failure)}
                             </InlineAlert>
                         ) : null}

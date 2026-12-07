@@ -10,12 +10,10 @@ import {
 } from '../../../local/swarm-credential'
 import { OVERLAY_SELF_SECRET } from '../../../network/overlay'
 import { type WireguardDump } from '../../../network/wireguard'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-} from '../../../network/wireguard.service'
 import { OverlaySettings } from '../../../network/wireguard-tick.service'
+import { HostCommands } from '../../../network/host-commands.port'
+import { WireguardPaths } from '../../../network/wireguard-paths.port'
+import { WireguardDriver } from '../../../network/wireguard.service'
 import { AgentLoad } from '../../mesh/services/agent-load.service'
 import {
     NodeAgents,
@@ -256,9 +254,7 @@ describe('NodeStatus', () => {
                 JSON.stringify(ourOverlay)
             )
         )
-        expect(
-            await inUse.run(new NodeStatus.live().status())
-        ).toMatchObject({
+        expect(await inUse.run(new NodeStatus.live().status())).toMatchObject({
             endpoint: '198.51.100.1:51820',
             declaredAddresses: ['198.51.100.1'],
             declaredAddressInUse: true,
@@ -273,13 +269,13 @@ describe('NodeStatus', () => {
                 JSON.stringify(ourOverlay)
             )
         )
-        expect(
-            await refused.run(new NodeStatus.live().status())
-        ).toMatchObject({
-            endpoint: '198.51.100.1:51820',
-            declaredAddresses: ['203.0.113.7'],
-            declaredAddressInUse: false,
-        })
+        expect(await refused.run(new NodeStatus.live().status())).toMatchObject(
+            {
+                endpoint: '198.51.100.1:51820',
+                declaredAddresses: ['203.0.113.7'],
+                declaredAddressInUse: false,
+            }
+        )
     })
 
     it("reads this node's overlay address and the peer's handshake, by public key, from a live interface", async () => {

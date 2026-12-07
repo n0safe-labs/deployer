@@ -3,15 +3,21 @@
 import { Lock, Waypoints } from 'lucide-react'
 import { useRef } from 'react'
 
-import { Button, cn, Popover, PopoverContent, PopoverTrigger } from '@deployer/ui/dashboard'
+import {
+    Button,
+    cn,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+} from '@deployer/ui/dashboard'
 
-import type { SettingSpec } from '../../schema/types'
+import { buildLadder } from './ladder-model'
+import { summarise } from './value-editor'
 
 import type { DescribedState } from './describe-state'
-import { buildLadder } from './ladder-model'
 import type { SchemaEditorContext } from './types'
 import type { SettingEditor } from './use-setting-editor'
-import { summarise } from './value-editor'
+import type { SettingSpec } from '../../schema/types'
 
 /**
  * The inheritance ladder of one setting: every level from the platform down to this node with its
@@ -43,17 +49,29 @@ export function LadderPopover({
     const rungs = buildLadder(state, nodeId, spec, editor.resolved)
     const winner = rungs.find((rung) => rung.winner)
     const node = isGroup ? 'group' : 'service'
-    const text = summarise(spec, editor.resolved?.value ?? spec.default, schemaCtx, editor.options)
+    const text = summarise(
+        spec,
+        editor.resolved?.value ?? spec.default,
+        schemaCtx,
+        editor.options
+    )
 
     let inEffect: string
-    if (editor.resolved === null) inEffect = spec.default === undefined ? 'Nothing sets a value yet.' : `In effect: ${text}, the platform default.`
-    else if (editor.merge) inEffect = `In effect: ${text}, added up from every level.`
-    else inEffect = `In effect: ${text}, from ${winner === undefined ? 'above' : winner.self ? `this ${node}` : winner.name}.`
+    if (editor.resolved === null)
+        inEffect =
+            spec.default === undefined
+                ? 'Nothing sets a value yet.'
+                : `In effect: ${text}, the platform default.`
+    else if (editor.merge)
+        inEffect = `In effect: ${text}, added up from every level.`
+    else
+        inEffect = `In effect: ${text}, from ${winner === undefined ? 'above' : winner.self ? `this ${node}` : winner.name}.`
 
     const editable = !editor.disabled
     const setHere = editor.own !== undefined
     const lockedHere = editor.own?.enforced === true
-    const canLock = isGroup && editable && (setHere || editor.base !== undefined)
+    const canLock =
+        isGroup && editable && (setHere || editor.base !== undefined)
     const close = () => {
         onOpenChange(false)
     }
@@ -87,33 +105,78 @@ export function LadderPopover({
                 <p className="text-sm font-medium">{spec.label}</p>
                 <dl className="border-border divide-border divide-y rounded-lg border text-sm">
                     {rungs.map((rung) => (
-                        <div key={rung.id} className={cn('flex items-baseline justify-between gap-3 px-3 py-2', rung.winner && 'bg-muted')}>
-                            <dt className={cn('min-w-0 truncate', rung.winner ? 'font-medium' : 'text-muted-foreground')}>
+                        <div
+                            key={rung.id}
+                            className={cn(
+                                'flex items-baseline justify-between gap-3 px-3 py-2',
+                                rung.winner && 'bg-muted'
+                            )}
+                        >
+                            <dt
+                                className={cn(
+                                    'min-w-0 truncate',
+                                    rung.winner
+                                        ? 'font-medium'
+                                        : 'text-muted-foreground'
+                                )}
+                            >
                                 {rung.name}
-                                {rung.self ? <span className="text-muted-foreground font-normal"> (this {node})</span> : null}
+                                {rung.self ? (
+                                    <span className="text-muted-foreground font-normal">
+                                        {' '}
+                                        (this {node})
+                                    </span>
+                                ) : null}
                             </dt>
                             <dd className="flex min-w-0 shrink-0 items-center gap-1.5 text-right">
                                 {rung.value === undefined ? (
-                                    <span className="text-muted-foreground">Not set</span>
+                                    <span className="text-muted-foreground">
+                                        Not set
+                                    </span>
                                 ) : (
-                                    <span className={cn('max-w-40 truncate', rung.winner && 'font-medium')}>{summarise(spec, rung.value, schemaCtx, editor.options)}</span>
+                                    <span
+                                        className={cn(
+                                            'max-w-40 truncate',
+                                            rung.winner && 'font-medium'
+                                        )}
+                                    >
+                                        {summarise(
+                                            spec,
+                                            rung.value,
+                                            schemaCtx,
+                                            editor.options
+                                        )}
+                                    </span>
                                 )}
-                                {rung.adds ? <span className="text-muted-foreground text-xs">adds</span> : null}
-                                {rung.scoped ? <span className="text-muted-foreground text-xs">one environment</span> : null}
+                                {rung.adds ? (
+                                    <span className="text-muted-foreground text-xs">
+                                        adds
+                                    </span>
+                                ) : null}
+                                {rung.scoped ? (
+                                    <span className="text-muted-foreground text-xs">
+                                        one environment
+                                    </span>
+                                ) : null}
                                 {rung.enforced ? (
                                     <span className="text-foreground inline-flex items-center gap-1 text-xs font-medium">
                                         <Lock aria-hidden className="size-3" />
                                         Locked
                                     </span>
                                 ) : null}
-                                {rung.winner ? <span className="sr-only">, in effect</span> : null}
+                                {rung.winner ? (
+                                    <span className="sr-only">, in effect</span>
+                                ) : null}
                             </dd>
                         </div>
                     ))}
                 </dl>
                 <p className="text-muted-foreground text-xs">
                     {inEffect}
-                    {described.kind === 'locked-above' && described.detail !== null ? ` ${described.detail}` : ''}
+                    {described.kind === 'locked-above' &&
+                    described.detail !== null
+                        ? ` ${described.detail}`
+                        : ''}
                 </p>
                 {/* narrowing rung slot: "Limited by Acme to 3 registries" goes here once policy.ts is in. */}
                 {editable || (hasScoped && ctx.lensName === null) ? (
@@ -122,7 +185,8 @@ export function LadderPopover({
                             <Button
                                 size="sm"
                                 onClick={() => {
-                                    if (!editor.pin()) editAfterClose.current = true
+                                    if (!editor.pin())
+                                        editAfterClose.current = true
                                     close()
                                 }}
                             >
@@ -137,7 +201,9 @@ export function LadderPopover({
                                     close()
                                 }}
                             >
-                                {ctx.lensName === null ? 'Use inherited value' : 'Use the everywhere value'}
+                                {ctx.lensName === null
+                                    ? 'Use inherited value'
+                                    : 'Use the everywhere value'}
                             </Button>
                         ) : null}
                         {canLock ? (
@@ -148,7 +214,9 @@ export function LadderPopover({
                                     close()
                                 }}
                             >
-                                {lockedHere ? 'Stop locking below' : 'Lock for everything below'}
+                                {lockedHere
+                                    ? 'Stop locking below'
+                                    : 'Lock for everything below'}
                             </Button>
                         ) : null}
                         {hasScoped && ctx.lensName === null ? (

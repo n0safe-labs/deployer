@@ -2,11 +2,12 @@
  * Turning the engine's container stats into metric events: the selector a stream asks for, the pool key it shares,
  * summing network and block-IO counters, and building the event. Pure, so the arithmetic is tested without an engine.
  */
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     dockerContainerRuntimeEventSchema,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     collectFieldFilterValues,

@@ -30,7 +30,13 @@ describe('presets', () => {
         const outcome = buildPreset('platform', context())
         expect(outcome.ok).toBe(true)
         if (!outcome.ok) return
-        expect(outcome.values).toEqual({ type: 'A', name: '@', content: '203.0.113.10', ttl: '1', proxied: false })
+        expect(outcome.values).toEqual({
+            type: 'A',
+            name: '@',
+            content: '203.0.113.10',
+            ttl: '1',
+            proxied: false,
+        })
         expect(outcome.summary).toContain('203.0.113.10')
     })
 
@@ -45,11 +51,17 @@ describe('presets', () => {
         const outcome = buildPreset('www', context())
         expect(outcome.ok).toBe(true)
         if (!outcome.ok) return
-        expect(outcome.values).toMatchObject({ type: 'CNAME', name: 'www', content: 'example.com' })
+        expect(outcome.values).toMatchObject({
+            type: 'CNAME',
+            name: 'www',
+            content: 'example.com',
+        })
     })
 
     it('writes SPF with the chosen include and policy', () => {
-        expect(spfRecord(['_spf.google.com', 'spf.protection.outlook.com'], '-all')).toBe(
+        expect(
+            spfRecord(['_spf.google.com', 'spf.protection.outlook.com'], '-all')
+        ).toBe(
             'v=spf1 include:_spf.google.com include:spf.protection.outlook.com -all'
         )
     })
@@ -63,17 +75,30 @@ describe('presets', () => {
     })
 
     it('builds the SPF preset as a TXT at the apex', () => {
-        const outcome = buildPreset('spf', context({ spfIncludes: [], spfPolicy: '-all' }))
+        const outcome = buildPreset(
+            'spf',
+            context({ spfIncludes: [], spfPolicy: '-all' })
+        )
         expect(outcome.ok).toBe(true)
         if (!outcome.ok) return
-        expect(outcome.values).toEqual({ type: 'TXT', name: '@', content: 'v=spf1 -all', ttl: '1', proxied: false })
+        expect(outcome.values).toEqual({
+            type: 'TXT',
+            name: '@',
+            content: 'v=spf1 -all',
+            ttl: '1',
+            proxied: false,
+        })
     })
 
     it('writes DMARC at _dmarc with the policy', () => {
         const outcome = buildPreset('dmarc', context())
         expect(outcome.ok).toBe(true)
         if (!outcome.ok) return
-        expect(outcome.values).toMatchObject({ type: 'TXT', name: '_dmarc', content: 'v=DMARC1; p=quarantine' })
+        expect(outcome.values).toMatchObject({
+            type: 'TXT',
+            name: '_dmarc',
+            content: 'v=DMARC1; p=quarantine',
+        })
     })
 
     it('adds the report address only when one is given', () => {
@@ -81,7 +106,10 @@ describe('presets', () => {
             ok: true,
             text: 'v=DMARC1; p=reject; rua=mailto:dmarc@example.com',
         })
-        expect(dmarcRecord('none', '   ')).toEqual({ ok: true, text: 'v=DMARC1; p=none' })
+        expect(dmarcRecord('none', '   ')).toEqual({
+            ok: true,
+            text: 'v=DMARC1; p=none',
+        })
     })
 
     it('rejects a report address that is not an email', () => {
@@ -102,18 +130,32 @@ describe('presets', () => {
         const outcome = buildPreset('verification', context())
         expect(outcome.ok).toBe(true)
         if (!outcome.ok) return
-        expect(outcome.values).toMatchObject({ type: 'TXT', name: VERIFY_DEFAULT_NAME, content: '' })
+        expect(outcome.values).toMatchObject({
+            type: 'TXT',
+            name: VERIFY_DEFAULT_NAME,
+            content: '',
+        })
     })
 
     it('keeps the typed verification name and text', () => {
-        const outcome = buildPreset('verification', context({ verifyName: 'token', verifyContent: 'abc123' }))
+        const outcome = buildPreset(
+            'verification',
+            context({ verifyName: 'token', verifyContent: 'abc123' })
+        )
         expect(outcome.ok).toBe(true)
         if (!outcome.ok) return
-        expect(outcome.values).toMatchObject({ name: 'token', content: 'abc123' })
+        expect(outcome.values).toMatchObject({
+            name: 'token',
+            content: 'abc123',
+        })
     })
 
     it('offers each mail policy once', () => {
-        expect(new Set(SPF_POLICIES.map((entry) => entry.value)).size).toBe(SPF_POLICIES.length)
-        expect(new Set(DMARC_POLICIES.map((entry) => entry.value)).size).toBe(DMARC_POLICIES.length)
+        expect(new Set(SPF_POLICIES.map((entry) => entry.value)).size).toBe(
+            SPF_POLICIES.length
+        )
+        expect(new Set(DMARC_POLICIES.map((entry) => entry.value)).size).toBe(
+            DMARC_POLICIES.length
+        )
     })
 })

@@ -5,12 +5,10 @@ import type {
     ServiceObservabilityMetrics,
     ServiceObservabilitySample,
 } from '@deployer/bff-contracts'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
 
-import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
-
 import { ScreenReadService } from '../../shared/services/screen-read.service'
-
 import {
     aggregateSamples,
     isDenial,
@@ -278,9 +276,7 @@ class ServiceObservabilityServiceImpl {
                             action: { operator: 'eq', value: 'metrics' },
                             containerId: {
                                 operator: 'in',
-                                value: running.map(
-                                    (container) => container.id
-                                ),
+                                value: running.map((container) => container.id),
                             },
                         },
                     },
@@ -300,7 +296,10 @@ class ServiceObservabilityServiceImpl {
                         Stream.take(running.length),
                         Stream.runForEach((sample) =>
                             Effect.sync(() => {
-                                samples.set(sample.containerId, toSample(sample))
+                                samples.set(
+                                    sample.containerId,
+                                    toSample(sample)
+                                )
                             })
                         )
                     )

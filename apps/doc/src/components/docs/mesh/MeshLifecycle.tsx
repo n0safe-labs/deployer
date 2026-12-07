@@ -201,6 +201,7 @@ export function MeshLifecycle() {
     const arrow = useId()
     const [index, setIndex] = useState(0)
     const phase = PHASES[index] ?? PHASES[0]
+    if (phase === undefined) return null
 
     const directory = (lines: readonly string[], x: number) =>
         [0, 1, 2, 3, 4].map((row) => (

@@ -1,13 +1,17 @@
 'use client'
 
-import { useQueries, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 
 import { useTree } from '@/domains/tree/store'
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQueries } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { flattenServices, type ProjectServices, type ServiceEntry } from './model'
+import {
+    flattenServices,
+    type ProjectServices,
+    type ServiceEntry,
+} from './model'
 
 /**
  * Data for the cross-project services list.
@@ -17,12 +21,9 @@ import { flattenServices, type ProjectServices, type ServiceEntry } from './mode
  * detail view gives its services and their latest release. A project's detail is the same query
  * the project page uses, so opening a project afterwards is instant.
  *
- * CONCURRENCY: details are requested in waves of `WAVE` projects; the next wave starts when the
- * current one has settled, so a workspace with 80 projects never fires 80 requests at once.
+ * CONCURRENCY: details are requested in waves; the next wave starts when the current one has
+ * settled, so a workspace with 80 projects never fires 80 requests at once.
  */
-
-const WAVE = 6
-const PROJECT_LIMIT = 100
 
 export interface AllServices {
     entries: ServiceEntry[]
@@ -46,7 +47,11 @@ export function useAllServices(): AllServices {
     const { state, ready } = useTree()
     const groups = state.groups.filter((group) => group.projectId !== null)
     const loaded: ProjectServices[] = groups.map((group) => ({
-        project: { id: group.projectId ?? '', name: group.name, archived: false },
+        project: {
+            id: group.projectId ?? '',
+            name: group.name,
+            archived: false,
+        },
         services: state.services
             .filter((service) => service.groupId === group.id)
             .map((service) => ({
@@ -70,7 +75,9 @@ export function useAllServices(): AllServices {
         remaining: 0,
         totalProjects: groups.length,
         truncated: false,
-        refetch: () => {},
+        refetch: () => {
+            /* empty */
+        },
     }
 }
 
@@ -109,7 +116,8 @@ export function useServiceFacts(
             if (result?.isPending === true) pending = true
             return
         }
-        const primary = data.domains.find((domain) => domain.primary) ?? data.domains[0]
+        const primary =
+            data.domains.find((domain) => domain.primary) ?? data.domains[0]
         facts.set(ref.key, {
             branch: data.service.branch,
             image: data.service.image,
@@ -148,11 +156,17 @@ async function runBounded<T>(
             }
         }
     }
-    await Promise.all(Array.from({ length: Math.min(size, items.length) }, lane))
+    await Promise.all(
+        Array.from({ length: Math.min(size, items.length) }, lane)
+    )
     return failed
 }
 
-const AFTER_BULK = [orpc.services.key(), orpc.releases.key(), orpc.board.key()] as const
+const AFTER_BULK = [
+    orpc.services.key(),
+    orpc.releases.key(),
+    orpc.board.key(),
+] as const
 
 function useBulk(options: {
     label: string
@@ -175,7 +189,8 @@ function useBulk(options: {
         invalidate: AFTER_BULK,
         // A partial failure still changed some services: refresh either way.
         onError: () => {
-            for (const queryKey of AFTER_BULK) void queryClient.invalidateQueries({ queryKey })
+            for (const queryKey of AFTER_BULK)
+                void queryClient.invalidateQueries({ queryKey })
         },
     })
 }
@@ -213,6 +228,7 @@ export function useBulkRedeploy() {
     return useBulk({
         label: 'Redeploy services',
         done: (count) => `${String(count)} ${plural(count)} redeploying`,
-        work: (ref) => orpcClient.releases.trigger({ serviceId: ref.serviceId }),
+        work: (ref) =>
+            orpcClient.releases.trigger({ serviceId: ref.serviceId }),
     })
 }

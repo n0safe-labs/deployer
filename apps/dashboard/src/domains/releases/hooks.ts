@@ -1,12 +1,13 @@
 'use client'
 
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
-
 import type { ReleaseListInput, ReleaseLogs } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /** Every releases query: invalidating it refreshes the ledger, a release, its logs and the queue. */
 const ALL = [orpc.releases.key()] as const
@@ -314,13 +315,13 @@ export function useReleaseLogStream(
     useEffect(() => {
         if (!enabled) return
         const controller = new AbortController()
-        let cancelled = false
         cursor.current = null
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log stream resets its buffer when the stream key changes
         setLines([])
         setFailed(false)
 
         const run = async () => {
-            while (!cancelled) {
+            while (!controller.signal.aborted) {
                 try {
                     setStreaming(true)
                     const observable = await orpcClient.releases.logStream(
@@ -339,7 +340,7 @@ export function useReleaseLogStream(
                     await new Promise<void>((resolve) => {
                         observable.subscribe({
                             next: (event) => {
-                                if (cancelled) return
+                                if (controller.signal.aborted) return
                                 setFailed(false)
                                 cursor.current = event.id
                                 setLines((previous) =>
@@ -351,24 +352,27 @@ export function useReleaseLogStream(
                                 )
                             },
                             error: () => {
-                                if (!cancelled) setFailed(true)
+                                if (!controller.signal.aborted) setFailed(true)
                                 resolve()
                             },
-                            complete: () => resolve(),
+                            complete: () => {
+                                resolve()
+                            },
                         })
                     })
                 } catch {
-                    if (cancelled || controller.signal.aborted) return
+                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the cleanup aborts the controller after this async body; TypeScript cannot see the cross-closure mutation
+                    if (controller.signal.aborted) return
                     setFailed(true)
                 }
                 setStreaming(false)
-                if (cancelled) return
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the cleanup aborts the controller after this async body; TypeScript cannot see the cross-closure mutation
+                if (controller.signal.aborted) return
                 await new Promise((resolve) => setTimeout(resolve, 1500))
             }
         }
         void run()
         return () => {
-            cancelled = true
             controller.abort()
         }
     }, [id, level, phase, enabled])
@@ -397,7 +401,6 @@ export function useLiveUsage(
     useEffect(() => {
         if (!enabled || containerId === null) return
         const controller = new AbortController()
-        let cancelled = false
 
         const run = async () => {
             try {
@@ -408,24 +411,23 @@ export function useLiveUsage(
                 )
                 observable.subscribe({
                     next: (event) => {
-                        if (!cancelled) {
+                        if (!controller.signal.aborted) {
                             setSample({ cpu: event.cpu, memory: event.memory })
                         }
                     },
                     error: () => {
-                        if (!cancelled) setStreaming(false)
+                        if (!controller.signal.aborted) setStreaming(false)
                     },
                     complete: () => {
-                        if (!cancelled) setStreaming(false)
+                        if (!controller.signal.aborted) setStreaming(false)
                     },
                 })
             } catch {
-                if (!cancelled) setStreaming(false)
+                if (!controller.signal.aborted) setStreaming(false)
             }
         }
         void run()
         return () => {
-            cancelled = true
             controller.abort()
         }
     }, [containerId, enabled])

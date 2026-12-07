@@ -32,8 +32,7 @@ export type Contribution = {
     readonly kind: ContributionKind
     readonly id: string
     readonly from:
-        | 'core'
-        | { readonly extensionId: string; readonly version: string }
+        'core' | { readonly extensionId: string; readonly version: string }
     readonly descriptor: KindDescriptor
 }
 

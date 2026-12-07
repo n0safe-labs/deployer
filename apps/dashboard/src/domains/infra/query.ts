@@ -16,7 +16,9 @@ import type { InfraEdge, InfraEvent, InfraGraph, InfraNode } from './types'
  *   shares                           no dependency
  */
 
-export function dependencyOf(edge: InfraEdge): { dependent: string; dependency: string } | null {
+export function dependencyOf(
+    edge: InfraEdge
+): { dependent: string; dependency: string } | null {
     switch (edge.kind) {
         case 'routes':
         case 'binds':
@@ -42,15 +44,27 @@ export function adjacency(graph: InfraGraph): Adjacency {
     for (const edge of graph.edges) {
         const link = dependencyOf(edge)
         if (!link) continue
-        dependentsOf.set(link.dependency, [...(dependentsOf.get(link.dependency) ?? []), link.dependent])
-        dependenciesOf.set(link.dependent, [...(dependenciesOf.get(link.dependent) ?? []), link.dependency])
+        dependentsOf.set(link.dependency, [
+            ...(dependentsOf.get(link.dependency) ?? []),
+            link.dependent,
+        ])
+        dependenciesOf.set(link.dependent, [
+            ...(dependenciesOf.get(link.dependent) ?? []),
+            link.dependency,
+        ])
     }
     // A component cannot run without the instance it belongs to: when the instance is down, so is
     // everything routed to one of its components. Containment is not an edge, so this is stated here.
     for (const node of graph.nodes) {
         if (node.kind !== 'component' || node.parentId === null) continue
-        dependentsOf.set(node.parentId, [...(dependentsOf.get(node.parentId) ?? []), node.id])
-        dependenciesOf.set(node.id, [...(dependenciesOf.get(node.id) ?? []), node.parentId])
+        dependentsOf.set(node.parentId, [
+            ...(dependentsOf.get(node.parentId) ?? []),
+            node.id,
+        ])
+        dependenciesOf.set(node.id, [
+            ...(dependenciesOf.get(node.id) ?? []),
+            node.parentId,
+        ])
     }
     return { dependentsOf, dependenciesOf }
 }
@@ -61,13 +75,18 @@ export interface Reach {
     ordered: InfraNode[]
 }
 
-function traverse(graph: InfraGraph, start: string, next: Map<string, string[]>): Reach {
+function traverse(
+    graph: InfraGraph,
+    start: string,
+    next: Map<string, string[]>
+): Reach {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const distances = new Map<string, number>()
     const queue: string[] = [start]
     distances.set(start, 0)
     while (queue.length > 0) {
-        const current = queue.shift() as string
+        const current = queue.shift()
+        if (current === undefined) break
         const distance = distances.get(current) ?? 0
         for (const neighbour of next.get(current) ?? []) {
             if (distances.has(neighbour)) continue
@@ -108,28 +127,46 @@ export function descendants(graph: InfraGraph, id: string): InfraNode[] {
 }
 
 /** Blast radius of a whole container: everything that depends on anything inside it, from outside it. */
-export function blastRadiusOfContainer(graph: InfraGraph, id: string): InfraNode[] {
-    const inside = new Set([id, ...descendants(graph, id).map((node) => node.id)])
+export function blastRadiusOfContainer(
+    graph: InfraGraph,
+    id: string
+): InfraNode[] {
+    const inside = new Set([
+        id,
+        ...descendants(graph, id).map((node) => node.id),
+    ])
     const affected = new Map<string, InfraNode>()
     for (const member of inside) {
-        for (const node of blastRadius(graph, member).ordered) if (!inside.has(node.id)) affected.set(node.id, node)
+        for (const node of blastRadius(graph, member).ordered)
+            if (!inside.has(node.id)) affected.set(node.id, node)
     }
     return [...affected.values()]
 }
 
 /** Shortest chain of connections between two nodes, ignoring direction. */
-export function shortestPath(graph: InfraGraph, from: string, to: string): { nodes: string[]; edges: InfraEdge[] } | null {
+export function shortestPath(
+    graph: InfraGraph,
+    from: string,
+    to: string
+): { nodes: string[]; edges: InfraEdge[] } | null {
     if (from === to) return { nodes: [from], edges: [] }
     const neighbours = new Map<string, { id: string; edge: InfraEdge }[]>()
     for (const edge of graph.edges) {
-        neighbours.set(edge.from, [...(neighbours.get(edge.from) ?? []), { id: edge.to, edge }])
-        neighbours.set(edge.to, [...(neighbours.get(edge.to) ?? []), { id: edge.from, edge }])
+        neighbours.set(edge.from, [
+            ...(neighbours.get(edge.from) ?? []),
+            { id: edge.to, edge },
+        ])
+        neighbours.set(edge.to, [
+            ...(neighbours.get(edge.to) ?? []),
+            { id: edge.from, edge },
+        ])
     }
     const previous = new Map<string, { id: string; edge: InfraEdge }>()
     const queue = [from]
     const seen = new Set([from])
     while (queue.length > 0) {
-        const current = queue.shift() as string
+        const current = queue.shift()
+        if (current === undefined) break
         for (const next of neighbours.get(current) ?? []) {
             if (seen.has(next.id)) continue
             seen.add(next.id)
@@ -155,12 +192,21 @@ export function shortestPath(graph: InfraGraph, from: string, to: string): { nod
 
 /** The edges that cross an environment, project or platform boundary: where mistakes live. */
 export function crossings(graph: InfraGraph): InfraEdge[] {
-    return graph.edges.filter((edge) => edge.crossEnv || edge.crossProject || edge.external)
+    return graph.edges.filter(
+        (edge) => edge.crossEnv || edge.crossProject || edge.external
+    )
 }
 
 /** Events on a node or anything below it, newest first. */
-export function eventsUnder(graph: InfraGraph, id: string, limit = 50): InfraEvent[] {
-    const inside = new Set([id, ...descendants(graph, id).map((node) => node.id)])
+export function eventsUnder(
+    graph: InfraGraph,
+    id: string,
+    limit = 50
+): InfraEvent[] {
+    const inside = new Set([
+        id,
+        ...descendants(graph, id).map((node) => node.id),
+    ])
     return graph.events
         .filter((event) => inside.has(event.nodeId))
         .sort((a, b) => b.at.localeCompare(a.at))

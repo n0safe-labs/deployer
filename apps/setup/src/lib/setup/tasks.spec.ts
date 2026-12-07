@@ -60,7 +60,10 @@ describe('buildTasksFromEvents', () => {
     it('puts the ingress swap last whoever announced it first', () => {
         const tasks = buildTasksFromEvents([
             snapshot(step('promote_ingress', 'pending')),
-            snapshot(step('run_migrations', 'pending'), step('finalize', 'pending')),
+            snapshot(
+                step('run_migrations', 'pending'),
+                step('finalize', 'pending')
+            ),
         ])
         expect(tasks.map((task) => task.id)).toEqual([
             'run_migrations',
@@ -75,7 +78,10 @@ describe('buildTasksFromEvents', () => {
             log('run_migrations', 'applying 0001'),
             snapshot(step('run_migrations', 'completed')),
         ])
-        expect(tasks[0]).toMatchObject({ status: 'done', logs: ['applying 0001'] })
+        expect(tasks[0]).toMatchObject({
+            status: 'done',
+            logs: ['applying 0001'],
+        })
     })
 
     it('retires setup-owned steps once the API has taken over', () => {
@@ -83,7 +89,9 @@ describe('buildTasksFromEvents', () => {
             snapshot(step('promote_ingress', 'in_progress')),
             snapshot(step('provision_database', 'completed')),
         ])
-        expect(tasks.find((task) => task.id === 'promote_ingress')?.status).toBe('done')
+        expect(
+            tasks.find((task) => task.id === 'promote_ingress')?.status
+        ).toBe('done')
     })
 
     it('keeps a failed step failed', () => {
@@ -91,19 +99,26 @@ describe('buildTasksFromEvents', () => {
             snapshot(step('promote_ingress', 'failed')),
             snapshot(step('provision_database', 'completed')),
         ])
-        expect(tasks.find((task) => task.id === 'promote_ingress')?.status).toBe('error')
+        expect(
+            tasks.find((task) => task.id === 'promote_ingress')?.status
+        ).toBe('error')
     })
 })
 
 describe('isSetupRunFinished', () => {
     it('is finished on an error', () => {
-        expect(isSetupRunFinished([{ type: 'error', message: 'boom' }])).toBe(true)
+        expect(isSetupRunFinished([{ type: 'error', message: 'boom' }])).toBe(
+            true
+        )
     })
 
     it('is not finished on `completed` while a step is still pending', () => {
         expect(
             isSetupRunFinished([
-                snapshot(step('finalize', 'completed'), step('verify_platform', 'in_progress')),
+                snapshot(
+                    step('finalize', 'completed'),
+                    step('verify_platform', 'in_progress')
+                ),
                 completed,
             ])
         ).toBe(false)
@@ -112,14 +127,19 @@ describe('isSetupRunFinished', () => {
     it('is finished on `completed` once every announced step is done', () => {
         expect(
             isSetupRunFinished([
-                snapshot(step('finalize', 'completed'), step('promote_ingress', 'completed')),
+                snapshot(
+                    step('finalize', 'completed'),
+                    step('promote_ingress', 'completed')
+                ),
                 completed,
             ])
         ).toBe(true)
     })
 
     it('is not finished before a terminal event', () => {
-        expect(isSetupRunFinished([snapshot(step('finalize', 'completed'))])).toBe(false)
+        expect(
+            isSetupRunFinished([snapshot(step('finalize', 'completed'))])
+        ).toBe(false)
     })
 })
 
@@ -145,14 +165,19 @@ describe('a skipped step', () => {
             completed,
         ]
         const tasks = buildTasksFromEvents(events)
-        expect(tasks.find((task) => task.id === 'ensure_empty')?.status).toBe('done')
+        expect(tasks.find((task) => task.id === 'ensure_empty')?.status).toBe(
+            'done'
+        )
         expect(isPipelineComplete(tasks)).toBe(true)
         expect(isSetupRunFinished(events)).toBe(true)
     })
 
     it('does not hide a step that is still pending', () => {
         const events = [
-            snapshot(step('ensure_empty', 'skipped'), step('run_migrations', 'pending')),
+            snapshot(
+                step('ensure_empty', 'skipped'),
+                step('run_migrations', 'pending')
+            ),
             completed,
         ]
         expect(isSetupRunFinished(events)).toBe(false)

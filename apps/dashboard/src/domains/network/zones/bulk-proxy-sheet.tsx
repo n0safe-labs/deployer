@@ -1,11 +1,9 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { useQueryClient } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-
+import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import {
     Button,
     InlineAlert,
@@ -16,11 +14,11 @@ import {
     notify,
 } from '@deployer/ui/dashboard'
 
+import { orpc, orpcClient } from '@/lib/orpc'
+
 import { RECORD_TYPES } from '../records'
 
 import { supportsProxy } from './zone-model'
-
-import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 
 type RowState = 'queued' | 'working' | 'done' | 'failed'
 
@@ -64,19 +62,26 @@ export function BulkProxySheet({
         setRunning(true)
         setStarted(true)
         const initial: Record<string, Result> = {}
-        for (const record of eligible) initial[record.id] = { state: 'queued', reason: null }
+        for (const record of eligible)
+            initial[record.id] = { state: 'queued', reason: null }
         setResults(initial)
 
         void (async () => {
             let ok = 0
             const failed: string[] = []
             for (const record of eligible) {
-                setResults((current) => ({ ...current, [record.id]: { state: 'working', reason: null } }))
+                setResults((current) => ({
+                    ...current,
+                    [record.id]: { state: 'working', reason: null },
+                }))
                 const type = RECORD_TYPES.find((entry) => entry === record.type)
                 if (type === undefined) {
                     setResults((current) => ({
                         ...current,
-                        [record.id]: { state: 'failed', reason: `A ${record.type} record is not written here` },
+                        [record.id]: {
+                            state: 'failed',
+                            reason: `A ${record.type} record is not written here`,
+                        },
                     }))
                     failed.push(`${record.type} ${record.name}`)
                     continue
@@ -93,17 +98,27 @@ export function BulkProxySheet({
                         proxied,
                     })
                     ok += 1
-                    setResults((current) => ({ ...current, [record.id]: { state: 'done', reason: null } }))
+                    setResults((current) => ({
+                        ...current,
+                        [record.id]: { state: 'done', reason: null },
+                    }))
                 } catch (error) {
                     const reason = errorMessage(error)
                     failed.push(`${record.type} ${record.name} (${reason})`)
-                    setResults((current) => ({ ...current, [record.id]: { state: 'failed', reason } }))
+                    setResults((current) => ({
+                        ...current,
+                        [record.id]: { state: 'failed', reason },
+                    }))
                 }
             }
             setRunning(false)
-            void queryClient.invalidateQueries({ queryKey: [orpc.network.key()] })
+            void queryClient.invalidateQueries({
+                queryKey: [orpc.network.key()],
+            })
             if (failed.length === 0) {
-                notify.success(`Proxy ${word} for ${String(ok)} ${ok === 1 ? 'record' : 'records'}`)
+                notify.success(
+                    `Proxy ${word} for ${String(ok)} ${ok === 1 ? 'record' : 'records'}`
+                )
             } else {
                 notify.failure(
                     `Proxy ${word} for ${String(ok)} of ${String(eligible.length)} records`,
@@ -157,23 +172,41 @@ export function BulkProxySheet({
                         {eligible.map((record) => {
                             const result = results[record.id]
                             return (
-                                <li key={record.id} className="space-y-1 py-2.5 first:pt-0 last:pb-0">
+                                <li
+                                    key={record.id}
+                                    className="space-y-1 py-2.5 first:pt-0 last:pb-0"
+                                >
                                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                                         <span className="font-mono text-sm break-all">{`${record.type} ${record.name}`}</span>
                                         {result === undefined ? (
-                                            <span className="text-muted-foreground text-sm">Waiting</span>
+                                            <span className="text-muted-foreground text-sm">
+                                                Waiting
+                                            </span>
                                         ) : result.state === 'working' ? (
-                                            <span className="text-muted-foreground text-sm">Writing</span>
+                                            <span className="text-muted-foreground text-sm">
+                                                Writing
+                                            </span>
                                         ) : result.state === 'done' ? (
-                                            <StatusMark tone="live" word="Done" />
+                                            <StatusMark
+                                                tone="live"
+                                                word="Done"
+                                            />
                                         ) : result.state === 'failed' ? (
-                                            <StatusMark tone="fault" word="Failed" />
+                                            <StatusMark
+                                                tone="fault"
+                                                word="Failed"
+                                            />
                                         ) : (
-                                            <span className="text-muted-foreground text-sm">Queued</span>
+                                            <span className="text-muted-foreground text-sm">
+                                                Queued
+                                            </span>
                                         )}
                                     </div>
-                                    {result?.reason === null || result?.reason === undefined ? null : (
-                                        <p className="text-fault text-sm">{result.reason}</p>
+                                    {result?.reason === null ||
+                                    result?.reason === undefined ? null : (
+                                        <p className="text-fault text-sm">
+                                            {result.reason}
+                                        </p>
                                     )}
                                 </li>
                             )

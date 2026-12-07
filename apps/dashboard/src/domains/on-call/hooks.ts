@@ -3,7 +3,6 @@
 import {
     keepPreviousData,
     useMutation,
-    useQuery,
     useQueryClient,
 } from '@tanstack/react-query'
 
@@ -17,6 +16,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 const SCOPE = [orpc.onCall.key()] as const
 

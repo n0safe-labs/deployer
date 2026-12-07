@@ -1,4 +1,8 @@
-import { diffWorkloads, type ImpactItem, type WorkloadArtifacts } from '@deployer/capabilities'
+import {
+    diffWorkloads,
+    type ImpactItem,
+    type WorkloadArtifacts,
+} from '@deployer/capabilities'
 
 import {
     resolveDeploymentRequest,
@@ -19,7 +23,11 @@ export function planSettingsImpact(input: {
     readonly service: SavedServiceConfig
     readonly set: Readonly<Record<string, unknown>>
     readonly unset: readonly string[]
-}): { readonly items: ImpactItem[]; readonly before: WorkloadArtifacts; readonly after: WorkloadArtifacts } {
+}): {
+    readonly items: ImpactItem[]
+    readonly before: WorkloadArtifacts
+    readonly after: WorkloadArtifacts
+} {
     const beforeSettings = resolveDeploymentRequest({ service: input.service })
     const afterService = applySettingsToSavedService(input.service, {
         set: input.set,
@@ -155,15 +163,11 @@ export function artifactsOf(
                   })),
         ports,
         health:
-            config.healthCheck === undefined ||
-            (config.healthCheck.path === null ||
-                config.healthCheck.path === undefined)
+            config.healthCheck === undefined || config.healthCheck.path === null
                 ? null
                 : {
                       enabled: true,
-                      ...(config.healthCheck.path === null
-                          ? {}
-                          : { path: config.healthCheck.path }),
+                      path: config.healthCheck.path,
                       ...(config.healthCheck.intervalSeconds === null ||
                       config.healthCheck.intervalSeconds === undefined
                           ? {}
@@ -216,8 +220,7 @@ export function artifactsOf(
                       config.healthCheck.expectedText === undefined
                           ? {}
                           : {
-                                expectedText:
-                                    config.healthCheck.expectedText,
+                                expectedText: config.healthCheck.expectedText,
                             }),
                       ...(config.healthCheck.command === null ||
                       config.healthCheck.command === undefined

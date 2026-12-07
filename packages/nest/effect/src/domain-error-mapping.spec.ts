@@ -41,7 +41,12 @@ const SKIP = new Set([
 /** Production sources that can declare a domain error; spec fixtures are not shipped tags. */
 function sources(dir: string, out: string[] = []): string[] {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (SKIP.has(entry.name)) continue
+        if (
+            SKIP.has(entry.name) ||
+            entry.name.startsWith('dist.') ||
+            entry.name.startsWith('.dist')
+        )
+            continue
         const path = join(dir, entry.name)
         if (entry.isDirectory()) sources(path, out)
         else if (

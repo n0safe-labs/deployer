@@ -47,9 +47,7 @@ const isVisibleChannel = (
     channel.kind !== 'email'
 
 /** A create/update through THIS contract can only carry a visible kind. */
-function savedKind(
-    kind: NotificationChannel['kind']
-): IntegrationChannelKind {
+function savedKind(kind: NotificationChannel['kind']): IntegrationChannelKind {
     if (kind === 'email')
         throw new Error(
             'email channels are not exposed by the integrations screen yet'

@@ -117,7 +117,7 @@ export function interpretFrame(frame: SseFrame): SseMessage {
     if (frame.event === 'error') {
         const message =
             typeof parsed === 'object' && parsed !== null && 'message' in parsed
-                ? String((parsed).message)
+                ? String(parsed.message)
                 : 'The setup stream reported an error.'
         return { kind: 'stream-error', message }
     }
@@ -127,7 +127,7 @@ export function interpretFrame(frame: SseFrame): SseMessage {
         typeof parsed === 'object' &&
         parsed !== null &&
         'type' in parsed &&
-        typeof (parsed).type === 'string' &&
+        typeof parsed.type === 'string' &&
         EVENT_TYPES.has((parsed as { type: string }).type)
     ) {
         return { kind: 'event', event: parsed as SetupStreamEvent }

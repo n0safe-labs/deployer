@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 
-import { useRevokeAppInstance } from '@/domains/settings/hooks'
-
+import type { SettingAppInstance } from '@deployer/bff-contracts'
 import {
     Badge,
     ConfirmDialog,
@@ -15,7 +14,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { SettingAppInstance } from '@deployer/bff-contracts'
+import { useRevokeAppInstance } from '@/domains/settings/hooks'
 
 const STATUS = {
     active: { tone: 'live', word: 'Active' },
@@ -51,7 +50,9 @@ export function InstancesPanel({
                             <span className="flex flex-wrap items-center gap-2">
                                 {row.label}
                                 <Badge>
-                                    {row.kind === 'managed' ? 'Managed' : 'External'}
+                                    {row.kind === 'managed'
+                                        ? 'Managed'
+                                        : 'External'}
                                 </Badge>
                             </span>
                         ),

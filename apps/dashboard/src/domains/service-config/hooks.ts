@@ -10,15 +10,17 @@
  * both read real procedures now. Nothing here is a sample.
  */
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import type { ProjectServiceView } from '@deployer/bff-contracts'
+
 import { useService } from '@/domains/services/hooks'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import type { ServiceIdentity } from './model'
-import type { ProjectServiceView } from '@deployer/bff-contracts'
 
 type ServiceData = ProjectServiceView['service']
 
@@ -73,7 +75,8 @@ export function useRevisionDiff(serviceId: string, revisionId: string | null) {
 export function useRestoreRevision(serviceId: string) {
     return useMutationToast({
         label: 'Restore revision',
-        success: (restored) => `Configuration restored as ${restored.revisionId}`,
+        success: (restored) =>
+            `Configuration restored as ${restored.revisionId}`,
         mutationFn: (revisionId: string) =>
             orpcClient.services.restoreRevision({
                 params: { serviceId, revisionId },
@@ -129,7 +132,8 @@ export function useDeployHook(serviceId: string) {
 export function useCreateDeployHook(serviceId: string) {
     return useMutationToast({
         label: 'Create deploy hook',
-        success: 'Deploy hook created. Copy the token now; it is not shown again.',
+        success:
+            'Deploy hook created. Copy the token now; it is not shown again.',
         mutationFn: () =>
             orpcClient.services.createDeployHook({ params: { serviceId } }),
         invalidate: [orpc.services.key()],

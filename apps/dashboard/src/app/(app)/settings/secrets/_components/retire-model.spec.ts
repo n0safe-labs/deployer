@@ -13,29 +13,41 @@ const data = {
 
 describe('retireBlock', () => {
     it('waits while counting and blocks when the count cannot be read', () => {
-        expect(retireBlock(2, { pending: true, failed: false, data: undefined })).toEqual({
+        expect(
+            retireBlock(2, { pending: true, failed: false, data: undefined })
+        ).toEqual({
             kind: 'counting',
         })
-        expect(retireBlock(2, { pending: false, failed: true, data: undefined })).toEqual({
+        expect(
+            retireBlock(2, { pending: false, failed: true, data: undefined })
+        ).toEqual({
             kind: 'unreadable',
         })
     })
 
     it('blocks while values are still sealed under the generation', () => {
-        expect(retireBlock(2, { pending: false, failed: false, data })).toEqual({
-            kind: 'sealed',
-            rows: 3,
-        })
+        expect(retireBlock(2, { pending: false, failed: false, data })).toEqual(
+            {
+                kind: 'sealed',
+                rows: 3,
+            }
+        )
     })
 
     it('allows a generation with nothing left, or one that is not in the count', () => {
-        expect(retireBlock(1, { pending: false, failed: false, data })).toBeNull()
-        expect(retireBlock(9, { pending: false, failed: false, data })).toBeNull()
+        expect(
+            retireBlock(1, { pending: false, failed: false, data })
+        ).toBeNull()
+        expect(
+            retireBlock(9, { pending: false, failed: false, data })
+        ).toBeNull()
     })
 })
 
 describe('retireBlockText', () => {
     it('names the count and the way out', () => {
-        expect(retireBlockText({ kind: 'sealed', rows: 1 }, 2)).toContain('1 stored value is')
+        expect(retireBlockText({ kind: 'sealed', rows: 1 }, 2)).toContain(
+            '1 stored value is'
+        )
     })
 })

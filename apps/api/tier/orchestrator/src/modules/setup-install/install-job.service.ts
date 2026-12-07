@@ -10,7 +10,6 @@ import {
     MANAGED_POSTGRES_PORT,
     makePostgresProvisioner,
 } from '@deployer/docker'
-
 import type {
     CreateContainerOptions,
     DockerEngineShape,
@@ -52,13 +51,19 @@ export interface InstallJobRunInput {
     readonly nodeId?: string
 }
 
+/** What a successful install run produced. Held until the handover can mark it done. */
+export interface InstallJobResult {
+    readonly nodeId: string
+    readonly databaseUrl: string
+}
+
 /** The install failed. `message` has been through the redactor. */
 export class InstallJobFailed extends Error {
     override readonly name = 'InstallJobFailed'
 
     constructor(
         message: string,
-        readonly stepId: InstallJobStepId | undefined = undefined
+        readonly stepId?: InstallJobStepId
     ) {
         super(message)
     }
@@ -142,7 +147,11 @@ export function buildInstallContainerOptions(
             ...(config.network === null ? {} : { NetworkMode: config.network }),
             ...(config.depOutputVolume === null
                 ? {}
-                : { Binds: [`${config.depOutputVolume}:${DEP_OUTPUT_MOUNT}:ro`] }),
+                : {
+                      Binds: [
+                          `${config.depOutputVolume}:${DEP_OUTPUT_MOUNT}:ro`,
+                      ],
+                  }),
         },
     }
 }
@@ -202,6 +211,17 @@ class InstallJobServiceImpl {
     /** `step_detail` definitions are announced once; a retry would only duplicate them. */
     private announced = false
 
+    /**
+     * The timeline of the latest successful run.
+     *
+     * `completed` is NOT emitted by `run`: the job only provisions the
+     * database. The node is marked configured and the ingress is swapped by the
+     * handover afterwards, so a terminal emitted here would tell the operator
+     * "setup complete" while the platform is still unreachable. `complete()`
+     * emits it at the end, after those steps.
+     */
+    private lastTimeline: InstallTimeline | null = null
+
     constructor(
         private readonly docker: DockerEngineShape,
         private readonly orchestration: OrchestrationStreamService['Service'],
@@ -257,12 +277,13 @@ class InstallJobServiceImpl {
      * Run the install. Resolves when the job reported `done` and exited 0;
      * otherwise throws `InstallJobFailed` carrying the job's reason.
      */
-    async run(input: InstallJobRunInput): Promise<void> {
+    async run(input: InstallJobRunInput): Promise<InstallJobResult> {
         const secrets = secretsOf(input)
         const redact = (text: string): string => redactSecrets(text, secrets)
         const timeline = new InstallTimeline((event) => {
             this.orchestration.forward(event)
         })
+        this.lastTimeline = timeline
         if (!this.announced) {
             timeline.stepDetails()
             this.announced = true
@@ -294,7 +315,9 @@ class InstallJobServiceImpl {
                 const tail =
                     outcome.stderrTail.length > 0 &&
                     verdict.stepId === undefined &&
-                    /^the install job exited with code/.test(verdict.reason)
+                    verdict.reason.startsWith(
+                        'the install job exited with code'
+                    )
                         ? ` (last output: ${outcome.stderrTail.join(' | ')})`
                         : ''
                 throw new InstallJobFailed(
@@ -303,20 +326,15 @@ class InstallJobServiceImpl {
                 )
             }
 
-            // The two steps the orchestrator owns after the job. `node_config` was
+            // The two steps the orchestrator owns after the job. `node_config` is
             // written by the gate and is flipped to `setup_done` by the handover; there
-            // is nothing left to do here but say so.
-            timeline.setStatus('register_node', 'in_progress')
-            timeline.log('register_node', 'This node is recorded as configured')
-            timeline.setStatus('register_node', 'completed')
-            timeline.setStatus('finalize', 'in_progress')
-            timeline.log('finalize', 'Setup is complete')
-            timeline.setStatus('finalize', 'completed')
-            timeline.completed({
+            // is nothing left to do here but report the result and say so later.
+            const result: InstallJobResult = {
                 nodeId: input.nodeId ?? randomUUID(),
                 databaseUrl: redactDatabaseUrl(input.databaseUrl),
-            })
+            }
             this.logger.log('The install job finished')
+            return result
         } catch (error: unknown) {
             const failure =
                 error instanceof InstallJobFailed
@@ -332,6 +350,28 @@ class InstallJobServiceImpl {
             this.logger.error(`The install job failed: ${failure.message}`)
             throw failure
         }
+    }
+
+    /**
+     * Emit the terminal `completed`, after the node is configured and the
+     * ingress has converged.
+     *
+     * Idempotent: a retried handover that reaches success twice must not append
+     * a second terminal. A caller that never ran a job (a restart) has no
+     * timeline and simply gets nothing.
+     */
+    complete(result: InstallJobResult): void {
+        const timeline = this.lastTimeline
+        if (timeline === null) return
+        timeline.setStatus('register_node', 'in_progress')
+        timeline.log('register_node', 'This node is recorded as configured')
+        timeline.setStatus('register_node', 'completed')
+        timeline.setStatus('finalize', 'in_progress')
+        timeline.log('finalize', 'Setup is complete')
+        timeline.setStatus('finalize', 'completed')
+        timeline.completed(result)
+        this.lastTimeline = null
+        this.logger.log('Setup completion reported to the operator')
     }
 
     /**
@@ -370,7 +410,8 @@ class InstallJobServiceImpl {
             const consume = (text: string): void => {
                 if (text.startsWith(STDERR_PREFIX)) {
                     stderrTail.push(text.slice(STDERR_PREFIX.length))
-                    if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift()
+                    if (stderrTail.length > STDERR_TAIL_LINES)
+                        stderrTail.shift()
                     return
                 }
                 accept(parser.push(`${text}\n`))

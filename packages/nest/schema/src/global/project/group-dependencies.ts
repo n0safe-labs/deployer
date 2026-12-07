@@ -39,9 +39,7 @@ export const groupDependencies = pgTable(
     },
     (table) => [
         index('group_dependencies_group_idx').on(table.groupId),
-        index('group_dependencies_target_group_idx').on(
-            table.dependsOnGroupId
-        ),
+        index('group_dependencies_target_group_idx').on(table.dependsOnGroupId),
         index('group_dependencies_target_service_idx').on(
             table.dependsOnServiceId
         ),

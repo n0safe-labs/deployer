@@ -17,12 +17,13 @@
 import { Check, Copy, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
-import type { SetupMeshJoinResult } from '@deployer/contracts-entities'
-import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { cn } from '@n0safe-labs/ui/lib/utils'
+
+import type { SetupMeshJoinResult } from '@deployer/contracts-entities'
+import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
 
 /** The three mesh calls, once the host has them (see `SetupWizardApi`). */
 export interface MeshStepApi {

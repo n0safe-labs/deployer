@@ -1,6 +1,6 @@
-import type { ComponentProps } from 'react'
-
 import { cn } from '../lib/cn'
+
+import type { ComponentProps } from 'react'
 
 /** One key cap. */
 export function Kbd({ className, ...props }: ComponentProps<'kbd'>) {

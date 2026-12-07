@@ -43,7 +43,9 @@ function detectorFor(tasks: TurboTask[]): ApplicationDetector {
     const turbo = {
         buildPlan: () => Promise.resolve({ tasks }),
     } as unknown as TurboRunner
-    const scanner = { scan: () => ({ workspaces: new Map() }) } as unknown as WorkspaceScanner
+    const scanner = {
+        scan: () => ({ workspaces: new Map() }),
+    } as unknown as WorkspaceScanner
     return new ApplicationDetector(turbo, scanner)
 }
 

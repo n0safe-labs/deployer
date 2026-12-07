@@ -834,9 +834,7 @@ export class GitHubService extends Context.Service<
                             owner,
                             repo,
                             path,
-                            ...(ref === undefined || ref === ''
-                                ? {}
-                                : { ref }),
+                            ...(ref === undefined || ref === '' ? {} : { ref }),
                         }
                     )
                     if (Array.isArray(data)) return null

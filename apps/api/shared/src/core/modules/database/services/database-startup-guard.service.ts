@@ -6,6 +6,7 @@ import {
     AppLifecyclePhase,
     type AppLifecycleShape,
 } from '@n0safe-labs/lifecycle'
+
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import { DatabaseStartupBlocked } from '../database.errors'

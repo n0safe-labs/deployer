@@ -10,10 +10,7 @@ import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
 import { PlatformDbBackupService } from './platform-db-backup.service'
 import { PlatformDbBackupScheduler } from './platform-db-backup-scheduler.service'
 
-function harness(options: {
-    drillAfter: boolean
-    drillFails?: boolean
-}) {
+function harness(options: { drillAfter: boolean; drillFails?: boolean }) {
     const createScheduledBackup = vi.fn(() =>
         Effect.succeed({ id: 'backup-1', sizeBytes: 42 })
     )

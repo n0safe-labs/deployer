@@ -24,21 +24,33 @@ export interface LaneLike {
 export const TUNNEL_NAME_MAX = 63
 
 /** A name for a tunnel to show: its name, or the start of its id when it has none. */
-export function tunnelLabel(tunnel: Pick<NetworkTunnel, 'id' | 'name'>): string {
+export function tunnelLabel(
+    tunnel: Pick<NetworkTunnel, 'id' | 'name'>
+): string {
     const name = tunnel.name?.trim() ?? ''
     return name === '' ? `Unnamed tunnel ${tunnel.id.slice(0, 8)}` : name
 }
 
 /** What the person has to type to confirm a delete: the name, or the id when there is no name. */
-export function tunnelPhrase(tunnel: Pick<NetworkTunnel, 'id' | 'name'>): string {
+export function tunnelPhrase(
+    tunnel: Pick<NetworkTunnel, 'id' | 'name'>
+): string {
     const name = tunnel.name?.trim() ?? ''
     return name === '' ? tunnel.id : name
 }
 
-const RANK: Record<Status, number> = { healthy: 0, degraded: 1, unknown: 2, down: 3, inactive: 4 }
+const RANK: Record<Status, number> = {
+    healthy: 0,
+    degraded: 1,
+    unknown: 2,
+    down: 3,
+    inactive: 4,
+}
 
 /** A tunnel that has live connectors. */
-export function isRunning(tunnel: Pick<NetworkTunnel, 'status' | 'connections'>): boolean {
+export function isRunning(
+    tunnel: Pick<NetworkTunnel, 'status' | 'connections'>
+): boolean {
     return tunnel.status === 'healthy' || tunnel.status === 'degraded'
 }
 
@@ -47,7 +59,9 @@ export function isRunning(tunnel: Pick<NetworkTunnel, 'status' | 'connections'>)
  * inactive. Within a state the tunnel that carries the public edge comes first, then by name, then
  * by id so the order never flickers between refreshes. Returns a new array.
  */
-export function orderTunnels<T extends Pick<NetworkTunnel, 'id' | 'name' | 'status' | 'usedByStack'>>(tunnels: readonly T[]): T[] {
+export function orderTunnels<
+    T extends Pick<NetworkTunnel, 'id' | 'name' | 'status' | 'usedByStack'>,
+>(tunnels: readonly T[]): T[] {
     return [...tunnels].sort((a, b) => {
         const byState = RANK[a.status] - RANK[b.status]
         if (byState !== 0) return byState
@@ -63,7 +77,9 @@ export function connectionsLabel(count: number): string {
 }
 
 /** One plain sentence for a state and its connection count. */
-export function healthSentence(tunnel: Pick<NetworkTunnel, 'status' | 'connections'>): string {
+export function healthSentence(
+    tunnel: Pick<NetworkTunnel, 'status' | 'connections'>
+): string {
     const count = connectionsLabel(tunnel.connections)
     switch (tunnel.status) {
         case 'healthy':
@@ -84,7 +100,10 @@ function normalise(value: string): string {
 }
 
 /** Whether a host falls under the lane hostname: `*.apps.example.com` covers `web.apps.example.com`, not the bare domain. */
-export function hostUnderLane(host: string, laneHostname: string | null): boolean {
+export function hostUnderLane(
+    host: string,
+    laneHostname: string | null
+): boolean {
     if (laneHostname === null) return false
     const lane = normalise(laneHostname)
     const candidate = normalise(host)
@@ -106,18 +125,28 @@ export function routesBehind<R extends RouteLike>(
     if (!tunnel.usedByStack || lane === null || lane === undefined) return []
     return routes
         .filter((route) => hostUnderLane(route.host, lane.hostname))
-        .sort((a, b) => a.host.localeCompare(b.host) || a.path.localeCompare(b.path))
+        .sort(
+            (a, b) =>
+                a.host.localeCompare(b.host) || a.path.localeCompare(b.path)
+        )
 }
 
 /** The DNS records a tunnel owns: the public lane's records, for the tunnel that carries it. */
-export function recordsOwned(tunnel: Pick<NetworkTunnel, 'usedByStack'>, records: readonly NetworkLaneRecord[]): NetworkLaneRecord[] {
+export function recordsOwned(
+    tunnel: Pick<NetworkTunnel, 'usedByStack'>,
+    records: readonly NetworkLaneRecord[]
+): NetworkLaneRecord[] {
     if (!tunnel.usedByStack) return []
     return records.filter((record) => record.lane === 'public')
 }
 
 /** Where a lane record points, as one string ("CNAME abc.cfargotunnel.com"). */
-export function recordTarget(record: Pick<NetworkLaneRecord, 'type' | 'contents'>): string {
-    return record.contents.length === 0 ? '—' : `${record.type} ${record.contents.join(', ')}`
+export function recordTarget(
+    record: Pick<NetworkLaneRecord, 'type' | 'contents'>
+): string {
+    return record.contents.length === 0
+        ? '—'
+        : `${record.type} ${record.contents.join(', ')}`
 }
 
 /** The group a route belongs to: the route's path without its last segment (the service). */
@@ -138,11 +167,17 @@ const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
  * Why a tunnel name cannot be used, or undefined when it can. Lowercase letters, digits and dashes,
  * 1 to 63 characters, no dash at either end or doubled. `taken` are the names already on the account.
  */
-export function validateTunnelName(value: string, taken: readonly string[] = []): string | undefined {
+export function validateTunnelName(
+    value: string,
+    taken: readonly string[] = []
+): string | undefined {
     if (value === '') return 'Enter a name for the tunnel'
-    if (value.length > TUNNEL_NAME_MAX) return `Use ${String(TUNNEL_NAME_MAX)} characters or fewer`
-    if (!NAME.test(value)) return 'Use lowercase letters, digits and single dashes, and start and end with a letter or digit'
-    if (taken.includes(value)) return 'A tunnel with this name already exists on this account'
+    if (value.length > TUNNEL_NAME_MAX)
+        return `Use ${String(TUNNEL_NAME_MAX)} characters or fewer`
+    if (!NAME.test(value))
+        return 'Use lowercase letters, digits and single dashes, and start and end with a letter or digit'
+    if (taken.includes(value))
+        return 'A tunnel with this name already exists on this account'
     return undefined
 }
 

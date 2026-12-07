@@ -2,9 +2,6 @@
 
 import { useState } from 'react'
 
-import { useCreateOverride } from '@/domains/on-call/hooks'
-import { fromDateTimeLocal, toDateTimeLocal } from '@/domains/on-call/model'
-
 import type { OnCallSchedule, OnCallUser } from '@deployer/bff-contracts'
 import {
     Field,
@@ -15,6 +12,9 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
+import { useCreateOverride } from '@/domains/on-call/hooks'
+import { fromDateTimeLocal, toDateTimeLocal } from '@/domains/on-call/model'
+
 /**
  * A one-off swap on an existing schedule.
  *
@@ -22,6 +22,16 @@ import {
  * converted to an ISO instant before it reaches the API; the schedule's zone is
  * only the rotation's zone, never the override's.
  */
+function defaultStart(): string {
+    return toDateTimeLocal(new Date().toISOString())
+}
+
+function defaultEnd(): string {
+    const end = new Date()
+    end.setHours(end.getHours() + 24)
+    return toDateTimeLocal(end.toISOString())
+}
+
 export function OverrideSheet({
     schedules,
     directory,
@@ -34,18 +44,12 @@ export function OverrideSheet({
     const enabled = schedules.filter((schedule) => schedule.enabled)
     const [scheduleId, setScheduleId] = useState(enabled[0]?.id ?? '')
     const [userId, setUserId] = useState('')
-    const [startsAt, setStartsAt] = useState(
-        toDateTimeLocal(new Date().toISOString())
-    )
-    const [endsAt, setEndsAt] = useState(
-        toDateTimeLocal(
-            new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-        )
-    )
+    const [startsAt, setStartsAt] = useState(defaultStart)
+    const [endsAt, setEndsAt] = useState(defaultEnd)
     const [reason, setReason] = useState('')
     const create = useCreateOverride(onClose)
 
-    const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
         event.preventDefault()
         const start = fromDateTimeLocal(startsAt)
         const end = fromDateTimeLocal(endsAt)
@@ -113,14 +117,18 @@ export function OverrideSheet({
                     <TextInput
                         type="datetime-local"
                         value={startsAt}
-                        onChange={(event) => setStartsAt(event.target.value)}
+                        onChange={(event) => {
+                            setStartsAt(event.target.value)
+                        }}
                     />
                 </Field>
                 <Field label="Ends" required>
                     <TextInput
                         type="datetime-local"
                         value={endsAt}
-                        onChange={(event) => setEndsAt(event.target.value)}
+                        onChange={(event) => {
+                            setEndsAt(event.target.value)
+                        }}
                     />
                 </Field>
             </div>
@@ -131,7 +139,9 @@ export function OverrideSheet({
                 <Textarea
                     rows={3}
                     value={reason}
-                    onChange={(event) => setReason(event.target.value)}
+                    onChange={(event) => {
+                        setReason(event.target.value)
+                    }}
                     placeholder="Covering for a holiday"
                 />
             </Field>

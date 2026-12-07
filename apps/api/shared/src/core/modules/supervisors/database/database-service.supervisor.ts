@@ -2,7 +2,6 @@ import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
-import { splitManagedEnv } from '@deployer/env'
 import {
     DATABASE_SERVICE_SUPERVISOR_ID,
     makeDatabaseServiceSupervisor,
@@ -15,17 +14,20 @@ import {
     type SupervisorRegistration,
 } from '../../supervision/index'
 
+import type { ManagedServicesShape } from '../../managed-services'
+
 export { DATABASE_SERVICE_SUPERVISOR_ID }
 
 export type DatabaseServiceSupervisorDeps = {
     readonly engine: DockerEngineShape
     readonly env: EnvService
+    readonly managed: ManagedServicesShape
     readonly bus: SupervisorEventBusFacade
 }
 
 /** Instance names from `MANAGED_DATABASE_INSTANCES` ("db-a,db-b"), trimmed and without duplicates. */
-const desiredInstances = (env: EnvService): string[] => {
-    const raw = splitManagedEnv(env).database.instances ?? ''
+const desiredInstances = (managed: ManagedServicesShape): string[] => {
+    const raw = managed.configFor('database').instances ?? ''
     return [
         ...new Set(
             raw
@@ -40,6 +42,7 @@ const desiredInstances = (env: EnvService): string[] => {
 export function makeDatabaseServiceRegistration({
     engine,
     env,
+    managed,
     bus,
 }: DatabaseServiceSupervisorDeps): SupervisorRegistration {
     const logger = new Logger('DatabaseServiceSupervisor')
@@ -47,10 +50,10 @@ export function makeDatabaseServiceRegistration({
         engine,
         logger,
         config: {
-            instances: () => desiredInstances(env),
+            instances: () => desiredInstances(managed),
             prefix: () => env.get('DEPLOYER_PREFIX'),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
-            settings: () => splitManagedEnv(env).database,
+            settings: () => managed.configFor('database'),
         },
     })
     return {
@@ -60,13 +63,7 @@ export function makeDatabaseServiceRegistration({
             'DatabaseServiceSupervisor'
         ),
         activate: Effect.sync(() => {
-            if (splitManagedEnv(env).database.enabled) {
-                logger.log(
-                    'Externally-managed database service detected (MANAGED_DATABASE_ENABLED=true) — supervisor skipped'
-                )
-                return null
-            }
-            if (desiredInstances(env).length === 0) {
+            if (desiredInstances(managed).length === 0) {
                 logger.log(
                     'No database service instances configured (MANAGED_DATABASE_INSTANCES) — supervisor not registered'
                 )

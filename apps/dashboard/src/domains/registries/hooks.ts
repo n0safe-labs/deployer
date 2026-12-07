@@ -1,13 +1,10 @@
 'use client'
 
-import {
-    keepPreviousData,
-    useInfiniteQuery,
-    useQuery,
-} from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import { useFleetImages } from '@/domains/fleet/hooks'
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import {

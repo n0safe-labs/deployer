@@ -9,9 +9,10 @@ import {
 
 describe('redactSecrets', () => {
     it('removes every occurrence of a known secret', () => {
-        const out = redactSecrets('pw=hunter2hunter2 and again hunter2hunter2', [
-            'hunter2hunter2',
-        ])
+        const out = redactSecrets(
+            'pw=hunter2hunter2 and again hunter2hunter2',
+            ['hunter2hunter2']
+        )
         expect(out).toBe(`pw=${REDACTED} and again ${REDACTED}`)
     })
 

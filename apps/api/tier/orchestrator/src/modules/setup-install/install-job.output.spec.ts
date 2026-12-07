@@ -45,7 +45,11 @@ describe('parseInstallJobLine', () => {
         })
         expect(
             parseInstallJobLine(
-                json({ type: 'failed', stepId: 'run_migrations', reason: 'boom' })
+                json({
+                    type: 'failed',
+                    stepId: 'run_migrations',
+                    reason: 'boom',
+                })
             )
         ).toEqual({ type: 'failed', stepId: 'run_migrations', reason: 'boom' })
     })
@@ -87,7 +91,11 @@ describe('InstallJobOutputParser', () => {
         const lines = parser.push(
             [
                 'banner',
-                json({ type: 'step', id: 'ensure_empty', status: 'in_progress' }),
+                json({
+                    type: 'step',
+                    id: 'ensure_empty',
+                    status: 'in_progress',
+                }),
                 'DEBUG something',
                 json({ type: 'step', id: 'ensure_empty', status: 'completed' }),
                 '',
@@ -143,7 +151,11 @@ describe('judgeInstallRun', () => {
     it('carries the reason and step of a failed line', () => {
         expect(
             judgeInstallRun(1, [
-                { type: 'failed', stepId: 'run_migrations', reason: 'no space' },
+                {
+                    type: 'failed',
+                    stepId: 'run_migrations',
+                    reason: 'no space',
+                },
             ])
         ).toEqual({ ok: false, reason: 'no space', stepId: 'run_migrations' })
     })

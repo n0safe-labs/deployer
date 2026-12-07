@@ -155,20 +155,22 @@ Both run Bun's built-in tools; no workspace invokes the ESLint or Prettier CLI.
 | `bun run format:check` | `bun fmt --check` in every workspace | no |
 
 - **Per workspace**: `bun run lint`, `bun run lint:fix`, `bun run lint:fix+`,
-  `bun run prettify`, `bun run format`, `bun run format:check`. Turbo tasks are
-  `lint`, `lint:fix`, `lint:fix+`, `prettify`, `format:check`.
+  `bun run format`, `bun run format:check`. Turbo tasks are
+  `lint`, `lint:fix`, `lint:fix+`, `format:check`.
 - **Lint policy** lives in each workspace's `eslint.config.ts`; the shared rules
-  are in `tooling/eslint` (`@n0safe-labs/config-eslint`). `bunfig.toml` holds only
+  are in `tooling/config-eslint` (`@deployer/config-eslint`, wrapping
+  `@n0safe-labs/config-eslint` from `vendor/tooling/config-eslint`). `bunfig.toml` holds only
   repo-wide lint defaults (`allowUnsupported`, ignore patterns) — never a rule
   that duplicates a config file.
-- **Format policy** lives in `tooling/prettier` plus each workspace's
-  `.prettierrc.ts`; `bun fmt` reads that chain directly. Do not add a `[fmt]`
-  section to `bunfig.toml` — it would override those files.
+- **Format policy** lives in `@n0safe-labs/config-prettier`
+  (`vendor/tooling/prettier`) plus each workspace's `.prettierrc.ts`; `bun fmt`
+  reads that chain directly. Do not add a `[fmt]` section to `bunfig.toml` — it
+  would override those files.
 - **Never name a script `fmt`** (or `lint`), because `bun fmt` / `bun lint`
   delegate to a script with that name and would run it instead of the tool.
-- `tooling/eslint` and `tooling/prettier` must be built (`build:types`) before
-  lint or format: their configs are imported from `dist/`, which `turbo.json`
-  encodes as `dependsOn`.
+- `tooling/config-eslint` and `vendor/tooling/prettier` must be built
+  (`build:types`) before lint or format: their configs are imported from `dist/`,
+  which `turbo.json` encodes as `dependsOn`.
 
 ## Mandatory MCP Tools by Area
 

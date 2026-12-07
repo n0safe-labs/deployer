@@ -104,12 +104,8 @@ export function generateAuditKeyPair(): {
 } {
     const pair = generateKeyPairSync('ed25519')
     return {
-        publicKey: pair.publicKey
-            .export({ type: 'spki', format: 'pem' })
-            .toString(),
-        privateKey: pair.privateKey
-            .export({ type: 'pkcs8', format: 'pem' })
-            .toString(),
+        publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }),
+        privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }),
     }
 }
 
@@ -168,7 +164,10 @@ export const auditEventsToJsonl = (
 export function verifyAuditTrail(
     events: readonly MeshRosterEvent[],
     checkpoint: AuditCheckpoint | null = null
-): Pick<AuditReport, 'ok' | 'entries' | 'actors' | 'violations' | 'checkpoint'> {
+): Pick<
+    AuditReport,
+    'ok' | 'entries' | 'actors' | 'violations' | 'checkpoint'
+> {
     const violations: AuditViolation[] = []
     const chains = new Map<string, MeshRosterEvent[]>()
     for (const event of events) {
@@ -268,7 +267,7 @@ export function verifyAuditTrail(
                     actor,
                     seq: event.seq,
                     code: 'key-changed',
-                    detail: "the signing key differs from the one that started this chain",
+                    detail: 'the signing key differs from the one that started this chain',
                 })
             }
             if (auditEventHash(event) !== event.hash) {

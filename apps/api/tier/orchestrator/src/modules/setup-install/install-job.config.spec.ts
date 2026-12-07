@@ -66,9 +66,9 @@ describe('parseInstallJobConfig', () => {
 
     it('fails loudly naming the missing variable', () => {
         expect(() => parseInstallJobConfig({})).toThrow(InstallJobConfigError)
-        expect(() => parseInstallJobConfig({ DEPLOYER_INSTALL_IMAGE: '  ' })).toThrow(
-            /DEPLOYER_INSTALL_IMAGE is not set/
-        )
+        expect(() =>
+            parseInstallJobConfig({ DEPLOYER_INSTALL_IMAGE: '  ' })
+        ).toThrow(/DEPLOYER_INSTALL_IMAGE is not set/)
     })
 
     it('never puts a value of the environment in the error', () => {

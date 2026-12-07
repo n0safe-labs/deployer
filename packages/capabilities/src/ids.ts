@@ -37,21 +37,13 @@ export type Primitive =
 export type PrimitiveGroup = 'serve' | 'run' | 'data' | 'support' | 'edge'
 
 export type ServiceKind =
-    | 'app'
-    | 'worker'
-    | 'database'
-    | 'tool'
-    | 'proxy'
-    | 'job'
+    'app' | 'worker' | 'database' | 'tool' | 'proxy' | 'job'
 
 /** A stack template id (`compose`, `dockerfile`, …); the catalogue is the authority on values. */
 export type Stack = string
 
 export type EnvironmentKind =
-    | 'production'
-    | 'staging'
-    | 'development'
-    | 'custom'
+    'production' | 'staging' | 'development' | 'custom'
 
 /**
  * What the service can actually do right now. Every conditional rule reads this instead of

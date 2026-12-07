@@ -24,14 +24,18 @@ async function handle(request: NextRequest): Promise<Response> {
     const claim = getClaimRuntime()
     const { pathname, search } = request.nextUrl
 
-    return forward(request, buildUpstreamUrl(env.ORCHESTRATOR_URL, pathname, search), {
-        claimToken: claim.token,
-        unreachable: (host) =>
-            `The setup server is not reachable yet (${host}). Check ORCHESTRATOR_URL and that the orchestrator is running.`,
-        onStatus: (status) => {
-            markTriggerOutcome(pathname, status, claim.state)
-        },
-    })
+    return forward(
+        request,
+        buildUpstreamUrl(env.ORCHESTRATOR_URL, pathname, search),
+        {
+            claimToken: claim.token,
+            unreachable: (host) =>
+                `The setup server is not reachable yet (${host}). Check ORCHESTRATOR_URL and that the orchestrator is running.`,
+            onStatus: (status) => {
+                markTriggerOutcome(pathname, status, claim.state)
+            },
+        }
+    )
 }
 
 export {

@@ -1,14 +1,12 @@
 import { Context, Effect } from 'effect'
 
 import { AgentStore } from '../local/agent-store'
+import { DockerEngine } from '../network/doors/docker-engine'
 import { parseNodeDoorsSetting } from '../network/doors/doors.setting'
 import { NODE_DOORS_SETTING_KEY } from '../network/doors/doors.types'
-import { DockerEngine } from '../network/doors/docker-engine'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-} from '../network/wireguard.service'
+import { HostCommands } from '../network/host-commands.port'
+import { WireguardPaths } from '../network/wireguard-paths.port'
+import { WireguardDriver } from '../network/wireguard.service'
 
 /** The three things a node can be unable to do, each reported only when the node depends on it. */
 export type ReadinessCheck = 'store' | 'docker' | 'wireguard'
@@ -28,7 +26,11 @@ export type NodeReadinessShape = {
     readonly check: () => Effect.Effect<
         ReadinessReport,
         never,
-        AgentStore | DockerEngine | WireguardDriver | HostCommands | WireguardPaths
+        | AgentStore
+        | DockerEngine
+        | WireguardDriver
+        | HostCommands
+        | WireguardPaths
     >
 }
 
@@ -52,8 +54,10 @@ export class NodeReadiness extends Context.Service<
     NodeReadinessShape
 >()('node-agent/NodeReadiness') {
     static readonly live = class NodeReadinessImpl implements NodeReadinessShape {
-        private cached: { readonly at: number; readonly report: ReadinessReport } | null =
-            null
+        private cached: {
+            readonly at: number
+            readonly report: ReadinessReport
+        } | null = null
         private readonly settings: {
             readonly wireguardEnabled: boolean
             /** The clock and the window, so a spec drives staleness instead of sleeping. */

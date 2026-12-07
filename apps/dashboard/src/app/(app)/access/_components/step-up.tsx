@@ -2,10 +2,10 @@
 
 import { useState } from 'react'
 
+import { Button, InlineAlert, notify, Time } from '@deployer/ui/dashboard'
+
 import { useStepUp } from '@/domains/access/hooks'
 import { authClient } from '@/lib/auth'
-
-import { Button, InlineAlert, notify, Time } from '@deployer/ui/dashboard'
 
 /**
  * The passkey confirmation that critical actions need (changing a role, suspending someone,
@@ -46,7 +46,8 @@ export function StepUpNotice({ quiet = false }: { quiet?: boolean }) {
                 You confirmed with a passkey
                 {state.expiresAt === null ? null : (
                     <>
-                        . It counts until <Time value={state.expiresAt} mode="absolute" />
+                        . It counts until{' '}
+                        <Time value={state.expiresAt} mode="absolute" />
                     </>
                 )}
                 .
@@ -57,8 +58,9 @@ export function StepUpNotice({ quiet = false }: { quiet?: boolean }) {
     if (state.kind === 'unknown') {
         return (
             <InlineAlert tone="warn" title="Passkey confirmation not checked">
-                Couldn’t read whether you confirmed with a passkey recently. Critical
-                actions stay available; the server asks again if it needs the proof.
+                Couldn’t read whether you confirmed with a passkey recently.
+                Critical actions stay available; the server asks again if it
+                needs the proof.
             </InlineAlert>
         )
     }
@@ -78,9 +80,10 @@ export function StepUpNotice({ quiet = false }: { quiet?: boolean }) {
                 </Button>
             }
         >
-            Changing roles, suspending or deleting people, setting passwords, ending
-            sessions and editing roles need a passkey confirmation from the last five
-            minutes. {state.steppedUp
+            Changing roles, suspending or deleting people, setting passwords,
+            ending sessions and editing roles need a passkey confirmation from
+            the last five minutes.{' '}
+            {state.steppedUp
                 ? 'A one-time code does not count: it can be phished in real time.'
                 : 'Those actions are disabled until you confirm.'}
         </InlineAlert>

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import type { GlobalDatabase as Database } from '../modules/database/services/global-database.service'
-
 import {
     PAGINATION_MAX_LIMIT,
     listBuilder,
     type PaginationInput,
 } from './drizzle-filter.utils'
+
+import type { GlobalDatabase as Database } from '../modules/database/services/global-database.service'
 
 /**
  * Drizzle's chain is only used for its shape here: each terminal await resolves to the

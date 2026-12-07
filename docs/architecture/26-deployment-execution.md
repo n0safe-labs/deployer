@@ -922,9 +922,9 @@ completed backup is never pruned, even if the configured count is lower, and
 the archive just created is always the newest. `creating` (in-flight) and
 `failed` rows are ignored: retention neither counts nor deletes them.
 
-| Variable             | Default | Purpose                                                     |
-| -------------------- | ------- | ----------------------------------------------------------- |
-| `VOLUME_BACKUP_KEEP` | `7`     | Completed backups retained per service volume (1–100)        |
+| Variable             | Default | Purpose                                               |
+| -------------------- | ------- | ----------------------------------------------------- |
+| `VOLUME_BACKUP_KEEP` | `7`     | Completed backups retained per service volume (1–100) |
 
 Pruning removes the local archive and sidecar and, best effort, the archive and
 sidecar at every configured destination. A prune failure is logged and recorded

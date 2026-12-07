@@ -1,7 +1,7 @@
 'use client'
 
 import { AlertDialog as AlertDialogPrimitive } from 'radix-ui'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type ReactNode, type SyntheticEvent } from 'react'
 
 import { Button } from '../input/button'
 import { Field } from '../input/field'
@@ -111,7 +111,7 @@ function ConfirmBody({
     const working = busy || pending
     const unlocked = phraseMatches(typed, confirmPhrase)
 
-    async function submit(event: FormEvent<HTMLFormElement>) {
+    async function submit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         if (!unlocked || working) return
         setBusy(true)

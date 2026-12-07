@@ -1,9 +1,13 @@
 'use client'
 
+import {
+    useHotkeys,
+    type RegisterableHotkeyChord,
+    type UseHotkeyDefinition,
+} from '@tanstack/react-hotkeys'
 import { useRouter } from 'next/navigation'
-import { useEffect } from 'react'
 
-import { ADMIN, INBOX, isTypingTarget, WORK } from '@/lib/nav'
+import { ADMIN, INBOX, WORK } from '@/lib/nav'
 
 /**
  * `g _` opens the platform's own services (the hidden `_internal` group). It is deliberately
@@ -18,45 +22,49 @@ const WINDOW_MS = 1200
 
 /**
  * "g" then a letter goes to a section: g b Board, g g Groups, g m Infrastructure, g h Shared
- * services, g r Releases, g f Fleet, g n Network, g a Access, g s Settings, g i Inbox. `?` opens
- * the keyboard shortcuts dialog (when a handler is given). Ignored
- * while typing, with a modifier held, or while a dialog is open (it would fight the dialog's own
- * keys).
+ * services, g r Releases, g f Fleet, g n Network, g a Access, g o Metrics, g s Settings, g i
+ * Inbox. `?` opens the keyboard shortcuts dialog (when a handler is given).
+ *
+ * Registered with TanStack Hotkeys: typed text is ignored (the manager's `auto` input policy),
+ * the sequence window is the old 1.2 s, and the hotkeys panel in devtools lists every binding.
+ * While a dialog is open the callbacks do nothing — the dialog's own keys own the keyboard.
  */
 export function useGoToKeys(disabled: boolean, onShowShortcuts?: () => void) {
     const router = useRouter()
 
-    useEffect(() => {
-        if (disabled) return
-        let armedAt = 0
+    const inDialog = () =>
+        document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
+    const guarded = (action: () => void) => (): void => {
+        if (inDialog()) return
+        action()
+    }
 
-        function onKeyDown(event: KeyboardEvent) {
-            if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-            if (isTypingTarget(event.target)) return
-            if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-            if (event.key === '?' && onShowShortcuts) {
-                event.preventDefault()
-                armedAt = 0
-                onShowShortcuts()
-                return
-            }
-            const key = event.key.toLowerCase()
-            const now = Date.now()
-            if (armedAt !== 0 && now - armedAt <= WINDOW_MS) {
-                armedAt = 0
-                const target = GO_TO.find((item) => item.key === key)
-                if (target) {
-                    event.preventDefault()
-                    router.push(target.href)
-                }
-                return
-            }
-            armedAt = key === 'g' ? now : 0
-        }
+    const definitions: UseHotkeyDefinition[] = GO_TO.flatMap((item) =>
+        item.key === undefined
+            ? []
+            : [
+                  {
+                      hotkey: [
+                          'G',
+                          item.key.toUpperCase() as RegisterableHotkeyChord,
+                      ] as const,
+                      callback: guarded(() => {
+                          router.push(item.href)
+                      }),
+                  },
+              ]
+    )
 
-        window.addEventListener('keydown', onKeyDown)
-        return () => {
-            window.removeEventListener('keydown', onKeyDown)
-        }
-    }, [disabled, router, onShowShortcuts])
+    if (onShowShortcuts) {
+        definitions.push({
+            hotkey: '?',
+            callback: guarded(onShowShortcuts),
+        })
+    }
+
+    useHotkeys(definitions, {
+        enabled: !disabled,
+        timeout: WINDOW_MS,
+        preventDefault: true,
+    })
 }

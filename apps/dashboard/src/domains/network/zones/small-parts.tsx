@@ -47,7 +47,9 @@ export function NameServers({
     if (inline) {
         return (
             <span className="inline-flex max-w-full items-center gap-0.5">
-                <span className="font-mono text-sm break-all">{servers.join(', ')}</span>
+                <span className="font-mono text-sm break-all">
+                    {servers.join(', ')}
+                </span>
                 <CopyButton value={servers.join('\n')} label="name servers" />
             </span>
         )
@@ -81,7 +83,11 @@ export function UsedBy({
         return <span className="text-muted-foreground">Reading the groups</span>
     }
     if (status === 'error') {
-        return <span className="text-muted-foreground">Not checked: the groups could not be read</span>
+        return (
+            <span className="text-muted-foreground">
+                Not checked: the groups could not be read
+            </span>
+        )
     }
     if (uses.length === 0) {
         return <span className="text-muted-foreground">No group</span>

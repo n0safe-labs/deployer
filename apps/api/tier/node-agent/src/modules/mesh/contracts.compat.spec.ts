@@ -108,9 +108,9 @@ describe('meshNodeStatusSchema', () => {
         // NET-057: an agent that predates declared addresses advertises nothing and declares nothing.
         expect(meshNodeStatusSchema.parse(status).endpoint).toBeNull()
         expect(meshNodeStatusSchema.parse(status).declaredAddresses).toEqual([])
-        expect(
-            meshNodeStatusSchema.parse(status).declaredAddressInUse
-        ).toBe(false)
+        expect(meshNodeStatusSchema.parse(status).declaredAddressInUse).toBe(
+            false
+        )
     })
 })
 

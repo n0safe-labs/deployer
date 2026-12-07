@@ -8,12 +8,12 @@ import {
 
 import { RuntimeForbidden, RuntimeNotFound } from '../../../core/runtime.errors'
 
+import { DeployHookTriggerSource } from './deploy-hook-trigger.source'
+import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
 } from './deployment-trigger-registry.service'
-import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
-import { DeployHookTriggerSource } from './deploy-hook-trigger.source'
 import {
     DeployHookLookupPort,
     SystemDeploymentsPort,

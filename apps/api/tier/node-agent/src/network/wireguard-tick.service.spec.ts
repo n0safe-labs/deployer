@@ -36,7 +36,11 @@ vi.mock('./host-addresses', () => ({
  * test sets the answer here instead of reaching a real server. Ordered first, so the cache holds what this file says.
  */
 const stun = vi.hoisted(() => ({
-    answer: null as { address: string; port: number; portTrusted: boolean } | null,
+    answer: null as {
+        address: string
+        port: number
+        portTrusted: boolean
+    } | null,
 }))
 vi.mock('./endpoint-discovery', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./endpoint-discovery')>()),
@@ -312,7 +316,11 @@ describe('WireguardTick', () => {
     it('refuses a declared address STUN proves belongs to another host, and advertises the reflexive one (NET-057)', async () => {
         // The answer is what the agent's own STUN query says about this host; the declaration says something else, so a
         // peer told to dial it would reach a machine this node is not.
-        stun.answer = { address: '198.51.100.9', port: 51820, portTrusted: true }
+        stun.answer = {
+            address: '198.51.100.9',
+            port: 51820,
+            portTrusted: true,
+        }
         const tick = harness({
             advertised: 'not-a-url',
             declared: ['203.0.113.7'],

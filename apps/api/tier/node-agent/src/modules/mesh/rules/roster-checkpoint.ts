@@ -42,10 +42,12 @@ export function canonicalJson(value: unknown): string {
         const record = value as Record<string, unknown>
         const fields = Object.keys(record)
             .sort()
-            .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+            .map(
+                (key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`
+            )
         return `{${fields.join(',')}}`
     }
-    return JSON.stringify(value) ?? 'null'
+    return JSON.stringify(value)
 }
 
 /** The root a signature commits to: the whole body, canonicalised. */
@@ -102,7 +104,10 @@ export function buildCheckpointBody(input: {
         readonly counter?: number | null
         readonly writer: string
     }[]
-    readonly members: readonly { readonly nodeId: string; readonly signingKey: string }[]
+    readonly members: readonly {
+        readonly nodeId: string
+        readonly signingKey: string
+    }[]
 }): RosterCheckpointBody {
     return {
         v: 1,
@@ -113,9 +118,7 @@ export function buildCheckpointBody(input: {
             .map((setting) => attestedSetting(setting)),
         members: [...input.members]
             .filter((member) => member.signingKey !== '')
-            .sort((left, right) =>
-                left.nodeId < right.nodeId ? -1 : 1
-            )
+            .sort((left, right) => (left.nodeId < right.nodeId ? -1 : 1))
             .map((member) => ({
                 nodeId: member.nodeId,
                 signingKey: member.signingKey,
@@ -181,7 +184,9 @@ export function isNewerCheckpoint(
     next: RosterCheckpoint,
     current: RosterCheckpoint | null
 ): boolean {
-    return current === null || compareStamps(next.issuedAt, current.issuedAt) > 0
+    return (
+        current === null || compareStamps(next.issuedAt, current.issuedAt) > 0
+    )
 }
 
 /** The stamp a checkpoint attests for `key`, or null when it does not mention the key. */
@@ -189,9 +194,7 @@ export function checkpointFence(
     checkpoint: RosterCheckpoint | null,
     key: string
 ): HlcStamp | null {
-    const attested = checkpoint?.settings.find(
-        (setting) => setting.key === key
-    )
+    const attested = checkpoint?.settings.find((setting) => setting.key === key)
     return attested?.stamp ?? null
 }
 
@@ -228,7 +231,11 @@ export function checkpointContradictions(
         const stamp = stampOf(local)
         if (compareStamps(stamp, attested.stamp) > 0) continue
         if (sha256Hex(local.value) === attested.valueHash) continue
-        found.push({ key: attested.key, attested: attested.stamp, found: stamp })
+        found.push({
+            key: attested.key,
+            attested: attested.stamp,
+            found: stamp,
+        })
     }
     return found
 }

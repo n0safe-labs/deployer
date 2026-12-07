@@ -3,23 +3,37 @@
 import { useMemo } from 'react'
 
 import { useRoleCatalogue, usePeople } from '@/domains/access/hooks'
-import { useNetworkDnsProviders, useNetworkOverview } from '@/domains/network/hooks'
 import { useFleetOverview } from '@/domains/fleet/hooks'
 import { useChannels } from '@/domains/integrations/hooks'
 import { CHANNEL_KIND_LABEL } from '@/domains/integrations/model'
+import {
+    useNetworkDnsProviders,
+    useNetworkOverview,
+} from '@/domains/network/hooks'
 import { hostOf, typeLabel } from '@/domains/registries/model'
 import { useSourceConnections } from '@/domains/source/hooks'
 
 import { EMPTY_CONTEXT, type SchemaContext, type SchemaOption } from './types'
 
 /** Everyone who can be named as an owner: the first page is plenty for a pick list. */
-const PEOPLE = { q: '', role: '', status: 'all', sort: 'name', direction: 'asc', limit: 100, offset: 0 } as const
+const PEOPLE = {
+    q: '',
+    role: '',
+    status: 'all',
+    sort: 'name',
+    direction: 'asc',
+    limit: 100,
+    offset: 0,
+} as const
 
 /** The region a node reports, from its `region` label, when the platform exposes node labels. */
 function regionOf(node: unknown): string | null {
-    const labels = (node as { labels?: Record<string, string | null> | null }).labels
+    const labels = (node as { labels?: Record<string, string | null> | null })
+        .labels
     const region = labels?.region
-    return typeof region === 'string' && region.trim() !== '' ? region.trim() : null
+    return typeof region === 'string' && region.trim() !== ''
+        ? region.trim()
+        : null
 }
 
 /**
@@ -30,7 +44,10 @@ function regionOf(node: unknown): string | null {
  * knows. A source with no hook yet (secret managers, certificate issuers, teams) is an empty list:
  * the form then says what to connect, in the schema's own words.
  */
-export function useSchemaContext(): { context: SchemaContext; isPending: boolean } {
+export function useSchemaContext(): {
+    context: SchemaContext
+    isPending: boolean
+} {
     const sources = useSourceConnections()
     const dns = useNetworkDnsProviders()
     const network = useNetworkOverview()
@@ -48,12 +65,20 @@ export function useSchemaContext(): { context: SchemaContext; isPending: boolean
 
     // The public lane answers on a wildcard; a service without its own domain gets a name under it.
     const publicLane = network.data?.lanes.find((lane) => lane.key === 'public')
-    const publicHost = publicLane?.hostname?.trim().replace(/^\*\./, '') || null
+    const publicHost = publicLane?.hostname?.trim().replace(/^\*\./, '') ?? null
 
     const context = useMemo<SchemaContext>(() => {
         const git: SchemaOption[] = connections
-            .filter((entry) => (entry.kind === 'github' || entry.kind === 'gitlab') && entry.active)
-            .map((entry) => ({ value: entry.id, label: entry.name, hint: `${entry.kind === 'github' ? 'GitHub' : 'GitLab'}, ${entry.detail}` }))
+            .filter(
+                (entry) =>
+                    (entry.kind === 'github' || entry.kind === 'gitlab') &&
+                    entry.active
+            )
+            .map((entry) => ({
+                value: entry.id,
+                label: entry.name,
+                hint: `${entry.kind === 'github' ? 'GitHub' : 'GitLab'}, ${entry.detail}`,
+            }))
 
         const registry: SchemaOption[] = connections
             .filter((entry) => entry.kind === 'registry' && entry.active)
@@ -63,38 +88,79 @@ export function useSchemaContext(): { context: SchemaContext; isPending: boolean
                 hint: `${typeLabel((entry.registryType ?? 'custom') as Parameters<typeof typeLabel>[0])}, ${hostOf(entry.detail)}`,
             }))
 
-        const dnsOptions: SchemaOption[] = (dnsProviders ?? []).map((provider) => ({ value: provider.id, label: provider.name, hint: provider.providerType }))
+        const dnsOptions: SchemaOption[] = (dnsProviders ?? []).map(
+            (provider) => ({
+                value: provider.id,
+                label: provider.name,
+                hint: provider.providerType,
+            })
+        )
 
-        const notification: SchemaOption[] = (channelRows ?? []).map((channel) => ({
-            value: channel.id,
-            label: channel.name,
-            hint: `${CHANNEL_KIND_LABEL[channel.kind]}${channel.enabled ? '' : ', switched off'}`,
-        }))
+        const notification: SchemaOption[] = (channelRows ?? []).map(
+            (channel) => ({
+                value: channel.id,
+                label: channel.name,
+                hint: `${CHANNEL_KIND_LABEL[channel.kind]}${channel.enabled ? '' : ', switched off'}`,
+            })
+        )
 
         const regionCounts = new Map<string, number>()
         for (const node of nodes ?? []) {
             const region = regionOf(node)
-            if (region !== null) regionCounts.set(region, (regionCounts.get(region) ?? 0) + 1)
+            if (region !== null)
+                regionCounts.set(region, (regionCounts.get(region) ?? 0) + 1)
         }
         const regions: SchemaOption[] = [...regionCounts.entries()]
             .sort((a, b) => a[0].localeCompare(b[0]))
-            .map(([region, count]) => ({ value: region, label: region, hint: count === 1 ? '1 node' : `${String(count)} nodes` }))
+            .map(([region, count]) => ({
+                value: region,
+                label: region,
+                hint: count === 1 ? '1 node' : `${String(count)} nodes`,
+            }))
 
-        const owners: SchemaOption[] = (personRows ?? []).map((person) => ({ value: person.id, label: person.name, hint: person.email }))
+        const owners: SchemaOption[] = (personRows ?? []).map((person) => ({
+            value: person.id,
+            label: person.name,
+            hint: person.email,
+        }))
 
-        const roleOptions: SchemaOption[] = (roleRows ?? []).map((role) => ({ value: role.name, label: role.label, hint: role.isSystem ? 'Built in' : 'Custom' }))
+        const roleOptions: SchemaOption[] = (roleRows ?? []).map((role) => ({
+            value: role.name,
+            label: role.label,
+            hint: role.isSystem ? 'Built in' : 'Custom',
+        }))
 
         return {
             ...EMPTY_CONTEXT,
             // No secret-manager or certificate-issuer read exists yet: both stay empty.
-            providers: { ...EMPTY_CONTEXT.providers, git, registry, dns: dnsOptions, notification },
+            providers: {
+                ...EMPTY_CONTEXT.providers,
+                git,
+                registry,
+                dns: dnsOptions,
+                notification,
+            },
             regions,
             owners,
             roles: roleOptions,
             platformHost: publicHost,
         }
-    }, [connections, dnsProviders, channelRows, roleRows, personRows, nodes, publicHost])
+    }, [
+        connections,
+        dnsProviders,
+        channelRows,
+        roleRows,
+        personRows,
+        nodes,
+        publicHost,
+    ])
 
-    const isPending = sources.loading || dns.isPending || channels.isPending || roles.isPending || people.isPending || fleet.isPending
+    const isPending =
+        sources.loading ||
+        dns.isPending ||
+        channels.isPending ||
+        roles.isPending ||
+        people.isPending ||
+        fleet.isPending
     return { context, isPending }
 }

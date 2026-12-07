@@ -223,7 +223,7 @@ a time is fine; converting `StepUpService` ripples into `RoleService`, `Approval
 each calls `stepUp.assertCritical()`. That group must be converted together, in one change set, with the shape channels
 widened to name `StepUpRepository`.
 
-**Not committed: `apps/api/services/runtime`.** A sub-agent's conversion of the runtime `deployment`/`docker` trees was in the
+**Not committed: `apps/api/tier/runtime`.** A sub-agent's conversion of the runtime `deployment`/`docker` trees was in the
 working tree only; while repairing a broken spec I ran `git checkout HEAD --` on `deployment-queue.worker.service.ts`, which
 discarded that uncommitted conversion, and the same happened to the rest of the runtime tree when I restored it to HEAD to keep
 the commit clean. The runtime package is back at `eba6476a6` and carries 5 type errors that pre-date this work (the docker
@@ -238,7 +238,7 @@ shape (a class that builds a record of collaborators and delegates every method 
 banned by `docs/architecture/service-implementation-rule.md`; `IngressEdgeService` was converted the wrong way first and rewritten on
 2026-11-07. When converting, `yield*` each collaborator inside the method that reads it.
 
-Target form (reference: `apps/api/services/health/.../health.service.ts`, node-agent `NodeState`, fleet `SecretInventory`,
+Target form (reference: `apps/api/tier/health/.../health.service.ts`, node-agent `NodeState`, fleet `SecretInventory`,
 `Enrollment`, and fleet `IngressEdgeService` for a service with many collaborators):
 
 ```ts
@@ -395,27 +395,27 @@ now instantiate `new Tag.live(…)`. The remaining files in this list were conve
 
 `serviceOver` files:
 
-- `apps/api/services/fleet/src/modules/cluster/services/cluster.service.ts`
-- `apps/api/services/fleet/src/modules/fleet/repositories/fleet.repository.ts`
-- `apps/api/services/fleet/src/modules/fleet/services/fleet.service.ts`
-- `apps/api/services/fleet/src/modules/platform/services/platform-managed-web.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/deployment-trigger.gateway.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/github-deployment-rule.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/github-source-provider.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/github-webhook-dispatch.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/preview-provisioning.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/github/services/webhook-idempotency.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/gitlab/services/gitlab-source-provider.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/shared/code-provider-registry.service.ts`
-- `apps/api/services/fleet/src/modules/providers/code/upload/services/upload-source-provider.service.ts`
-- `apps/api/services/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app.service.ts`
-- `apps/api/services/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service.ts`
-- `apps/api/services/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service.ts`
-- `apps/api/services/fleet/src/modules/providers/dns/shared/dns-provider-registry.service.ts`
-- `apps/api/services/fleet/src/modules/reachability/services/edge-dns.service.ts`
-- `apps/api/services/fleet/src/modules/reachability/services/ingress-edge.service.ts`
-- `apps/api/services/fleet/src/modules/reachability/services/node-reachability.service.ts`
+- `apps/api/tier/fleet/src/modules/cluster/services/cluster.service.ts`
+- `apps/api/tier/fleet/src/modules/fleet/repositories/fleet.repository.ts`
+- `apps/api/tier/fleet/src/modules/fleet/services/fleet.service.ts`
+- `apps/api/tier/fleet/src/modules/platform/services/platform-managed-web.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/deployment-trigger.gateway.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/github-deployment-rule.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/github-source-provider.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/github-webhook-dispatch.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/preview-ttl-cleanup.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/github/services/webhook-idempotency.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-source-provider.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/shared/code-provider-registry.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/code/upload/services/upload-source-provider.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-app.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-dns-provider.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service.ts`
+- `apps/api/tier/fleet/src/modules/providers/dns/shared/dns-provider-registry.service.ts`
+- `apps/api/tier/fleet/src/modules/reachability/services/edge-dns.service.ts`
+- `apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts`
+- `apps/api/tier/fleet/src/modules/reachability/services/node-reachability.service.ts`
 
 ### `apps/setup` — 0 `serviceOver` files, 18 `make` functions
 
@@ -462,24 +462,24 @@ now instantiate `new Tag.live(…)`. The remaining files in this list were conve
 - `makePostgresProvisioner` in `packages/docker/src/provisioning/postgres.ts`
 - `makeScannerPool` in `packages/docker/src/scanning/scanner-pool.ts`
 
-### `apps/api/services/identity` — 14 `serviceOver` files, 0 `make` functions
+### `apps/api/tier/identity` — 14 `serviceOver` files, 0 `make` functions
 
 `serviceOver` files:
 
-- `apps/api/services/identity/src/modules/analytics/repositories/analytics.repository.ts`
-- `apps/api/services/identity/src/modules/analytics/services/analytics.service.ts`
-- `apps/api/services/identity/src/modules/approval/approval.repository.ts`
-- `apps/api/services/identity/src/modules/approval/approval.service.ts`
-- `apps/api/services/identity/src/modules/audit/audit.repository.ts`
-- `apps/api/services/identity/src/modules/audit/audit.service.ts`
-- `apps/api/services/identity/src/modules/push/repositories/push.repository.ts`
-- `apps/api/services/identity/src/modules/push/services/push.service.ts`
-- `apps/api/services/identity/src/modules/role/role.repository.ts`
-- `apps/api/services/identity/src/modules/role/role.service.ts`
-- `apps/api/services/identity/src/modules/step-up/step-up.repository.ts`
-- `apps/api/services/identity/src/modules/step-up/step-up.service.ts`
-- `apps/api/services/identity/src/modules/user/repositories/user.repository.ts`
-- `apps/api/services/identity/src/modules/user/services/user.service.ts`
+- `apps/api/tier/identity/src/modules/analytics/repositories/analytics.repository.ts`
+- `apps/api/tier/identity/src/modules/analytics/services/analytics.service.ts`
+- `apps/api/tier/identity/src/modules/approval/approval.repository.ts`
+- `apps/api/tier/identity/src/modules/approval/approval.service.ts`
+- `apps/api/tier/identity/src/modules/audit/audit.repository.ts`
+- `apps/api/tier/identity/src/modules/audit/audit.service.ts`
+- `apps/api/tier/identity/src/modules/push/repositories/push.repository.ts`
+- `apps/api/tier/identity/src/modules/push/services/push.service.ts`
+- `apps/api/tier/identity/src/modules/role/role.repository.ts`
+- `apps/api/tier/identity/src/modules/role/role.service.ts`
+- `apps/api/tier/identity/src/modules/step-up/step-up.repository.ts`
+- `apps/api/tier/identity/src/modules/step-up/step-up.service.ts`
+- `apps/api/tier/identity/src/modules/user/repositories/user.repository.ts`
+- `apps/api/tier/identity/src/modules/user/services/user.service.ts`
 
 ### `packages/platform-supervisors` — 0 `serviceOver` files, 10 `make` functions
 
@@ -521,16 +521,16 @@ now instantiate `new Tag.live(…)`. The remaining files in this list were conve
 - `makeAgentFirstNodeConfigRepository` in `packages/node-state/src/nodes/node-config.repository.ts`
 - `makeNodeConfigRepository` in `packages/node-state/src/nodes/node-config.repository.ts`
 
-### `apps/api/bff` — 2 `serviceOver` files, 3 `make` functions
+### `apps/api/tier/bff` — 2 `serviceOver` files, 3 `make` functions
 
 `serviceOver` files:
 
-- `apps/api/bff/src/domains/setup/services/post-setup-destination.service.ts`
-- `apps/api/bff/src/domains/setup/services/post-setup-verification.service.ts`
+- `apps/api/tier/bff/src/domains/setup/services/post-setup-destination.service.ts`
+- `apps/api/tier/bff/src/domains/setup/services/post-setup-verification.service.ts`
   `make` functions:
-- `makePostSetupDestinationService` in `apps/api/bff/src/domains/setup/services/post-setup-destination.service.ts`
-- `makePostSetupVerificationService` in `apps/api/bff/src/domains/setup/services/post-setup-verification.service.ts`
-- `makePlatformHealthService` in `apps/api/bff/src/modules/health/services/platform-health.service.ts`
+- `makePostSetupDestinationService` in `apps/api/tier/bff/src/domains/setup/services/post-setup-destination.service.ts`
+- `makePostSetupVerificationService` in `apps/api/tier/bff/src/domains/setup/services/post-setup-verification.service.ts`
+- `makePlatformHealthService` in `apps/api/tier/bff/src/modules/health/services/platform-health.service.ts`
 
 ### `packages/effect/infra` — 0 `serviceOver` files, 1 `make` function (4 converted 2026-11-17)
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation, useQuery, keepPreviousData } from '@tanstack/react-query'
+import { useMutation, keepPreviousData } from '@tanstack/react-query'
 
 import type {
     IngressChainPreview,
@@ -14,6 +14,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /** Every middleware query: a write invalidates the list, a definition and its values. */
@@ -43,7 +44,9 @@ export function useIngressValues(definitionId: string | undefined) {
     })
 }
 
-export function useCreateIngressMiddleware(options: { onDone?: () => void } = {}) {
+export function useCreateIngressMiddleware(
+    options: { onDone?: () => void } = {}
+) {
     return useMutationToast({
         label: 'Create middleware',
         success: 'Middleware created',
@@ -54,7 +57,9 @@ export function useCreateIngressMiddleware(options: { onDone?: () => void } = {}
     })
 }
 
-export function useUpdateIngressMiddleware(options: { onDone?: () => void } = {}) {
+export function useUpdateIngressMiddleware(
+    options: { onDone?: () => void } = {}
+) {
     return useMutationToast({
         label: 'Save middleware',
         success: 'Middleware saved',
@@ -68,7 +73,9 @@ export function useUpdateIngressMiddleware(options: { onDone?: () => void } = {}
     })
 }
 
-export function useDeleteIngressMiddleware(options: { onDone?: () => void } = {}) {
+export function useDeleteIngressMiddleware(
+    options: { onDone?: () => void } = {}
+) {
     return useMutationToast({
         label: 'Delete middleware',
         success: 'Middleware deleted',

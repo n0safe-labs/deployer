@@ -1,8 +1,9 @@
 import { Effect } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { changedFilesFromPush } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { attempt } from '../../../core/effects'
 import { evaluateDeploymentTriggerPolicy } from '../services/deployment-trigger.policy'
@@ -160,7 +161,7 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                         branch,
                         commitSha,
                     },
-                } as DeploymentTriggerInput)
+                })
             }
             // Every linked service tracks another branch: nothing to deploy, not an error.
             return inputs.length === 0 ? null : inputs

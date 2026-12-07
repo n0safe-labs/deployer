@@ -32,7 +32,9 @@ describe('ariaSort', () => {
         expect(ariaSort(sort, 'name')).toBe('descending')
         expect(ariaSort(sort, 'age')).toBe('none')
         expect(ariaSort(null, 'name')).toBe('none')
-        expect(ariaSort({ id: 'name', direction: 'asc' }, 'name')).toBe('ascending')
+        expect(ariaSort({ id: 'name', direction: 'asc' }, 'name')).toBe(
+            'ascending'
+        )
     })
 })
 
@@ -79,6 +81,10 @@ describe('selection helpers', () => {
         expect([...all].sort()).toEqual(['a', 'b', 'c', 'z'])
         const cleared = toggleAll(all, ids)
         expect([...cleared]).toEqual(['z'])
-        expect([...toggleAll(new Set(['a']), ids)].sort()).toEqual(['a', 'b', 'c'])
+        expect([...toggleAll(new Set(['a']), ids)].sort()).toEqual([
+            'a',
+            'b',
+            'c',
+        ])
     })
 })

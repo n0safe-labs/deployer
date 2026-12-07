@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from 'react'
 
-import { Button, DataTable, EmptyState, SearchInput, Select, StatusMark } from '@deployer/ui/dashboard'
+import {
+    Button,
+    DataTable,
+    EmptyState,
+    SearchInput,
+    Select,
+    StatusMark,
+} from '@deployer/ui/dashboard'
 
 import { INTERNAL_ROLE_LABEL } from '@/domains/topology/internal'
 import type { InternalLink, InternalService } from '@/domains/topology/internal'
@@ -25,7 +32,10 @@ import {
 
 const ROLE_OPTIONS = [
     { value: 'all', label: 'All roles' },
-    ...LANE_ORDER.map((role) => ({ value: role, label: INTERNAL_ROLE_LABEL[role] })),
+    ...LANE_ORDER.map((role) => ({
+        value: role,
+        label: INTERNAL_ROLE_LABEL[role],
+    })),
 ]
 
 const HEALTH_OPTIONS = [
@@ -49,8 +59,12 @@ export function PlatformList({
     onOpen: (name: string) => void
 }) {
     const [filter, setFilter] = useState<ListFilter>(NO_FILTER)
-    const rows = useMemo(() => filterServices(services, filter), [services, filter])
-    const filtered = filter.query !== '' || filter.role !== 'all' || filter.health !== 'all'
+    const rows = useMemo(
+        () => filterServices(services, filter),
+        [services, filter]
+    )
+    const filtered =
+        filter.query !== '' || filter.role !== 'all' || filter.health !== 'all'
 
     return (
         <DataTable
@@ -83,7 +97,12 @@ export function PlatformList({
                 {
                     id: 'health',
                     header: 'Health',
-                    cell: (service) => <StatusMark tone={HEALTH_TONE[healthOf(service)]} word={healthWord(service)} />,
+                    cell: (service) => (
+                        <StatusMark
+                            tone={HEALTH_TONE[healthOf(service)]}
+                            word={healthWord(service)}
+                        />
+                    ),
                 },
                 {
                     id: 'role',
@@ -142,7 +161,10 @@ export function PlatformList({
                         className="w-40"
                         value={filter.role}
                         onValueChange={(role) => {
-                            setFilter((previous) => ({ ...previous, role: role as ListFilter['role'] }))
+                            setFilter((previous) => ({
+                                ...previous,
+                                role: role as ListFilter['role'],
+                            }))
                         }}
                         options={ROLE_OPTIONS}
                     />
@@ -151,7 +173,10 @@ export function PlatformList({
                         className="w-40"
                         value={filter.health}
                         onValueChange={(health) => {
-                            setFilter((previous) => ({ ...previous, health: health as Health | 'all' }))
+                            setFilter((previous) => ({
+                                ...previous,
+                                health: health as Health | 'all',
+                            }))
                         }}
                         options={HEALTH_OPTIONS}
                     />
@@ -159,7 +184,11 @@ export function PlatformList({
             }
             empty={
                 <EmptyState
-                    title={filtered ? 'No platform service matches' : 'No platform services'}
+                    title={
+                        filtered
+                            ? 'No platform service matches'
+                            : 'No platform services'
+                    }
                     hint={
                         filtered
                             ? 'Change the search or the filters to see more of them.'

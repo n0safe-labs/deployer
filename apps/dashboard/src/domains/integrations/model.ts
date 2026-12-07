@@ -64,7 +64,9 @@ export function describeEvents(
 export type AttemptTone = 'live' | 'fault' | 'idle'
 
 /** An attempt as a tone and a word: delivered, failed or suppressed. */
-export function attemptMark(attempt: Pick<IntegrationChannelAttempt, 'status' | 'kind'>): {
+export function attemptMark(
+    attempt: Pick<IntegrationChannelAttempt, 'status' | 'kind'>
+): {
     tone: AttemptTone
     word: string
 } {

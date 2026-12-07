@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
-
 import { cn } from '../lib/cn'
-import type { AlertTone } from '../lib/types'
 
 import { ALERT } from './alert-styles'
+
+import type { AlertTone } from '../lib/types'
+import type { ReactNode } from 'react'
 
 /**
  * A message that belongs to the content around it. It states its kind twice, in a word and an
@@ -31,14 +31,23 @@ export function InlineAlert({
     const Icon = style.icon
     return (
         <div
-            role={tone === 'danger' ? 'alert' : tone === 'warn' ? 'status' : undefined}
+            role={
+                tone === 'danger'
+                    ? 'alert'
+                    : tone === 'warn'
+                      ? 'status'
+                      : undefined
+            }
             className={cn(
                 'flex items-start gap-3 rounded-lg border px-4 py-3',
                 style.box,
                 className
             )}
         >
-            <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', style.iconClass)} />
+            <Icon
+                aria-hidden
+                className={cn('mt-0.5 size-4 shrink-0', style.iconClass)}
+            />
             <div className="min-w-0 flex-1 space-y-1">
                 <p className="font-medium">{title ?? style.word}</p>
                 {children ? (

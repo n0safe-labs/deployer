@@ -19,11 +19,16 @@ export function publicOrigin(
         const head = value?.split(',')[0]?.trim() ?? ''
         return head === '' ? null : head
     }
-    const host = first(headers.get('x-forwarded-host')) ?? first(headers.get('host'))
-    if (host === null || !/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) return fallbackOrigin
+    const host =
+        first(headers.get('x-forwarded-host')) ?? first(headers.get('host'))
+    if (host === null || !/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host))
+        return fallbackOrigin
 
     const proto = first(headers.get('x-forwarded-proto'))
-    const scheme = proto === 'https' || proto === 'http' ? proto : new URL(fallbackOrigin).protocol.replace(':', '')
+    const scheme =
+        proto === 'https' || proto === 'http'
+            ? proto
+            : new URL(fallbackOrigin).protocol.replace(':', '')
     return `${scheme}://${host}`
 }
 

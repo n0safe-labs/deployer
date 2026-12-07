@@ -38,7 +38,7 @@ describe('deployment recovery e2e', () => {
             baseDomain: 'recovery.e2e.example.test',
         })
         const service = await harness.fixtures.service(project.id, {
-            name: `recovery-${Date.now()}`,
+            name: `recovery-${String(Date.now())}`,
             port: 8080,
         })
         serviceId = service.id

@@ -27,10 +27,32 @@ expect_exit() {
     if [ "$got" -eq "$want" ]; then ok "$name"; else bad "$name (exit ${got}, want ${want})"; fi
 }
 
-for script in install.sh bootstrap.sh backup.sh backup-schedule.sh restore.sh \
+for script in install.sh upgrade.sh bootstrap.sh backup.sh backup-schedule.sh restore.sh \
     pin-postgres-placement.sh e2e/prod-handover.sh; do
     if bash -n "${SCRIPT_DIR}/${script}"; then ok "syntax ${script}"; else bad "syntax ${script}"; fi
 done
+
+# The release wiring: both compose-owned images are pull vars, and setup is
+# retagged to the name the tracked Compose file actually uses.
+for var in DEPLOYER_SVC_ORCHESTRATOR_IMAGE DEPLOYER_SETUP_IMAGE; do
+    if grep -q "^    ${var}$" "${SCRIPT_DIR}/install.sh"; then
+        ok "installer pulls ${var}"
+    else
+        bad "installer does not pull ${var}"
+    fi
+done
+if grep -q 'setup-prod:latest' "${SCRIPT_DIR}/install.sh" &&
+    grep -q 'docker tag' "${SCRIPT_DIR}/install.sh"; then
+    ok "installer retags the setup image for Compose"
+else
+    bad "installer does not retag the setup image"
+fi
+if grep -q 'DEPLOYER_SVC_ORCHESTRATOR_IMAGE' "${SCRIPT_DIR}/upgrade.sh" &&
+    grep -q 'DEPLOYER_SETUP_IMAGE' "${SCRIPT_DIR}/upgrade.sh"; then
+    ok "upgrade targets the Compose-owned orchestrator and setup"
+else
+    bad "upgrade misses the Compose-owned orchestrator or setup"
+fi
 
 # A synthetic snapshot exercises checksum + manifest parsing without Docker.
 snapshot="${WORK}/snapshot"

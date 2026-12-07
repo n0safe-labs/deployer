@@ -1,12 +1,13 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+
+import type { FleetPlatformServices } from '@deployer/bff-contracts'
 
 import { useFleetContainers } from '@/domains/fleet/hooks'
 import { orpc } from '@/lib/orpc'
-
-import type { FleetPlatformServices } from '@deployer/bff-contracts'
+import { useQuery } from '@/lib/query'
 
 import {
     groupInternal,
@@ -67,7 +68,7 @@ export function useInternalServices(enabled = true): InternalServices {
         links,
         isPending: query.isPending,
         isError: query.isError && !data,
-        notChecked: data?.notChecked.includes('containers') === true,
+        notChecked: data?.notChecked.includes('containers') ?? false,
         truncated,
         updatedAt: query.dataUpdatedAt,
         refetch: () => void query.refetch(),
@@ -76,8 +77,11 @@ export function useInternalServices(enabled = true): InternalServices {
 
 type PlatformAnswer = FleetPlatformServices['services'][number]
 
-function portFor(port: PlatformAnswer['processes'][number]['ports'][number]): InternalPort {
-    const published = port.published === null ? '' : `:${String(port.published)}->`
+function portFor(
+    port: PlatformAnswer['processes'][number]['ports'][number]
+): InternalPort {
+    const published =
+        port.published === null ? '' : `:${String(port.published)}->`
     return {
         container: port.container,
         published: port.published,
@@ -120,8 +124,12 @@ function toInternalService(service: PlatformAnswer): InternalService {
         description: service.description,
         processes,
         ports: [...ports.values()].sort((a, b) => a.container - b.container),
-        running: processes.filter((process) => process.status === 'running').length,
-        healthy: processes.filter((process) => process.status === 'running' && process.health !== 'unhealthy').length,
+        running: processes.filter((process) => process.status === 'running')
+            .length,
+        healthy: processes.filter(
+            (process) =>
+                process.status === 'running' && process.health !== 'unhealthy'
+        ).length,
     }
 }
 
@@ -129,7 +137,12 @@ function toInternalService(service: PlatformAnswer): InternalService {
 function isMissingProcedure(error: unknown): boolean {
     if (typeof error !== 'object' || error === null) return false
     const { code, status } = error as { code?: unknown; status?: unknown }
-    return code === 'NOT_FOUND' || code === 'NOT_IMPLEMENTED' || status === 404 || status === 501
+    return (
+        code === 'NOT_FOUND' ||
+        code === 'NOT_IMPLEMENTED' ||
+        status === 404 ||
+        status === 501
+    )
 }
 
 /**
@@ -138,7 +151,9 @@ function isMissingProcedure(error: unknown): boolean {
  * come from the server. Same shape as `useInternalServices`; that hook is used only when the BFF
  * does not serve the procedure, and `source` says which one answered.
  */
-export function usePlatformServices(): InternalServices & { source: 'orchestrator' | 'fallback' } {
+export function usePlatformServices(): InternalServices & {
+    source: 'orchestrator' | 'fallback'
+} {
     const query = useQuery({
         ...orpc.fleet.platformServices.queryOptions(),
         refetchInterval: 10_000,
@@ -149,7 +164,10 @@ export function usePlatformServices(): InternalServices & { source: 'orchestrato
     const fallback = useInternalServices(missing)
     const data = query.data
 
-    const services = useMemo(() => (data ? data.services.map(toInternalService) : []), [data])
+    const services = useMemo(
+        () => (data ? data.services.map(toInternalService) : []),
+        [data]
+    )
     const links = useMemo<InternalLink[]>(
         () =>
             data
@@ -193,21 +211,33 @@ const MAX_SAMPLES = 120
  * component state each time a fresh read arrives. It starts empty when the page opens: the
  * engine gives the current value only, so this is a history of what THIS page has seen.
  */
-export function useServiceSamples(service: InternalService | undefined, updatedAt: number): ServiceSample[] {
+export function useServiceSamples(
+    service: InternalService | undefined,
+    updatedAt: number
+): ServiceSample[] {
     const [samples, setSamples] = useState<ServiceSample[]>([])
     const lastSeen = useRef(0)
 
     useEffect(() => {
-        if (!service || updatedAt === 0 || updatedAt === lastSeen.current) return
+        if (!service || updatedAt === 0 || updatedAt === lastSeen.current)
+            return
         lastSeen.current = updatedAt
-        const cpus = service.processes.flatMap((process) => (process.cpuPercent === null ? [] : [process.cpuPercent]))
+        const cpus = service.processes.flatMap((process) =>
+            process.cpuPercent === null ? [] : [process.cpuPercent]
+        )
         const mems = service.processes.flatMap((process) =>
             process.memoryPercent === null ? [] : [process.memoryPercent]
         )
         const sample: ServiceSample = {
             at: new Date(updatedAt).toISOString(),
-            cpu: cpus.length === 0 ? null : cpus.reduce((sum, value) => sum + value, 0),
-            memory: mems.length === 0 ? null : mems.reduce((sum, value) => sum + value, 0) / mems.length,
+            cpu:
+                cpus.length === 0
+                    ? null
+                    : cpus.reduce((sum, value) => sum + value, 0),
+            memory:
+                mems.length === 0
+                    ? null
+                    : mems.reduce((sum, value) => sum + value, 0) / mems.length,
         }
         setSamples((previous) => [...previous, sample].slice(-MAX_SAMPLES))
     }, [service, updatedAt])

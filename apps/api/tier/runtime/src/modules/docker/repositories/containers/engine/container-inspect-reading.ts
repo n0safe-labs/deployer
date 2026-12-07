@@ -2,8 +2,9 @@
  * Reading a container's engine description: its image layers, the watch tool it runs under and its healthcheck
  * timings. Pure functions over engine output, tested without a daemon.
  */
-import type { DockerContainerInspectDetail } from '@deployer/contracts-entities'
 import { isRecord } from '@n0safe-labs/type-guards'
+
+import type { DockerContainerInspectDetail } from '@deployer/contracts-entities'
 
 export function extractRootFsLayers(source: unknown): string[] {
     if (!isRecord(source)) {

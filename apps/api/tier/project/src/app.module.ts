@@ -9,8 +9,8 @@ import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-cod
 import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
-import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import {
     DEPENDENCIES,

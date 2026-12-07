@@ -76,7 +76,9 @@ export class DockerComposeBuilderStrategy implements BuilderStrategy {
                 configured !== ''
                     ? configured
                     : COMPOSE_CANDIDATES.find((candidate) =>
-                          existsSync(path.join(context.buildContextPath, candidate))
+                          existsSync(
+                              path.join(context.buildContextPath, candidate)
+                          )
                       )
             if (composeFile === undefined) {
                 return yield* new RuntimeInvalid({

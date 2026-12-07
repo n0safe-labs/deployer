@@ -79,8 +79,7 @@ export class IngressDnsPort extends Context.Service<
                 readonly name: string
                 readonly status: 'synced' | 'manual' | 'error'
                 readonly detail: string | null
-            }[],
-            never
+            }[]
         >
     }
 >()('fleet/IngressDnsPort') {}

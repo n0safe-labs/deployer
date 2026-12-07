@@ -2,6 +2,17 @@
 
 import { useEffect, useState } from 'react'
 
+import {
+    Button,
+    Checkbox,
+    Field,
+    InlineAlert,
+    RadioGroup,
+    Select,
+    Textarea,
+    TextInput,
+} from '@deployer/ui/dashboard'
+
 import { useGithubDetect } from '@/domains/integrations/hooks'
 import {
     bestDetection,
@@ -33,17 +44,6 @@ import {
     valueProblems,
     type VariableContext,
 } from '@/domains/source/variables'
-
-import {
-    Button,
-    Checkbox,
-    Field,
-    InlineAlert,
-    RadioGroup,
-    Select,
-    Textarea,
-    TextInput,
-} from '@deployer/ui/dashboard'
 
 function asBuilder(value: string, fallback: BuilderKind): BuilderKind {
     return (
@@ -180,6 +180,7 @@ export function BuildEditor({
 
     // A different repository, ref or folder invalidates the previous answer.
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- a new source identity invalidates the previous detection
         setDetected(null)
     }, [
         source.connectionId,

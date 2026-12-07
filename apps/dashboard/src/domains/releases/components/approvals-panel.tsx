@@ -1,8 +1,5 @@
 'use client'
 
-import { useReleaseApprovals } from '@/domains/releases/hooks'
-import { AppLink } from '@/lib/app-link'
-
 import {
     Badge,
     Button,
@@ -12,6 +9,9 @@ import {
     SkeletonRows,
     Time,
 } from '@deployer/ui/dashboard'
+
+import { useReleaseApprovals } from '@/domains/releases/hooks'
+import { AppLink } from '@/lib/app-link'
 
 /**
  * Production releases that are parked until a person approves them. It sits above the ledger
@@ -32,14 +32,18 @@ export function ApprovalsPanel() {
     if (query.isError && !data) {
         return (
             <Panel title="Waiting for approval">
-                <ReadError what="the releases waiting for approval" onRetry={retry} />
+                <ReadError
+                    what="the releases waiting for approval"
+                    onRetry={retry}
+                />
             </Panel>
         )
     }
     if (!data) return null
 
     const unread = data.notChecked.includes('approvals')
-    if (!unread && data.items.length === 0 && data.notChecked.length === 0) return null
+    if (!unread && data.items.length === 0 && data.notChecked.length === 0)
+        return null
 
     return (
         <Panel
@@ -68,7 +72,8 @@ export function ApprovalsPanel() {
                     >
                         <div className="min-w-0 space-y-1">
                             <p className="truncate font-medium">
-                                {item.serviceName ?? 'A service'} in {item.environment}
+                                {item.serviceName ?? 'A service'} in{' '}
+                                {item.environment}
                             </p>
                             <p className="text-muted-foreground text-sm">
                                 {item.requestedByYou

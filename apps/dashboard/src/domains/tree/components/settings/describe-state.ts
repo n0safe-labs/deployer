@@ -4,7 +4,8 @@
  * Copy rules: sentence case, say what happens then who decided, name the group, present tense.
  */
 
-export type StateKind = 'inherited' | 'own' | 'locked-here' | 'locked-above' | 'unset'
+export type StateKind =
+    'inherited' | 'own' | 'locked-here' | 'locked-above' | 'unset'
 
 /** The shape of the marker. A shape, never colour alone: each one also has a word. */
 export type StateGlyph = 'ring' | 'dot' | 'square' | 'lock' | 'dash'
@@ -49,7 +50,8 @@ export interface DescribedState {
     announce: string
 }
 
-const upperFirst = (text: string): string => (text === '' ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
+const upperFirst = (text: string): string =>
+    text === '' ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export function describeState(facts: StateFacts): DescribedState {
     const node = facts.isGroup ? 'group' : 'service'
@@ -80,20 +82,52 @@ export function describeState(facts: StateFacts): DescribedState {
         word = 'Not set'
     }
 
-    if (facts.adds !== null && facts.adds.length > 0 && kind !== 'locked-above') {
-        const parts = facts.adds.map((part) => `${part.from}: ${part.text}`).join('; ')
-        const own = facts.setHere && facts.ownText !== null ? ` This ${node} adds ${facts.ownText}.` : ''
+    if (
+        facts.adds !== null &&
+        facts.adds.length > 0 &&
+        kind !== 'locked-above'
+    ) {
+        const parts = facts.adds
+            .map((part) => `${part.from}: ${part.text}`)
+            .join('; ')
+        const own =
+            facts.setHere && facts.ownText !== null
+                ? ` This ${node} adds ${facts.ownText}.`
+                : ''
         detail = `Adds up with ${parts}.${own}`
     }
 
     if (facts.lens !== null && kind !== 'locked-above' && kind !== 'unset') {
-        const lead = facts.lensScoped ? `Applies to ${facts.lens} only.` : `${upperFirst(facts.lens)} follows everywhere.`
+        const lead = facts.lensScoped
+            ? `Applies to ${facts.lens} only.`
+            : `${upperFirst(facts.lens)} follows everywhere.`
         detail = detail === null ? lead : `${lead} ${detail}`
     }
 
     if (facts.reason !== null && kind !== 'locked-above') detail = facts.reason
 
-    const glyph: StateGlyph = kind === 'inherited' ? 'ring' : kind === 'own' ? 'dot' : kind === 'locked-here' ? 'square' : kind === 'locked-above' ? 'lock' : 'dash'
-    const rule: StateRule = kind === 'own' ? 'live' : kind === 'locked-here' || kind === 'locked-above' ? 'ink' : 'none'
-    return { kind, glyph, rule, word, detail, announce: detail === null ? word : `${word}. ${detail}` }
+    const glyph: StateGlyph =
+        kind === 'inherited'
+            ? 'ring'
+            : kind === 'own'
+              ? 'dot'
+              : kind === 'locked-here'
+                ? 'square'
+                : kind === 'locked-above'
+                  ? 'lock'
+                  : 'dash'
+    const rule: StateRule =
+        kind === 'own'
+            ? 'live'
+            : kind === 'locked-here' || kind === 'locked-above'
+              ? 'ink'
+              : 'none'
+    return {
+        kind,
+        glyph,
+        rule,
+        word,
+        detail,
+        announce: detail === null ? word : `${word}. ${detail}`,
+    }
 }

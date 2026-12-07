@@ -3,6 +3,7 @@ import { firstValueFrom, of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeConfigRow } from '@deployer/node-state'
+import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.service'
@@ -112,6 +113,7 @@ function makeNode(options: {
         phases,
         store,
         env,
+        new ManagedServices.live(env),
         cluster,
         orchestration
     )
@@ -524,7 +526,7 @@ describe.each(combos)('matrix · %s', (_name, mode, c) => {
             )
     })
 
-    it('API never becomes ready: setup ends FAILED, gate closed, no ingress swap, nothing published as ready', async () => {
+    it('API never becomes ready: setup ends FAILED, the gate stays latched open, no ingress swap, nothing published as ready', async () => {
         const node = makeNode({ mode, env: c.env, apiReady: false })
         node.boot()
         const done = node.result()
@@ -533,7 +535,9 @@ describe.each(combos)('matrix · %s', (_name, mode, c) => {
 
         expect(result.ok).toBe(false)
         expect(node.phases.current().phase).toBe('failed')
-        expect(node.phases.isReady()).toBe(false)
+        // P0: the gate is a latch. The API may already be running, and compose
+        // must not tear it down because a later handover failed.
+        expect(node.phases.isReady()).toBe(true)
         expect(node.timeline).not.toContain('ingress:setup-done-page')
     })
 

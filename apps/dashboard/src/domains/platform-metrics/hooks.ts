@@ -1,8 +1,9 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 /**
  * The operational summary.

@@ -8,7 +8,10 @@ import {
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
 
-import { ClusterSettings, ClusterSettingsConflict } from '../../mesh-node/cluster-settings'
+import {
+    ClusterSettings,
+    ClusterSettingsConflict,
+} from '../../mesh-node/cluster-settings'
 
 import {
     INGRESS_LANES_SETTING,

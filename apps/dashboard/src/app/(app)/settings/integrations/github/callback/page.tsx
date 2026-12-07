@@ -3,9 +3,6 @@
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-import { useFinishGithubManifest } from '@/domains/integrations/hooks'
-
 import {
     Button,
     errorMessage,
@@ -13,6 +10,9 @@ import {
     Panel,
     Spinner,
 } from '@deployer/ui/dashboard'
+
+import { useFinishGithubManifest } from '@/domains/integrations/hooks'
+import { AppLink } from '@/lib/app-link'
 
 /**
  * Where GitHub sends the browser after it creates the app: it carries a one-time code.
@@ -33,16 +33,22 @@ export default function GithubCallbackPage() {
 
     const back = (
         <Button asChild variant="secondary">
-            <AppLink href="/settings/integrations">Back to Git providers</AppLink>
+            <AppLink href="/settings/integrations">
+                Back to Git providers
+            </AppLink>
         </Button>
     )
 
     if (code === '' || state === '') {
         return (
             <Panel title="GitHub app" padded>
-                <InlineAlert tone="warn" title="This page opens from GitHub" action={back}>
-                    GitHub sends you here after you create an app. Start from Git providers and
-                    choose Create GitHub app.
+                <InlineAlert
+                    tone="warn"
+                    title="This page opens from GitHub"
+                    action={back}
+                >
+                    GitHub sends you here after you create an app. Start from
+                    Git providers and choose Create GitHub app.
                 </InlineAlert>
             </Panel>
         )
@@ -56,8 +62,8 @@ export default function GithubCallbackPage() {
                     title="The GitHub app was not saved"
                     action={back}
                 >
-                    {errorMessage(finish.error)} The code works once, so start again from Git
-                    providers.
+                    {errorMessage(finish.error)} The code works once, so start
+                    again from Git providers.
                 </InlineAlert>
             </Panel>
         )
@@ -69,9 +75,10 @@ export default function GithubCallbackPage() {
             <Panel title={`${app.name} is saved`} padded>
                 <div className="space-y-4">
                     <p className="text-sm">
-                        The app exists on GitHub and on this platform. Install it on the account
-                        or organisation whose repositories you deploy; the platform records the
-                        installation when GitHub sends you back.
+                        The app exists on GitHub and on this platform. Install
+                        it on the account or organisation whose repositories you
+                        deploy; the platform records the installation when
+                        GitHub sends you back.
                     </p>
                     <div className="flex flex-wrap gap-2">
                         {installUrl === null ? null : (
@@ -81,7 +88,11 @@ export default function GithubCallbackPage() {
                         )}
                         {htmlUrl === null ? null : (
                             <Button asChild variant="secondary">
-                                <a href={htmlUrl} target="_blank" rel="noreferrer">
+                                <a
+                                    href={htmlUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
                                     Open the app on GitHub
                                 </a>
                             </Button>

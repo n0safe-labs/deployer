@@ -1,13 +1,13 @@
 // oRPC v2 moved these from `@orpc/nest` to `@orpc/server`. `@orpc/nest` no
 // longer re-exports them, so the import must name the package that declares
 // them.
-import { isClientAbort } from '../../../utils/client-abort'
 import { ValidationError } from '@orpc/contract'
 import { onError, ORPCError, type DefaultInitialContext } from '@orpc/server'
 import zod from 'zod/v4'
 
 import { AppError } from '@n0safe-labs/errors'
 
+import { isClientAbort } from '../../../utils/client-abort'
 import { MeshBaseDomainError } from '../../mesh/shared/domain/mesh-base-error'
 
 import type { InternalErrorInsightServiceShape } from '../../../middlewares/internal-error/internal-error-insight.service'
@@ -163,9 +163,9 @@ export function logOrpcErrors(
                                 traceId,
                                 prettified: zod.prettifyError(zodError),
                                 fields: (
-                                    error.cause.issues as ReadonlyArray<{
+                                    error.cause.issues as readonly {
                                         path?: readonly PropertyKey[]
-                                    }>
+                                    }[]
                                 )
                                     .map((issue) =>
                                         (issue.path ?? [])
@@ -209,10 +209,7 @@ export function logOrpcErrors(
         } catch (error: unknown) {
             // The browser closing a stream is not an error; do not capture or alert on it.
             if (isClientAbort(error)) return undefined as never
-            logError(
-                error,
-                `${options.request.method} ${String(options.request.url)}`
-            )
+            logError(error, `${options.request.method} ${options.request.url}`)
             throw error
         }
     }

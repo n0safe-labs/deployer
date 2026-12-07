@@ -1,9 +1,8 @@
 import { Effect } from 'effect'
 
-import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-
 import type {
     DeploymentTriggerEvent,
+    DeploymentTriggerInput,
     DeploymentTriggerSource,
 } from './base/deployment-trigger-source.interface'
 
@@ -36,7 +35,9 @@ export class DeployHookTriggerSource implements DeploymentTriggerSource {
         return event.provider === 'deploy-hook' && event.eventName === 'deploy'
     }
 
-    toTriggerInput(event: DeploymentTriggerEvent) {
+    toTriggerInput(
+        event: DeploymentTriggerEvent
+    ): Effect.Effect<readonly DeploymentTriggerInput[] | null> {
         const payload = this.asPayload(event.payload)
         const serviceId = event.serviceId ?? payload?.serviceId
         if (typeof serviceId !== 'string' || serviceId.length === 0) {
@@ -58,7 +59,7 @@ export class DeployHookTriggerSource implements DeploymentTriggerSource {
                             : {}),
                     },
                 },
-            } as DeploymentTriggerInput,
+            },
         ])
     }
 

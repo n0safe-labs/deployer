@@ -1,5 +1,5 @@
-import { resolveSetting } from './settings'
 import { internalName, pathOfNode, servicesBelow } from './path'
+import { resolveSetting } from './settings'
 
 import type { TreeState } from './types'
 
@@ -21,15 +21,23 @@ export interface GeneratedRoute {
 /** The base of an address while no domain is set: a placeholder, never a real host. */
 export const FALLBACK_DOMAIN = 'example.internal'
 
-export function generatedRoutes(state: TreeState, groupId: string): GeneratedRoute[] {
+export function generatedRoutes(
+    state: TreeState,
+    groupId: string
+): GeneratedRoute[] {
     const groupDomain = resolveSetting(state, groupId, 'domains.domain')?.value
-    const fallback = typeof groupDomain === 'string' ? groupDomain : FALLBACK_DOMAIN
+    const fallback =
+        typeof groupDomain === 'string' ? groupDomain : FALLBACK_DOMAIN
     return servicesBelow(state, groupId).flatMap((service) => {
         const path = pathOfNode(state, service.id)
         const own = resolveSetting(state, service.id, 'domains.domain')?.value
         const domain = typeof own === 'string' ? own : fallback
         return state.ports
-            .filter((port) => port.serviceId === service.id && port.exposure.kind === 'public')
+            .filter(
+                (port) =>
+                    port.serviceId === service.id &&
+                    port.exposure.kind === 'public'
+            )
             .map((port) => ({
                 serviceId: service.id,
                 path,
@@ -57,7 +65,9 @@ export function traefikConfig(state: TreeState, groupId: string): string {
         lines.push(`    ${route.path.replaceAll('/', '-')}:`)
         lines.push('      loadBalancer:')
         lines.push('        servers:')
-        lines.push(`          - url: "${route.protocol === 'https' ? 'https' : 'http'}://${route.internal}:${String(route.port)}"`)
+        lines.push(
+            `          - url: "${route.protocol === 'https' ? 'https' : 'http'}://${route.internal}:${String(route.port)}"`
+        )
     }
     return `${lines.join('\n')}\n`
 }

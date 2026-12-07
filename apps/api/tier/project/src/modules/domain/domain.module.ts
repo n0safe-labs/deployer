@@ -6,12 +6,13 @@ import {
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
+import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/domain-route-sync.port'
 
 import { ProjectDomainModule } from '@/modules/project/project.module'
+
 import {
     ProjectScopeLive,
     ServiceScopeLive,

@@ -1,9 +1,10 @@
 import { and, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { domainError } from '@n0safe-labs/effect-core'
+
 import type { ProjectRole } from '@deployer/auth'
 import type { DatabaseHandleShape } from '@deployer/database'
-import { domainError } from '@n0safe-labs/effect-core'
 import {
     projectCollaborators,
     projects,

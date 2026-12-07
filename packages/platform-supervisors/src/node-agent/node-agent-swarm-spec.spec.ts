@@ -154,9 +154,7 @@ describe('nodeAgentSwarmSpec', () => {
                 name: 'deployer-node-agent-swarm',
                 image: 'agent:t',
                 advertiseUrl: 'ws://node-a.example:3106/mesh/ws',
-            }).env.some((entry) =>
-                entry.startsWith('NODE_AGENT_BIND_ADDRESS=')
-            )
+            }).env.some((entry) => entry.startsWith('NODE_AGENT_BIND_ADDRESS='))
         ).toBe(false)
     })
 

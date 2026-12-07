@@ -1,32 +1,65 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Availability, SettingSpec, SettingsSchema } from '../../schema/types'
-
 import { neighbourPage, pagesFor, parsePage, OVERVIEW_PAGE } from './pages'
 
-const spec = (key: string, section: SettingSpec['section']): SettingSpec => ({ key, section, label: key, hint: '', mode: 'override', control: { type: 'toggle' } })
+import type {
+    Availability,
+    SettingSpec,
+    SettingsSchema,
+} from '../../schema/types'
 
-const specs = [spec('a.one', 'runner'), spec('a.two', 'runner'), spec('b.one', 'ownership'), spec('c.one', 'network')]
+const spec = (key: string, section: SettingSpec['section']): SettingSpec => ({
+    key,
+    section,
+    label: key,
+    hint: '',
+    mode: 'override',
+    control: { type: 'toggle' },
+})
+
+const specs = [
+    spec('a.one', 'runner'),
+    spec('a.two', 'runner'),
+    spec('b.one', 'ownership'),
+    spec('c.one', 'network'),
+]
 
 const schema: SettingsSchema = {
     version: 1,
     specs,
     pages: [
-        { id: 'first', label: 'First', description: '', keys: ['a.one', 'a.two'] },
+        {
+            id: 'first',
+            label: 'First',
+            description: '',
+            keys: ['a.one', 'a.two'],
+        },
         { id: 'second', label: 'Second', description: '', keys: ['b.one'] },
-        { id: 'groups-only', label: 'Groups only', description: '', keys: ['c.one'], appliesTo: ['group'] },
+        {
+            id: 'groups-only',
+            label: 'Groups only',
+            description: '',
+            keys: ['c.one'],
+            appliesTo: ['group'],
+        },
     ],
 }
 
-const all = new Map<string, Availability>(specs.map((entry) => [entry.key, { state: 'editable' }]))
+const all = new Map<string, Availability>(
+    specs.map((entry) => [entry.key, { state: 'editable' }])
+)
 
 describe('pagesFor', () => {
     it('keeps the order of the page and of its keys', () => {
-        expect(pagesFor(schema, true, specs, all).map((page) => page.id)).toEqual(['first', 'second', 'groups-only'])
+        expect(
+            pagesFor(schema, true, specs, all).map((page) => page.id)
+        ).toEqual(['first', 'second', 'groups-only'])
     })
 
     it('drops a page that does not apply to this kind of node', () => {
-        expect(pagesFor(schema, false, specs, all).map((page) => page.id)).toEqual(['first', 'second'])
+        expect(
+            pagesFor(schema, false, specs, all).map((page) => page.id)
+        ).toEqual(['first', 'second'])
     })
 
     it('drops a setting the schema hides here, and the page when none is left', () => {
@@ -39,7 +72,9 @@ describe('pagesFor', () => {
     })
 
     it('puts a setting on exactly one page when the pages partition the keys', () => {
-        const keys = pagesFor(schema, true, specs, all).flatMap((page) => page.specs.map((entry) => entry.key))
+        const keys = pagesFor(schema, true, specs, all).flatMap((page) =>
+            page.specs.map((entry) => entry.key)
+        )
         expect(new Set(keys).size).toBe(keys.length)
         expect(keys.sort()).toEqual(specs.map((entry) => entry.key).sort())
     })

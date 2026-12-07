@@ -3,12 +3,6 @@
 import { useState } from 'react'
 
 import {
-    useRegistryManifest,
-    useRegistryRepositories,
-    useRegistryTags,
-} from '@/domains/registries/hooks'
-
-import {
     Bytes,
     Button,
     cn,
@@ -24,6 +18,12 @@ import {
     TextInput,
     Time,
 } from '@deployer/ui/dashboard'
+
+import {
+    useRegistryManifest,
+    useRegistryRepositories,
+    useRegistryTags,
+} from '@/domains/registries/hooks'
 
 import {
     filterTags,
@@ -188,7 +188,7 @@ export function RegistryBrowserSheet({
                                 debounceMs={300}
                             />
                             <div className="max-h-72 space-y-1 overflow-y-auto">
-                                {catalog.isPending && !catalog.data ? (
+                                {catalog.isPending ? (
                                     <p className="text-muted-foreground px-1 py-2">
                                         Reading the catalog…
                                     </p>
@@ -493,7 +493,7 @@ export function RegistryBrowserSheet({
                                         >
                                             {errorMessage(manifest.error)}
                                         </InlineAlert>
-                                    ) : manifest.data === undefined ? null : (
+                                    ) : (
                                         <KeyValueList
                                             items={[
                                                 {

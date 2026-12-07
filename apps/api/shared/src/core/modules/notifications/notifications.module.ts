@@ -106,9 +106,7 @@ export const NotificationsModule = createGlobalModule({
                 dispatcher: Context.Service.Shape<
                     typeof NotificationDispatcher
                 >,
-                adapters: Context.Service.Shape<
-                    typeof ChannelAdapterRegistry
-                >
+                adapters: Context.Service.Shape<typeof ChannelAdapterRegistry>
             ) =>
                 new NotificationEscalation.live(
                     repository,

@@ -41,8 +41,18 @@ function stepsForm() {
     form.name = 'nightly'
     form.expression = '0 3 * * *'
     form.steps = [
-        { name: 'backup', image: 'postgres:17', command: 'pg_dump app', timeoutSeconds: '120' },
-        { name: 'upload', image: ' ', command: 'rclone copy /backup remote', timeoutSeconds: '' },
+        {
+            name: 'backup',
+            image: 'postgres:17',
+            command: 'pg_dump app',
+            timeoutSeconds: '120',
+        },
+        {
+            name: 'upload',
+            image: ' ',
+            command: 'rclone copy /backup remote',
+            timeoutSeconds: '',
+        },
     ]
     return form
 }

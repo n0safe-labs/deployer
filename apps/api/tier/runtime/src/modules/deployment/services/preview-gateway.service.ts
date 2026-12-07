@@ -2,12 +2,10 @@ import { createHmac, randomUUID } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
-import type { PlatformRole } from '@deployer/auth'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
-
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
 import {
     DeploymentPreviewService,
@@ -19,7 +17,7 @@ import {
  * a short-lived wake token. The token is an HMAC of the deployment id; it
  * cannot be used to wake anything but the deployment whose state issued it.
  */
-const WAKE_SECRET = process.env.PREVIEW_WAKE_SECRET?.trim() || randomUUID()
+const WAKE_SECRET = process.env.PREVIEW_WAKE_SECRET?.trim() ?? randomUUID()
 
 function wakeToken(deploymentId: string): string {
     return createHmac('sha256', WAKE_SECRET)

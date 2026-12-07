@@ -6,6 +6,11 @@ import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 
+import {
+    ManagedServices,
+    deactivatedSupervisor,
+    selectManagedSupervisor,
+} from '../../managed-services'
 import { NodeConfigSnapshot } from '../../node-state/node-config.snapshot'
 import { harness, testBus } from '../supervisor-test-harness'
 
@@ -116,12 +121,18 @@ async function makeSupervisor(mocks: ReturnType<typeof makeMocks>) {
     const snapshot = new NodeConfigSnapshot.live(mocks.nodeConfigRepository)
     // The app primes the cache in `onModuleInit`, before any registration activates.
     await Effect.runPromise(snapshot.refresh())
+    const managed = new ManagedServices.live(env)
+    const registration = makeGlobalDbRegistration({
+        engine: mocks.dockerService,
+        snapshot,
+        env,
+        managed,
+        bus: testBus(),
+    })
     return harness(
-        makeGlobalDbRegistration({
-            engine: mocks.dockerService,
-            snapshot,
-            env,
-            bus: testBus(),
+        selectManagedSupervisor(managed, 'globalDb', {
+            deployment: deactivatedSupervisor(registration),
+            platform: registration,
         })
     )
 }

@@ -64,7 +64,9 @@ describe('roles', () => {
 
 describe('viewerOf', () => {
     it('reads the grants from the catalogue row the role names', () => {
-        const roles = [role('ops', 5, { permissions: ['user:list', 'bogus:x'] })]
+        const roles = [
+            role('ops', 5, { permissions: ['user:list', 'bogus:x'] }),
+        ]
         const viewer = viewerOf('u1', 'ops', roles)
         expect(viewer.capabilities).toEqual(['user:list'])
         expect(viewer.rank).toBe(5)
@@ -86,7 +88,9 @@ describe('buildCatalog', () => {
         const groups = buildCatalog(new Set(['user:list']))
         const user = groups.find((group) => group.resource === 'user')
         expect(user).toBeDefined()
-        const list = user?.permissions.find((entry) => entry.key === 'user:list')
+        const list = user?.permissions.find(
+            (entry) => entry.key === 'user:list'
+        )
         const get = user?.permissions.find((entry) => entry.key === 'user:get')
         expect(list?.grantable).toBe(true)
         expect(get?.grantable).toBe(false)
@@ -101,7 +105,11 @@ describe('userFilter', () => {
     })
 
     it('searches name or email, narrows by role and by suspension', () => {
-        const filter = userFilter({ q: 'ann', role: 'admin', status: 'suspended' })
+        const filter = userFilter({
+            q: 'ann',
+            role: 'admin',
+            status: 'suspended',
+        })
         expect(filter?.banned).toEqual({ operator: 'eq', value: true })
         expect(filter?.role).toEqual({ operator: 'eq', value: 'admin' })
         // `ann` cannot be an email, and the identity email filter would 400 on it.
@@ -119,17 +127,28 @@ describe('apiKeyState', () => {
             'disabled'
         )
         expect(
-            apiKeyState({ enabled: false, expiresAt: '2020-01-01T00:00:00Z' }, now)
+            apiKeyState(
+                { enabled: false, expiresAt: '2020-01-01T00:00:00Z' },
+                now
+            )
         ).toBe('disabled')
     })
     it('is expired at and after the expiry instant', () => {
         expect(
-            apiKeyState({ enabled: true, expiresAt: '2026-11-20T00:00:00Z' }, now)
+            apiKeyState(
+                { enabled: true, expiresAt: '2026-11-20T00:00:00Z' },
+                now
+            )
         ).toBe('expired')
         expect(
-            apiKeyState({ enabled: true, expiresAt: '2026-11-21T00:00:00Z' }, now)
+            apiKeyState(
+                { enabled: true, expiresAt: '2026-11-21T00:00:00Z' },
+                now
+            )
         ).toBe('active')
-        expect(apiKeyState({ enabled: true, expiresAt: null }, now)).toBe('active')
+        expect(apiKeyState({ enabled: true, expiresAt: null }, now)).toBe(
+            'active'
+        )
     })
 })
 
@@ -155,7 +174,11 @@ describe('audit', () => {
 
     it('redacts sensitive keys and summarises nested values', () => {
         expect(
-            redactDetail({ role: 'admin', apiKey: 'dk_secret', nested: { a: 1 } })
+            redactDetail({
+                role: 'admin',
+                apiKey: 'dk_secret',
+                nested: { a: 1 },
+            })
         ).toEqual([
             { key: 'role', value: 'admin', redacted: false },
             { key: 'apiKey', value: null, redacted: true },

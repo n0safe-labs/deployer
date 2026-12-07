@@ -3,14 +3,28 @@
 import { Plus, X } from 'lucide-react'
 import { useState, type KeyboardEvent } from 'react'
 
+import {
+    Button,
+    Checkbox,
+    cn,
+    Select,
+    Switch,
+    TextInput,
+    type SelectOption,
+} from '@deployer/ui/dashboard'
+
 import { AppLink } from '@/lib/app-link'
 
-import { Button, Checkbox, cn, Select, Switch, TextInput, type SelectOption } from '@deployer/ui/dashboard'
-
-import type { Control, ProviderKind, ResolvedOption, SchemaContext, SettingSpec } from '../../schema/types'
-import type { SettingValue } from '../../types'
-
 import { optionLabel, unitWord } from './spec-model'
+
+import type {
+    Control,
+    ProviderKind,
+    ResolvedOption,
+    SchemaContext,
+    SettingSpec,
+} from '../../schema/types'
+import type { SettingValue } from '../../types'
 
 /**
  * The control of one setting, chosen by what the schema says the setting IS. Nothing here is a raw
@@ -47,21 +61,47 @@ export interface ControlProps {
 
 type Props<T extends Control['type']> = ControlProps & { control: Of<T> }
 
-const MONO_FORMATS = new Set(['domain', 'hostname', 'url-pattern', 'cidr', 'slug', 'env-name'])
-const LOWER_FORMATS = new Set(['domain', 'hostname', 'url-pattern', 'slug', 'env-name'])
+const MONO_FORMATS = new Set([
+    'domain',
+    'hostname',
+    'url-pattern',
+    'cidr',
+    'slug',
+    'env-name',
+])
+const LOWER_FORMATS = new Set([
+    'domain',
+    'hostname',
+    'url-pattern',
+    'slug',
+    'env-name',
+])
 
 /** Pages where each kind of provider is connected. Only routes that exist; the others get words only. */
-const PROVIDER_ROUTES: Partial<Record<ProviderKind, { href: string; label: string }>> = {
+const PROVIDER_ROUTES: Partial<
+    Record<ProviderKind, { href: string; label: string }>
+> = {
     dns: { href: '/network/providers', label: 'Open DNS accounts' },
     git: { href: '/settings/integrations', label: 'Open integrations' },
     registry: { href: '/settings/registries', label: 'Open registries' },
-    notification: { href: '/settings/integrations/notifications', label: 'Open channels' },
+    notification: {
+        href: '/settings/integrations/notifications',
+        label: 'Open channels',
+    },
 }
 
-const join = (...parts: (string | undefined | false)[]) => parts.filter((part): part is string => typeof part === 'string' && part !== '').join(' ') || undefined
+const join = (...parts: (string | undefined | false)[]) =>
+    parts
+        .filter(
+            (part): part is string => typeof part === 'string' && part !== ''
+        )
+        .join(' ') || undefined
 
 /** A draft that starts over whenever the saved value (its `key`) changes underneath it. */
-function useSyncedDraft<T>(key: string, make: () => T): readonly [T, (next: T) => void] {
+function useSyncedDraft<T>(
+    key: string,
+    make: () => T
+): readonly [T, (next: T) => void] {
     const [state, setState] = useState(() => ({ key, draft: make() }))
     let current = state
     if (state.key !== key) {
@@ -86,16 +126,27 @@ function Problem({ id, children }: { id: string; children: string }) {
 
 // ── empty choices ────────────────────────────────────────────────────────────
 
-function EmptyChoices({ spec, schemaCtx, pending, emptyMessage }: Pick<ControlProps, 'spec' | 'schemaCtx' | 'pending' | 'emptyMessage'>) {
+function EmptyChoices({
+    spec,
+    schemaCtx,
+    pending,
+    emptyMessage,
+}: Pick<ControlProps, 'spec' | 'schemaCtx' | 'pending' | 'emptyMessage'>) {
     const control = spec.control
     if (control.type !== 'select' && control.type !== 'multiselect') return null
-    if (pending) return <p className="text-muted-foreground text-sm">Reading the choices…</p>
+    if (pending)
+        return (
+            <p className="text-muted-foreground text-sm">
+                Reading the choices…
+            </p>
+        )
     const source = control.source
     let message = emptyMessage
     let route: { href: string; label: string } | null = null
     if (source.kind === 'provider') {
         if (schemaCtx.providers[source.provider].length > 0) {
-            message = 'A group above allows none of the ones you have connected. Widen its allow list to choose one here.'
+            message =
+                'A group above allows none of the ones you have connected. Widen its allow list to choose one here.'
         } else {
             route = PROVIDER_ROUTES[source.provider] ?? null
         }
@@ -104,7 +155,8 @@ function EmptyChoices({ spec, schemaCtx, pending, emptyMessage }: Pick<ControlPr
     } else if (source.kind === 'roles') {
         route = { href: '/access/roles', label: 'Open roles' }
     } else if (source.kind === 'regions') {
-        message = 'No node reports a region yet. Give a node a region label in Fleet.'
+        message =
+            'No node reports a region yet. Give a node a region label in Fleet.'
         route = { href: '/fleet', label: 'Open fleet' }
     }
     return (
@@ -121,7 +173,15 @@ function EmptyChoices({ spec, schemaCtx, pending, emptyMessage }: Pick<ControlPr
 
 // ── toggle ───────────────────────────────────────────────────────────────────
 
-function ToggleControl({ control, spec, value, disabled, id, describedBy, onCommit }: Props<'toggle'>) {
+function ToggleControl({
+    control,
+    spec,
+    value,
+    disabled,
+    id,
+    describedBy,
+    onCommit,
+}: Props<'toggle'>) {
     return (
         <div className="flex items-center gap-2">
             <Switch
@@ -134,8 +194,17 @@ function ToggleControl({ control, spec, value, disabled, id, describedBy, onComm
                     onCommit(checked)
                 }}
             />
-            <span className={cn('text-sm', value === undefined && 'text-muted-foreground')}>
-                {value === undefined ? 'Not set' : value === true ? (control.onLabel ?? 'On') : (control.offLabel ?? 'Off')}
+            <span
+                className={cn(
+                    'text-sm',
+                    value === undefined && 'text-muted-foreground'
+                )}
+            >
+                {value === undefined
+                    ? 'Not set'
+                    : value === true
+                      ? (control.onLabel ?? 'On')
+                      : (control.offLabel ?? 'Off')}
             </span>
         </div>
     )
@@ -143,12 +212,41 @@ function ToggleControl({ control, spec, value, disabled, id, describedBy, onComm
 
 // ── select ───────────────────────────────────────────────────────────────────
 
-function SelectControl({ spec, value, options, schemaCtx, pending, emptyMessage, disabled, id, describedBy, onCommit }: Props<'select'>) {
+function SelectControl({
+    spec,
+    value,
+    options,
+    schemaCtx,
+    pending,
+    emptyMessage,
+    disabled,
+    id,
+    describedBy,
+    onCommit,
+}: Props<'select'>) {
     const current = typeof value === 'string' ? value : ''
-    if (options.length === 0) return <EmptyChoices spec={spec} schemaCtx={schemaCtx} pending={pending} emptyMessage={emptyMessage} />
-    const list: SelectOption[] = options.map((option) => ({ value: option.value, label: option.label, description: option.reason ?? option.hint, disabled: option.disabled }))
+    if (options.length === 0)
+        return (
+            <EmptyChoices
+                spec={spec}
+                schemaCtx={schemaCtx}
+                pending={pending}
+                emptyMessage={emptyMessage}
+            />
+        )
+    const list: SelectOption[] = options.map((option) => ({
+        value: option.value,
+        label: option.label,
+        description: option.reason ?? option.hint,
+        disabled: option.disabled,
+    }))
     if (current !== '' && !options.some((option) => option.value === current)) {
-        list.unshift({ value: current, label: optionLabel(spec, schemaCtx, options, current), description: 'Not available here any more. Choose another.', disabled: true })
+        list.unshift({
+            value: current,
+            label: optionLabel(spec, schemaCtx, options, current),
+            description: 'Not available here any more. Choose another.',
+            disabled: true,
+        })
     }
     return (
         <Select
@@ -169,18 +267,50 @@ function SelectControl({ spec, value, options, schemaCtx, pending, emptyMessage,
 
 // ── multiselect ──────────────────────────────────────────────────────────────
 
-function MultiControl({ control, spec, value, options, schemaCtx, pending, emptyMessage, disabled, id, describedBy, onCommit }: Props<'multiselect'>) {
+function MultiControl({
+    control,
+    spec,
+    value,
+    options,
+    schemaCtx,
+    pending,
+    emptyMessage,
+    disabled,
+    id,
+    describedBy,
+    onCommit,
+}: Props<'multiselect'>) {
     const current = Array.isArray(value) ? value : []
     // A sensitive list asks first, so it is edited as a draft and applied once, not box by box.
     const deferred = spec.sensitive === true
-    const [draft, setDraft] = useSyncedDraft(JSON.stringify(current), () => current)
+    const [draft, setDraft] = useSyncedDraft(
+        JSON.stringify(current),
+        () => current
+    )
     const [needle, setNeedle] = useState('')
     const shown = deferred ? draft : current
-    if (options.length === 0 && current.length === 0) return <EmptyChoices spec={spec} schemaCtx={schemaCtx} pending={pending} emptyMessage={emptyMessage} />
+    if (options.length === 0 && current.length === 0)
+        return (
+            <EmptyChoices
+                spec={spec}
+                schemaCtx={schemaCtx}
+                pending={pending}
+                emptyMessage={emptyMessage}
+            />
+        )
 
     const query = needle.trim().toLowerCase()
-    const visible = query === '' ? options : options.filter((option) => option.label.toLowerCase().includes(query) || (option.hint ?? '').toLowerCase().includes(query))
-    const stale = shown.filter((item) => !options.some((option) => option.value === item))
+    const visible =
+        query === ''
+            ? options
+            : options.filter(
+                  (option) =>
+                      option.label.toLowerCase().includes(query) ||
+                      (option.hint ?? '').toLowerCase().includes(query)
+              )
+    const stale = shown.filter(
+        (item) => !options.some((option) => option.value === item)
+    )
     const atMax = control.max !== undefined && shown.length >= control.max
     const dirty = deferred && JSON.stringify(draft) !== JSON.stringify(current)
 
@@ -188,15 +318,33 @@ function MultiControl({ control, spec, value, options, schemaCtx, pending, empty
         const chosen = new Set(shown)
         if (on) chosen.add(item)
         else chosen.delete(item)
-        const next = [...options.map((option) => option.value).filter((entry) => chosen.has(entry)), ...stale.filter((entry) => chosen.has(entry))]
+        const next = [
+            ...options
+                .map((option) => option.value)
+                .filter((entry) => chosen.has(entry)),
+            ...stale.filter((entry) => chosen.has(entry)),
+        ]
         if (deferred) setDraft(next)
         else onCommit(next)
     }
 
     return (
-        <fieldset id={id} aria-describedby={describedBy} className="max-w-md min-w-0 space-y-2">
+        <fieldset
+            id={id}
+            aria-describedby={describedBy}
+            className="max-w-md min-w-0 space-y-2"
+        >
             <legend className="sr-only">{spec.label}</legend>
-            {options.length > 8 ? <TextInput aria-label={`Filter ${spec.label}`} placeholder="Filter the list" value={needle} onChange={(event) => { setNeedle(event.target.value) }} /> : null}
+            {options.length > 8 ? (
+                <TextInput
+                    aria-label={`Filter ${spec.label}`}
+                    placeholder="Filter the list"
+                    value={needle}
+                    onChange={(event) => {
+                        setNeedle(event.target.value)
+                    }}
+                />
+            ) : null}
             <div className="border-border max-h-64 space-y-2.5 overflow-y-auto rounded-lg border p-3">
                 {visible.map((option) => {
                     const checked = shown.includes(option.value)
@@ -207,7 +355,13 @@ function MultiControl({ control, spec, value, options, schemaCtx, pending, empty
                             checked={checked}
                             disabled={disabled || blocked}
                             label={option.label}
-                            description={option.disabled && !checked ? (option.reason ?? 'Not available here.') : atMax && !checked ? 'The limit is reached.' : option.hint}
+                            description={
+                                option.disabled && !checked
+                                    ? (option.reason ?? 'Not available here.')
+                                    : atMax && !checked
+                                      ? 'The limit is reached.'
+                                      : option.hint
+                            }
                             onCheckedChange={(on) => {
                                 change(option.value, on)
                             }}
@@ -226,10 +380,16 @@ function MultiControl({ control, spec, value, options, schemaCtx, pending, empty
                         }}
                     />
                 ))}
-                {visible.length === 0 && stale.length === 0 ? <p className="text-muted-foreground text-sm">Nothing matches that.</p> : null}
+                {visible.length === 0 && stale.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">
+                        Nothing matches that.
+                    </p>
+                ) : null}
             </div>
             <p className="text-muted-foreground text-xs">
-                {control.max === undefined ? `${String(shown.length)} chosen` : `${String(shown.length)} of ${String(control.max)} chosen`}
+                {control.max === undefined
+                    ? `${String(shown.length)} chosen`
+                    : `${String(shown.length)} of ${String(control.max)} chosen`}
             </p>
             {dirty ? (
                 <div className="flex flex-wrap gap-2">
@@ -259,13 +419,22 @@ function MultiControl({ control, spec, value, options, schemaCtx, pending, empty
 
 // ── number ───────────────────────────────────────────────────────────────────
 
-function rangeText(min: number | undefined, max: number | undefined, step: number | undefined, unit: string | undefined): string | null {
+function rangeText(
+    min: number | undefined,
+    max: number | undefined,
+    step: number | undefined,
+    unit: string | undefined
+): string | null {
     const tail = unit === undefined ? '' : ` ${unit}`
-    const steps = step !== undefined && step !== 1 ? ` in steps of ${String(step)}` : ''
-    if (min !== undefined && max !== undefined) return `Between ${String(min)} and ${String(max)}${tail}${steps}.`
+    const steps =
+        step !== undefined && step !== 1 ? ` in steps of ${String(step)}` : ''
+    if (min !== undefined && max !== undefined)
+        return `Between ${String(min)} and ${String(max)}${tail}${steps}.`
     if (min !== undefined) return `${String(min)}${tail} or more${steps}.`
     if (max !== undefined) return `${String(max)}${tail} or less${steps}.`
-    return step !== undefined && step !== 1 ? `In steps of ${String(step)}.` : null
+    return step !== undefined && step !== 1
+        ? `In steps of ${String(step)}.`
+        : null
 }
 
 function onEnter(commit: () => void) {
@@ -277,15 +446,33 @@ function onEnter(commit: () => void) {
     }
 }
 
-function NumberControl({ control, value, disabled, id, describedBy, check, onCommit }: Props<'number'>) {
+function NumberControl({
+    control,
+    value,
+    disabled,
+    id,
+    describedBy,
+    check,
+    onCommit,
+}: Props<'number'>) {
     const saved = typeof value === 'number' ? String(value) : ''
     const [draft, setDraft] = useSyncedDraft(saved, () => saved)
     const [blankAt, setBlankAt] = useState<string | null>(null)
     const trimmed = draft.trim()
     const parsed = Number(trimmed)
-    const problem = trimmed === '' ? null : Number.isFinite(parsed) ? check(parsed) : 'Enter a number.'
+    const problem =
+        trimmed === ''
+            ? null
+            : Number.isFinite(parsed)
+              ? check(parsed)
+              : 'Enter a number.'
     const blank = blankAt === draft && trimmed === ''
-    const range = rangeText(control.min, control.max, control.step, control.unit)
+    const range = rangeText(
+        control.min,
+        control.max,
+        control.step,
+        control.unit
+    )
     const errorId = `${id}-problem`
     const rangeId = `${id}-range`
 
@@ -312,7 +499,11 @@ function NumberControl({ control, value, disabled, id, describedBy, check, onCom
                     value={draft}
                     disabled={disabled}
                     aria-invalid={problem !== null || blank}
-                    aria-describedby={join(describedBy, range === null ? undefined : rangeId, (problem !== null || blank) && errorId)}
+                    aria-describedby={join(
+                        describedBy,
+                        range === null ? undefined : rangeId,
+                        (problem !== null || blank) && errorId
+                    )}
                     className="w-32"
                     onChange={(event) => {
                         setDraft(event.target.value)
@@ -320,34 +511,70 @@ function NumberControl({ control, value, disabled, id, describedBy, check, onCom
                     onBlur={commit}
                     onKeyDown={onEnter(commit)}
                 />
-                {control.unit === undefined ? null : <span className="text-muted-foreground text-sm">{control.unit}</span>}
+                {control.unit === undefined ? null : (
+                    <span className="text-muted-foreground text-sm">
+                        {control.unit}
+                    </span>
+                )}
             </div>
             {range === null ? null : (
                 <p id={rangeId} className="text-muted-foreground text-xs">
                     {range}
                 </p>
             )}
-            {problem !== null ? <Problem id={errorId}>{problem}</Problem> : blank ? <Problem id={errorId}>Enter a number, or reset to inherited.</Problem> : null}
+            {problem !== null ? (
+                <Problem id={errorId}>{problem}</Problem>
+            ) : blank ? (
+                <Problem id={errorId}>
+                    Enter a number, or reset to inherited.
+                </Problem>
+            ) : null}
         </div>
     )
 }
 
 // ── duration ─────────────────────────────────────────────────────────────────
 
-function DurationControl({ control, value, disabled, id, describedBy, check, onCommit }: Props<'duration'>) {
-    const match = typeof value === 'string' ? /^(\d+)([mhd])$/.exec(value) : null
+function DurationControl({
+    control,
+    value,
+    disabled,
+    id,
+    describedBy,
+    check,
+    onCommit,
+}: Props<'duration'>) {
+    const match =
+        typeof value === 'string' ? /^(\d+)([mhd])$/.exec(value) : null
     const saved = typeof value === 'string' ? value : ''
-    const [draft, setDraft] = useSyncedDraft(saved, () => ({ amount: match?.[1] ?? '', unit: (match?.[2] ?? control.units[0] ?? 'h') as 'm' | 'h' | 'd' }))
+    const [draft, setDraft] = useSyncedDraft(saved, () => ({
+        amount: match?.[1] ?? '',
+        unit: (match?.[2] ?? control.units[0] ?? 'h') as 'm' | 'h' | 'd',
+    }))
     const amount = Number(draft.amount)
     const text = `${draft.amount.trim()}${draft.unit}`
     const filled = draft.amount.trim() !== ''
-    const problem = !filled ? null : !Number.isInteger(amount) ? 'Use a whole number.' : check(text)
-    const range = rangeText(control.min, control.max, 1, unitWord(draft.unit, 2))
+    const problem = !filled
+        ? null
+        : !Number.isInteger(amount)
+          ? 'Use a whole number.'
+          : check(text)
+    const range = rangeText(
+        control.min,
+        control.max,
+        1,
+        unitWord(draft.unit, 2)
+    )
     const errorId = `${id}-problem`
     const rangeId = `${id}-range`
 
     function commit(next = draft) {
-        if (disabled || next.amount.trim() === '' || !Number.isInteger(Number(next.amount))) return
+        if (
+            disabled ||
+            next.amount.trim() === '' ||
+            !Number.isInteger(Number(next.amount))
+        )
+            return
         const joined = `${next.amount.trim()}${next.unit}`
         if (joined === value || check(joined) !== null) return
         onCommit(joined)
@@ -365,7 +592,11 @@ function DurationControl({ control, value, disabled, id, describedBy, check, onC
                     value={draft.amount}
                     disabled={disabled}
                     aria-invalid={problem !== null}
-                    aria-describedby={join(describedBy, rangeId, problem !== null && errorId)}
+                    aria-describedby={join(
+                        describedBy,
+                        rangeId,
+                        problem !== null && errorId
+                    )}
                     aria-label="Amount"
                     className="w-24"
                     onChange={(event) => {
@@ -380,7 +611,10 @@ function DurationControl({ control, value, disabled, id, describedBy, check, onC
                     aria-label="Unit"
                     value={draft.unit}
                     disabled={disabled}
-                    options={control.units.map((unit) => ({ value: unit, label: unitWord(unit, 2) }))}
+                    options={control.units.map((unit) => ({
+                        value: unit,
+                        label: unitWord(unit, 2),
+                    }))}
                     onValueChange={(unit) => {
                         const next = { ...draft, unit: unit as 'm' | 'h' | 'd' }
                         setDraft(next)
@@ -390,16 +624,26 @@ function DurationControl({ control, value, disabled, id, describedBy, check, onC
                 />
             </div>
             <p id={rangeId} className="text-muted-foreground text-xs">
-                {range === null ? 'Use a whole number.' : range}
+                {range ?? 'Use a whole number.'}
             </p>
-            {problem !== null ? <Problem id={errorId}>{problem}</Problem> : null}
+            {problem !== null ? (
+                <Problem id={errorId}>{problem}</Problem>
+            ) : null}
         </div>
     )
 }
 
 // ── text ─────────────────────────────────────────────────────────────────────
 
-function TextControl({ control, value, disabled, id, describedBy, check, onCommit }: Props<'text'>) {
+function TextControl({
+    control,
+    value,
+    disabled,
+    id,
+    describedBy,
+    check,
+    onCommit,
+}: Props<'text'>) {
     const saved = typeof value === 'string' ? value : ''
     const [draft, setDraft] = useSyncedDraft(saved, () => saved)
     const [blankAt, setBlankAt] = useState<string | null>(null)
@@ -431,7 +675,10 @@ function TextControl({ control, value, disabled, id, describedBy, check, onCommi
                 autoCorrect="off"
                 spellCheck={false}
                 aria-invalid={problem !== null || blank}
-                aria-describedby={join(describedBy, (problem !== null || blank) && errorId)}
+                aria-describedby={join(
+                    describedBy,
+                    (problem !== null || blank) && errorId
+                )}
                 className="w-full max-w-md"
                 onChange={(event) => {
                     setDraft(event.target.value)
@@ -439,7 +686,13 @@ function TextControl({ control, value, disabled, id, describedBy, check, onCommi
                 onBlur={commit}
                 onKeyDown={onEnter(commit)}
             />
-            {problem !== null ? <Problem id={errorId}>{problem}</Problem> : blank ? <Problem id={errorId}>Enter a value, or reset to inherited.</Problem> : null}
+            {problem !== null ? (
+                <Problem id={errorId}>{problem}</Problem>
+            ) : blank ? (
+                <Problem id={errorId}>
+                    Enter a value, or reset to inherited.
+                </Problem>
+            ) : null}
         </div>
     )
 }
@@ -462,10 +715,26 @@ const newRow = (key = '', value = '', fresh = false): MapRow => {
     return { id: rowCounter, key, value, touched: false, fresh }
 }
 
-function MapControl({ control, spec, value, disabled, id, describedBy, checkKey, onCommit }: Props<'map'>) {
-    const entries = typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []
-    const signature = JSON.stringify([...entries].sort((a, b) => a[0].localeCompare(b[0])))
-    const [rows, setRows] = useSyncedDraft<MapRow[]>(signature, () => entries.map(([key, text]) => newRow(key, text)))
+function MapControl({
+    control,
+    spec,
+    value,
+    disabled,
+    id,
+    describedBy,
+    checkKey,
+    onCommit,
+}: Props<'map'>) {
+    const entries =
+        typeof value === 'object' && !Array.isArray(value)
+            ? Object.entries(value)
+            : []
+    const signature = JSON.stringify(
+        [...entries].sort((a, b) => a[0].localeCompare(b[0]))
+    )
+    const [rows, setRows] = useSyncedDraft<MapRow[]>(signature, () =>
+        entries.map(([key, text]) => newRow(key, text))
+    )
     const secret = control.valueKind === 'secret-ref'
 
     const isBlank = (row: MapRow) => row.key.trim() === '' && row.value === ''
@@ -473,43 +742,84 @@ function MapControl({ control, spec, value, disabled, id, describedBy, checkKey,
     const names = active.map((row) => row.key.trim())
 
     function valueProblem(text: string): string | null {
-        if (secret) return /^secret:[\w./-]+$/.test(text) ? null : 'Refer to a secret, such as secret:stripe/key.'
+        if (secret)
+            return /^secret:[\w./-]+$/.test(text)
+                ? null
+                : 'Refer to a secret, such as secret:stripe/key.'
         return text.length > 4096 ? 'Use at most 4096 characters.' : null
     }
 
-    function problemsOf(row: MapRow): { key: string | null; value: string | null } {
+    function problemsOf(row: MapRow): {
+        key: string | null
+        value: string | null
+    } {
         if (isBlank(row)) return { key: null, value: null }
         const name = row.key.trim()
-        const key = name === '' ? 'Enter a name.' : (checkKey(name) ?? (names.filter((entry) => entry === name).length > 1 ? 'Another row already uses this name.' : null))
+        const key =
+            name === ''
+                ? 'Enter a name.'
+                : (checkKey(name) ??
+                  (names.filter((entry) => entry === name).length > 1
+                      ? 'Another row already uses this name.'
+                      : null))
         return { key, value: valueProblem(row.value) }
     }
 
     function commit(next: MapRow[]) {
         if (disabled) return
         const live = next.filter((row) => !isBlank(row))
-        const clash = live.some((row) => live.filter((other) => other.key.trim() === row.key.trim()).length > 1)
-        if (clash || live.some((row) => row.key.trim() === '' || checkKey(row.key.trim()) !== null || valueProblem(row.value) !== null)) return
+        const clash = live.some(
+            (row) =>
+                live.filter((other) => other.key.trim() === row.key.trim())
+                    .length > 1
+        )
+        if (
+            clash ||
+            live.some(
+                (row) =>
+                    row.key.trim() === '' ||
+                    checkKey(row.key.trim()) !== null ||
+                    valueProblem(row.value) !== null
+            )
+        )
+            return
         const out: Record<string, string> = {}
         for (const row of live) out[row.key.trim()] = row.value
-        const sorted = JSON.stringify(Object.entries(out).sort((a, b) => a[0].localeCompare(b[0])))
+        const sorted = JSON.stringify(
+            Object.entries(out).sort((a, b) => a[0].localeCompare(b[0]))
+        )
         if (sorted === signature) return
         onCommit(out)
     }
 
     function leave(row: MapRow) {
-        const next = rows.map((entry) => (entry.id === row.id ? { ...entry, touched: true, fresh: false } : entry))
+        const next = rows.map((entry) =>
+            entry.id === row.id
+                ? { ...entry, touched: true, fresh: false }
+                : entry
+        )
         setRows(next)
         commit(next)
     }
 
     function edit(row: MapRow, patch: Partial<Pick<MapRow, 'key' | 'value'>>) {
-        setRows(rows.map((entry) => (entry.id === row.id ? { ...entry, ...patch } : entry)))
+        setRows(
+            rows.map((entry) =>
+                entry.id === row.id ? { ...entry, ...patch } : entry
+            )
+        )
     }
 
     const full = control.max !== undefined && active.length >= control.max
 
     return (
-        <div id={id} role="group" aria-label={spec.label} aria-describedby={describedBy} className="max-w-2xl min-w-0 space-y-2">
+        <div
+            id={id}
+            role="group"
+            aria-label={spec.label}
+            aria-describedby={describedBy}
+            className="max-w-2xl min-w-0 space-y-2"
+        >
             {rows.length === 0 ? (
                 <p className="text-muted-foreground text-sm">No entries yet.</p>
             ) : (
@@ -521,18 +831,35 @@ function MapControl({ control, spec, value, disabled, id, describedBy, checkKey,
                     </div>
                     {rows.map((row, index) => {
                         const problems = problemsOf(row)
-                        const keyShown = row.touched && problems.key !== null ? problems.key : null
-                        const valueShown = row.touched && problems.value !== null ? problems.value : null
+                        const keyShown =
+                            row.touched && problems.key !== null
+                                ? problems.key
+                                : null
+                        const valueShown =
+                            row.touched && problems.value !== null
+                                ? problems.value
+                                : null
                         const keyId = `${id}-key-${String(row.id)}`
                         const valueId = `${id}-value-${String(row.id)}`
                         return (
-                            <div key={row.id} className="grid grid-cols-[minmax(0,1fr)_2rem] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem]">
+                            <div
+                                key={row.id}
+                                className="grid grid-cols-[minmax(0,1fr)_2rem] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem]"
+                            >
                                 <TextInput
                                     mono
                                     aria-label={`Name, row ${String(index + 1)}`}
                                     aria-invalid={keyShown !== null}
-                                    aria-describedby={keyShown === null ? undefined : `${keyId}-problem`}
-                                    placeholder={control.keyFormat === 'env-var' ? 'NAME' : 'name'}
+                                    aria-describedby={
+                                        keyShown === null
+                                            ? undefined
+                                            : `${keyId}-problem`
+                                    }
+                                    placeholder={
+                                        control.keyFormat === 'env-var'
+                                            ? 'NAME'
+                                            : 'name'
+                                    }
                                     value={row.key}
                                     disabled={disabled}
                                     autoFocus={row.fresh}
@@ -556,7 +883,9 @@ function MapControl({ control, spec, value, disabled, id, describedBy, checkKey,
                                     disabled={disabled}
                                     aria-label={`Remove ${row.key.trim() === '' ? `row ${String(index + 1)}` : row.key.trim()}`}
                                     onClick={() => {
-                                        const next = rows.filter((entry) => entry.id !== row.id)
+                                        const next = rows.filter(
+                                            (entry) => entry.id !== row.id
+                                        )
                                         setRows(next)
                                         commit(next)
                                     }}
@@ -567,8 +896,14 @@ function MapControl({ control, spec, value, disabled, id, describedBy, checkKey,
                                     mono
                                     aria-label={`${secret ? 'Secret' : 'Value'}, row ${String(index + 1)}`}
                                     aria-invalid={valueShown !== null}
-                                    aria-describedby={valueShown === null ? undefined : `${valueId}-problem`}
-                                    placeholder={secret ? 'secret:name' : 'value'}
+                                    aria-describedby={
+                                        valueShown === null
+                                            ? undefined
+                                            : `${valueId}-problem`
+                                    }
+                                    placeholder={
+                                        secret ? 'secret:name' : 'value'
+                                    }
                                     value={row.value}
                                     disabled={disabled}
                                     autoCapitalize="none"
@@ -585,10 +920,19 @@ function MapControl({ control, spec, value, disabled, id, describedBy, checkKey,
                                         leave(row)
                                     })}
                                 />
-                                {keyShown === null && valueShown === null ? null : (
+                                {keyShown === null &&
+                                valueShown === null ? null : (
                                     <div className="order-4 col-span-2 space-y-0.5 sm:col-span-3">
-                                        {keyShown === null ? null : <Problem id={`${keyId}-problem`}>{keyShown}</Problem>}
-                                        {valueShown === null ? null : <Problem id={`${valueId}-problem`}>{valueShown}</Problem>}
+                                        {keyShown === null ? null : (
+                                            <Problem id={`${keyId}-problem`}>
+                                                {keyShown}
+                                            </Problem>
+                                        )}
+                                        {valueShown === null ? null : (
+                                            <Problem id={`${valueId}-problem`}>
+                                                {valueShown}
+                                            </Problem>
+                                        )}
                                     </div>
                                 )}
                             </div>

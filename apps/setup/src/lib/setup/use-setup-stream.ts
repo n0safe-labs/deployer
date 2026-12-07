@@ -149,7 +149,9 @@ export function useSetupStream(options: {
                 const response = await fetch(STREAM_PATH, {
                     headers: {
                         accept: 'text/event-stream',
-                        ...(claim === null ? {} : { [SETUP_CLAIM_HEADER]: claim }),
+                        ...(claim === null
+                            ? {}
+                            : { [SETUP_CLAIM_HEADER]: claim }),
                     },
                     cache: 'no-store',
                     credentials: 'include',
@@ -168,9 +170,12 @@ export function useSetupStream(options: {
                     arm()
                     const fresh: SetupStreamEvent[] = []
                     let ended = false
-                    for (const frame of parser.push(decoder.decode(value, { stream: true }))) {
+                    for (const frame of parser.push(
+                        decoder.decode(value, { stream: true })
+                    )) {
                         const message = interpretFrame(frame)
-                        if (message.kind === 'stream-error') throw new Error(message.message)
+                        if (message.kind === 'stream-error')
+                            throw new Error(message.message)
                         if (message.kind === 'done') ended = true
                         if (message.kind !== 'event') continue
                         // A heartbeat proves the socket is alive; it is not part of the timeline.
@@ -181,7 +186,8 @@ export function useSetupStream(options: {
                         seen.current.events.push(message.event)
                         fresh.push(message.event)
                     }
-                    if (fresh.length > 0) dispatch({ type: 'events', events: fresh })
+                    if (fresh.length > 0)
+                        dispatch({ type: 'events', events: fresh })
                     if (isSetupRunFinished(seen.current.events)) {
                         await reader.cancel().catch(() => undefined)
                         return 'finished'
@@ -205,7 +211,8 @@ export function useSetupStream(options: {
                     const outcome = await attempt()
                     if (outcome === 'finished') return
                     if (seen.current.events.length > before) failures = 0
-                    lastReason = 'The connection to setup closed before the install finished.'
+                    lastReason =
+                        'The connection to setup closed before the install finished.'
                 } catch (error: unknown) {
                     // The loop condition was checked before an await; the subscription can be
                     // aborted while `attempt()` is in flight.

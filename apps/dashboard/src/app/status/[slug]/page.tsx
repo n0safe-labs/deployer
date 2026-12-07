@@ -1,0 +1,251 @@
+'use client'
+
+import { useParams } from 'next/navigation'
+
+import type {
+    StatusPageIncident,
+    StatusPageOverall,
+    StatusPageServiceState,
+    StatusPageView,
+} from '@deployer/bff-contracts'
+import {
+    EmptyState,
+    InlineAlert,
+    Panel,
+    ReadError,
+    Skeleton,
+    StatusBadge,
+    StatusMark,
+    Time,
+} from '@deployer/ui/dashboard'
+import type { Tone } from '@deployer/ui/dashboard'
+
+import { isNotFound, orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+
+import type { ReactNode } from 'react'
+
+const OVERALL: Record<StatusPageOverall, { tone: Tone; word: string }> = {
+    operational: { tone: 'live', word: 'Operational' },
+    degraded: { tone: 'fault', word: 'Degraded' },
+    major: { tone: 'fault', word: 'Major outage' },
+    'not-checked': { tone: 'idle', word: 'Not checked' },
+    'no-services': { tone: 'idle', word: 'No services' },
+}
+
+const SERVICE: Record<StatusPageServiceState, { tone: Tone; word: string }> = {
+    operational: { tone: 'live', word: 'Operational' },
+    degraded: { tone: 'fault', word: 'Degraded' },
+    'not-checked': { tone: 'idle', word: 'Not checked' },
+}
+
+const SEVERITY: Record<
+    StatusPageIncident['severity'],
+    { tone: Tone; word: string }
+> = {
+    blocking: { tone: 'fault', word: 'Blocking' },
+    action: { tone: 'idle', word: 'Needs action' },
+}
+
+function PublicShell({ children }: { children: ReactNode }) {
+    return (
+        <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:py-14">
+            {children}
+        </main>
+    )
+}
+
+function NotFound() {
+    return (
+        <PublicShell>
+            <div className="space-y-3">
+                <p className="text-muted-foreground text-sm font-medium tracking-wide uppercase">
+                    Service status
+                </p>
+                <h1 className="font-display text-3xl font-bold">
+                    Status page not found
+                </h1>
+                <p className="text-muted-foreground max-w-prose">
+                    This address is not published. Check the link you were
+                    given, or ask the operator for the current one.
+                </p>
+            </div>
+        </PublicShell>
+    )
+}
+
+function StatusContent({ data }: { data: StatusPageView }) {
+    const overall = OVERALL[data.overall]
+    const incidents = [...data.incidents].sort((a, b) =>
+        b.openedAt.localeCompare(a.openedAt)
+    )
+
+    return (
+        <PublicShell>
+            <header className="space-y-3">
+                <p className="text-muted-foreground text-sm font-medium tracking-wide uppercase">
+                    Service status
+                </p>
+                <h1 className="font-display text-3xl font-bold break-words sm:text-4xl">
+                    {data.title}
+                </h1>
+                {data.message === '' ? null : (
+                    <p className="text-muted-foreground max-w-prose">
+                        {data.message}
+                    </p>
+                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <StatusBadge tone={overall.tone} word={overall.word} />
+                    <span className="text-muted-foreground text-sm">
+                        Updated{' '}
+                        <Time value={data.generatedAt} mode="absolute" />
+                    </span>
+                </div>
+            </header>
+
+            {data.notChecked.includes('incidents') ? (
+                <InlineAlert tone="warn" title="Incidents were not checked">
+                    The incident ledger did not answer, so this page cannot say
+                    whether anything is open. The components below still reflect
+                    their stored state.
+                </InlineAlert>
+            ) : null}
+
+            <Panel
+                title="Components"
+                meta={
+                    data.services.length === 1
+                        ? '1 service'
+                        : `${String(data.services.length)} services`
+                }
+            >
+                {data.services.length === 0 ? (
+                    <EmptyState
+                        title="No component is published"
+                        hint="A status page lists the stored services of the company tree. A service that exists only as a browser draft is not shown."
+                    />
+                ) : (
+                    <ul className="divide-border divide-y">
+                        {data.services.map((service, index) => {
+                            const state = SERVICE[service.state]
+                            return (
+                                <li
+                                    key={`${service.name}-${String(index)}`}
+                                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                                >
+                                    <span className="font-medium break-words">
+                                        {service.name}
+                                    </span>
+                                    <StatusMark
+                                        tone={state.tone}
+                                        word={state.word}
+                                    />
+                                </li>
+                            )
+                        })}
+                    </ul>
+                )}
+            </Panel>
+
+            <Panel
+                title="Open incidents"
+                meta={
+                    incidents.length === 0
+                        ? undefined
+                        : incidents.length === 1
+                          ? '1 open'
+                          : `${String(incidents.length)} open`
+                }
+            >
+                {incidents.length === 0 ? (
+                    <EmptyState
+                        title="No open incident"
+                        hint="The ledger has nothing open. An incident opens when a channel pages for a failed release, a silent node or an edge fault."
+                    />
+                ) : (
+                    <ul className="divide-border divide-y">
+                        {incidents.map((incident, index) => {
+                            const severity = SEVERITY[incident.severity]
+                            return (
+                                <li
+                                    key={`${incident.openedAt}-${String(index)}`}
+                                    className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+                                >
+                                    <div className="min-w-0 space-y-1">
+                                        <p className="font-medium break-words">
+                                            {incident.title}
+                                        </p>
+                                        <p className="text-muted-foreground text-sm">
+                                            Opened{' '}
+                                            <Time value={incident.openedAt} />
+                                        </p>
+                                    </div>
+                                    <StatusMark
+                                        tone={severity.tone}
+                                        word={severity.word}
+                                    />
+                                </li>
+                            )
+                        })}
+                    </ul>
+                )}
+            </Panel>
+
+            <footer className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                    This page reports stored service state and open incidents.
+                    It does not show uptime, probe history or traffic.
+                </span>
+                <span>Powered by Deployer</span>
+            </footer>
+        </PublicShell>
+    )
+}
+
+/**
+ * The published status page.
+ *
+ * It lives OUTSIDE the `(app)` route group on purpose: that group mounts `AuthGate`, and this
+ * page is the one screen a visitor must reach without a session. The BFF procedure is public
+ * and returns only the fields a visitor may see.
+ */
+export default function PublicStatusPage() {
+    const params = useParams<{ slug: string }>()
+    const slug = decodeURIComponent(params.slug)
+    const query = useQuery({
+        ...orpc.statusPage.get.queryOptions({
+            input: { params: { slug } },
+        }),
+        retry: false,
+    })
+
+    if (query.isPending) {
+        return (
+            <PublicShell>
+                <div className="space-y-3" aria-busy="true">
+                    <Skeleton className="h-4 w-28" />
+                    <Skeleton className="h-10 w-2/3" />
+                    <Skeleton className="h-5 w-1/2" />
+                </div>
+                <Skeleton className="h-40 w-full" />
+                <Skeleton className="h-32 w-full" />
+            </PublicShell>
+        )
+    }
+
+    if (query.isError) {
+        if (isNotFound(query.error)) return <NotFound />
+        return (
+            <PublicShell>
+                <ReadError
+                    what="this status page"
+                    onRetry={() => {
+                        void query.refetch()
+                    }}
+                />
+            </PublicShell>
+        )
+    }
+
+    return <StatusContent data={query.data} />
+}

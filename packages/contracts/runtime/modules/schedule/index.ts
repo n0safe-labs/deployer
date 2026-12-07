@@ -68,13 +68,11 @@ export const scheduleListRunsContract = runOps
     .read()
     .path('/schedules/{id}/runs')
     .input((b) =>
-        b
-            .params(z.object({ id: z.uuid() }))
-            .query(
-                z.object({
-                    limit: z.number().int().min(1).max(200).default(50),
-                })
-            )
+        b.params(z.object({ id: z.uuid() })).query(
+            z.object({
+                limit: z.number().int().min(1).max(200).default(50),
+            })
+        )
     )
     .output(z.object({ data: z.array(serviceScheduleRunSchema) }))
     .tags('Schedules')

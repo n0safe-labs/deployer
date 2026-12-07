@@ -21,7 +21,8 @@ import type { ComponentProps } from 'react'
  */
 export function useDraft<T>(saved: T) {
     const [draft, setDraft] = useState<T | null>(null)
-    const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved)
+    const dirty =
+        draft !== null && JSON.stringify(draft) !== JSON.stringify(saved)
     const value: T = draft !== null && dirty ? draft : saved
     const update = useCallback(
         (change: (current: T) => T) => {
@@ -37,11 +38,22 @@ export function useDraft<T>(saved: T) {
 
 // ── number input ─────────────────────────────────────────────────────────────
 
-type InputRest = Omit<ComponentProps<'input'>, 'value' | 'onChange' | 'type' | 'inputMode'>
+type InputRest = Omit<
+    ComponentProps<'input'>,
+    'value' | 'onChange' | 'type' | 'inputMode'
+>
 
 type NumberFieldProps = InputRest & { integer?: boolean } & (
-        | { allowEmpty: true; value: number | null; onValueChange: (value: number | null) => void }
-        | { allowEmpty?: false; value: number; onValueChange: (value: number) => void }
+        | {
+              allowEmpty: true
+              value: number | null
+              onValueChange: (value: number | null) => void
+          }
+        | {
+              allowEmpty?: false
+              value: number
+              onValueChange: (value: number) => void
+          }
     )
 
 function format(value: number | null): string {
@@ -63,7 +75,14 @@ function parse(raw: string, integer: boolean): number | null | 'invalid' {
  * Put it inside a `Field`.
  */
 export function NumberField(props: NumberFieldProps) {
-    const { value, onValueChange, allowEmpty, integer = false, onBlur, ...rest } = props
+    const {
+        value,
+        onValueChange,
+        allowEmpty,
+        integer = false,
+        onBlur,
+        ...rest
+    } = props
     const [text, setText] = useState(format(value))
     const emitted = useRef<number | null>(value)
 
@@ -107,18 +126,35 @@ const UNIT_OPTIONS = [
 ]
 
 type QuantityFieldProps = Omit<InputRest, 'id'> & { unitLabel?: string } & (
-        | { allowEmpty: true; value: number | null; onValueChange: (value: number | null) => void }
-        | { allowEmpty?: false; value: number; onValueChange: (value: number) => void }
+        | {
+              allowEmpty: true
+              value: number | null
+              onValueChange: (value: number | null) => void
+          }
+        | {
+              allowEmpty?: false
+              value: number
+              onValueChange: (value: number) => void
+          }
     )
 
 /** A size in MiB, typed in MiB or GiB. Put it inside a `Field`; the number is the labelled control. */
 export function QuantityField(props: QuantityFieldProps) {
-    const { value, onValueChange, allowEmpty, unitLabel = 'Unit', ...rest } = props
+    const {
+        value,
+        onValueChange,
+        allowEmpty,
+        unitLabel = 'Unit',
+        ...rest
+    } = props
     const unitId = useId()
     const [unit, setUnit] = useState<Unit>(
         value !== null && value >= 1024 && value % 1024 === 0 ? 'GiB' : 'MiB'
     )
-    const amount = value === null ? null : Math.round((value / MULTIPLIER[unit]) * 1000) / 1000
+    const amount =
+        value === null
+            ? null
+            : Math.round((value / MULTIPLIER[unit]) * 1000) / 1000
     const emit = (next: number | null) => {
         ;(onValueChange as (value: number | null) => void)(next)
     }
@@ -132,7 +168,11 @@ export function QuantityField(props: QuantityFieldProps) {
                     allowEmpty
                     value={amount}
                     onValueChange={(next) => {
-                        emit(next === null ? null : Math.round(next * MULTIPLIER[unit]))
+                        emit(
+                            next === null
+                                ? null
+                                : Math.round(next * MULTIPLIER[unit])
+                        )
                     }}
                 />
             ) : (
@@ -153,7 +193,8 @@ export function QuantityField(props: QuantityFieldProps) {
                 onValueChange={(next) => {
                     const nextUnit: Unit = next === 'GiB' ? 'GiB' : 'MiB'
                     setUnit(nextUnit)
-                    if (amount !== null) emit(Math.round(amount * MULTIPLIER[nextUnit]))
+                    if (amount !== null)
+                        emit(Math.round(amount * MULTIPLIER[nextUnit]))
                 }}
             />
         </div>
@@ -191,7 +232,9 @@ export function UnsavedBar({
         >
             <p className="text-sm">
                 <span className="font-medium">You have unsaved changes.</span>{' '}
-                {blockedReason ? <span className="text-fault">{blockedReason}</span> : null}
+                {blockedReason ? (
+                    <span className="text-fault">{blockedReason}</span>
+                ) : null}
             </p>
             <div className="flex items-center gap-2">
                 <Button variant="quiet" onClick={onDiscard} disabled={pending}>

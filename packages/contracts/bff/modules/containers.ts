@@ -99,9 +99,7 @@ export const containerMetricSampleSchema = z.object({
     ioReadKb: z.number(),
     ioWriteKb: z.number(),
 })
-export type ContainerMetricSample = z.output<
-    typeof containerMetricSampleSchema
->
+export type ContainerMetricSample = z.output<typeof containerMetricSampleSchema>
 
 // ─── Processes ──────────────────────────────────────────────────────────────
 

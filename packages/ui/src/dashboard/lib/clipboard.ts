@@ -5,7 +5,7 @@
  */
 export async function copyText(text: string): Promise<boolean> {
     try {
-        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        if (typeof navigator !== 'undefined' && 'clipboard' in navigator) {
             await navigator.clipboard.writeText(text)
             return true
         }
@@ -21,6 +21,7 @@ export async function copyText(text: string): Promise<boolean> {
     document.body.appendChild(area)
     area.select()
     try {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- intentional legacy fallback for plain-HTTP LAN installs
         return document.execCommand('copy')
     } catch {
         return false

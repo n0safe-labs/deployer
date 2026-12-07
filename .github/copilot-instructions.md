@@ -36,9 +36,9 @@ memory flags and per-workspace config that the raw CLIs skip.
 ```text
 ┌─────────────────────────────────────────────────────────────┐
 │  Web (Next.js)                                               │
-│  apps/web/src/app/<feature>/{page,layout}.tsx              │
-│  apps/web/src/domains/<domain>/hooks.ts                     │
-│  apps/web/src/lib/orpc.ts                                   │
+│  apps/dashboard/src/app/<feature>/{page,layout}.tsx              │
+│  apps/dashboard/src/domains/<domain>/hooks.ts                     │
+│  apps/dashboard/src/lib/orpc.ts                                   │
 └────────────────────────┬────────────────────────────────────┘
                          │ ORPC client (typed)
 ┌────────────────────────▼────────────────────────────────────┐
@@ -50,18 +50,18 @@ memory flags and per-workspace config that the raw CLIs skip.
                          │ Internal: Mesh / Drizzle / etc.
 ┌────────────────────────▼────────────────────────────────────┐
 │  Contracts (Zod → ORPC)                                      │
-│  packages/contracts/api/modules/<domain>/<op>.ts            │
+│  packages/contracts/<service>/modules/<domain>/<op>.ts            │
 │  packages/contracts/entities/src/entities/...                │
 └────────────────────────┬────────────────────────────────────┘
                          │
 ┌────────────────────────▼────────────────────────────────────┐
 │  Shared Utilities                                            │
 │  packages/transport/orpc/        — ORPC builder helpers         │
-│  packages/infrastructure/logger/       — Pino + ContextFilterLogger   │
+│  @n0safe-labs/logger/       — Pino + ContextFilterLogger   │
 │  packages/auth/         — Better Auth factories       │
-│  tooling/eslint/     — Shared ESLint configs       │
+│  tooling/config-eslint/     — Shared ESLint configs       │
 │  tooling/typescript/ — Shared TS configs          │
-│  tooling/vitest/     — Shared Vitest configs       │
+│  tooling/config-vitest/     — Shared Vitest configs       │
 └─────────────────────────────────────────────────────────────┘
 ```
 

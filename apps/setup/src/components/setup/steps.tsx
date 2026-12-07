@@ -84,11 +84,15 @@ export function StartStep({
             {/* From `lg` up the sign beside the form says this; a phone has no sign. */}
             <div className="lg:hidden">
                 <InlineAlert tone="info" title="Why this page lets you in">
-                    The installer printed a one-time link when this service started. Only the
-                    browser that opened it can start the install.
+                    The installer printed a one-time link when this service
+                    started. Only the browser that opened it can start the
+                    install.
                 </InlineAlert>
             </div>
-            <Disclosure title="Already part of a mesh?" meta="See this server’s mesh state">
+            <Disclosure
+                title="Already part of a mesh?"
+                meta="See this server’s mesh state"
+            >
                 <MeshPanel />
             </Disclosure>
         </div>
@@ -235,7 +239,10 @@ export function DatabaseStep({
     const { mutateAsync: probe } = useProbeDatabase()
     // The answer carries the URL it belongs to: a new URL is "checking" by derivation, so the
     // effect never needs to synchronously reset state when the input changes.
-    const [checked, setChecked] = useState<{ url: string; result: Probe } | null>(null)
+    const [checked, setChecked] = useState<{
+        url: string
+        result: Probe
+    } | null>(null)
     const url = draft.database.url.trim()
     const existing = draft.database.mode === 'existing'
     const valid = existing && url !== '' && isPostgresUrl(url)
@@ -265,7 +272,8 @@ export function DatabaseStep({
                             : {
                                   state: 'fail',
                                   detail:
-                                      errorDetail === undefined || errorDetail === ''
+                                      errorDetail === undefined ||
+                                      errorDetail === ''
                                           ? 'Not reachable'
                                           : errorDetail,
                               },
@@ -275,7 +283,10 @@ export function DatabaseStep({
                     if (cancelled) return
                     setChecked({
                         url,
-                        result: { state: 'fail', detail: getErrorMessage(error) },
+                        result: {
+                            state: 'fail',
+                            detail: getErrorMessage(error),
+                        },
                     })
                 }
             )
@@ -310,7 +321,12 @@ export function DatabaseStep({
                     variant="cards"
                     value={draft.database.mode}
                     onValueChange={(mode) => {
-                        patch({ database: { ...draft.database, mode: mode as DatabaseMode } })
+                        patch({
+                            database: {
+                                ...draft.database,
+                                mode: mode as DatabaseMode,
+                            },
+                        })
                     }}
                     options={[
                         {
@@ -327,7 +343,8 @@ export function DatabaseStep({
                         {
                             value: 'existing',
                             label: 'Existing PostgreSQL',
-                            description: 'Connect to a database you already run.',
+                            description:
+                                'Connect to a database you already run.',
                         },
                     ]}
                 />
@@ -345,7 +362,10 @@ export function DatabaseStep({
                             value={draft.database.url}
                             onChange={(event) => {
                                 patch({
-                                    database: { ...draft.database, url: event.target.value },
+                                    database: {
+                                        ...draft.database,
+                                        url: event.target.value,
+                                    },
                                 })
                             }}
                             placeholder="postgresql://user:password@host:5432/database"
@@ -356,17 +376,24 @@ export function DatabaseStep({
                     </Field>
                     <div role="status" aria-live="polite" className="min-h-5">
                         {check.state === 'checking' ? (
-                            <StatusMark tone="motion" word="Checking the connection" />
+                            <StatusMark
+                                tone="motion"
+                                word="Checking the connection"
+                            />
                         ) : null}
                         {check.state === 'ok' ? (
                             <StatusMark tone="live" word={check.detail} />
                         ) : null}
                         {check.state === 'fail' ? (
                             <div className="space-y-1">
-                                <StatusMark tone="fault" word="Could not verify this connection" />
+                                <StatusMark
+                                    tone="fault"
+                                    word="Could not verify this connection"
+                                />
                                 <p className="text-muted-foreground">
-                                    {check.detail}. If the database is on another machine, use the
-                                    address this server can reach, or continue anyway.
+                                    {check.detail}. If the database is on
+                                    another machine, use the address this server
+                                    can reach, or continue anyway.
                                 </p>
                             </div>
                         ) : null}
@@ -382,7 +409,8 @@ export function DatabaseStep({
 type FieldName = 'username' | 'email' | 'password'
 
 /** 20 characters from an alphabet without the look-alikes (0/O, 1/l/I): about 116 bits. */
-const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+const PASSWORD_ALPHABET =
+    'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 
 function generatePassword(length = 20): string {
     // Rejection sampling: a byte above the largest multiple of the alphabet size is discarded,
@@ -416,7 +444,8 @@ export function AccountStep({
     })
     const [reveal, setReveal] = useState(false)
     const errors = accountFieldErrors(draft.account)
-    const shown = (name: FieldName) => (attempted || touched[name] ? errors[name] : undefined)
+    const shown = (name: FieldName) =>
+        attempted || touched[name] ? errors[name] : undefined
     const visit = (name: FieldName) => {
         setTouched((current) => ({ ...current, [name]: true }))
     }
@@ -426,7 +455,12 @@ export function AccountStep({
 
     return (
         <div className="space-y-6">
-            <Field label="Username" required hint="You sign in with this name." error={shown('username')}>
+            <Field
+                label="Username"
+                required
+                hint="You sign in with this name."
+                error={shown('username')}
+            >
                 <TextInput
                     value={draft.account.username}
                     onChange={(event) => {
@@ -484,7 +518,11 @@ export function AccountStep({
                     />
                 </Field>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <Checkbox checked={reveal} onCheckedChange={setReveal} label="Show password" />
+                    <Checkbox
+                        checked={reveal}
+                        onCheckedChange={setReveal}
+                        label="Show password"
+                    />
                     <Button
                         variant="quiet"
                         size="sm"
@@ -498,7 +536,10 @@ export function AccountStep({
                         Generate a strong password
                     </Button>
                     {draft.account.password === '' ? null : (
-                        <CopyButton value={draft.account.password} label="password" />
+                        <CopyButton
+                            value={draft.account.password}
+                            label="password"
+                        />
                     )}
                 </div>
             </div>
@@ -611,8 +652,14 @@ interface PlanItem {
 function planFor(draft: Draft): PlanItem[] {
     if (draft.mode === 'remote') {
         return [
-            { text: 'Authenticate with the join token and enter the cluster', step: 'join' },
-            { text: `Take the role: ${POLICY[draft.policy].toLowerCase()}`, step: 'join' },
+            {
+                text: 'Authenticate with the join token and enter the cluster',
+                step: 'join',
+            },
+            {
+                text: `Take the role: ${POLICY[draft.policy].toLowerCase()}`,
+                step: 'join',
+            },
             { text: 'Sync the cluster’s shared identity to this server' },
         ]
     }
@@ -657,15 +704,22 @@ export function ReviewStep({
     return (
         <div className="space-y-6">
             {blockers.length > 0 ? (
-                <InlineAlert tone="danger" title="Something required is missing">
-                    You still need {sentence(blockers)}. Use Change next to the answer to add it.
+                <InlineAlert
+                    tone="danger"
+                    title="Something required is missing"
+                >
+                    You still need {sentence(blockers)}. Use Change next to the
+                    answer to add it.
                 </InlineAlert>
             ) : null}
             <ol className="border-border divide-border divide-y border-y">
                 {plan.map((item, index) => {
                     const step = item.step
                     return (
-                        <li key={item.text} className="flex items-start gap-4 py-3.5">
+                        <li
+                            key={item.text}
+                            className="flex items-start gap-4 py-3.5"
+                        >
                             <span
                                 aria-hidden
                                 className="font-display text-muted-foreground w-5 shrink-0 pt-px text-xl leading-6 font-semibold"
@@ -673,9 +727,13 @@ export function ReviewStep({
                                 {index + 1}
                             </span>
                             <div className="min-w-0 flex-1">
-                                <p className="text-base leading-6 font-medium">{item.text}</p>
+                                <p className="text-base leading-6 font-medium">
+                                    {item.text}
+                                </p>
                                 {item.detail ? (
-                                    <p className="text-muted-foreground">{item.detail}</p>
+                                    <p className="text-muted-foreground">
+                                        {item.detail}
+                                    </p>
                                 ) : null}
                             </div>
                             {step ? (

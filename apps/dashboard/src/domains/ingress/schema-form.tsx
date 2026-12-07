@@ -2,7 +2,15 @@
 
 import { useState } from 'react'
 
-import { Checkbox, Field, Select, TextInput, Textarea } from '@deployer/ui/dashboard'
+import {
+    Checkbox,
+    Field,
+    Select,
+    TextInput,
+    Textarea,
+} from '@deployer/ui/dashboard'
+
+import { textValue } from '@/lib/text'
 
 /**
  * The instance-config form, generated from a middleware kind's JSON Schema.
@@ -12,7 +20,7 @@ import { Checkbox, Field, Select, TextInput, Textarea } from '@deployer/ui/dashb
  * scalars, booleans, string arrays and string maps; anything else falls back to a JSON field, which
  * is honest rather than silently dropping the property.
  */
-type Schema = {
+interface Schema {
     type?: string | readonly string[]
     title?: string
     description?: string
@@ -96,19 +104,17 @@ export function ConfigFields({
 
     const set = (key: string, next: unknown) => {
         const copy = { ...value }
-        if (next === undefined) delete copy[key]
+        if (next === undefined) Reflect.deleteProperty(copy, key)
         else copy[key] = next
         onChange(copy)
     }
 
     if (Object.keys(properties).length === 0) {
         return (
-            <Field
-                label="Config"
-                hint="This kind takes no fields."
-                group
-            >
-                <p className="text-sm text-muted-foreground">Nothing to configure.</p>
+            <Field label="Config" hint="This kind takes no fields." group>
+                <p className="text-sm text-muted-foreground">
+                    Nothing to configure.
+                </p>
             </Field>
         )
     }
@@ -129,11 +135,7 @@ export function ConfigFields({
                             required={isRequired}
                         >
                             <Select
-                                value={
-                                    value[key] === undefined
-                                        ? ''
-                                        : String(value[key])
-                                }
+                                value={textValue(value[key])}
                                 onValueChange={(next) => {
                                     set(key, next === '' ? undefined : next)
                                 }}
@@ -174,11 +176,7 @@ export function ConfigFields({
                             <TextInput
                                 type="number"
                                 inputMode="numeric"
-                                value={
-                                    value[key] === undefined
-                                        ? ''
-                                        : String(value[key])
-                                }
+                                value={textValue(value[key])}
                                 onChange={(event) => {
                                     const raw = event.target.value
                                     set(
@@ -195,7 +193,10 @@ export function ConfigFields({
                     )
                 }
 
-                if (type === 'array' && typeOf(property.items ?? {}) === 'string') {
+                if (
+                    type === 'array' &&
+                    typeOf(property.items ?? {}) === 'string'
+                ) {
                     const current = Array.isArray(value[key])
                         ? (value[key] as string[])
                         : []
@@ -213,7 +214,10 @@ export function ConfigFields({
                                         .split('\n')
                                         .map((entry) => entry.trim())
                                         .filter((entry) => entry.length > 0)
-                                    set(key, items.length === 0 ? undefined : items)
+                                    set(
+                                        key,
+                                        items.length === 0 ? undefined : items
+                                    )
                                 }}
                                 rows={Math.max(2, current.length)}
                             />
@@ -223,10 +227,11 @@ export function ConfigFields({
 
                 if (
                     type === 'object' &&
-                    root.properties?.[key]?.additionalProperties !== undefined &&
-                    root.properties?.[key]?.additionalProperties !== false &&
+                    root.properties?.[key]?.additionalProperties !==
+                        undefined &&
+                    root.properties[key].additionalProperties !== false &&
                     typeOf(
-                        (root.properties[key]?.additionalProperties ??
+                        (root.properties[key].additionalProperties ??
                             {}) as Schema
                     ) === 'string'
                 ) {
@@ -235,7 +240,7 @@ export function ConfigFields({
                             ? (value[key] as Record<string, string>)
                             : {}
                     const text = Object.entries(current)
-                        .map(([name, entry]) => `${name}: ${String(entry)}`)
+                        .map(([name, entry]) => `${name}: ${entry}`)
                         .join('\n')
                     return (
                         <Field

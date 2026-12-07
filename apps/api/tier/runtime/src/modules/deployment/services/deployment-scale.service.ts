@@ -130,17 +130,15 @@ export class DeploymentScaleService extends Context.Service<
                 }
 
                 if (environment && seed) {
-                    const accessor =
-                        yield* RuntimeConfigurationAccessorService
-                    const configuration =
-                        yield* accessor.resolveForDeployment({
-                            serviceId: input.serviceId,
-                            projectId: seed.projectId,
-                            environment,
-                            sourceType: 'custom',
-                            projectSettings: seed.projectSettings,
-                            serviceRecord: seed.service,
-                        })
+                    const accessor = yield* RuntimeConfigurationAccessorService
+                    const configuration = yield* accessor.resolveForDeployment({
+                        serviceId: input.serviceId,
+                        projectId: seed.projectId,
+                        environment,
+                        sourceType: 'custom',
+                        projectSettings: seed.projectSettings,
+                        serviceRecord: seed.service,
+                    })
                     const { min, max } = configuration.effective.replicas
                     if (input.replicas < min || input.replicas > max) {
                         return yield* new RuntimeInvalid({

@@ -34,12 +34,12 @@ host checks ──▶ wizard ──▶ install ──▶ "does the platform answ
 
 ## Routes and why they are Route Handlers
 
-| Path           | Handler                                 | Upstream                       |
-| -------------- | --------------------------------------- | ------------------------------ |
-| `/`            | `src/app/page.tsx`                      | none (the wizard)              |
-| `/setup/*`     | `src/app/setup/[[...path]]/route.ts`    | `ORCHESTRATOR_URL`, same path  |
-| `/api/auth/*`  | `src/app/api/auth/[...path]/route.ts`   | `SETUP_API_URL`, same path     |
-| everything     | `src/proxy.ts` (the claim guard)        | none                           |
+| Path          | Handler                               | Upstream                      |
+| ------------- | ------------------------------------- | ----------------------------- |
+| `/`           | `src/app/page.tsx`                    | none (the wizard)             |
+| `/setup/*`    | `src/app/setup/[[...path]]/route.ts`  | `ORCHESTRATOR_URL`, same path |
+| `/api/auth/*` | `src/app/api/auth/[...path]/route.ts` | `SETUP_API_URL`, same path    |
+| everything    | `src/proxy.ts` (the claim guard)      | none                          |
 
 Both proxies share `src/lib/server/forward.ts`. They are **not** `next.config` rewrites, because the old
 proxies did four things a rewrite cannot:
@@ -79,14 +79,14 @@ failure is thrown.
 
 ## Environment
 
-| Variable            | Required | Meaning                                                                          |
-| ------------------- | -------- | -------------------------------------------------------------------------------- |
-| `ORCHESTRATOR_URL`  | yes      | where `/setup/*` is forwarded and the gate is asked                              |
-| `SETUP_API_URL`     | yes      | the full API that `/api/auth/*` reaches                                          |
-| `SETUP_CLAIM_TOKEN` | no       | the claim (at least 16 characters); empty means mint one and log the claim URL   |
-| `SETUP_PORT`        | no       | port for `next dev` / `next start` (default 3016)                                |
-| `NODE_ENV`          | yes      | `development`, `production` or `test` (Next sets it)                             |
-| `DEPLOYER_PREFIX`   | no       | only shapes the host in the logged claim URL                                     |
+| Variable            | Required | Meaning                                                                        |
+| ------------------- | -------- | ------------------------------------------------------------------------------ |
+| `ORCHESTRATOR_URL`  | yes      | where `/setup/*` is forwarded and the gate is asked                            |
+| `SETUP_API_URL`     | yes      | the full API that `/api/auth/*` reaches                                        |
+| `SETUP_CLAIM_TOKEN` | no       | the claim (at least 16 characters); empty means mint one and log the claim URL |
+| `SETUP_PORT`        | no       | port for `next dev` / `next start` (default 3016)                              |
+| `NODE_ENV`          | yes      | `development`, `production` or `test` (Next sets it)                           |
+| `DEPLOYER_PREFIX`   | no       | only shapes the host in the logged claim URL                                   |
 
 `NEXT_ALLOWED_DEV_ORIGINS` is read by `next.config.ts` (dev only), as in the dashboard.
 

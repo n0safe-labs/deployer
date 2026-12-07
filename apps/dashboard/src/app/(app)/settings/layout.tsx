@@ -2,9 +2,9 @@
 
 import { usePathname } from 'next/navigation'
 
-import { AppLink } from '@/lib/app-link'
-
 import { SectionTabs } from '@deployer/ui/dashboard'
+
+import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
 
@@ -18,7 +18,7 @@ const TABS = [
     { href: '/settings/secrets', label: 'Secrets' },
     { href: '/settings/integrations', label: 'Integrations' },
     { href: '/settings/registries', label: 'Registries' },
-    { href: '/settings/alerts', label: 'Alerts' },
+    { href: '/settings/alerts', label: 'Alerts & incidents' },
     { href: '/settings/status-page', label: 'Status page' },
     { href: '/settings/usage', label: 'Usage' },
     { href: '/settings/metering', label: 'Metering & quotas' },

@@ -23,17 +23,42 @@ export interface CompanyDefault {
     overrides: { groupId: string; path: string; providerId: string }[]
 }
 
-export function companyDefault(state: TreeState, providerId: string): CompanyDefault {
+export function companyDefault(
+    state: TreeState,
+    providerId: string
+): CompanyDefault {
     const root = rootGroup(state)
-    if (root === undefined) return { rootId: null, currentId: null, enforced: false, isDefault: false, overrides: [] }
-    const own = state.settings.find((entry) => entry.nodeId === root.id && entry.key === DNS_PROVIDER_KEY && entry.envKind === null && hasValue(entry))
+    if (root === undefined)
+        return {
+            rootId: null,
+            currentId: null,
+            enforced: false,
+            isDefault: false,
+            overrides: [],
+        }
+    const own = state.settings.find(
+        (entry) =>
+            entry.nodeId === root.id &&
+            entry.key === DNS_PROVIDER_KEY &&
+            entry.envKind === null &&
+            hasValue(entry)
+    )
     const currentId = typeof own?.value === 'string' ? own.value : null
 
     const overrides: CompanyDefault['overrides'] = []
     for (const entry of state.settings) {
-        if (entry.key !== DNS_PROVIDER_KEY || entry.envKind !== null || !hasValue(entry) || entry.nodeId === root.id) continue
-        if (typeof entry.value !== 'string' || entry.value === providerId) continue
-        const group = state.groups.find((candidate) => candidate.id === entry.nodeId)
+        if (
+            entry.key !== DNS_PROVIDER_KEY ||
+            entry.envKind !== null ||
+            !hasValue(entry) ||
+            entry.nodeId === root.id
+        )
+            continue
+        if (typeof entry.value !== 'string' || entry.value === providerId)
+            continue
+        const group = state.groups.find(
+            (candidate) => candidate.id === entry.nodeId
+        )
         if (group === undefined || group.reserved) continue
         const path = pathOfGroup(state, group.id)
         if (path === '') continue

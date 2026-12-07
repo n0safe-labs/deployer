@@ -1,17 +1,27 @@
 import { describe, expect, it } from 'vitest'
 
 import { toBind, toCsv, type ExportableRecord } from './export-format'
-import { detectFormat, parseCsv, parseImport, parseProxied, parseTtl } from './import-parse'
+import {
+    detectFormat,
+    parseCsv,
+    parseImport,
+    parseProxied,
+    parseTtl,
+} from './import-parse'
 
 const ZONE = 'example.com'
 
 function reasons(text: string): string[] {
-    return parseImport(text, ZONE).rows.map((row) => (row.status === 'invalid' ? row.reason : row.status))
+    return parseImport(text, ZONE).rows.map((row) =>
+        row.status === 'invalid' ? row.reason : row.status
+    )
 }
 
 describe('detectFormat', () => {
     it('reads a header with type and content as CSV', () => {
-        expect(detectFormat('type,name,content,ttl,proxied\nA,@,1.2.3.4,,')).toBe('csv')
+        expect(
+            detectFormat('type,name,content,ttl,proxied\nA,@,1.2.3.4,,')
+        ).toBe('csv')
         expect(detectFormat('Type,Name,Content')).toBe('csv')
     })
 
@@ -78,7 +88,10 @@ describe('CSV', () => {
     })
 
     it('keeps commas and quotes inside a quoted TXT value', () => {
-        const { rows } = parseImport('type,name,content,ttl,proxied\nTXT,@,"k=1, ""x""",,\n', ZONE)
+        const { rows } = parseImport(
+            'type,name,content,ttl,proxied\nTXT,@,"k=1, ""x""",,\n',
+            ZONE
+        )
         expect(rows).toHaveLength(1)
         expect(rows[0]).toMatchObject({
             status: 'ok',
@@ -106,7 +119,10 @@ describe('CSV', () => {
             'type,name,content\nA,shop.example.com,203.0.113.10\nA,shop.other.org.,203.0.113.10\n',
             ZONE
         )
-        expect(rows[0]).toMatchObject({ status: 'ok', name: 'shop.example.com' })
+        expect(rows[0]).toMatchObject({
+            status: 'ok',
+            name: 'shop.example.com',
+        })
         expect(rows[1]).toMatchObject({
             status: 'invalid',
             reason: 'shop.other.org is not inside example.com',
@@ -134,8 +150,20 @@ describe('CSV', () => {
             ZONE
         )
         expect(rows).toEqual([
-            { status: 'managed', line: 2, type: 'MX', name: 'example.com', content: '10 mail.example.com' },
-            { status: 'managed', line: 3, type: 'CAA', name: 'example.com', content: '0 issue "ca.example"' },
+            {
+                status: 'managed',
+                line: 2,
+                type: 'MX',
+                name: 'example.com',
+                content: '10 mail.example.com',
+            },
+            {
+                status: 'managed',
+                line: 3,
+                type: 'CAA',
+                name: 'example.com',
+                content: '0 issue "ca.example"',
+            },
         ])
     })
 
@@ -148,13 +176,19 @@ describe('CSV', () => {
     })
 
     it('skips blank lines and # comments but keeps physical line numbers', () => {
-        const { rows } = parseImport('type,name,content\n\n# note\nA,www,203.0.113.10\n', ZONE)
+        const { rows } = parseImport(
+            'type,name,content\n\n# note\nA,www,203.0.113.10\n',
+            ZONE
+        )
         expect(rows).toHaveLength(1)
         expect(rows[0]).toMatchObject({ status: 'ok', line: 4 })
     })
 
     it('makes a proxied record automatic and says so', () => {
-        const { rows } = parseImport('type,name,content,ttl,proxied\nA,www,203.0.113.10,300,true\n', ZONE)
+        const { rows } = parseImport(
+            'type,name,content,ttl,proxied\nA,www,203.0.113.10,300,true\n',
+            ZONE
+        )
         expect(rows[0]).toMatchObject({
             status: 'ok',
             ttl: 1,
@@ -219,7 +253,11 @@ describe('zone file', () => {
             ].join('\n'),
             ZONE
         )
-        expect(rows[0]).toMatchObject({ status: 'ok', name: 'txt.example.com', content: 'v=spf1 include:x ~all' })
+        expect(rows[0]).toMatchObject({
+            status: 'ok',
+            name: 'txt.example.com',
+            content: 'v=spf1 include:x ~all',
+        })
         expect(rows[1]).toMatchObject({
             status: 'ok',
             name: 'q.example.com',
@@ -228,16 +266,28 @@ describe('zone file', () => {
     })
 
     it('wants TXT text in quotes unless it is one word', () => {
-        expect(reasons('t IN TXT hello world')).toEqual(['Put the text of a TXT record in double quotes'])
-        expect(parseImport('t IN TXT hello', ZONE).rows[0]).toMatchObject({ status: 'ok', content: 'hello' })
+        expect(reasons('t IN TXT hello world')).toEqual([
+            'Put the text of a TXT record in double quotes',
+        ])
+        expect(parseImport('t IN TXT hello', ZONE).rows[0]).toMatchObject({
+            status: 'ok',
+            content: 'hello',
+        })
     })
 
     it('reads a bare CNAME target as inside the zone and demands a dot for an outside one', () => {
         const { rows } = parseImport(
-            ['a IN CNAME target', 'b IN CNAME cdn.net', 'c IN CNAME cdn.net.'].join('\n'),
+            [
+                'a IN CNAME target',
+                'b IN CNAME cdn.net',
+                'c IN CNAME cdn.net.',
+            ].join('\n'),
             ZONE
         )
-        expect(rows[0]).toMatchObject({ status: 'ok', content: 'target.example.com' })
+        expect(rows[0]).toMatchObject({
+            status: 'ok',
+            content: 'target.example.com',
+        })
         expect(rows[1]).toMatchObject({
             status: 'invalid',
             reason: 'Write the CNAME target cdn.net with a trailing dot (cdn.net.) so it is not read as inside example.com',
@@ -246,15 +296,25 @@ describe('zone file', () => {
     })
 
     it('takes the name of the line above for an indented line', () => {
-        const { rows } = parseImport('www IN A 203.0.113.10\n    IN A 203.0.113.11', ZONE)
-        expect(rows[1]).toMatchObject({ status: 'ok', name: 'www.example.com', content: '203.0.113.11' })
+        const { rows } = parseImport(
+            'www IN A 203.0.113.10\n    IN A 203.0.113.11',
+            ZONE
+        )
+        expect(rows[1]).toMatchObject({
+            status: 'ok',
+            name: 'www.example.com',
+            content: '203.0.113.11',
+        })
     })
 
     it('lists SOA and NS as managed elsewhere, brackets and comments included', () => {
         const { rows } = parseImport(
-            ['@ IN SOA ns1.example.com. admin.example.com. (', '    2024010101 ; serial', '    3600 )', '@ IN NS ns1.example.com.'].join(
-                '\n'
-            ),
+            [
+                '@ IN SOA ns1.example.com. admin.example.com. (',
+                '    2024010101 ; serial',
+                '    3600 )',
+                '@ IN NS ns1.example.com.',
+            ].join('\n'),
             ZONE
         )
         expect(rows.map((row) => [row.status, row.line])).toEqual([
@@ -264,19 +324,55 @@ describe('zone file', () => {
     })
 
     it('refuses a foreign origin, another class, and an unclosed quote', () => {
-        expect(reasons('$ORIGIN other.org.')).toEqual(['The $ORIGIN is not example.com. Only this zone can be imported'])
-        expect(reasons('a CH TXT "x"')).toEqual(['Only the IN class is supported'])
-        expect(reasons('t IN TXT "abc')).toEqual(['A quoted string is never closed'])
-        expect(reasons('www IN A 1.2.3')).toEqual(['An A record takes an IPv4 address, such as 203.0.113.10'])
+        expect(reasons('$ORIGIN other.org.')).toEqual([
+            'The $ORIGIN is not example.com. Only this zone can be imported',
+        ])
+        expect(reasons('a CH TXT "x"')).toEqual([
+            'Only the IN class is supported',
+        ])
+        expect(reasons('t IN TXT "abc')).toEqual([
+            'A quoted string is never closed',
+        ])
+        expect(reasons('www IN A 1.2.3')).toEqual([
+            'An A record takes an IPv4 address, such as 203.0.113.10',
+        ])
     })
 })
 
 describe('what export writes, import reads back', () => {
     const records: ExportableRecord[] = [
-        { type: 'A', name: 'example.com', content: '203.0.113.10', ttl: 300, proxied: false, editable: true },
-        { type: 'CNAME', name: 'www.example.com', content: 'example.com', ttl: 1, proxied: true, editable: true },
-        { type: 'TXT', name: 'example.com', content: 'v=spf1 -all', ttl: 3600, proxied: null, editable: true },
-        { type: 'MX', name: 'example.com', content: '10 mail.example.com', ttl: 1, proxied: null, editable: false },
+        {
+            type: 'A',
+            name: 'example.com',
+            content: '203.0.113.10',
+            ttl: 300,
+            proxied: false,
+            editable: true,
+        },
+        {
+            type: 'CNAME',
+            name: 'www.example.com',
+            content: 'example.com',
+            ttl: 1,
+            proxied: true,
+            editable: true,
+        },
+        {
+            type: 'TXT',
+            name: 'example.com',
+            content: 'v=spf1 -all',
+            ttl: 3600,
+            proxied: null,
+            editable: true,
+        },
+        {
+            type: 'MX',
+            name: 'example.com',
+            content: '10 mail.example.com',
+            ttl: 1,
+            proxied: null,
+            editable: false,
+        },
     ]
     const summary = (text: string) =>
         parseImport(text, ZONE).rows.map((row) =>

@@ -1,8 +1,4 @@
-import type {
-    SettingSpec,
-    SettingValueProblem,
-} from '@deployer/capabilities'
-
+import type { SettingSpec, SettingValueProblem } from '@deployer/capabilities'
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -23,10 +19,10 @@ const numberAt = (values: Values, key: string): number | undefined => {
         : undefined
 }
 
-const problem = (
-    path: string,
-    message: string
-): SettingValueProblem => ({ path, message })
+const problem = (path: string, message: string): SettingValueProblem => ({
+    path,
+    message,
+})
 
 const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const VOLUME_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
@@ -77,7 +73,12 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         binding: { consumer: 'plan', target: 'build.dockerfilePath' },
         validate: (value) =>
             textOf(value) === ''
-                ? [problem('build.dockerfilePath', 'A Dockerfile path is required.')]
+                ? [
+                      problem(
+                          'build.dockerfilePath',
+                          'A Dockerfile path is required.'
+                      ),
+                  ]
                 : [],
     },
     {
@@ -85,7 +86,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         section: 'build',
         label: 'Compose file',
         order: 21,
-        control: { kind: 'text', placeholder: 'docker-compose.yml', mono: true },
+        control: {
+            kind: 'text',
+            placeholder: 'docker-compose.yml',
+            mono: true,
+        },
         mode: 'override',
         scope: 'service',
         appliesWhen: { op: 'builder', values: ['compose'] },
@@ -102,7 +107,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         control: {
             kind: 'rows',
             columns: [
-                { key: 'name', label: 'Name', control: { kind: 'text', mono: true } },
+                {
+                    key: 'name',
+                    label: 'Name',
+                    control: { kind: 'text', mono: true },
+                },
                 { key: 'value', label: 'Value', control: { kind: 'text' } },
             ],
             uniqueBy: 'name',
@@ -182,16 +191,22 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         key: 'runtime.image',
         section: 'runtime',
         label: 'Image for this environment',
-        hint: 'Pins the image this environment runs, without changing the service\'s base image. Empty means the base image.',
+        hint: "Pins the image this environment runs, without changing the service's base image. Empty means the base image.",
         order: 29,
-        control: { kind: 'text', mono: true, placeholder: 'registry.example/app:1.2.3' },
+        control: {
+            kind: 'text',
+            mono: true,
+            placeholder: 'registry.example/app:1.2.3',
+        },
         mode: 'override',
         scope: 'environment',
         binding: { consumer: 'plan', target: 'providerConfig.image' },
         validate: (value) => {
             const image = textOf(value)
             if (image === '') {
-                return [problem('runtime.image', 'An image reference is required.')]
+                return [
+                    problem('runtime.image', 'An image reference is required.'),
+                ]
             }
             const valid =
                 /^(?:[a-z0-9.-]+(?::\d+)?\/)?[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[A-Za-z0-9._-]+)?(?:@sha256:[a-f0-9]{64})?$/.test(
@@ -219,7 +234,12 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         binding: { consumer: 'plan', target: 'command' },
         validate: (value) =>
             textOf(value) === ''
-                ? [problem('runtime.startCommand', 'The command cannot be empty.')]
+                ? [
+                      problem(
+                          'runtime.startCommand',
+                          'The command cannot be empty.'
+                      ),
+                  ]
                 : [],
     },
     {
@@ -247,7 +267,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
                 when: {
                     all: [
                         { op: 'set', key: 'runtime.restartMaxAttempts' },
-                        { op: 'ne', key: 'runtime.restartPolicy', value: 'on-failure' },
+                        {
+                            op: 'ne',
+                            key: 'runtime.restartPolicy',
+                            value: 'on-failure',
+                        },
                     ],
                 },
             },
@@ -266,7 +290,10 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
             key: 'runtime.restartPolicy',
             value: 'on-failure',
         },
-        binding: { consumer: 'plan', target: 'restartPolicy.maximumRetryCount' },
+        binding: {
+            consumer: 'plan',
+            target: 'restartPolicy.maximumRetryCount',
+        },
     },
     {
         key: 'runtime.stopGracePeriodSeconds',
@@ -567,7 +594,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         label: 'Command probe',
         hint: 'Runs inside the container instead of an HTTP probe.',
         order: 51,
-        control: { kind: 'text', mono: true, placeholder: 'curl -f http://localhost:3000/healthz' },
+        control: {
+            kind: 'text',
+            mono: true,
+            placeholder: 'curl -f http://localhost:3000/healthz',
+        },
         mode: 'override',
         scope: 'service',
         appliesWhen: { op: 'truthy', key: 'runtime.health.enabled' },
@@ -684,9 +715,21 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
                         ],
                     },
                 },
-                { key: 'source', label: 'Source', control: { kind: 'text', mono: true } },
-                { key: 'target', label: 'Container path', control: { kind: 'text', mono: true } },
-                { key: 'readOnly', label: 'Read only', control: { kind: 'boolean' } },
+                {
+                    key: 'source',
+                    label: 'Source',
+                    control: { kind: 'text', mono: true },
+                },
+                {
+                    key: 'target',
+                    label: 'Container path',
+                    control: { kind: 'text', mono: true },
+                },
+                {
+                    key: 'readOnly',
+                    label: 'Read only',
+                    control: { kind: 'boolean' },
+                },
             ],
             uniqueBy: 'target',
         },
@@ -763,8 +806,16 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         control: {
             kind: 'rows',
             columns: [
-                { key: 'containerPort', label: 'Container port', control: { kind: 'number', min: 1, max: 65535 } },
-                { key: 'hostPort', label: 'Node port', control: { kind: 'number', min: 1, max: 65535 } },
+                {
+                    key: 'containerPort',
+                    label: 'Container port',
+                    control: { kind: 'number', min: 1, max: 65535 },
+                },
+                {
+                    key: 'hostPort',
+                    label: 'Node port',
+                    control: { kind: 'number', min: 1, max: 65535 },
+                },
                 {
                     key: 'protocol',
                     label: 'Protocol',
@@ -826,7 +877,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
                 {
                     key: 'key',
                     label: 'Key',
-                    control: { kind: 'text', mono: true, placeholder: 'node.labels.zone' },
+                    control: {
+                        kind: 'text',
+                        mono: true,
+                        placeholder: 'node.labels.zone',
+                    },
                 },
                 {
                     key: 'operator',
@@ -839,7 +894,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
                         ],
                     },
                 },
-                { key: 'value', label: 'Value', control: { kind: 'text', mono: true } },
+                {
+                    key: 'value',
+                    label: 'Value',
+                    control: { kind: 'text', mono: true },
+                },
             ],
             uniqueBy: 'key',
         },
@@ -1025,7 +1084,6 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         appliesWhen: { op: 'truthy', key: 'observability.metrics.enabled' },
         binding: { consumer: 'plan', target: 'metrics' },
     },
-
 ]
 
 /** The registry by key; the compiler and the form both read through it. */

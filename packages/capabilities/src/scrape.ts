@@ -89,15 +89,20 @@ export function scrapeDescriptor(
     const rawScheme = textOf(values[KEY.scheme])
     const scheme =
         rawScheme === 'https' ? 'https' : ('http' as 'http' | 'https')
-    if (enabled && rawScheme !== '' && rawScheme !== 'http' && rawScheme !== 'https') {
-        return refusal(
-            `${KEY.scheme}: '${rawScheme}' is not http or https`
-        )
+    if (
+        enabled &&
+        rawScheme !== '' &&
+        rawScheme !== 'http' &&
+        rawScheme !== 'https'
+    ) {
+        return refusal(`${KEY.scheme}: '${rawScheme}' is not http or https`)
     }
 
     const rawInterval = values[KEY.interval]
     const intervalSeconds =
-        typeof rawInterval === 'number' && Number.isFinite(rawInterval) && rawInterval > 0
+        typeof rawInterval === 'number' &&
+        Number.isFinite(rawInterval) &&
+        rawInterval > 0
             ? rawInterval
             : DEFAULT_SCRAPE_INTERVAL_SECONDS
     if (enabled && rawInterval !== undefined && rawInterval !== null) {
@@ -106,7 +111,9 @@ export function scrapeDescriptor(
             !Number.isFinite(rawInterval) ||
             rawInterval <= 0
         ) {
-            return refusal(`${KEY.interval}: the interval must be greater than zero`)
+            return refusal(
+                `${KEY.interval}: the interval must be greater than zero`
+            )
         }
     }
 
@@ -126,9 +133,7 @@ export function scrapeDescriptor(
 
     const port = values[KEY.port]
     if (port === undefined || port === null) {
-        return refusal(
-            `${KEY.port}: scraping is enabled but no port is set`
-        )
+        return refusal(`${KEY.port}: scraping is enabled but no port is set`)
     }
     if (
         typeof port !== 'number' ||

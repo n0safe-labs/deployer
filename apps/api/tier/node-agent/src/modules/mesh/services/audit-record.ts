@@ -1,6 +1,9 @@
 import { Effect, Option } from 'effect'
 
-import { AgentMetrics, AUDIT_COUNTERS } from '../../../observability/agent-metrics.service'
+import {
+    AgentMetrics,
+    AUDIT_COUNTERS,
+} from '../../../observability/agent-metrics.service'
 
 import { type AuditEntryInput, AuditTrail } from './audit-trail.service'
 

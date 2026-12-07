@@ -1,8 +1,5 @@
 'use client'
 
-import { useReleaseQueue } from '@/domains/releases/hooks'
-import { AppLink } from '@/lib/app-link'
-
 import {
     Badge,
     Button,
@@ -21,6 +18,8 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import { useReleaseQueue } from '@/domains/releases/hooks'
+import { AppLink } from '@/lib/app-link'
 
 /**
  * The release queue: what the runtime is waiting to build or roll out, and the retry policies it
@@ -78,7 +77,9 @@ export default function ReleaseQueuePage() {
     const deniedPolicies = denied.includes('retryPolicies')
     const queueUnavailable = deniedQueue
     const IN_FLIGHT = new Set(['queued', 'claimed', 'running'])
-    const rows = (snapshot?.jobs ?? []).filter((job) => IN_FLIGHT.has(job.status))
+    const rows = (snapshot?.jobs ?? []).filter((job) =>
+        IN_FLIGHT.has(job.status)
+    )
     const counts = snapshot?.counts ?? {
         waiting: null,
         running: 0,
@@ -235,11 +236,15 @@ export default function ReleaseQueuePage() {
                                 },
                                 {
                                     label: 'Running now',
-                                    value: queueUnavailable ? null : slots.running,
+                                    value: queueUnavailable
+                                        ? null
+                                        : slots.running,
                                 },
                                 {
                                     label: 'Waiting now',
-                                    value: queueUnavailable ? null : slots.waiting,
+                                    value: queueUnavailable
+                                        ? null
+                                        : slots.waiting,
                                 },
                             ]}
                         />
@@ -313,7 +318,7 @@ export default function ReleaseQueuePage() {
                                             {project.waiting} waiting
                                             {project.blocked === 0
                                                 ? ''
-                                                : ` · ${project.blocked} blocked`}
+                                                : ` · ${String(project.blocked)} blocked`}
                                         </span>
                                     </li>
                                 ))}

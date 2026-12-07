@@ -19,11 +19,7 @@ import type { SettingSpec } from './spec'
  */
 
 export type SettingLayerId =
-    | 'default'
-    | 'project'
-    | 'group'
-    | 'service'
-    | 'environment'
+    'default' | 'project' | 'group' | 'service' | 'environment'
 
 export type SettingAllow =
     | { readonly kind: 'values'; readonly values: readonly Json[] }
@@ -50,7 +46,13 @@ export type ResolutionStep = {
     readonly layer: SettingLayerId
     readonly label?: string
     readonly levelId?: string
-    readonly action: 'default' | 'set' | 'merge' | 'skip-hidden' | 'skip-locked' | 'skip-scope'
+    readonly action:
+        | 'default'
+        | 'set'
+        | 'merge'
+        | 'skip-hidden'
+        | 'skip-locked'
+        | 'skip-scope'
     readonly value?: MaybeValue
     readonly why: string
 }
@@ -166,8 +168,10 @@ export function resolveSettings(input: {
         let locked = false
         let lockedBy: SettingLayerId | undefined
         let explicit = false
-        let pendingDefault: { value: MaybeValue; layer: SettingLayerId } | null =
-            null
+        let pendingDefault: {
+            value: MaybeValue
+            layer: SettingLayerId
+        } | null = null
         /** Narrowings from every layer at or below the one being applied, in layer order. */
         const activeAllows: {
             readonly key: string
@@ -201,13 +205,17 @@ export function resolveSettings(input: {
             if (!isPresent(at)) continue
 
             if (locked) {
-                const kept = spec.mode === 'merge'
-                    ? containsSettingValue(value, at)
-                    : sameValue(value, at)
+                const kept =
+                    spec.mode === 'merge'
+                        ? containsSettingValue(value, at)
+                        : sameValue(value, at)
                 if (!kept) {
                     issues.push({
                         key: spec.key,
-                        code: spec.mode === 'merge' ? 'merge-removes-enforced' : 'enforced',
+                        code:
+                            spec.mode === 'merge'
+                                ? 'merge-removes-enforced'
+                                : 'enforced',
                         message: `'${spec.key}' is enforced by ${String(lockedBy)} and cannot be changed here`,
                     })
                 }
@@ -239,7 +247,9 @@ export function resolveSettings(input: {
                 lockedBy = layer.id
                 steps.push({
                     layer: layer.id,
-                    ...(layer.label === undefined ? {} : { label: layer.label }),
+                    ...(layer.label === undefined
+                        ? {}
+                        : { label: layer.label }),
                     ...(layer.levelId === undefined
                         ? {}
                         : { levelId: layer.levelId }),
@@ -297,7 +307,8 @@ export function resolveSettings(input: {
             })
 
             for (const active of activeAllows) {
-                if (active.key !== spec.key || allowedBy(active.allow, at)) continue
+                if (active.key !== spec.key || allowedBy(active.allow, at))
+                    continue
                 issues.push({
                     key: spec.key,
                     code:
@@ -314,8 +325,7 @@ export function resolveSettings(input: {
             }
         }
 
-        const resolved: MaybeValue | undefined =
-            value ?? pendingDefault?.value
+        const resolved: MaybeValue | undefined = value ?? pendingDefault?.value
         if (resolved === undefined) {
             settings.set(spec.key, {
                 key: spec.key,
@@ -354,7 +364,12 @@ export function explainSetting(
     key: string,
     layers: readonly SettingLayer[],
     specs: readonly SettingSpec[]
-): { readonly key: string; readonly value: MaybeValue; readonly source: SettingLayerId | null; readonly steps: readonly ResolutionStep[] } {
+): {
+    readonly key: string
+    readonly value: MaybeValue
+    readonly source: SettingLayerId | null
+    readonly steps: readonly ResolutionStep[]
+} {
     const result = resolveSettings({ specs, layers })
     const resolved = result.settings.get(key)
     if (resolved === undefined) {

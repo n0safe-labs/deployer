@@ -112,7 +112,7 @@ describe('node agent (swarm) — convergence order', () => {
         ])
     })
 
-    it("keeps the predecessor and gives the node its agent back when the task never runs", async () => {
+    it('keeps the predecessor and gives the node its agent back when the task never runs', async () => {
         const { agent, events } = setup({
             host: { running: true },
             task: 'pending',

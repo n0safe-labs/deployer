@@ -74,9 +74,17 @@ function measure(node: VisibleNode, options: LayoutOptions): Measured {
     if (!node.expanded || node.children.length === 0) {
         return { node, w: options.cardWidth, h: options.cardHeight, kids: [] }
     }
-    const ordered = [...node.children].sort((a, b) => KIND_RANK[a.node.kind] - KIND_RANK[b.node.kind] || a.node.label.localeCompare(b.node.label))
+    const ordered = [...node.children].sort(
+        (a, b) =>
+            KIND_RANK[a.node.kind] - KIND_RANK[b.node.kind] ||
+            a.node.label.localeCompare(b.node.label)
+    )
     const measured = ordered.map((child) => measure(child, options))
-    const area = measured.reduce((total, child) => total + (child.w + options.gap) * (child.h + options.gap), 0)
+    const area = measured.reduce(
+        (total, child) =>
+            total + (child.w + options.gap) * (child.h + options.gap),
+        0
+    )
     const widest = Math.max(...measured.map((child) => child.w))
     // Aim for a box about 1.6 times wider than tall, never narrower than one child.
     const target = Math.max(widest, Math.sqrt(area * 1.6))
@@ -85,7 +93,8 @@ function measure(node: VisibleNode, options: LayoutOptions): Measured {
     let row: Measured[] = []
     let rowWidth = 0
     for (const child of measured) {
-        const next = row.length === 0 ? child.w : rowWidth + options.gap + child.w
+        const next =
+            row.length === 0 ? child.w : rowWidth + options.gap + child.w
         if (row.length > 0 && next > target) {
             rows.push(row)
             row = [child]
@@ -118,14 +127,27 @@ function measure(node: VisibleNode, options: LayoutOptions): Measured {
     }
 }
 
-function place(measured: Measured, x: number, y: number, rects: Map<string, Rect>): void {
+function place(
+    measured: Measured,
+    x: number,
+    y: number,
+    rects: Map<string, Rect>
+): void {
     rects.set(measured.node.node.id, { x, y, w: measured.w, h: measured.h })
-    for (const kid of measured.kids) place(kid.measured, x + kid.x, y + kid.y, rects)
+    for (const kid of measured.kids)
+        place(kid.measured, x + kid.x, y + kid.y, rects)
 }
 
-export function layoutCompound(graph: VisibleGraph, options: LayoutOptions = DEFAULT_LAYOUT): LayoutResult {
+export function layoutCompound(
+    graph: VisibleGraph,
+    options: LayoutOptions = DEFAULT_LAYOUT
+): LayoutResult {
     const rects = new Map<string, Rect>()
-    const roots = [...graph.roots].sort((a, b) => KIND_RANK[a.node.kind] - KIND_RANK[b.node.kind] || a.node.label.localeCompare(b.node.label))
+    const roots = [...graph.roots].sort(
+        (a, b) =>
+            KIND_RANK[a.node.kind] - KIND_RANK[b.node.kind] ||
+            a.node.label.localeCompare(b.node.label)
+    )
     let x = 0
     let height = 0
     // Roots are laid side by side only when there is more than one (the organization is normally alone).
@@ -146,13 +168,20 @@ export function centerOf(rect: Rect): { x: number; y: number } {
  * Where a line between two boxes leaves and enters: the point on each rectangle's border facing
  * the other, so lines meet cards instead of passing through their middles.
  */
-export function anchors(from: Rect, to: Rect): { a: { x: number; y: number }; b: { x: number; y: number } } {
+export function anchors(
+    from: Rect,
+    to: Rect
+): { a: { x: number; y: number }; b: { x: number; y: number } } {
     const c1 = centerOf(from)
     const c2 = centerOf(to)
     return { a: clip(from, c1, c2), b: clip(to, c2, c1) }
 }
 
-function clip(rect: Rect, inside: { x: number; y: number }, toward: { x: number; y: number }): { x: number; y: number } {
+function clip(
+    rect: Rect,
+    inside: { x: number; y: number },
+    toward: { x: number; y: number }
+): { x: number; y: number } {
     const dx = toward.x - inside.x
     const dy = toward.y - inside.y
     if (dx === 0 && dy === 0) return inside
@@ -163,7 +192,10 @@ function clip(rect: Rect, inside: { x: number; y: number }, toward: { x: number;
 }
 
 /** A gentle curve between two points, as an SVG path. */
-export function curve(a: { x: number; y: number }, b: { x: number; y: number }): string {
+export function curve(
+    a: { x: number; y: number },
+    b: { x: number; y: number }
+): string {
     const mx = (a.x + b.x) / 2
     const my = (a.y + b.y) / 2
     const bend = Math.min(60, Math.hypot(b.x - a.x, b.y - a.y) / 4)

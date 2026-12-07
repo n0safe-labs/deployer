@@ -1,9 +1,8 @@
-import type { Effect } from 'effect'
-import type Docker from 'dockerode'
-
 import type { DockerError, RegistryCredential } from '@deployer/docker'
 
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
+import type Docker from 'dockerode'
+import type { Effect } from 'effect'
 
 /**
  * BuilderStrategy — the public entry point for "how do we turn source into an artifact".

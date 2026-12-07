@@ -32,6 +32,7 @@ export const accessSourceSchema = z.enum([
     'invitations',
     'stepUp',
     'sessions',
+    'security',
     'history',
 ])
 export type AccessSource = z.output<typeof accessSourceSchema>
@@ -98,6 +99,13 @@ export const accessUserRowSchema = z.object({
     roleLabel: z.string().nullable(),
     suspended: z.boolean(),
     createdAt: z.string(),
+    /**
+     * The `two_factor_enabled` column, verbatim. `null` when the security read failed (named
+     * `security` in `notChecked`), never a guessed `false`.
+     */
+    twoFactorEnabled: z.boolean().nullable(),
+    /** Newest session activity; `null` when the person never signed in or the read failed. */
+    lastActiveAt: z.string().nullable(),
     isYou: z.boolean(),
 })
 export type AccessUserRow = z.output<typeof accessUserRowSchema>
@@ -414,9 +422,7 @@ export const accessUsersSetRoleContract = usersOps
 export const accessUsersSetSuspensionContract = usersOps
     .create()
     .path('/access/users/{id}/suspension')
-    .input((b) =>
-        b.params(idParams).body(z.object({ suspended: z.boolean() }))
-    )
+    .input((b) => b.params(idParams).body(z.object({ suspended: z.boolean() })))
     .output(accessUserSuspensionSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

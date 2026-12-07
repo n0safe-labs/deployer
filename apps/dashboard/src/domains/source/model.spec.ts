@@ -17,39 +17,96 @@ import {
 } from './model'
 
 const ACCOUNTS: SourceConnection[] = [
-    { id: 'gh', kind: 'github', name: 'acme', detail: 'GitHub app', active: true },
-    { id: 'dh', kind: 'registry', name: 'Docker Hub', detail: 'registry-1.docker.io', registryType: 'dockerhub', active: true },
-    { id: 'ecr', kind: 'registry', name: 'Prod ECR', detail: '123.dkr.ecr.eu-west-1.amazonaws.com', registryType: 'custom', active: true },
-    { id: 'own', kind: 'registry', name: 'Ours', detail: 'registry.example.com', registryType: 'custom', active: true },
+    {
+        id: 'gh',
+        kind: 'github',
+        name: 'acme',
+        detail: 'GitHub app',
+        active: true,
+    },
+    {
+        id: 'dh',
+        kind: 'registry',
+        name: 'Docker Hub',
+        detail: 'registry-1.docker.io',
+        registryType: 'dockerhub',
+        active: true,
+    },
+    {
+        id: 'ecr',
+        kind: 'registry',
+        name: 'Prod ECR',
+        detail: '123.dkr.ecr.eu-west-1.amazonaws.com',
+        registryType: 'custom',
+        active: true,
+    },
+    {
+        id: 'own',
+        kind: 'registry',
+        name: 'Ours',
+        detail: 'registry.example.com',
+        registryType: 'custom',
+        active: true,
+    },
 ]
 
 describe('image references', () => {
     it('splits host, name and tag, and treats a bare name as Docker Hub latest', () => {
-        expect(splitImage('ghcr.io/acme/api:2.1')).toEqual({ host: 'ghcr.io', location: 'acme/api', refType: 'version', ref: '2.1' })
-        expect(splitImage('postgres')).toEqual({ host: '', location: 'postgres', refType: 'version', ref: 'latest' })
-        expect(splitImage('docker.io/library/redis:7')).toMatchObject({ host: '', location: 'library/redis', ref: '7' })
+        expect(splitImage('ghcr.io/acme/api:2.1')).toEqual({
+            host: 'ghcr.io',
+            location: 'acme/api',
+            refType: 'version',
+            ref: '2.1',
+        })
+        expect(splitImage('postgres')).toEqual({
+            host: '',
+            location: 'postgres',
+            refType: 'version',
+            ref: 'latest',
+        })
+        expect(splitImage('docker.io/library/redis:7')).toMatchObject({
+            host: '',
+            location: 'library/redis',
+            ref: '7',
+        })
     })
 
     it('does not mistake a registry port for a tag', () => {
-        expect(splitImage('localhost:5000/api')).toEqual({ host: 'localhost:5000', location: 'api', refType: 'version', ref: 'latest' })
+        expect(splitImage('localhost:5000/api')).toEqual({
+            host: 'localhost:5000',
+            location: 'api',
+            refType: 'version',
+            ref: 'latest',
+        })
     })
 
     it('keeps a digest as a digest', () => {
         const digest = `sha256:${'a'.repeat(64)}`
-        expect(splitImage(`quay.io/acme/api@${digest}`)).toEqual({ host: 'quay.io', location: 'acme/api', refType: 'digest', ref: digest })
+        expect(splitImage(`quay.io/acme/api@${digest}`)).toEqual({
+            host: 'quay.io',
+            location: 'acme/api',
+            refType: 'digest',
+            ref: digest,
+        })
     })
 
     it('finds the provider from the host', () => {
         expect(providerFromHost('')).toBe('docker-hub')
         expect(providerFromHost('ghcr.io')).toBe('ghcr')
-        expect(providerFromHost('123.dkr.ecr.eu-west-1.amazonaws.com')).toBe('ecr')
+        expect(providerFromHost('123.dkr.ecr.eu-west-1.amazonaws.com')).toBe(
+            'ecr'
+        )
         expect(providerFromHost('europe-docker.pkg.dev')).toBe('gar')
         expect(providerFromHost('acme.azurecr.io')).toBe('acr')
         expect(providerFromHost('registry.example.com')).toBe('registry-url')
     })
 
     it('round-trips an image through a source', () => {
-        for (const reference of ['postgres:16-alpine', 'ghcr.io/acme/api:2.1', 'registry.example.com:5000/team/app:v3']) {
+        for (const reference of [
+            'postgres:16-alpine',
+            'ghcr.io/acme/api:2.1',
+            'registry.example.com:5000/team/app:v3',
+        ]) {
             expect(imageRefOf(sourceFromImage(reference))).toBe(reference)
         }
     })
@@ -69,93 +126,251 @@ describe('source and builder are separate', () => {
     })
 
     it('skips the build step in the pipeline for an image, and shows it for code', () => {
-        const image = pipeline(sourceFromImage('redis:7'), defaultBuild(), '1 copy')
+        const image = pipeline(
+            sourceFromImage('redis:7'),
+            defaultBuild(),
+            '1 copy'
+        )
         expect(image.find((step) => step.id === 'build')?.skipped).toBe(true)
-        const code = pipeline({ ...emptySource('github'), location: 'acme/api' }, defaultBuild(), '2 copies')
-        expect(code.find((step) => step.id === 'build')).toMatchObject({ skipped: false })
-        expect(code.find((step) => step.id === 'source')?.detail).toBe('acme/api @ main on GitHub')
+        const code = pipeline(
+            { ...emptySource('github'), location: 'acme/api' },
+            defaultBuild(),
+            '2 copies'
+        )
+        expect(code.find((step) => step.id === 'build')).toMatchObject({
+            skipped: false,
+        })
+        expect(code.find((step) => step.id === 'source')?.detail).toBe(
+            'acme/api @ main on GitHub'
+        )
     })
 
     it('asks for builder fields only for the chosen builder', () => {
         const source = { ...emptySource('github'), location: 'acme/api' }
-        expect(buildProblems({ ...defaultBuild(), builder: 'dockerfile', dockerfilePath: '' }, source)).toHaveLength(1)
-        expect(buildProblems({ ...defaultBuild(), builder: 'nixpacks', dockerfilePath: '' }, source)).toHaveLength(0)
-        expect(buildProblems({ ...defaultBuild(true), outputDirectory: '' }, source)).toHaveLength(1)
-        expect(buildProblems({ ...defaultBuild(), builder: 'dockerfile', dockerfilePath: '' }, sourceFromImage('redis:7'))).toEqual([])
+        expect(
+            buildProblems(
+                {
+                    ...defaultBuild(),
+                    builder: 'dockerfile',
+                    dockerfilePath: '',
+                },
+                source
+            )
+        ).toHaveLength(1)
+        expect(
+            buildProblems(
+                { ...defaultBuild(), builder: 'nixpacks', dockerfilePath: '' },
+                source
+            )
+        ).toHaveLength(0)
+        expect(
+            buildProblems(
+                { ...defaultBuild(true), outputDirectory: '' },
+                source
+            )
+        ).toHaveLength(1)
+        expect(
+            buildProblems(
+                {
+                    ...defaultBuild(),
+                    builder: 'dockerfile',
+                    dockerfilePath: '',
+                },
+                sourceFromImage('redis:7')
+            )
+        ).toEqual([])
     })
 
     it('rejects a bad or repeated build argument', () => {
         const source = { ...emptySource('github'), location: 'acme/api' }
         const args = [{ key: '1BAD', value: '', secret: false }]
-        expect(buildProblems({ ...defaultBuild(), args }, source)).toHaveLength(1)
-        const twice = [{ key: 'A', value: '', secret: false }, { key: 'A', value: '', secret: true }]
-        expect(buildProblems({ ...defaultBuild(), args: twice }, source)).toHaveLength(1)
+        expect(buildProblems({ ...defaultBuild(), args }, source)).toHaveLength(
+            1
+        )
+        const twice = [
+            { key: 'A', value: '', secret: false },
+            { key: 'A', value: '', secret: true },
+        ]
+        expect(
+            buildProblems({ ...defaultBuild(), args: twice }, source)
+        ).toHaveLength(1)
     })
 })
 
 describe('checking a source', () => {
     it('wants owner/name on GitHub and a URL on a generic git server', () => {
         const github = { ...emptySource('github'), connectionId: 'gh' }
-        expect(sourceProblems({ ...github, location: 'api' }, ACCOUNTS)).toHaveLength(1)
-        expect(sourceProblems({ ...github, location: 'acme/api' }, ACCOUNTS)).toEqual([])
+        expect(
+            sourceProblems({ ...github, location: 'api' }, ACCOUNTS)
+        ).toHaveLength(1)
+        expect(
+            sourceProblems({ ...github, location: 'acme/api' }, ACCOUNTS)
+        ).toEqual([])
         const url = emptySource('git-url')
-        expect(sourceProblems({ ...url, location: 'acme/api' }, ACCOUNTS)).toHaveLength(1)
-        expect(sourceProblems({ ...url, location: 'https://git.example.com/acme/api.git' }, ACCOUNTS)).toEqual([])
+        expect(
+            sourceProblems({ ...url, location: 'acme/api' }, ACCOUNTS)
+        ).toHaveLength(1)
+        expect(
+            sourceProblems(
+                { ...url, location: 'https://git.example.com/acme/api.git' },
+                ACCOUNTS
+            )
+        ).toEqual([])
     })
 
     it('tells the operator to connect an account when a private provider has none', () => {
-        const problems = sourceProblems({ ...emptySource('github'), location: 'acme/api' }, [])
+        const problems = sourceProblems(
+            { ...emptySource('github'), location: 'acme/api' },
+            []
+        )
         expect(problems.join(' ')).toMatch(/connected GitHub account/)
     })
 
     it('needs no account for a public Docker Hub image', () => {
-        expect(sourceProblems({ ...sourceFromImage('postgres:16'), connectionId: null }, [])).toEqual([])
+        expect(
+            sourceProblems(
+                { ...sourceFromImage('postgres:16'), connectionId: null },
+                []
+            )
+        ).toEqual([])
     })
 
     it('needs an account for ECR and a registry host for a private registry', () => {
-        expect(sourceProblems({ ...emptySource('ecr'), location: 'api', host: '1.dkr.ecr.eu-west-1.amazonaws.com' }, ACCOUNTS).join(' ')).toMatch(/account/)
-        expect(sourceProblems({ ...emptySource('registry-url'), location: 'api', connectionId: 'own' }, ACCOUNTS).join(' ')).toMatch(/registry host/)
+        expect(
+            sourceProblems(
+                {
+                    ...emptySource('ecr'),
+                    location: 'api',
+                    host: '1.dkr.ecr.eu-west-1.amazonaws.com',
+                },
+                ACCOUNTS
+            ).join(' ')
+        ).toMatch(/account/)
+        expect(
+            sourceProblems(
+                {
+                    ...emptySource('registry-url'),
+                    location: 'api',
+                    connectionId: 'own',
+                },
+                ACCOUNTS
+            ).join(' ')
+        ).toMatch(/registry host/)
     })
 
     it('pins a commit to hexadecimal and a digest to sha256', () => {
-        const base = { ...emptySource('github'), connectionId: 'gh', location: 'acme/api' }
-        expect(sourceProblems({ ...base, refType: 'commit', ref: 'main' }, ACCOUNTS)).toHaveLength(1)
-        expect(sourceProblems({ ...base, refType: 'commit', ref: 'abc1234' }, ACCOUNTS)).toEqual([])
-        expect(sourceProblems({ ...sourceFromImage('acme/api'), refType: 'digest', ref: 'nope' }, ACCOUNTS)).toHaveLength(1)
+        const base = {
+            ...emptySource('github'),
+            connectionId: 'gh',
+            location: 'acme/api',
+        }
+        expect(
+            sourceProblems(
+                { ...base, refType: 'commit', ref: 'main' },
+                ACCOUNTS
+            )
+        ).toHaveLength(1)
+        expect(
+            sourceProblems(
+                { ...base, refType: 'commit', ref: 'abc1234' },
+                ACCOUNTS
+            )
+        ).toEqual([])
+        expect(
+            sourceProblems(
+                {
+                    ...sourceFromImage('acme/api'),
+                    refType: 'digest',
+                    ref: 'nope',
+                },
+                ACCOUNTS
+            )
+        ).toHaveLength(1)
     })
 
     it('rejects an archive address that is not an archive', () => {
-        expect(sourceProblems({ ...emptySource('archive-url'), location: 'https://x.test/page' }, [])).toHaveLength(1)
-        expect(sourceProblems({ ...emptySource('archive-url'), location: 'https://x.test/app.tar.gz' }, [])).toEqual([])
+        expect(
+            sourceProblems(
+                {
+                    ...emptySource('archive-url'),
+                    location: 'https://x.test/page',
+                },
+                []
+            )
+        ).toHaveLength(1)
+        expect(
+            sourceProblems(
+                {
+                    ...emptySource('archive-url'),
+                    location: 'https://x.test/app.tar.gz',
+                },
+                []
+            )
+        ).toEqual([])
     })
 })
 
 describe('connected accounts', () => {
     it('offers each provider only its own accounts', () => {
-        expect(connectionsFor('github', ACCOUNTS).map((entry) => entry.id)).toEqual(['gh'])
-        expect(connectionsFor('docker-hub', ACCOUNTS).map((entry) => entry.id)).toEqual(['dh'])
+        expect(
+            connectionsFor('github', ACCOUNTS).map((entry) => entry.id)
+        ).toEqual(['gh'])
+        expect(
+            connectionsFor('docker-hub', ACCOUNTS).map((entry) => entry.id)
+        ).toEqual(['dh'])
         expect(connectionsFor('upload', ACCOUNTS)).toEqual([])
     })
 
     it('tells apart the custom registries by host', () => {
-        expect(connectionsFor('ecr', ACCOUNTS).map((entry) => entry.id)).toEqual(['ecr'])
-        expect(connectionsFor('registry-url', ACCOUNTS).map((entry) => entry.id)).toEqual(['own'])
+        expect(
+            connectionsFor('ecr', ACCOUNTS).map((entry) => entry.id)
+        ).toEqual(['ecr'])
+        expect(
+            connectionsFor('registry-url', ACCOUNTS).map((entry) => entry.id)
+        ).toEqual(['own'])
         expect(connectionsFor('gar', ACCOUNTS)).toEqual([])
     })
 })
 
 describe('what the project API can hold', () => {
     it('maps git hosts to a repository URL and registries to an image', () => {
-        expect(apiSourceOf({ ...emptySource('github'), location: 'acme/api', ref: 'dev' }, 'api')).toEqual({ source: 'git', repositoryUrl: 'https://github.com/acme/api', branch: 'dev', native: true })
-        expect(apiSourceOf(sourceFromImage('ghcr.io/acme/api:2'), 'api')).toEqual({ source: 'image', image: 'ghcr.io/acme/api:2', native: true })
+        expect(
+            apiSourceOf(
+                { ...emptySource('github'), location: 'acme/api', ref: 'dev' },
+                'api'
+            )
+        ).toEqual({
+            source: 'git',
+            repositoryUrl: 'https://github.com/acme/api',
+            branch: 'dev',
+            native: true,
+        })
+        expect(
+            apiSourceOf(sourceFromImage('ghcr.io/acme/api:2'), 'api')
+        ).toEqual({
+            source: 'image',
+            image: 'ghcr.io/acme/api:2',
+            native: true,
+        })
     })
 
     it('uses a placeholder for a source nobody has filled in yet', () => {
-        expect(apiSourceOf(emptySource('github'), 'api')).toEqual({ source: 'image', image: 'api:pending', native: false })
-        expect(apiSourceOf(emptySource('docker-hub'), 'api')).toMatchObject({ native: false })
+        expect(apiSourceOf(emptySource('github'), 'api')).toEqual({
+            source: 'image',
+            image: 'api:pending',
+            native: false,
+        })
+        expect(apiSourceOf(emptySource('docker-hub'), 'api')).toMatchObject({
+            native: false,
+        })
     })
 
     it('marks an archive, template or service source as not native', () => {
-        expect(apiSourceOf({ ...emptySource('upload'), location: 'app.zip' }, 'api')).toMatchObject({ native: false })
+        expect(
+            apiSourceOf(
+                { ...emptySource('upload'), location: 'app.zip' },
+                'api'
+            )
+        ).toMatchObject({ native: false })
     })
 })

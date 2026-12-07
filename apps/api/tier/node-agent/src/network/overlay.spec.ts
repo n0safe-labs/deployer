@@ -76,10 +76,10 @@ describe('settleOverlayAddress', () => {
         const contested = new Map(
             [0, 1, 2, 3, 4].map(
                 (salt) =>
-                    [
-                        `aaa-${String(salt)}`,
-                        overlayAddressFor(self, salt),
-                    ] as [string, string]
+                    [`aaa-${String(salt)}`, overlayAddressFor(self, salt)] as [
+                        string,
+                        string,
+                    ]
             )
         )
 
@@ -95,10 +95,10 @@ describe('settleOverlayAddress', () => {
             Array.from(
                 { length: 64 },
                 (_, salt) =>
-                    [
-                        `aaa-${String(salt)}`,
-                        overlayAddressFor(self, salt),
-                    ] as [string, string]
+                    [`aaa-${String(salt)}`, overlayAddressFor(self, salt)] as [
+                        string,
+                        string,
+                    ]
             )
         )
 
@@ -163,10 +163,10 @@ describe('admitOverlayAddress (NET-059)', () => {
             Array.from(
                 { length: MAX_ADDRESS_ATTEMPTS },
                 (_, salt) =>
-                    [
-                        `aaa-${String(salt)}`,
-                        overlayAddressFor(self, salt),
-                    ] as [string, string]
+                    [`aaa-${String(salt)}`, overlayAddressFor(self, salt)] as [
+                        string,
+                        string,
+                    ]
             )
         )
         const admission = admitOverlayAddress(self, 0, taken)

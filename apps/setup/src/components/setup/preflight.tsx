@@ -34,13 +34,18 @@ const ORDER: Record<Outcome, number> = { failed: 0, skipped: 1, ok: 2 }
  * is no success banner above a failed row.
  */
 function CheckList({ report }: { report: SetupPreflightReport }) {
-    const rows = [...report.checks].sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome])
+    const rows = [...report.checks].sort(
+        (a, b) => ORDER[a.outcome] - ORDER[b.outcome]
+    )
     return (
         <ul className="divide-border divide-y">
             {rows.map((check) => (
                 <li key={check.id} className="space-y-1 px-4 py-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <StatusMark tone={TONE[check.outcome]} word={WORD[check.outcome]} />
+                        <StatusMark
+                            tone={TONE[check.outcome]}
+                            word={WORD[check.outcome]}
+                        />
                         <span className="font-medium">{check.label}</span>
                         {check.required ? null : <Badge>Optional</Badge>}
                     </div>
@@ -48,11 +53,15 @@ function CheckList({ report }: { report: SetupPreflightReport }) {
                     {check.outcome === 'failed' && check.fix ? (
                         <p>
                             <span className="font-medium">How to fix it: </span>
-                            <span className="text-muted-foreground">{check.fix}</span>
+                            <span className="text-muted-foreground">
+                                {check.fix}
+                            </span>
                         </p>
                     ) : null}
                     {check.outcome === 'skipped' && check.fix ? (
-                        <p className="text-muted-foreground">Check it yourself: {check.fix}</p>
+                        <p className="text-muted-foreground">
+                            Check it yourself: {check.fix}
+                        </p>
                     ) : null}
                 </li>
             ))}
@@ -63,7 +72,8 @@ function CheckList({ report }: { report: SetupPreflightReport }) {
 function counts(report: SetupPreflightReport) {
     return {
         passed: report.checks.filter((check) => check.outcome === 'ok').length,
-        failed: report.checks.filter((check) => check.outcome === 'failed').length,
+        failed: report.checks.filter((check) => check.outcome === 'failed')
+            .length,
         total: report.checks.length,
     }
 }
@@ -85,7 +95,10 @@ export function PreflightBlocked({
                 title="This server needs a fix before setup"
                 description="Setup installs software on this machine, so it stays closed until every required check passes. Nothing has been written yet."
             />
-            <InlineAlert tone="danger" title={`${String(failed)} ${failed === 1 ? 'check' : 'checks'} failed`}>
+            <InlineAlert
+                tone="danger"
+                title={`${String(failed)} ${failed === 1 ? 'check' : 'checks'} failed`}
+            >
                 Fix what is listed under “How to fix it”, then check again.
             </InlineAlert>
             <Panel
@@ -161,7 +174,9 @@ export function ServerFacts({
     onRecheck: () => void
     rechecking: boolean
 }) {
-    const facts = report.checks.filter((check) => check.id !== 'already-installed')
+    const facts = report.checks.filter(
+        (check) => check.id !== 'already-installed'
+    )
     return (
         <section aria-labelledby="server-facts" className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -186,9 +201,14 @@ export function ServerFacts({
                     <div key={check.id} className="min-w-0">
                         <dt className="text-muted-foreground">{check.label}</dt>
                         <dd className="flex flex-wrap items-center gap-x-2 font-medium">
-                            <span className="min-w-0 break-words">{check.detail}</span>
+                            <span className="min-w-0 break-words">
+                                {check.detail}
+                            </span>
                             {check.outcome === 'ok' ? null : (
-                                <StatusMark tone={TONE[check.outcome]} word={WORD[check.outcome]} />
+                                <StatusMark
+                                    tone={TONE[check.outcome]}
+                                    word={WORD[check.outcome]}
+                                />
                             )}
                         </dd>
                     </div>

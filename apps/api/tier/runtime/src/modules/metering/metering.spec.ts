@@ -89,18 +89,15 @@ describe('metering rollups', () => {
         )
 
         expect(rollups).toHaveLength(2)
-        expect(
-            rollups.map((entry) => entry.bucketStart.toISOString())
-        ).toEqual([
-            '2026-01-01T10:00:00.000Z',
-            '2026-01-01T11:00:00.000Z',
-        ])
+        expect(rollups.map((entry) => entry.bucketStart.toISOString())).toEqual(
+            ['2026-01-01T10:00:00.000Z', '2026-01-01T11:00:00.000Z']
+        )
     })
 
     it('floors day buckets in UTC', () => {
-        expect(
-            floorBucket(new Date(base), 'day').toISOString()
-        ).toBe('2026-01-01T00:00:00.000Z')
+        expect(floorBucket(new Date(base), 'day').toISOString()).toBe(
+            '2026-01-01T00:00:00.000Z'
+        )
     })
 
     it('converts core-seconds and byte-seconds to the screen units', () => {

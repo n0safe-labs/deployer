@@ -1,8 +1,21 @@
 import { boundaryOf, canReach, exposureLabel } from './exposure'
-import { ancestorChain, chainOfNode, groupById, pathOfNode, serviceById, servicesBelow } from './path'
+import {
+    ancestorChain,
+    chainOfNode,
+    groupById,
+    pathOfNode,
+    serviceById,
+    servicesBelow,
+} from './path'
 import { resolveSetting } from './settings'
 
-import type { Exposure, GroupNode, NetworkPolicy, ServicePort, TreeState } from './types'
+import type {
+    Exposure,
+    GroupNode,
+    NetworkPolicy,
+    ServicePort,
+    TreeState,
+} from './types'
 
 /** The networking rules, in one place: exposure, policies, bindings and the boundary stance. */
 
@@ -22,57 +35,138 @@ export interface NetworkVerdict {
     }[]
 }
 
-function matchingPolicy(state: TreeState, consumerId: string, providerId: string, port: ServicePort, effect: 'allow' | 'deny') {
-    const groups = new Set(chainOfNode(state, providerId).map((group) => group.id))
+function matchingPolicy(
+    state: TreeState,
+    consumerId: string,
+    providerId: string,
+    port: ServicePort,
+    effect: 'allow' | 'deny'
+) {
+    const groups = new Set(
+        chainOfNode(state, providerId).map((group) => group.id)
+    )
     return state.policies.find(
         (policy) =>
             policy.effect === effect &&
             groups.has(policy.groupId) &&
-            (policy.fromServiceId === null || policy.fromServiceId === consumerId) &&
-            (policy.toServiceId === null || policy.toServiceId === providerId) &&
+            (policy.fromServiceId === null ||
+                policy.fromServiceId === consumerId) &&
+            (policy.toServiceId === null ||
+                policy.toServiceId === providerId) &&
             (policy.port === null || policy.port === port.number)
     )
 }
 
 /** Can `consumerId` reach `port`? Deny wins, then exposure, then an explicit allow, then a binding, then the stance. */
-export function networkVerdict(state: TreeState, consumerId: string, port: ServicePort): NetworkVerdict {
+export function networkVerdict(
+    state: TreeState,
+    consumerId: string,
+    port: ServicePort
+): NetworkVerdict {
     const provider = serviceById(state, port.serviceId)
-    if (provider === undefined) return { allowed: false, reason: 'The service that opens this port is gone.', steps: [] }
+    if (provider === undefined)
+        return {
+            allowed: false,
+            reason: 'The service that opens this port is gone.',
+            steps: [],
+        }
     const steps: NetworkVerdict['steps'][number][] = []
 
     const deny = matchingPolicy(state, consumerId, port.serviceId, port, 'deny')
     if (deny !== undefined) {
-        steps.push({ rule: 'deny', result: 'deny', detail: 'An explicit deny matches this pair.', policyId: deny.id })
-        return { allowed: false, reason: 'An explicit deny wins over everything.', steps }
+        steps.push({
+            rule: 'deny',
+            result: 'deny',
+            detail: 'An explicit deny matches this pair.',
+            policyId: deny.id,
+        })
+        return {
+            allowed: false,
+            reason: 'An explicit deny wins over everything.',
+            steps,
+        }
     }
     steps.push({ rule: 'deny', result: 'skip', detail: 'No explicit deny.' })
 
     const distance = canReach(state, port.serviceId, consumerId, port.exposure)
-    steps.push({ rule: 'exposure', result: distance ? 'allow' : 'deny', detail: `The port reaches ${exposureLabel(state, port.exposure).toLowerCase()}.` })
-    if (!distance) return { allowed: false, reason: 'The port does not reach that far.', steps }
+    steps.push({
+        rule: 'exposure',
+        result: distance ? 'allow' : 'deny',
+        detail: `The port reaches ${exposureLabel(state, port.exposure).toLowerCase()}.`,
+    })
+    if (!distance)
+        return {
+            allowed: false,
+            reason: 'The port does not reach that far.',
+            steps,
+        }
 
-    const allow = matchingPolicy(state, consumerId, port.serviceId, port, 'allow')
+    const allow = matchingPolicy(
+        state,
+        consumerId,
+        port.serviceId,
+        port,
+        'allow'
+    )
     if (allow !== undefined) {
-        steps.push({ rule: 'allow', result: 'allow', detail: 'An explicit allow matches this pair.', policyId: allow.id })
-        return { allowed: true, reason: 'An explicit allow admits the call.', steps }
+        steps.push({
+            rule: 'allow',
+            result: 'allow',
+            detail: 'An explicit allow matches this pair.',
+            policyId: allow.id,
+        })
+        return {
+            allowed: true,
+            reason: 'An explicit allow admits the call.',
+            steps,
+        }
     }
     steps.push({ rule: 'allow', result: 'skip', detail: 'No explicit allow.' })
 
-    const binding = state.bindings.find((entry) => entry.consumerId === consumerId && entry.providerPortId === port.id)
+    const binding = state.bindings.find(
+        (entry) =>
+            entry.consumerId === consumerId && entry.providerPortId === port.id
+    )
     const bound = binding !== undefined
-    steps.push({ rule: 'binding', result: bound ? 'allow' : 'skip', detail: bound ? `Bound as ${binding.alias}.` : 'No binding.', ...(bound ? { bindingId: binding.id } : {}) })
-    if (bound) return { allowed: true, reason: 'The consumer has a binding to this port.', steps }
+    steps.push({
+        rule: 'binding',
+        result: bound ? 'allow' : 'skip',
+        detail: bound ? `Bound as ${binding.alias}.` : 'No binding.',
+        ...(bound ? { bindingId: binding.id } : {}),
+    })
+    if (bound)
+        return {
+            allowed: true,
+            reason: 'The consumer has a binding to this port.',
+            steps,
+        }
 
     const boundary = boundaryOf(state, port.serviceId)
-    const stance = boundary === null ? null : resolveSetting(state, boundary.id, 'network.stance')?.value
+    const stance =
+        boundary === null
+            ? null
+            : resolveSetting(state, boundary.id, 'network.stance')?.value
     const open = stance !== 'deny-all'
     steps.push({
         rule: 'stance',
         result: open ? 'allow' : 'deny',
-        detail: boundary === null ? 'No boundary above the provider.' : `${boundary.name} is ${open ? 'open inside' : 'deny by default'}.`,
+        detail:
+            boundary === null
+                ? 'No boundary above the provider.'
+                : `${boundary.name} is ${open ? 'open inside' : 'deny by default'}.`,
         ...(boundary === null ? {} : { boundaryId: boundary.id }),
     })
-    return open ? { allowed: true, reason: 'The nearest boundary is open inside.', steps } : { allowed: false, reason: 'The nearest boundary denies by default and nothing allows this pair.', steps }
+    return open
+        ? {
+              allowed: true,
+              reason: 'The nearest boundary is open inside.',
+              steps,
+          }
+        : {
+              allowed: false,
+              reason: 'The nearest boundary denies by default and nothing allows this pair.',
+              steps,
+          }
 }
 
 export interface Crossing {
@@ -86,7 +180,9 @@ export interface Crossing {
 export function crossings(state: TreeState): Crossing[] {
     const out: Crossing[] = []
     for (const binding of state.bindings) {
-        const port = state.ports.find((entry) => entry.id === binding.providerPortId)
+        const port = state.ports.find(
+            (entry) => entry.id === binding.providerPortId
+        )
         if (port === undefined) continue
         const consumer = serviceById(state, binding.consumerId)
         const provider = serviceById(state, port.serviceId)
@@ -94,28 +190,44 @@ export function crossings(state: TreeState): Crossing[] {
         const consumerBoundary = boundaryOf(state, consumer.id)
         const providerBoundary = boundaryOf(state, provider.id)
         const crossBoundary = consumerBoundary?.id !== providerBoundary?.id
-        const crossEnv = binding.consumerEnvId !== null && binding.providerEnvId !== null && binding.consumerEnvId !== binding.providerEnvId
+        const crossEnv =
+            binding.consumerEnvId !== null &&
+            binding.providerEnvId !== null &&
+            binding.consumerEnvId !== binding.providerEnvId
         if (!crossBoundary && !crossEnv) continue
         out.push({
             bindingId: binding.id,
             consumerPath: pathOfNode(state, consumer.id),
             providerPath: pathOfNode(state, provider.id),
-            detail: crossEnv ? 'It joins two different environments.' : 'It leaves the provider’s boundary.',
+            detail: crossEnv
+                ? 'It joins two different environments.'
+                : 'It leaves the provider’s boundary.',
         })
     }
     return out
 }
 
 /** The variables a service gets from its bindings, resolved to the provider's internal name. */
-export function bindingVariables(state: TreeState, consumerId: string): Record<string, string> {
+export function bindingVariables(
+    state: TreeState,
+    consumerId: string
+): Record<string, string> {
     const out: Record<string, string> = {}
     for (const binding of state.bindings) {
-        if (binding.consumerId !== consumerId || binding.envVar === null) continue
-        const port = state.ports.find((entry) => entry.id === binding.providerPortId)
-        const provider = port === undefined ? undefined : serviceById(state, port.serviceId)
+        if (binding.consumerId !== consumerId || binding.envVar === null)
+            continue
+        const port = state.ports.find(
+            (entry) => entry.id === binding.providerPortId
+        )
+        const provider =
+            port === undefined ? undefined : serviceById(state, port.serviceId)
         if (port === undefined || provider === undefined) continue
-        const host = pathOfNode(state, provider.id).split('/').reverse().join('.')
-        out[binding.envVar] = `${port.protocol}://${host}.internal:${String(port.number)}`
+        const host = pathOfNode(state, provider.id)
+            .split('/')
+            .reverse()
+            .join('.')
+        out[binding.envVar] =
+            `${port.protocol}://${host}.internal:${String(port.number)}`
     }
     return out
 }
@@ -123,7 +235,10 @@ export function bindingVariables(state: TreeState, consumerId: string): Record<s
 // ── reading policies as sentences ────────────────────────────────────────────
 
 /** A rule as the form holds it: everything a policy is except its id and where it lives. */
-export type PolicyShape = Pick<NetworkPolicy, 'effect' | 'fromServiceId' | 'toServiceId' | 'port'>
+export type PolicyShape = Pick<
+    NetworkPolicy,
+    'effect' | 'fromServiceId' | 'toServiceId' | 'port'
+>
 
 /** A rule being written: the same fields as a stored policy, without its id. */
 export type PolicyDraft = Omit<NetworkPolicy, 'id'>
@@ -132,7 +247,9 @@ export type PolicyDraft = Omit<NetworkPolicy, 'id'>
 export function serviceLabel(state: TreeState, serviceId: string): string {
     const service = serviceById(state, serviceId)
     if (service === undefined) return 'a service that no longer exists'
-    const clash = state.services.some((other) => other.id !== service.id && other.name === service.name)
+    const clash = state.services.some(
+        (other) => other.id !== service.id && other.name === service.name
+    )
     return clash ? pathOfNode(state, serviceId) : service.name
 }
 
@@ -144,11 +261,20 @@ export interface PolicyParts {
 }
 
 /** The four pieces of the sentence, so a card can emphasise them. */
-export function policyParts(state: TreeState, policy: PolicyShape): PolicyParts {
+export function policyParts(
+    state: TreeState,
+    policy: PolicyShape
+): PolicyParts {
     return {
         effect: policy.effect === 'deny' ? 'Deny' : 'Allow',
-        from: policy.fromServiceId === null ? 'any service' : serviceLabel(state, policy.fromServiceId),
-        to: policy.toServiceId === null ? 'any service' : serviceLabel(state, policy.toServiceId),
+        from:
+            policy.fromServiceId === null
+                ? 'any service'
+                : serviceLabel(state, policy.fromServiceId),
+        to:
+            policy.toServiceId === null
+                ? 'any service'
+                : serviceLabel(state, policy.toServiceId),
         port: policy.port === null ? 'any port' : `port ${String(policy.port)}`,
     }
 }
@@ -160,15 +286,37 @@ export function describePolicy(state: TreeState, policy: PolicyShape): string {
 }
 
 /** Why a rule cannot be added yet, or null. Said in plain words, shown beside the button. */
-export function policyProblem(state: TreeState, draft: PolicyDraft): string | null {
-    if (groupById(state, draft.groupId) === undefined) return 'Choose the group this rule belongs to.'
-    if (draft.fromServiceId !== null && draft.fromServiceId === draft.toServiceId) return 'A service always reaches itself. Pick two different services.'
-    if (draft.fromServiceId !== null && serviceById(state, draft.fromServiceId) === undefined) return 'The calling service no longer exists.'
+export function policyProblem(
+    state: TreeState,
+    draft: PolicyDraft
+): string | null {
+    if (groupById(state, draft.groupId) === undefined)
+        return 'Choose the group this rule belongs to.'
+    if (
+        draft.fromServiceId !== null &&
+        draft.fromServiceId === draft.toServiceId
+    )
+        return 'A service always reaches itself. Pick two different services.'
+    if (
+        draft.fromServiceId !== null &&
+        serviceById(state, draft.fromServiceId) === undefined
+    )
+        return 'The calling service no longer exists.'
     if (draft.toServiceId !== null) {
-        if (serviceById(state, draft.toServiceId) === undefined) return 'The target service no longer exists.'
-        if (!servicesBelow(state, draft.groupId).some((service) => service.id === draft.toServiceId)) return 'The target must sit in this group or below it.'
+        if (serviceById(state, draft.toServiceId) === undefined)
+            return 'The target service no longer exists.'
+        if (
+            !servicesBelow(state, draft.groupId).some(
+                (service) => service.id === draft.toServiceId
+            )
+        )
+            return 'The target must sit in this group or below it.'
     }
-    if (draft.port !== null && (!Number.isInteger(draft.port) || draft.port < 1 || draft.port > 65535)) return 'A port is a number from 1 to 65535.'
+    if (
+        draft.port !== null &&
+        (!Number.isInteger(draft.port) || draft.port < 1 || draft.port > 65535)
+    )
+        return 'A port is a number from 1 to 65535.'
     return null
 }
 
@@ -198,16 +346,26 @@ export interface PolicyImpact {
 }
 
 /** Every consumer and port pair the rule matches, between two different services. */
-function pairsMatching(state: TreeState, draft: PolicyDraft): { consumerId: string; port: ServicePort }[] {
-    const below = new Set(servicesBelow(state, draft.groupId).map((service) => service.id))
+function pairsMatching(
+    state: TreeState,
+    draft: PolicyDraft
+): { consumerId: string; port: ServicePort }[] {
+    const below = new Set(
+        servicesBelow(state, draft.groupId).map((service) => service.id)
+    )
     const out: { consumerId: string; port: ServicePort }[] = []
     for (const port of state.ports) {
         if (!below.has(port.serviceId)) continue
-        if (draft.toServiceId !== null && draft.toServiceId !== port.serviceId) continue
+        if (draft.toServiceId !== null && draft.toServiceId !== port.serviceId)
+            continue
         if (draft.port !== null && draft.port !== port.number) continue
         for (const service of state.services) {
             if (service.id === port.serviceId) continue
-            if (draft.fromServiceId !== null && draft.fromServiceId !== service.id) continue
+            if (
+                draft.fromServiceId !== null &&
+                draft.fromServiceId !== service.id
+            )
+                continue
             out.push({ consumerId: service.id, port })
         }
     }
@@ -215,16 +373,26 @@ function pairsMatching(state: TreeState, draft: PolicyDraft): { consumerId: stri
 }
 
 /** Which connections flip if this rule were added: computed with `networkVerdict`, nothing is written. */
-export function policyImpact(state: TreeState, draft: PolicyDraft): PolicyImpact {
+export function policyImpact(
+    state: TreeState,
+    draft: PolicyDraft
+): PolicyImpact {
     const pairs = pairsMatching(state, draft)
-    const next: TreeState = { ...state, policies: [...state.policies, { ...draft, id: 'draft:rule' }] }
+    const next: TreeState = {
+        ...state,
+        policies: [...state.policies, { ...draft, id: 'draft:rule' }],
+    }
     const denied: ConnectionChange[] = []
     const allowed: ConnectionChange[] = []
     for (const pair of pairs) {
         const before = networkVerdict(state, pair.consumerId, pair.port).allowed
         const after = networkVerdict(next, pair.consumerId, pair.port).allowed
         if (before === after) continue
-        const binding = state.bindings.find((entry) => entry.consumerId === pair.consumerId && entry.providerPortId === pair.port.id)
+        const binding = state.bindings.find(
+            (entry) =>
+                entry.consumerId === pair.consumerId &&
+                entry.providerPortId === pair.port.id
+        )
         const change: ConnectionChange = {
             consumerId: pair.consumerId,
             providerId: pair.port.serviceId,
@@ -233,19 +401,33 @@ export function policyImpact(state: TreeState, draft: PolicyDraft): PolicyImpact
             portName: pair.port.name,
             before,
             after,
-            bindingLabel: binding === undefined ? null : (binding.envVar ?? binding.alias),
+            bindingLabel:
+                binding === undefined
+                    ? null
+                    : (binding.envVar ?? binding.alias),
         }
         if (after) allowed.push(change)
         else denied.push(change)
     }
-    return { checked: pairs.length, denied, allowed, brokenBindings: denied.filter((change) => change.bindingLabel !== null) }
+    return {
+        checked: pairs.length,
+        denied,
+        allowed,
+        brokenBindings: denied.filter((change) => change.bindingLabel !== null),
+    }
 }
 
 /** "shop → db (bound as DATABASE_URL)"; the port is named only when the target opens several. */
-export function describeChange(state: TreeState, change: ConnectionChange): string {
-    const several = state.ports.filter((port) => port.serviceId === change.providerId).length > 1
+export function describeChange(
+    state: TreeState,
+    change: ConnectionChange
+): string {
+    const several =
+        state.ports.filter((port) => port.serviceId === change.providerId)
+            .length > 1
     const port = several ? ` on port ${String(change.portNumber)}` : ''
-    const bound = change.bindingLabel === null ? '' : ` (bound as ${change.bindingLabel})`
+    const bound =
+        change.bindingLabel === null ? '' : ` (bound as ${change.bindingLabel})`
     return `${serviceLabel(state, change.consumerId)} → ${serviceLabel(state, change.providerId)}${port}${bound}`
 }
 
@@ -254,20 +436,41 @@ function count(n: number, noun: string): string {
 }
 
 /** The impact in plain sentences, one per line. */
-export function describeImpact(state: TreeState, impact: PolicyImpact): string[] {
-    if (impact.checked === 0) return ['No service opens a port this rule covers yet, so nothing changes today.']
+export function describeImpact(
+    state: TreeState,
+    impact: PolicyImpact
+): string[] {
+    if (impact.checked === 0)
+        return [
+            'No service opens a port this rule covers yet, so nothing changes today.',
+        ]
     const lines: string[] = []
     if (impact.denied.length > 0) {
         const lead = impact.brokenBindings[0] ?? impact.denied[0]
         const head = `${count(impact.denied.length, 'connection')} would be denied`
-        lines.push(impact.denied.length === 1 && lead !== undefined ? `${head}: ${describeChange(state, lead)}` : lead === undefined ? head : `${head}, including ${describeChange(state, lead)}`)
+        lines.push(
+            impact.denied.length === 1 && lead !== undefined
+                ? `${head}: ${describeChange(state, lead)}`
+                : lead === undefined
+                  ? head
+                  : `${head}, including ${describeChange(state, lead)}`
+        )
     }
     if (impact.allowed.length > 0) {
         const lead = impact.allowed[0]
         const head = `${count(impact.allowed.length, 'connection')} would be allowed`
-        lines.push(impact.allowed.length === 1 && lead !== undefined ? `${head}: ${describeChange(state, lead)}` : lead === undefined ? head : `${head}, including ${describeChange(state, lead)}`)
+        lines.push(
+            impact.allowed.length === 1 && lead !== undefined
+                ? `${head}: ${describeChange(state, lead)}`
+                : lead === undefined
+                  ? head
+                  : `${head}, including ${describeChange(state, lead)}`
+        )
     }
-    if (impact.brokenBindings.length > 1) lines.push(`${count(impact.brokenBindings.length, 'binding')} would stop working.`)
+    if (impact.brokenBindings.length > 1)
+        lines.push(
+            `${count(impact.brokenBindings.length, 'binding')} would stop working.`
+        )
     if (lines.length === 0) lines.push('No existing connection changes.')
     return lines
 }
@@ -278,11 +481,19 @@ export interface PolicyRedundancy {
 }
 
 /** Does `existing` already apply to everything `draft` would apply to? */
-function covers(state: TreeState, existing: NetworkPolicy, draft: PolicyDraft): boolean {
+function covers(
+    state: TreeState,
+    existing: NetworkPolicy,
+    draft: PolicyDraft
+): boolean {
     return (
-        ancestorChain(state, draft.groupId).some((group) => group.id === existing.groupId) &&
-        (existing.fromServiceId === null || existing.fromServiceId === draft.fromServiceId) &&
-        (existing.toServiceId === null || existing.toServiceId === draft.toServiceId) &&
+        ancestorChain(state, draft.groupId).some(
+            (group) => group.id === existing.groupId
+        ) &&
+        (existing.fromServiceId === null ||
+            existing.fromServiceId === draft.fromServiceId) &&
+        (existing.toServiceId === null ||
+            existing.toServiceId === draft.toServiceId) &&
         (existing.port === null || existing.port === draft.port)
     )
 }
@@ -292,22 +503,49 @@ function groupName(state: TreeState, groupId: string): string {
 }
 
 /** Why a rule would add nothing, or null when it matters. */
-export function redundantPolicy(state: TreeState, draft: PolicyDraft): PolicyRedundancy | null {
+export function redundantPolicy(
+    state: TreeState,
+    draft: PolicyDraft
+): PolicyRedundancy | null {
     const same = state.policies.find(
-        (entry) => entry.effect === draft.effect && entry.groupId === draft.groupId && entry.fromServiceId === draft.fromServiceId && entry.toServiceId === draft.toServiceId && entry.port === draft.port
+        (entry) =>
+            entry.effect === draft.effect &&
+            entry.groupId === draft.groupId &&
+            entry.fromServiceId === draft.fromServiceId &&
+            entry.toServiceId === draft.toServiceId &&
+            entry.port === draft.port
     )
-    if (same !== undefined) return { kind: 'duplicate', message: 'This rule already exists in this group.' }
-    const covering = state.policies.find((entry) => entry.effect === draft.effect && covers(state, entry, draft))
-    if (covering !== undefined) return { kind: 'covered', message: `Already covered by “${describePolicy(state, covering)}” in ${groupName(state, covering.groupId)}.` }
+    if (same !== undefined)
+        return {
+            kind: 'duplicate',
+            message: 'This rule already exists in this group.',
+        }
+    const covering = state.policies.find(
+        (entry) => entry.effect === draft.effect && covers(state, entry, draft)
+    )
+    if (covering !== undefined)
+        return {
+            kind: 'covered',
+            message: `Already covered by “${describePolicy(state, covering)}” in ${groupName(state, covering.groupId)}.`,
+        }
     if (draft.effect === 'allow') {
-        const blocking = state.policies.find((entry) => entry.effect === 'deny' && covers(state, entry, draft))
-        if (blocking !== undefined) return { kind: 'shadowed', message: `A deny rule already wins over every call this would allow: “${describePolicy(state, blocking)}” in ${groupName(state, blocking.groupId)}.` }
+        const blocking = state.policies.find(
+            (entry) => entry.effect === 'deny' && covers(state, entry, draft)
+        )
+        if (blocking !== undefined)
+            return {
+                kind: 'shadowed',
+                message: `A deny rule already wins over every call this would allow: “${describePolicy(state, blocking)}” in ${groupName(state, blocking.groupId)}.`,
+            }
     }
     const impact = policyImpact(state, draft)
     if (impact.denied.length === 0 && impact.allowed.length === 0) {
         return {
             kind: 'no-effect',
-            message: impact.checked === 0 ? 'No port exists yet that this rule covers. It will apply once one does.' : 'Every connection this rule covers already has this outcome, so nothing changes today.',
+            message:
+                impact.checked === 0
+                    ? 'No port exists yet that this rule covers. It will apply once one does.'
+                    : 'Every connection this rule covers already has this outcome, so nothing changes today.',
         }
     }
     return null
@@ -316,22 +554,31 @@ export function redundantPolicy(state: TreeState, draft: PolicyDraft): PolicyRed
 // ── the boundary stance, in words ────────────────────────────────────────────
 
 /** The nearest boundary above a service or group and whether it lets calls in by default. */
-export function stanceOf(state: TreeState, nodeId: string): { boundary: GroupNode | null; open: boolean } {
+export function stanceOf(
+    state: TreeState,
+    nodeId: string
+): { boundary: GroupNode | null; open: boolean } {
     const boundary = boundaryOf(state, nodeId)
-    const stance = boundary === null ? null : resolveSetting(state, boundary.id, 'network.stance')?.value
+    const stance =
+        boundary === null
+            ? null
+            : resolveSetting(state, boundary.id, 'network.stance')?.value
     return { boundary, open: stance !== 'deny-all' }
 }
 
 export function stanceSentence(state: TreeState, nodeId: string): string {
     const { boundary, open } = stanceOf(state, nodeId)
-    if (boundary === null) return 'no boundary is set above, so every call that exposure allows goes through.'
-    if (open) return `${boundary.name} is open inside: calls that exposure allows go through.`
+    if (boundary === null)
+        return 'no boundary is set above, so every call that exposure allows goes through.'
+    if (open)
+        return `${boundary.name} is open inside: calls that exposure allows go through.`
     return `${boundary.name} denies by default: only a rule or a binding lets a call through.`
 }
 
 // ── who can reach whom, in a grid ────────────────────────────────────────────
 
-export type ReachState = 'allowed' | 'denied' | 'bound' | 'partial' | 'same' | 'none'
+export type ReachState =
+    'allowed' | 'denied' | 'bound' | 'partial' | 'same' | 'none'
 
 export interface PortReach {
     port: ServicePort
@@ -357,25 +604,51 @@ export interface ReachMatrix {
 /** Callers against targets for the services of one group, each cell decided by `networkVerdict`. */
 export function reachMatrix(state: TreeState, groupId: string): ReachMatrix {
     const services = servicesBelow(state, groupId)
-        .map((service) => ({ id: service.id, label: serviceLabel(state, service.id), path: pathOfNode(state, service.id) }))
+        .map((service) => ({
+            id: service.id,
+            label: serviceLabel(state, service.id),
+            path: pathOfNode(state, service.id),
+        }))
         .sort((a, b) => a.path.localeCompare(b.path))
     const cells = services.map((from) =>
         services.map((to): ReachCell => {
-            if (from.id === to.id) return { fromId: from.id, toId: to.id, state: 'same', ports: [], allowedCount: 0 }
+            if (from.id === to.id)
+                return {
+                    fromId: from.id,
+                    toId: to.id,
+                    state: 'same',
+                    ports: [],
+                    allowedCount: 0,
+                }
             const ports: PortReach[] = state.ports
                 .filter((port) => port.serviceId === to.id)
                 .map((port) => ({
                     port,
                     verdict: networkVerdict(state, from.id, port),
-                    bound: state.bindings.some((binding) => binding.consumerId === from.id && binding.providerPortId === port.id),
+                    bound: state.bindings.some(
+                        (binding) =>
+                            binding.consumerId === from.id &&
+                            binding.providerPortId === port.id
+                    ),
                 }))
-            const allowedCount = ports.filter((entry) => entry.verdict.allowed).length
+            const allowedCount = ports.filter(
+                (entry) => entry.verdict.allowed
+            ).length
             let status: ReachState
             if (ports.length === 0) status = 'none'
             else if (allowedCount === 0) status = 'denied'
             else if (allowedCount < ports.length) status = 'partial'
-            else status = ports.some((entry) => entry.bound) ? 'bound' : 'allowed'
-            return { fromId: from.id, toId: to.id, state: status, ports, allowedCount }
+            else
+                status = ports.some((entry) => entry.bound)
+                    ? 'bound'
+                    : 'allowed'
+            return {
+                fromId: from.id,
+                toId: to.id,
+                state: status,
+                ports,
+                allowedCount,
+            }
         })
     )
     return { services, cells }
@@ -405,7 +678,13 @@ export interface TrailStep {
     target: TrailTarget | null
 }
 
-const TRAIL_ORDER: readonly TrailRule[] = ['deny', 'exposure', 'allow', 'binding', 'stance']
+const TRAIL_ORDER: readonly TrailRule[] = [
+    'deny',
+    'exposure',
+    'allow',
+    'binding',
+    'stance',
+]
 
 const TRAIL_TITLE: Record<TrailRule, string> = {
     deny: 'Deny rules',
@@ -431,7 +710,11 @@ function exposureSentence(state: TreeState, exposure: Exposure): string {
 }
 
 /** The verdict for one call as five steps in the order the platform checks them. */
-export function decisionTrail(state: TreeState, consumerId: string, port: ServicePort): { verdict: NetworkVerdict; steps: TrailStep[] } {
+export function decisionTrail(
+    state: TreeState,
+    consumerId: string,
+    port: ServicePort
+): { verdict: NetworkVerdict; steps: TrailStep[] } {
     const verdict = networkVerdict(state, consumerId, port)
     const last = verdict.steps[verdict.steps.length - 1]
     const consumer = serviceLabel(state, consumerId)
@@ -439,17 +722,51 @@ export function decisionTrail(state: TreeState, consumerId: string, port: Servic
         const title = TRAIL_TITLE[rule]
         const step = verdict.steps.find((entry) => entry.rule === rule)
         if (step === undefined) {
-            return { rule, title, outcome: 'Not reached', tone: 'idle', sentence: 'The call was already decided above.', reached: false, decisive: false, target: null }
+            return {
+                rule,
+                title,
+                outcome: 'Not reached',
+                tone: 'idle',
+                sentence: 'The call was already decided above.',
+                reached: false,
+                decisive: false,
+                target: null,
+            }
         }
         const decisive = step === last
-        const policy = step.policyId === undefined ? undefined : state.policies.find((entry) => entry.id === step.policyId)
-        const rulesTarget: TrailTarget | null = policy === undefined ? null : { kind: 'rules', nodeId: policy.groupId, label: `Open the rules of ${groupName(state, policy.groupId)}` }
+        const policy =
+            step.policyId === undefined
+                ? undefined
+                : state.policies.find((entry) => entry.id === step.policyId)
+        const rulesTarget: TrailTarget | null =
+            policy === undefined
+                ? null
+                : {
+                      kind: 'rules',
+                      nodeId: policy.groupId,
+                      label: `Open the rules of ${groupName(state, policy.groupId)}`,
+                  }
         const base = { rule, title, reached: true, decisive }
         switch (rule) {
             case 'deny':
                 return step.result === 'deny'
-                    ? { ...base, outcome: 'Blocked', tone: 'fault', sentence: policy === undefined ? 'A deny rule matches this call.' : `Blocked by the rule “${describePolicy(state, policy)}”.`, target: rulesTarget }
-                    : { ...base, outcome: 'No match', tone: 'idle', sentence: 'No deny rule matches this call.', target: null }
+                    ? {
+                          ...base,
+                          outcome: 'Blocked',
+                          tone: 'fault',
+                          sentence:
+                              policy === undefined
+                                  ? 'A deny rule matches this call.'
+                                  : `Blocked by the rule “${describePolicy(state, policy)}”.`,
+                          target: rulesTarget,
+                      }
+                    : {
+                          ...base,
+                          outcome: 'No match',
+                          tone: 'idle',
+                          sentence: 'No deny rule matches this call.',
+                          target: null,
+                      }
             case 'exposure': {
                 const inside = step.result === 'allow'
                 return {
@@ -457,24 +774,62 @@ export function decisionTrail(state: TreeState, consumerId: string, port: Servic
                     outcome: inside ? 'Within reach' : 'Out of reach',
                     tone: inside ? 'live' : 'fault',
                     sentence: `${exposureSentence(state, port.exposure)} ${inside ? `${consumer} is inside that distance.` : `${consumer} is outside that distance.`}`,
-                    target: { kind: 'service', nodeId: port.serviceId, label: `Change the exposure of ${port.name}` },
+                    target: {
+                        kind: 'service',
+                        nodeId: port.serviceId,
+                        label: `Change the exposure of ${port.name}`,
+                    },
                 }
             }
             case 'allow':
                 return step.result === 'allow'
-                    ? { ...base, outcome: 'Allowed', tone: 'live', sentence: policy === undefined ? 'An allow rule matches this call.' : `Admitted by the rule “${describePolicy(state, policy)}”.`, target: rulesTarget }
-                    : { ...base, outcome: 'No match', tone: 'idle', sentence: 'No allow rule matches this call.', target: null }
+                    ? {
+                          ...base,
+                          outcome: 'Allowed',
+                          tone: 'live',
+                          sentence:
+                              policy === undefined
+                                  ? 'An allow rule matches this call.'
+                                  : `Admitted by the rule “${describePolicy(state, policy)}”.`,
+                          target: rulesTarget,
+                      }
+                    : {
+                          ...base,
+                          outcome: 'No match',
+                          tone: 'idle',
+                          sentence: 'No allow rule matches this call.',
+                          target: null,
+                      }
             case 'binding': {
-                const binding = step.bindingId === undefined ? undefined : state.bindings.find((entry) => entry.id === step.bindingId)
+                const binding =
+                    step.bindingId === undefined
+                        ? undefined
+                        : state.bindings.find(
+                              (entry) => entry.id === step.bindingId
+                          )
                 return step.result === 'allow'
                     ? {
                           ...base,
                           outcome: 'Bound',
                           tone: 'live',
-                          sentence: `${consumer} is bound to ${port.name}${binding === undefined || binding.envVar === null ? '' : ` through ${binding.envVar}`}.`,
-                          target: { kind: 'service', nodeId: consumerId, label: `Open the bindings of ${consumer}` },
+                          sentence: `${consumer} is bound to ${port.name}${
+                              binding?.envVar == null
+                                  ? ''
+                                  : ` through ${binding.envVar}`
+                          }.`,
+                          target: {
+                              kind: 'service',
+                              nodeId: consumerId,
+                              label: `Open the bindings of ${consumer}`,
+                          },
                       }
-                    : { ...base, outcome: 'No binding', tone: 'idle', sentence: `${consumer} has no binding to this port.`, target: null }
+                    : {
+                          ...base,
+                          outcome: 'No binding',
+                          tone: 'idle',
+                          sentence: `${consumer} has no binding to this port.`,
+                          target: null,
+                      }
             }
             case 'stance': {
                 const { boundary, open } = stanceOf(state, port.serviceId)
@@ -484,7 +839,14 @@ export function decisionTrail(state: TreeState, consumerId: string, port: Servic
                     outcome: open ? 'Open inside' : 'Denies by default',
                     tone: open ? 'live' : 'fault',
                     sentence: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`,
-                    target: boundary === null ? null : { kind: 'boundary', nodeId: boundary.id, label: `Change the stance of ${boundary.name}` },
+                    target:
+                        boundary === null
+                            ? null
+                            : {
+                                  kind: 'boundary',
+                                  nodeId: boundary.id,
+                                  label: `Change the stance of ${boundary.name}`,
+                              },
                 }
             }
         }

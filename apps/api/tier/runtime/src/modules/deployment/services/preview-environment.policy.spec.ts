@@ -27,38 +27,38 @@ describe('preview environment policy (DEPLOY-105 / DEPLOY-106)', () => {
     })
 
     it('refuses a fork preview until the project opts in', () => {
-        expect(() =>
+        expect(() => {
             assertPreviewForkAllowed({
                 policy: policy(null),
                 environment: 'preview',
                 isFork: true,
             })
-        ).toThrow(RuntimeForbidden)
+        }).toThrow(RuntimeForbidden)
 
-        expect(() =>
+        expect(() => {
             assertPreviewForkAllowed({
                 policy: policy({ allowForkPrPreviews: true }),
                 environment: 'preview',
                 isFork: true,
             })
-        ).not.toThrow()
+        }).not.toThrow()
     })
 
     it('does not gate a same-repository pull request or a non-preview deploy', () => {
-        expect(() =>
+        expect(() => {
             assertPreviewForkAllowed({
                 policy: policy(null),
                 environment: 'preview',
                 isFork: false,
             })
-        ).not.toThrow()
-        expect(() =>
+        }).not.toThrow()
+        expect(() => {
             assertPreviewForkAllowed({
                 policy: policy(null),
                 environment: 'production',
                 isFork: true,
             })
-        ).not.toThrow()
+        }).not.toThrow()
     })
 
     it('merges preview-scoped values over the base for a trusted preview', () => {

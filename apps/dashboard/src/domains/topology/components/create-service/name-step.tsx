@@ -2,30 +2,40 @@
 
 import { Folder } from 'lucide-react'
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+
+import { Button, Field, TextInput } from '@deployer/ui/dashboard'
 
 import { BUILDER_KINDS, needsBuild, TRIGGERS } from '@/domains/source/model'
-import { showsEnvironmentUi, visibleEnvironments } from '@/domains/tree/environments'
 import { GroupPicker } from '@/domains/tree/components/group-picker'
 import { ProvenanceChip } from '@/domains/tree/components/provenance-chip'
+import {
+    showsEnvironmentUi,
+    visibleEnvironments,
+} from '@/domains/tree/environments'
 import { pathOfGroup, slugOf } from '@/domains/tree/path'
 import { resolveSetting } from '@/domains/tree/settings'
 import type { TreeState } from '@/domains/tree/types'
 
-import { Button, Field, TextInput } from '@deployer/ui/dashboard'
+import { TIERS } from '../../manifest'
 
 import type { ComponentDraft } from '../../create-draft'
-import { TIERS } from '../../manifest'
+import type { ReactNode } from 'react'
 
 /** What the group gives a new service, as sentences. Kept for callers that want plain text. */
 export function groupGives(state: TreeState, groupId: string): string[] {
     const lines: string[] = []
     const environments = visibleEnvironments(state, groupId)
-    lines.push(environments.length === 0 ? 'No environments are declared here, so it gets one shared instance.' : `It can run in ${environments.map((entry) => entry.name).join(', ')}.`)
+    lines.push(
+        environments.length === 0
+            ? 'No environments are declared here, so it gets one shared instance.'
+            : `It can run in ${environments.map((entry) => entry.name).join(', ')}.`
+    )
     const owner = resolveSetting(state, groupId, 'ownership.owner')?.value
     const tier = resolveSetting(state, groupId, 'ownership.tier')?.value
     if (typeof owner === 'string' || typeof tier === 'string') {
-        lines.push(`${typeof owner === 'string' ? `Owner ${owner}` : 'No owner set'}${typeof tier === 'string' ? `, tier ${tier}` : ''}.`)
+        lines.push(
+            `${typeof owner === 'string' ? `Owner ${owner}` : 'No owner set'}${typeof tier === 'string' ? `, tier ${tier}` : ''}.`
+        )
     }
     return lines
 }
@@ -42,26 +52,65 @@ interface StartRow {
  * The defaults the new service starts with, each with where it comes from. Only what is really
  * applied is listed: a builder only when something is built from code.
  */
-function startRows(state: TreeState, groupId: string, drafts: readonly ComponentDraft[]): StartRow[] {
+function startRows(
+    state: TreeState,
+    groupId: string,
+    drafts: readonly ComponentDraft[]
+): StartRow[] {
     const rows: StartRow[] = []
     const owner = resolveSetting(state, groupId, 'ownership.owner')?.value
-    rows.push({ key: 'owner', label: 'Owner', value: typeof owner === 'string' && owner !== '' ? owner : 'Nobody yet', setting: 'ownership.owner' })
+    rows.push({
+        key: 'owner',
+        label: 'Owner',
+        value: typeof owner === 'string' && owner !== '' ? owner : 'Nobody yet',
+        setting: 'ownership.owner',
+    })
     const tier = resolveSetting(state, groupId, 'ownership.tier')?.value
     const tierLabel = TIERS.find((entry) => entry.value === tier)?.label
-    rows.push({ key: 'tier', label: 'Tier', value: tierLabel ?? 'Standard', setting: 'ownership.tier' })
-    if (drafts.some((draft) => needsBuild(draft.source) && draft.primitive !== 'static-site')) {
+    rows.push({
+        key: 'tier',
+        label: 'Tier',
+        value: tierLabel ?? 'Standard',
+        setting: 'ownership.tier',
+    })
+    if (
+        drafts.some(
+            (draft) =>
+                needsBuild(draft.source) && draft.primitive !== 'static-site'
+        )
+    ) {
         const builder = resolveSetting(state, groupId, 'source.builder')?.value
-        rows.push({ key: 'builder', label: 'Builder', value: BUILDER_KINDS.find((entry) => entry.value === builder)?.label ?? 'Detect', setting: 'source.builder' })
+        rows.push({
+            key: 'builder',
+            label: 'Builder',
+            value:
+                BUILDER_KINDS.find((entry) => entry.value === builder)?.label ??
+                'Detect',
+            setting: 'source.builder',
+        })
     }
     if (drafts.length > 0) {
         const trigger = resolveSetting(state, groupId, 'source.trigger')?.value
         const known = Object.keys(TRIGGERS).find((entry) => entry === trigger)
-        rows.push({ key: 'trigger', label: 'Release starts', value: known === undefined ? 'As the source suggests' : (TRIGGERS[known as keyof typeof TRIGGERS].label), setting: 'source.trigger' })
+        rows.push({
+            key: 'trigger',
+            label: 'Release starts',
+            value:
+                known === undefined
+                    ? 'As the source suggests'
+                    : TRIGGERS[known as keyof typeof TRIGGERS].label,
+            setting: 'source.trigger',
+        })
     }
     // One environment is not a choice and gets no words of its own; the row appears with two or more.
     if (showsEnvironmentUi(state, groupId)) {
         const environments = visibleEnvironments(state, groupId)
-        rows.push({ key: 'environments', label: 'Environments', value: `${String(environments.length)}: ${environments.map((entry) => entry.name).join(', ')}`, setting: null })
+        rows.push({
+            key: 'environments',
+            label: 'Environments',
+            value: `${String(environments.length)}: ${environments.map((entry) => entry.name).join(', ')}`,
+            setting: null,
+        })
     }
     return rows
 }
@@ -106,7 +155,18 @@ export function NameStep({
 
     return (
         <div className="space-y-5">
-            <Field label="Service name" hint={slug === '' ? 'Lowercase letters, digits and dashes are kept in its address.' : `Its address will be ${path}/${slug}`} {...(nameProblem === null || name.trim() === '' ? {} : { error: nameProblem })} required>
+            <Field
+                label="Service name"
+                hint={
+                    slug === ''
+                        ? 'Lowercase letters, digits and dashes are kept in its address.'
+                        : `Its address will be ${path}/${slug}`
+                }
+                {...(nameProblem === null || name.trim() === ''
+                    ? {}
+                    : { error: nameProblem })}
+                required
+            >
                 <TextInput
                     value={name}
                     autoComplete="off"
@@ -121,9 +181,14 @@ export function NameStep({
             <div className="border-border space-y-3 rounded-lg border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="flex min-w-0 items-center gap-2 text-sm">
-                        <Folder aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                        <Folder
+                            aria-hidden
+                            className="text-muted-foreground size-4 shrink-0"
+                        />
                         <span>Placed in</span>
-                        <span className="font-mono break-all">{path === '' ? 'no group' : path}</span>
+                        <span className="font-mono break-all">
+                            {path === '' ? 'no group' : path}
+                        </span>
                     </p>
                     <Button
                         size="sm"
@@ -149,28 +214,56 @@ export function NameStep({
 
             {setup}
 
-            <section aria-labelledby="starts-with" className="border-border space-y-3 rounded-lg border p-3">
+            <section
+                aria-labelledby="starts-with"
+                className="border-border space-y-3 rounded-lg border p-3"
+            >
                 <div>
-                    <h3 id="starts-with" className="font-display text-lg font-semibold">
+                    <h3
+                        id="starts-with"
+                        className="font-display text-lg font-semibold"
+                    >
                         Starts with
                     </h3>
-                    <p className="text-muted-foreground text-sm">The settings of this group, picked up once. After you create the service you edit its own settings, not a template.</p>
+                    <p className="text-muted-foreground text-sm">
+                        The settings of this group, picked up once. After you
+                        create the service you edit its own settings, not a
+                        template.
+                    </p>
                 </div>
                 <dl className="divide-border divide-y text-sm">
                     {rows.map((row) => (
-                        <div key={row.key} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                            <dt className="text-muted-foreground shrink-0 sm:w-32">{row.label}</dt>
-                            <dd className="min-w-0 flex-1 break-words font-medium">{row.value}</dd>
+                        <div
+                            key={row.key}
+                            className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                        >
+                            <dt className="text-muted-foreground shrink-0 sm:w-32">
+                                {row.label}
+                            </dt>
+                            <dd className="min-w-0 flex-1 break-words font-medium">
+                                {row.value}
+                            </dd>
                             {row.setting === null ? null : (
                                 <dd className="min-w-0 sm:max-w-[45%]">
-                                    <ProvenanceChip state={state} nodeId={groupId} resolved={resolveSetting(state, groupId, row.setting)} />
+                                    <ProvenanceChip
+                                        state={state}
+                                        nodeId={groupId}
+                                        resolved={resolveSetting(
+                                            state,
+                                            groupId,
+                                            row.setting
+                                        )}
+                                    />
                                 </dd>
                             )}
                         </div>
                     ))}
                 </dl>
                 {path === '' ? null : (
-                    <Link href={`/groups/${path}?tab=settings&section=ownership`} className="text-primary inline-block text-sm font-medium hover:underline">
+                    <Link
+                        href={`/groups/${path}?tab=settings&section=ownership`}
+                        className="text-primary inline-block text-sm font-medium hover:underline"
+                    >
                         Change these defaults on the group
                     </Link>
                 )}

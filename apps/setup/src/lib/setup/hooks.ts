@@ -1,8 +1,4 @@
-import {
-    useMutation,
-    useQuery,
-    useQueryClient,
-} from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type {
     SetupHintId,
@@ -115,7 +111,9 @@ export function useSetupPhase(options: { enabled: boolean }) {
 export function useProbeDatabase() {
     return useMutation({
         mutationFn: async (databaseUrl: string) => {
-            const response = await setupClient.setup.probeDatabase({ databaseUrl })
+            const response = await setupClient.setup.probeDatabase({
+                databaseUrl,
+            })
             return response.body
         },
     })
@@ -133,7 +131,9 @@ export function useTriggerInitialize() {
         },
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: setupKeys.state() })
-            void queryClient.invalidateQueries({ queryKey: setupKeys.nodeStatus() })
+            void queryClient.invalidateQueries({
+                queryKey: setupKeys.nodeStatus(),
+            })
         },
         // No toast: the page turns a refusal into the right screen (already complete, already
         // running) or an inline notice, in context.
@@ -197,7 +197,9 @@ export function useDismissHint() {
     const queryClient = useQueryClient()
     return useMutation({
         mutationFn: async (hintId: SetupHintId) => {
-            const response = await setupClient.setup.dismissPostSetupHint({ hintId })
+            const response = await setupClient.setup.dismissPostSetupHint({
+                hintId,
+            })
             return response.body
         },
         onSuccess: () => {

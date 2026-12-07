@@ -147,7 +147,6 @@ export type WireguardConvergence =
           readonly reason: 'no-keys' | 'no-endpoint' | 'revoked'
       }
 
-
 /**
  * One convergence pass: this node's key pair, its overlay address and every peer's plan, applied to the kernel.
  *
@@ -202,9 +201,7 @@ export class WireguardTick extends Context.Service<
                 const identity = yield* NodeIdentity
                 const agents = yield* NodeAgents
 
-                const stored = Number(
-                    yield* store.secret(OVERLAY_SALT_SECRET)
-                )
+                const stored = Number(yield* store.secret(OVERLAY_SALT_SECRET))
                 const current = Number.isFinite(stored) ? stored : 0
                 const taken = new Map(
                     (yield* agents.known()).flatMap((agent) =>
@@ -237,9 +234,7 @@ export class WireguardTick extends Context.Service<
         retryAdmission() {
             return Effect.gen({ self: this }, function* () {
                 const store = yield* AgentStore
-                const stored = Number(
-                    yield* store.secret(OVERLAY_SALT_SECRET)
-                )
+                const stored = Number(yield* store.secret(OVERLAY_SALT_SECRET))
                 const current = Number.isFinite(stored) ? stored : 0
                 return yield* this.admit(current + 1)
             })

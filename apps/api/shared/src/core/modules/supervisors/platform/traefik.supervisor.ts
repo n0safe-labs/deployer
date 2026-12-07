@@ -1,10 +1,10 @@
 import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
 
-import type { DockerEngineShape } from '@deployer/docker'
-import { platformOverlayForPrefix } from '@deployer/docker'
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
-import { splitManagedEnv } from '@deployer/env'
+
+import { platformOverlayForPrefix } from '@deployer/docker'
+import type { DockerEngineShape } from '@deployer/docker'
 import {
     NODE_DOORS_SETTING_KEY,
     type DoorRescueRoute,
@@ -43,6 +43,7 @@ import {
 } from '../../supervision/index'
 
 import type { EdgeProviderRegistryShape } from '../../edge/edge-provider.registry'
+import type { ManagedServicesShape } from '../../managed-services'
 import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
 import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
 import type { PlatformConfigServiceShape } from '../../platform-ingress/services/platform-config.service'
@@ -54,6 +55,7 @@ export type TraefikSupervisorDeps = {
     readonly engine: DockerEngineShape
     readonly hostnameService: HostnameService
     readonly env: EnvService
+    readonly managed: ManagedServicesShape
     readonly lanes: IngressLanesServiceShape
     readonly settings: ClusterSettingsShape
     readonly webTarget: PlatformWebTargetServiceShape
@@ -67,8 +69,8 @@ export type TraefikSupervisorDeps = {
 /**
  * The ingress supervisor. What it does (the global swarm service, its routes polled from the API, the
  * lanes, the inbound-edge plan, the node doors) is `@deployer/platform-supervisors`; this supplies the
- * engine, the environment, the hostnames, the lanes, the cluster settings and the edge registry, and decides
- * WHETHER to register: not when compose/operator owns the ingress (`MANAGED_TRAEFIK_ENABLED=true`).
+ * engine, the environment, the hostnames, the lanes, the cluster settings and the edge registry. The
+ * composition root decides WHETHER to register: a deployment-managed ingress is skipped there.
  */
 export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
     readonly registration: SupervisorRegistration
@@ -78,6 +80,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
         engine,
         hostnameService,
         env,
+        managed,
         lanes: lanesService,
         settings,
         webTarget,
@@ -120,8 +123,6 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
             })
         return routes
     }
-
-    const isExternallyManaged = () => splitManagedEnv(env).traefik.enabled
 
     /**
      * DNS-01 when the operator names a DNS provider (NET-030): wildcards and
@@ -170,7 +171,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
             acmeDns,
             entrypoints: LANE_ENTRYPOINTS,
             acmeResolver: TRAEFIK_ACME_RESOLVER,
-            externallyManaged: isExternallyManaged,
+            externallyManaged: () => managed.isDeployment('traefik'),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
             selfHostname: () => process.env.HOSTNAME,
             lanes: lanesService
@@ -207,8 +208,9 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
                         )
                     })
                     yield* writeDoors.pipe(
-                        Effect.catchTag('ClusterSettingsConflict', () =>
-                            writeDoors
+                        Effect.catchTag(
+                            'ClusterSettingsConflict',
+                            () => writeDoors
                         )
                     )
                 }),
@@ -219,21 +221,13 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
         traefik,
         registration: {
             supervisor,
-            activate: Effect.suspend(() => {
-                if (isExternallyManaged()) {
-                    logger.log(
-                        'Externally-managed Traefik detected (MANAGED_TRAEFIK_ENABLED=true) — supervisor skipped (not registered)'
-                    )
-                    return Effect.succeed(null)
-                }
-                return traefik.reload.pipe(
-                    Effect.as({
-                        background: traefik.background(
-                            supervisor.ensureDesiredState
-                        ),
-                    })
-                )
-            }),
+            activate: traefik.reload.pipe(
+                Effect.as({
+                    background: traefik.background(
+                        supervisor.ensureDesiredState
+                    ),
+                })
+            ),
         },
     }
 }

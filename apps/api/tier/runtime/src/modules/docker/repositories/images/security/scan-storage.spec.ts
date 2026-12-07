@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
     computeScanHash,
     isMissingScanTableError,
+    isScanOlderThan,
+    shouldScanGeneration,
     toPersistedScan,
 } from './scan-storage'
 
@@ -65,8 +67,6 @@ describe('scan storage', () => {
         )
     })
 })
-
-import { isScanOlderThan, shouldScanGeneration } from './scan-storage'
 
 describe('scan freshness', () => {
     const now = Date.parse('2026-10-02T00:00:00.000Z')

@@ -2,12 +2,13 @@
  * An image's inspect detail, built from the engine's own description, the containers that use it and its
  * security scan. Pure: the engine and scanner calls live elsewhere, so every mapping rule is tested on plain data.
  */
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     dockerImageInspectDetailSchema,
     type DockerodeContainerList,
     type DockerodeImageInspect,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     buildFallbackImageRepository,
@@ -158,8 +159,7 @@ export function buildImageInspectDetail(input: {
         runtimeConfig: {
             env: toStringArray(config.Env),
             exposedPorts:
-                typeof config.ExposedPorts === 'object' &&
-                config.ExposedPorts !== null
+                typeof config.ExposedPorts === 'object'
                     ? Object.keys(config.ExposedPorts)
                     : [],
             workingDir:

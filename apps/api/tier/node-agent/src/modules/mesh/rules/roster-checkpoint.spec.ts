@@ -23,7 +23,7 @@ const keys = () => {
     const pair = generateKeyPairSync('ed25519')
     return {
         privateKey: pair.privateKey,
-        publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+        publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }),
     }
 }
 
@@ -110,7 +110,10 @@ describe('signed roster checkpoints', () => {
 
     it('rejects a mangled signature and a malformed body instead of throwing', () => {
         expect(
-            verifyCheckpoint({ ...seal(), signature: 'not-a-signature' }, signer.publicKey)
+            verifyCheckpoint(
+                { ...seal(), signature: 'not-a-signature' },
+                signer.publicKey
+            )
         ).toEqual({ ok: false, reason: 'bad-signature' })
         expect(verifyCheckpoint({ v: 1 }, signer.publicKey)).toEqual({
             ok: false,

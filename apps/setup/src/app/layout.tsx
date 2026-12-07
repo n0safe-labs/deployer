@@ -44,7 +44,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <html
             lang="en"
             suppressHydrationWarning
-            className={cn(barlow.variable, publicSans.variable, plexMono.variable)}
+            className={cn(
+                barlow.variable,
+                publicSans.variable,
+                plexMono.variable
+            )}
         >
             <body className="bg-background text-foreground min-h-dvh antialiased">
                 <Providers>{children}</Providers>

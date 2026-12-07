@@ -19,11 +19,12 @@ import {
     FleetUpstreamFailed,
 } from '@/core/fleet.errors'
 
+import { DEPLOYER_DNS_COMMENT } from '../../shared/dns-provider.interface'
+
 import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
 } from './cloudflare-app.service'
-import { DEPLOYER_DNS_COMMENT } from '../../shared/dns-provider.interface'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,

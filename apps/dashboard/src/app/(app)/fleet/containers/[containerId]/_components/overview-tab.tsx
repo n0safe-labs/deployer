@@ -2,25 +2,24 @@
 
 import { useMemo } from 'react'
 
-import { MetricChart } from '@/components/charts/metric-chart'
-import { useContainerMetrics } from '@/domains/containers/hooks'
-import { containerMark } from '@/domains/fleet/labels'
-
+import type { ContainerConfig, FleetContainer } from '@deployer/bff-contracts'
 import {
     EmptyState,
     InlineAlert,
     KeyValueList,
     MonoId,
     Panel,
-    StatusMark,
     Time,
     type KeyValueItem,
 } from '@deployer/ui/dashboard'
 
-import type { ContainerConfig, FleetContainer } from '@deployer/bff-contracts'
+import { MetricChart } from '@/components/charts/metric-chart'
+import { useContainerMetrics } from '@/domains/containers/hooks'
+import { AppLink } from '@/lib/app-link'
 
 function MonoList({ items, empty }: { items: string[]; empty: string }) {
-    if (items.length === 0) return <span className="text-muted-foreground">{empty}</span>
+    if (items.length === 0)
+        return <span className="text-muted-foreground">{empty}</span>
     return (
         <ul className="space-y-1 font-mono text-xs break-all">
             {items.map((item) => (
@@ -45,7 +44,10 @@ function Metrics({ container }: { container: FleetContainer }) {
         <Panel title="Resource use" meta="Live, since this tab opened" padded>
             <div className="space-y-4">
                 {error !== null ? (
-                    <InlineAlert tone="warn" title="Live metrics are unavailable">
+                    <InlineAlert
+                        tone="warn"
+                        title="Live metrics are unavailable"
+                    >
                         <p>{error}</p>
                     </InlineAlert>
                 ) : !running ? (
@@ -62,14 +64,28 @@ function Metrics({ container }: { container: FleetContainer }) {
                     <div className="grid gap-6 lg:grid-cols-2">
                         <MetricChart
                             title="CPU use"
-                            series={[{ id: 'cpu', label: 'CPU', values: series.cpu, tone: 'live' }]}
+                            series={[
+                                {
+                                    id: 'cpu',
+                                    label: 'CPU',
+                                    values: series.cpu,
+                                    tone: 'live',
+                                },
+                            ]}
                             times={series.times}
                             format={(value) => `${String(Math.round(value))}%`}
                             max={100}
                         />
                         <MetricChart
                             title="Memory use"
-                            series={[{ id: 'mem', label: 'Memory', values: series.memory, tone: 'idle' }]}
+                            series={[
+                                {
+                                    id: 'mem',
+                                    label: 'Memory',
+                                    values: series.memory,
+                                    tone: 'idle',
+                                },
+                            ]}
                             times={series.times}
                             format={(value) => `${String(Math.round(value))}%`}
                             max={100}
@@ -92,7 +108,10 @@ function Configuration({
 }) {
     if (configDenied) {
         return (
-            <InlineAlert tone="warn" title="Configuration is not available to you">
+            <InlineAlert
+                tone="warn"
+                title="Configuration is not available to you"
+            >
                 <p>The runtime refused the inspect read for this caller.</p>
             </InlineAlert>
         )
@@ -100,7 +119,10 @@ function Configuration({
     if (!configRead) {
         return (
             <InlineAlert tone="warn" title="Configuration not checked">
-                <p>The engine did not answer the inspect read. Nothing is shown in its place.</p>
+                <p>
+                    The engine did not answer the inspect read. Nothing is shown
+                    in its place.
+                </p>
             </InlineAlert>
         )
     }
@@ -112,7 +134,8 @@ function Configuration({
             />
         )
     }
-    const command = config.command.join(' ') || config.entrypoint.join(' ') || '—'
+    const command =
+        config.command.join(' ') || config.entrypoint.join(' ') || '—'
     const settings: KeyValueItem[] = [
         { label: 'Command', value: command, mono: true },
         { label: 'Working directory', value: config.workingDir, mono: true },
@@ -123,7 +146,8 @@ function Configuration({
             value: (
                 <MonoList
                     items={config.networks.map(
-                        (network) => `${network.name}  ${network.ipv4 ?? network.ipv6 ?? 'no address'}`
+                        (network) =>
+                            `${network.name}  ${network.ipv4 ?? network.ipv6 ?? 'no address'}`
                     )}
                     empty="No networks"
                 />
@@ -134,7 +158,8 @@ function Configuration({
             value: (
                 <MonoList
                     items={config.mounts.map(
-                        (mount) => `${mount.source} -> ${mount.target} (${mount.mode ?? (mount.readOnly ? 'ro' : 'rw')})`
+                        (mount) =>
+                            `${mount.source} -> ${mount.target} (${mount.mode ?? (mount.readOnly ? 'ro' : 'rw')})`
                     )}
                     empty="No mounts"
                 />
@@ -144,7 +169,9 @@ function Configuration({
             label: 'Labels',
             value: (
                 <MonoList
-                    items={Object.entries(config.labels).map(([key, value]) => `${key}=${value}`)}
+                    items={Object.entries(config.labels).map(
+                        ([key, value]) => `${key}=${value}`
+                    )}
                     empty="No labels"
                 />
             ),
@@ -165,27 +192,35 @@ export function OverviewTab({
     configDenied: boolean
 }) {
     const facts: KeyValueItem[] = [
-        {
-            label: 'State',
-            value: <StatusMark {...containerMark(container.status, container.health)} />,
-        },
-        { label: 'Image', value: container.image, mono: true },
         { label: 'Container id', value: <MonoId value={container.id} /> },
         { label: 'Created', value: <Time value={container.createdAt} /> },
         {
             label: 'Started',
-            value: container.startedAt === null ? null : <Time value={container.startedAt} />,
+            value:
+                container.startedAt === null ? null : (
+                    <Time value={container.startedAt} />
+                ),
         },
         { label: 'Restarts', value: String(container.restartCount) },
         {
             label: 'Ports',
-            value: <MonoList items={container.ports} empty="No published ports" />,
+            value: (
+                <MonoList items={container.ports} empty="No published ports" />
+            ),
         },
         {
             label: 'Deployment',
-            value: container.managed
-                ? (container.environment ?? 'Deployed by the platform')
-                : 'Not deployed here',
+            value:
+                container.managed && container.managedServiceId ? (
+                    <AppLink
+                        href={`/services/${container.managedServiceId}`}
+                        className="font-mono text-xs hover:underline"
+                    >
+                        {container.managedServiceId}
+                    </AppLink>
+                ) : (
+                    'Not managed by a service'
+                ),
         },
     ]
 
@@ -196,7 +231,11 @@ export function OverviewTab({
                     <KeyValueList items={facts} />
                 </Panel>
                 <Panel title="Configuration" padded>
-                    <Configuration config={config} configRead={configRead} configDenied={configDenied} />
+                    <Configuration
+                        config={config}
+                        configRead={configRead}
+                        configDenied={configDenied}
+                    />
                 </Panel>
             </div>
             <Metrics container={container} />

@@ -19,7 +19,7 @@ export const tolerateMissingScanTable =
                         if (!warned) {
                             warned = true
                             yield* Effect.logWarning(
-                                'Table docker_image_security_scans is missing. Docker image security scan cache will be skipped until database migrations are applied.'
+                                'The docker image security scan tables are missing. Docker image security scan cache and history will be skipped until database migrations are applied.'
                             )
                         }
                         return fallback

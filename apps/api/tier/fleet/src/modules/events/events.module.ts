@@ -1,9 +1,9 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { EventsModule as CoreEventsModule } from '@deployer/shared/core/modules/events/events.module'
 import {
     CoreEventSyncService,
     type CoreEventSyncServiceShape,
 } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
-import { EventsModule as CoreEventsModule } from '@deployer/shared/core/modules/events/events.module'
 
 import { EventsController } from './events.controller'
 import { EventStreams } from './services/event-streams.service'

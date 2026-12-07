@@ -1,8 +1,12 @@
+import type {
+    NetworkTunnelAccount,
+    NetworkTunnels,
+} from '@deployer/bff-contracts'
+
 import { pathOfGroup, pathOfService, serviceById } from '../../tree/path'
 import { hasValue, resolveSetting } from '../../tree/settings'
 
 import type { TreeState } from '../../tree/types'
-import type { NetworkTunnelAccount, NetworkTunnels } from '@deployer/bff-contracts'
 
 /**
  * What a provider account is used for, said from the data the dashboard already holds. Pure: no
@@ -36,7 +40,10 @@ export interface ProviderUsage {
     services: ServiceUse[]
 }
 
-export function providerUsage(state: TreeState, providerId: string): ProviderUsage {
+export function providerUsage(
+    state: TreeState,
+    providerId: string
+): ProviderUsage {
     const groups: GroupUse[] = []
     const services: ServiceUse[] = []
     if (providerId === '') return { groups, services }
@@ -44,7 +51,7 @@ export function providerUsage(state: TreeState, providerId: string): ProviderUsa
     for (const group of state.groups) {
         if (group.reserved) continue
         const resolved = resolveSetting(state, group.id, DNS_PROVIDER_KEY)
-        if (resolved === null || resolved.value !== providerId) continue
+        if (resolved?.value !== providerId) continue
         const path = pathOfGroup(state, group.id)
         if (path === '') continue
         const setHere = resolved.fromNodeId === group.id
@@ -60,7 +67,12 @@ export function providerUsage(state: TreeState, providerId: string): ProviderUsa
 
     const seen = new Set<string>()
     for (const entry of state.settings) {
-        if (entry.key !== DNS_PROVIDER_KEY || !hasValue(entry) || entry.value !== providerId) continue
+        if (
+            entry.key !== DNS_PROVIDER_KEY ||
+            !hasValue(entry) ||
+            entry.value !== providerId
+        )
+            continue
         if (seen.has(entry.nodeId)) continue
         const service = serviceById(state, entry.nodeId)
         if (service === undefined) continue
@@ -105,20 +117,28 @@ export function carriesPublicEdge(
     tunnels: Pick<NetworkTunnels, 'accounts' | 'notChecked'>,
     providerId: string
 ): boolean | null {
-    const account = tunnels.accounts.find((entry) => entry.providerId === providerId)
-    if (account?.tunnels.some((tunnel) => tunnel.usedByStack) === true) return true
+    const account = tunnels.accounts.find(
+        (entry) => entry.providerId === providerId
+    )
+    if (account?.tunnels.some((tunnel) => tunnel.usedByStack) === true)
+        return true
     if (tunnels.notChecked.length > 0) return null
-    if (account?.readError !== null && account?.readError !== undefined) return null
+    if (account?.readError !== null && account?.readError !== undefined)
+        return null
     return false
 }
 
 /** The tunnel of this account that carries the public lane, when there is one. */
-export function carryingTunnel(account: NetworkTunnelAccount | undefined): NetworkTunnelAccount['tunnels'][number] | undefined {
+export function carryingTunnel(
+    account: NetworkTunnelAccount | undefined
+): NetworkTunnelAccount['tunnels'][number] | undefined {
     return account?.tunnels.find((tunnel) => tunnel.usedByStack)
 }
 
 /** One line about an account's tunnels; null when they could not be listed (the caller says "not checked"). */
-export function tunnelSummary(account: Pick<NetworkTunnelAccount, 'tunnels' | 'readError'>): string | null {
+export function tunnelSummary(
+    account: Pick<NetworkTunnelAccount, 'tunnels' | 'readError'>
+): string | null {
     if (account.readError !== null) return null
     const n = account.tunnels.length
     if (n === 0) return 'No tunnels'

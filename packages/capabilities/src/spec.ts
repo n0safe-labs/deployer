@@ -175,11 +175,7 @@ const supportsRefusal = (
             ['builder', supports.builder, facts.builder],
             ['stack', supports.stack, facts.stack],
             ['primitive', supports.primitive, facts.primitive],
-            [
-                'environment',
-                supports.environmentKind,
-                facts.environmentKind,
-            ],
+            ['environment', supports.environmentKind, facts.environmentKind],
         ]
     for (const [label, allowed, actual] of checks) {
         if (allowed === undefined || allowed.length === 0) continue
@@ -206,7 +202,10 @@ export function availabilityOf(
     spec: SettingSpec,
     context: EvaluationContext
 ): Availability {
-    if (spec.appliesWhen !== undefined && !evaluate(spec.appliesWhen, context)) {
+    if (
+        spec.appliesWhen !== undefined &&
+        !evaluate(spec.appliesWhen, context)
+    ) {
         return { visible: false }
     }
     const capability = supportsRefusal(spec, context)

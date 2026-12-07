@@ -26,6 +26,8 @@ export class SetupDoneController {
     @Header('content-type', 'text/html; charset=utf-8')
     @Header('cache-control', 'no-store')
     page(): string {
-        return renderSetupDonePage(resolveDashboardUrl(process.env.DASHBOARD_URL))
+        return renderSetupDonePage(
+            resolveDashboardUrl(process.env.DASHBOARD_URL)
+        )
     }
 }

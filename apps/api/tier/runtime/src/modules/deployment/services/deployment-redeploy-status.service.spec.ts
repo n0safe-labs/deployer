@@ -5,12 +5,12 @@ import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modul
 
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
+import { DeploymentRedeployStatusService } from './deployment-redeploy-status.service'
 import {
     buildReleaseManifest,
     resolveDeploymentRequest,
     type SavedServiceConfig,
 } from './deployment-request-resolution'
-import { DeploymentRedeployStatusService } from './deployment-redeploy-status.service'
 import { DeploymentService } from './deployment.service'
 
 const serviceId = '11111111-1111-4111-8111-111111111111'

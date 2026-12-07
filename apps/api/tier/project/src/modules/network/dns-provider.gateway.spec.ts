@@ -1,5 +1,6 @@
-import { providersContract } from '@deployer/fleet-contracts'
 import { describe, expect, it, vi } from 'vitest'
+
+import { providersContract } from '@deployer/fleet-contracts'
 
 import { DnsProviderGateway } from './dns-provider.gateway'
 

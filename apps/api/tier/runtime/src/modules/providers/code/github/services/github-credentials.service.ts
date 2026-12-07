@@ -20,7 +20,8 @@ import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 function repositoryOwner(url: string | null): string | null {
     if (url === null) return null
     const match =
-        /github\.com[/:]([^/]+)\//i.exec(url) ?? /^([A-Za-z0-9_.-]+)\//.exec(url)
+        /github\.com[/:]([^/]+)\//i.exec(url) ??
+        /^([A-Za-z0-9_.-]+)\//.exec(url)
     return match?.[1]?.trim() ?? null
 }
 

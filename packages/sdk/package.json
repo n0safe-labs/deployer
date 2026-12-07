@@ -58,5 +58,8 @@
         "rimraf": "catalog:build",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"
+    },
+    "publishConfig": {
+        "access": "public"
     }
 }

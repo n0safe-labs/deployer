@@ -56,7 +56,7 @@ version (with how long, and whether they are reachable). A rotation can be pause
 | first-boot generation | `local-initialization.service`  |
 | hand-over to a joiner and adoption from a peer | the join grant contract and the roster gossip in the node agent |
 | per-node status aggregation | fleet service, by asking each node's agent over the mesh |
-| the screen | BFF screen (`secrets`), `apps/web` Settings → Secrets, behind `platform.secret:read` and `:rotate` |
+| the screen | BFF screen (`secrets`), `apps/dashboard` Settings → Secrets, behind `platform.secret:read` and `:rotate` |
 | the consumers | Better Auth, the column codecs, ingress token, system-actor claims read `PlatformSecret`, never `process.env` |
 
 ## 4. Open decisions

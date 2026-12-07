@@ -15,21 +15,50 @@
 
 import type { Primitive, PrimitiveGroup } from '@deployer/capabilities'
 
+import type { ComposeSource } from './compose-source'
 import type { BuildDecl, SourceDecl } from '../source/model'
 import type { RunnerDecl } from '../source/runner'
-import type { ComposeSource } from './compose-source'
 
 // ── services, processes, ports ───────────────────────────────────────────────
 
-export type ServiceKind = 'app' | 'worker' | 'database' | 'tool' | 'proxy' | 'job'
+export type ServiceKind =
+    'app' | 'worker' | 'database' | 'tool' | 'proxy' | 'job'
 
-export const SERVICE_KINDS: readonly { value: ServiceKind; label: string; hint: string }[] = [
-    { value: 'app', label: 'Application', hint: 'Serves requests: a website, an API.' },
-    { value: 'worker', label: 'Worker', hint: 'Does background work; usually no public port.' },
-    { value: 'database', label: 'Database', hint: 'Stores data other services connect to.' },
-    { value: 'tool', label: 'Tool', hint: 'A helper other services use: a console, an exporter, a mail catcher.' },
-    { value: 'proxy', label: 'Proxy', hint: 'Sits in front of other services.' },
-    { value: 'job', label: 'Job', hint: 'Runs to completion on a schedule or on demand.' },
+export const SERVICE_KINDS: readonly {
+    value: ServiceKind
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'app',
+        label: 'Application',
+        hint: 'Serves requests: a website, an API.',
+    },
+    {
+        value: 'worker',
+        label: 'Worker',
+        hint: 'Does background work; usually no public port.',
+    },
+    {
+        value: 'database',
+        label: 'Database',
+        hint: 'Stores data other services connect to.',
+    },
+    {
+        value: 'tool',
+        label: 'Tool',
+        hint: 'A helper other services use: a console, an exporter, a mail catcher.',
+    },
+    {
+        value: 'proxy',
+        label: 'Proxy',
+        hint: 'Sits in front of other services.',
+    },
+    {
+        value: 'job',
+        label: 'Job',
+        hint: 'Runs to completion on a schedule or on demand.',
+    },
 ]
 
 /**
@@ -59,21 +88,186 @@ export interface PrimitiveInfo {
 }
 
 export const PRIMITIVES: readonly PrimitiveInfo[] = [
-    { value: 'webapp', label: 'Web app', hint: 'A site people open in a browser.', group: 'serve', kind: 'app', defaultReplicas: 2, defaultExposure: 'public', stateful: false, defaultProtocol: 'http', processType: 'web' },
-    { value: 'api', label: 'API', hint: 'Serves requests from other programs.', group: 'serve', kind: 'app', defaultReplicas: 2, defaultExposure: 'project', stateful: false, defaultProtocol: 'http', processType: 'web' },
-    { value: 'static-site', label: 'Static site', hint: 'Files served as they are, no server code.', group: 'serve', kind: 'app', defaultReplicas: 1, defaultExposure: 'public', stateful: false, defaultProtocol: 'http', processType: 'web' },
-    { value: 'function', label: 'Function', hint: 'Code that runs per request and scales to zero.', group: 'serve', kind: 'app', defaultReplicas: 0, defaultExposure: 'project', stateful: false, defaultProtocol: 'http', processType: 'web' },
-    { value: 'worker', label: 'Worker', hint: 'Takes jobs from a queue and does them.', group: 'run', kind: 'worker', defaultReplicas: 1, defaultExposure: 'service', stateful: false, defaultProtocol: 'tcp', processType: 'worker' },
-    { value: 'cron', label: 'Scheduled task', hint: 'Runs on a schedule, then stops.', group: 'run', kind: 'job', defaultReplicas: 0, defaultExposure: 'process', stateful: false, defaultProtocol: 'tcp', processType: 'cron' },
-    { value: 'job', label: 'One-off job', hint: 'Runs once when asked: a migration, an import.', group: 'run', kind: 'job', defaultReplicas: 0, defaultExposure: 'process', stateful: false, defaultProtocol: 'tcp', processType: 'release' },
-    { value: 'database', label: 'Database', hint: 'Stores data other services connect to.', group: 'data', kind: 'database', defaultReplicas: 1, defaultExposure: 'project', stateful: true, defaultProtocol: 'tcp', processType: 'web' },
-    { value: 'cache', label: 'Cache', hint: 'Keeps hot data in memory.', group: 'data', kind: 'database', defaultReplicas: 1, defaultExposure: 'project', stateful: false, defaultProtocol: 'tcp', processType: 'web' },
-    { value: 'queue', label: 'Message queue', hint: 'Carries messages between services.', group: 'data', kind: 'database', defaultReplicas: 1, defaultExposure: 'project', stateful: true, defaultProtocol: 'tcp', processType: 'web' },
-    { value: 'object-storage', label: 'Object storage', hint: 'Files and blobs over an S3-style API.', group: 'data', kind: 'database', defaultReplicas: 1, defaultExposure: 'project', stateful: true, defaultProtocol: 'http', processType: 'web' },
-    { value: 'search', label: 'Search index', hint: 'Full-text search over your data.', group: 'data', kind: 'database', defaultReplicas: 1, defaultExposure: 'project', stateful: true, defaultProtocol: 'http', processType: 'web' },
-    { value: 'tool', label: 'Tool', hint: 'A helper other services use: a console, an exporter, a mail catcher.', group: 'support', kind: 'tool', defaultReplicas: 1, defaultExposure: 'project', stateful: false, defaultProtocol: 'http', processType: 'sidecar' },
-    { value: 'proxy', label: 'Proxy', hint: 'Sits in front of other services.', group: 'edge', kind: 'proxy', defaultReplicas: 2, defaultExposure: 'public', stateful: false, defaultProtocol: 'http', processType: 'web' },
-    { value: 'gateway', label: 'API gateway', hint: 'One entrance that routes to many APIs and applies policy.', group: 'edge', kind: 'proxy', defaultReplicas: 2, defaultExposure: 'public', stateful: false, defaultProtocol: 'http', processType: 'web' },
+    {
+        value: 'webapp',
+        label: 'Web app',
+        hint: 'A site people open in a browser.',
+        group: 'serve',
+        kind: 'app',
+        defaultReplicas: 2,
+        defaultExposure: 'public',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'api',
+        label: 'API',
+        hint: 'Serves requests from other programs.',
+        group: 'serve',
+        kind: 'app',
+        defaultReplicas: 2,
+        defaultExposure: 'project',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'static-site',
+        label: 'Static site',
+        hint: 'Files served as they are, no server code.',
+        group: 'serve',
+        kind: 'app',
+        defaultReplicas: 1,
+        defaultExposure: 'public',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'function',
+        label: 'Function',
+        hint: 'Code that runs per request and scales to zero.',
+        group: 'serve',
+        kind: 'app',
+        defaultReplicas: 0,
+        defaultExposure: 'project',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'worker',
+        label: 'Worker',
+        hint: 'Takes jobs from a queue and does them.',
+        group: 'run',
+        kind: 'worker',
+        defaultReplicas: 1,
+        defaultExposure: 'service',
+        stateful: false,
+        defaultProtocol: 'tcp',
+        processType: 'worker',
+    },
+    {
+        value: 'cron',
+        label: 'Scheduled task',
+        hint: 'Runs on a schedule, then stops.',
+        group: 'run',
+        kind: 'job',
+        defaultReplicas: 0,
+        defaultExposure: 'process',
+        stateful: false,
+        defaultProtocol: 'tcp',
+        processType: 'cron',
+    },
+    {
+        value: 'job',
+        label: 'One-off job',
+        hint: 'Runs once when asked: a migration, an import.',
+        group: 'run',
+        kind: 'job',
+        defaultReplicas: 0,
+        defaultExposure: 'process',
+        stateful: false,
+        defaultProtocol: 'tcp',
+        processType: 'release',
+    },
+    {
+        value: 'database',
+        label: 'Database',
+        hint: 'Stores data other services connect to.',
+        group: 'data',
+        kind: 'database',
+        defaultReplicas: 1,
+        defaultExposure: 'project',
+        stateful: true,
+        defaultProtocol: 'tcp',
+        processType: 'web',
+    },
+    {
+        value: 'cache',
+        label: 'Cache',
+        hint: 'Keeps hot data in memory.',
+        group: 'data',
+        kind: 'database',
+        defaultReplicas: 1,
+        defaultExposure: 'project',
+        stateful: false,
+        defaultProtocol: 'tcp',
+        processType: 'web',
+    },
+    {
+        value: 'queue',
+        label: 'Message queue',
+        hint: 'Carries messages between services.',
+        group: 'data',
+        kind: 'database',
+        defaultReplicas: 1,
+        defaultExposure: 'project',
+        stateful: true,
+        defaultProtocol: 'tcp',
+        processType: 'web',
+    },
+    {
+        value: 'object-storage',
+        label: 'Object storage',
+        hint: 'Files and blobs over an S3-style API.',
+        group: 'data',
+        kind: 'database',
+        defaultReplicas: 1,
+        defaultExposure: 'project',
+        stateful: true,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'search',
+        label: 'Search index',
+        hint: 'Full-text search over your data.',
+        group: 'data',
+        kind: 'database',
+        defaultReplicas: 1,
+        defaultExposure: 'project',
+        stateful: true,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'tool',
+        label: 'Tool',
+        hint: 'A helper other services use: a console, an exporter, a mail catcher.',
+        group: 'support',
+        kind: 'tool',
+        defaultReplicas: 1,
+        defaultExposure: 'project',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'sidecar',
+    },
+    {
+        value: 'proxy',
+        label: 'Proxy',
+        hint: 'Sits in front of other services.',
+        group: 'edge',
+        kind: 'proxy',
+        defaultReplicas: 2,
+        defaultExposure: 'public',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
+    {
+        value: 'gateway',
+        label: 'API gateway',
+        hint: 'One entrance that routes to many APIs and applies policy.',
+        group: 'edge',
+        kind: 'proxy',
+        defaultReplicas: 2,
+        defaultExposure: 'public',
+        stateful: false,
+        defaultProtocol: 'http',
+        processType: 'web',
+    },
 ]
 
 export const PRIMITIVE_GROUP_LABEL: Record<PrimitiveGroup, string> = {
@@ -85,7 +279,9 @@ export const PRIMITIVE_GROUP_LABEL: Record<PrimitiveGroup, string> = {
 }
 
 export function primitiveInfo(primitive: Primitive): PrimitiveInfo {
-    return PRIMITIVES.find((entry) => entry.value === primitive) ?? (PRIMITIVES[0] as PrimitiveInfo)
+    const fallback = PRIMITIVES[0]
+    if (fallback === undefined) throw new Error('No primitives are defined')
+    return PRIMITIVES.find((entry) => entry.value === primitive) ?? fallback
 }
 
 export type PortProtocol = 'http' | 'https' | 'grpc' | 'tcp' | 'udp'
@@ -102,7 +298,13 @@ export type PortProtocol = 'http' | 'https' | 'grpc' | 'tcp' | 'udp'
  */
 export type Exposure = 'process' | 'service' | 'project' | 'global' | 'public'
 
-export const EXPOSURES: readonly Exposure[] = ['process', 'service', 'project', 'global', 'public']
+export const EXPOSURES: readonly Exposure[] = [
+    'process',
+    'service',
+    'project',
+    'global',
+    'public',
+]
 
 export const EXPOSURE_LABEL: Record<Exposure, string> = {
     process: 'This process only',
@@ -252,7 +454,11 @@ export interface PlacementPolicy {
     /** Only nodes whose labels include all of these. */
     nodeSelector: Record<string, string>
     /** Spread copies across `node`, `zone` or `region`; `maxSkew` is the largest allowed imbalance. */
-    spread: { by: 'node' | 'zone' | 'region'; maxSkew: number; whenUnsatisfiable: 'schedule' | 'block' } | null
+    spread: {
+        by: 'node' | 'zone' | 'region'
+        maxSkew: number
+        whenUnsatisfiable: 'schedule' | 'block'
+    } | null
     /** Prefer, require or avoid sharing a node with another component. */
     affinity: { with: string; kind: 'prefer' | 'require' | 'avoid' }[]
     /** At least this many copies stay up during voluntary disruptions (drain, rollout). */
@@ -372,7 +578,12 @@ export interface ToolDecl {
     runsOn: RunsOn
     /** How the platform decides a service is a match when nobody declared it. */
     detect: DetectionSource[]
-    ports: { name: string; number: number; protocol: PortProtocol; exposure: Exposure }[]
+    ports: {
+        name: string
+        number: number
+        protocol: PortProtocol
+        exposure: Exposure
+    }[]
     /** Variables injected into the tool, with `${target.host}` and `${target.port}` templates. */
     env: Record<string, string>
 }
@@ -441,13 +652,34 @@ export interface RouterDecl {
     tls: boolean
 }
 
-export type LbAlgorithm = 'round_robin' | 'least_conn' | 'ip_hash' | 'weighted' | 'random'
+export type LbAlgorithm =
+    'round_robin' | 'least_conn' | 'ip_hash' | 'weighted' | 'random'
 
-export const LB_ALGORITHMS: readonly { value: LbAlgorithm; label: string; hint: string }[] = [
-    { value: 'round_robin', label: 'Round robin', hint: 'Each replica in turn.' },
-    { value: 'least_conn', label: 'Least connections', hint: 'The replica with the fewest open connections.' },
-    { value: 'ip_hash', label: 'Client address', hint: 'The same client always lands on the same replica.' },
-    { value: 'weighted', label: 'Weighted', hint: 'Replicas receive a share proportional to their weight.' },
+export const LB_ALGORITHMS: readonly {
+    value: LbAlgorithm
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'round_robin',
+        label: 'Round robin',
+        hint: 'Each replica in turn.',
+    },
+    {
+        value: 'least_conn',
+        label: 'Least connections',
+        hint: 'The replica with the fewest open connections.',
+    },
+    {
+        value: 'ip_hash',
+        label: 'Client address',
+        hint: 'The same client always lands on the same replica.',
+    },
+    {
+        value: 'weighted',
+        label: 'Weighted',
+        hint: 'Replicas receive a share proportional to their weight.',
+    },
     { value: 'random', label: 'Random', hint: 'Any healthy replica.' },
 ]
 
@@ -515,5 +747,10 @@ export interface Trace {
     hops: Hop[]
     outcome: TraceOutcome
     /** Routers considered, with why each did or did not match: the "why not this one?" answer. */
-    considered: { routerId: string; name: string; matched: boolean; reason: string }[]
+    considered: {
+        routerId: string
+        name: string
+        matched: boolean
+        reason: string
+    }[]
 }

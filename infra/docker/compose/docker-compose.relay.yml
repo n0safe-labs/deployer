@@ -1,0 +1,35 @@
+# Optional local relay for development. This file is NOT included by
+# docker-compose.dev.yml / docker-compose.prod.yml: the relay is hosted
+# infrastructure, not a platform service. Start it explicitly with:
+#
+#   docker compose -f infra/docker/compose/docker-compose.relay.yml up
+#
+# The local CLI bridge on 127.0.0.1:3010 remains the default local path; this
+# relay is for exercising the hosted flow without the hosted deployment.
+services:
+  relay:
+    # The relay is a separate release artifact (see
+    # infra/docker/builder/relay/Dockerfile.relay). This optional local file
+    # builds or pulls that image; it is never part of the prod stack.
+    image: ${DEPLOYER_RELAY_IMAGE:-deployer-relay:local}
+    build:
+      context: ../../..
+      dockerfile: ./infra/docker/builder/relay/Dockerfile.relay
+      args:
+        DEPLOYER_BUILD_VERSION: ${DEPLOYER_RELEASE_VERSION:-dev}
+        DEPLOYER_BUILD_SHA: ${DEPLOYER_BUILD_SHA:-unknown}
+    profiles: ['relay']
+    ports:
+      - '127.0.0.1:3021:3021'
+    environment:
+      NODE_ENV: development
+      RELAY_PORT: '3021'
+      RELAY_PUBLIC_URL: http://127.0.0.1:3021
+      RELAY_UI_BASE_URL: http://127.0.0.1:3016
+      RELAY_SESSION_TTL_MS: '3600000'
+      RELAY_TERMINAL_GRACE_MS: '300000'
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:3021/healthz >/dev/null || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10

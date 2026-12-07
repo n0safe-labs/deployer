@@ -22,8 +22,18 @@ export const EXPORT_FORMATS: readonly {
     extension: string
     mime: string
 }[] = [
-    { format: 'csv', label: 'CSV', extension: 'csv', mime: 'text/csv;charset=utf-8' },
-    { format: 'json', label: 'JSON', extension: 'json', mime: 'application/json;charset=utf-8' },
+    {
+        format: 'csv',
+        label: 'CSV',
+        extension: 'csv',
+        mime: 'text/csv;charset=utf-8',
+    },
+    {
+        format: 'json',
+        label: 'JSON',
+        extension: 'json',
+        mime: 'application/json;charset=utf-8',
+    },
     {
         format: 'bind',
         label: 'Zone file (BIND)',
@@ -121,7 +131,10 @@ export function bindLine(record: ExportableRecord): string {
 }
 
 /** A zone file: a short header in comments, `$ORIGIN`, then one line per record. */
-export function toBind(zoneName: string, records: readonly ExportableRecord[]): string {
+export function toBind(
+    zoneName: string,
+    records: readonly ExportableRecord[]
+): string {
     const zone = zoneName.trim().replace(/\.$/, '')
     const count = `${String(records.length)} ${records.length === 1 ? 'record' : 'records'}`
     const header = [
@@ -135,8 +148,14 @@ export function toBind(zoneName: string, records: readonly ExportableRecord[]): 
 
 /** The file name for an export: `<zone>-records.<extension>`, with anything unsafe replaced. */
 export function exportFileName(zoneName: string, format: ExportFormat): string {
-    const safe = zoneName.trim().toLowerCase().replace(/[^a-z0-9.-]/g, '_') || 'zone'
-    const entry = EXPORT_FORMATS.find((candidate) => candidate.format === format)
+    const safe =
+        zoneName
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9.-]/g, '_') || 'zone'
+    const entry = EXPORT_FORMATS.find(
+        (candidate) => candidate.format === format
+    )
     return `${safe}-records.${entry?.extension ?? 'txt'}`
 }
 
@@ -151,7 +170,9 @@ export function buildExport(
     zoneName: string,
     records: readonly ExportableRecord[]
 ): ExportFile {
-    const entry = EXPORT_FORMATS.find((candidate) => candidate.format === format)
+    const entry = EXPORT_FORMATS.find(
+        (candidate) => candidate.format === format
+    )
     const text =
         format === 'csv'
             ? toCsv(records)

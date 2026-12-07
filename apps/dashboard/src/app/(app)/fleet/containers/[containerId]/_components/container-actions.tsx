@@ -2,12 +2,14 @@
 
 import { useState } from 'react'
 
-import { useContainerAction } from '@/domains/fleet/hooks'
-import { CONTAINER_ACTION_COPY } from '@/domains/fleet/labels'
-
+import type {
+    FleetContainer,
+    FleetContainerAction,
+} from '@deployer/bff-contracts'
 import { Button, ConfirmDialog } from '@deployer/ui/dashboard'
 
-import type { FleetContainer, FleetContainerAction } from '@deployer/bff-contracts'
+import { useContainerAction } from '@/domains/fleet/hooks'
+import { CONTAINER_ACTION_COPY } from '@/domains/fleet/labels'
 
 const SHOWN: readonly FleetContainerAction[] = ['start', 'stop', 'restart']
 
@@ -61,7 +63,12 @@ export function ContainerActions({ container }: { container: FleetContainer }) {
     return (
         <>
             {allowed.map((action, index) => (
-                <ActionButton key={action} container={container} action={action} primary={index === 0} />
+                <ActionButton
+                    key={action}
+                    container={container}
+                    action={action}
+                    primary={index === 0}
+                />
             ))}
         </>
     )

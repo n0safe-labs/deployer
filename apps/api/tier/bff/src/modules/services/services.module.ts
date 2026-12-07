@@ -6,12 +6,12 @@ import { PlatformAuditRepository } from '../platform-audit/repositories/platform
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 import { ProjectsModule } from '../projects/projects.module'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
-import { ScreenReadService } from '../shared/services/screen-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
+import { ScreenReadService } from '../shared/services/screen-read.service'
 
-import { ServicesController } from './services.controller'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServicePortsService } from './services/service-ports.service'
+import { ServicesController } from './services.controller'
 
 /** Services addressed by id: the migration target for the old project-scoped service routes. */
 export class ServicesModule extends createModuleContext(

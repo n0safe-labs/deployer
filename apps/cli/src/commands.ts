@@ -2,7 +2,11 @@ import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 import { apiBase, publicRequest, request } from './api'
-import { meshProfilePath, readCredentials, writeCredentials } from './credentials'
+import {
+    meshProfilePath,
+    readCredentials,
+    writeCredentials,
+} from './credentials'
 import { loginWithDeviceFlow } from './device-flow'
 
 import type { Credentials } from './credentials'
@@ -321,7 +325,9 @@ const remaining = (expiresAt: number): string => {
     if (ms <= 0) return 'expired'
     const hours = Math.floor(ms / 3_600_000)
     const minutes = Math.floor((ms % 3_600_000) / 60_000)
-    return hours > 0 ? `${String(hours)}h ${String(minutes)}m` : `${String(minutes)}m`
+    return hours > 0
+        ? `${String(hours)}h ${String(minutes)}m`
+        : `${String(minutes)}m`
 }
 
 export function formatAdmission(admission: AdmissionPreview): string {

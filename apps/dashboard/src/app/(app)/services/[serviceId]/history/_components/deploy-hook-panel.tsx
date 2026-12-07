@@ -3,13 +3,6 @@
 import { useState, useSyncExternalStore } from 'react'
 
 import {
-    useCreateDeployHook,
-    useDeployHook,
-    useRevokeDeployHook,
-    useRotateDeployHook,
-} from '@/domains/service-config/hooks'
-
-import {
     Button,
     CodeBlock,
     ConfirmDialog,
@@ -22,6 +15,13 @@ import {
     SkeletonCard,
     Time,
 } from '@deployer/ui/dashboard'
+
+import {
+    useCreateDeployHook,
+    useDeployHook,
+    useRevokeDeployHook,
+    useRotateDeployHook,
+} from '@/domains/service-config/hooks'
 
 const FALLBACK_ORIGIN = 'https://deployer.example.com/api'
 
@@ -56,7 +56,10 @@ export function DeployHookPanel({ serviceId }: { serviceId: string }) {
                 <SkeletonCard lines={3} />
             </div>
         ) : (
-            <ReadError what="the deploy hook" onRetry={() => void hook.refetch()} />
+            <ReadError
+                what="the deploy hook"
+                onRetry={() => void hook.refetch()}
+            />
         )
     } else if (!data.enabled && token === null) {
         body = (
@@ -93,7 +96,9 @@ export function DeployHookPanel({ serviceId }: { serviceId: string }) {
                                 data.prefix === null ? (
                                     'Not recorded'
                                 ) : (
-                                    <span className="font-mono text-sm">{data.prefix}…</span>
+                                    <span className="font-mono text-sm">
+                                        {data.prefix}…
+                                    </span>
                                 ),
                         },
                         {
@@ -107,9 +112,12 @@ export function DeployHookPanel({ serviceId }: { serviceId: string }) {
                     ]}
                 />
                 {token === null ? (
-                    <InlineAlert tone="info" title="The token is not stored in readable form">
-                        Rotate the token to issue a new one; it is shown once, immediately after
-                        the rotation.
+                    <InlineAlert
+                        tone="info"
+                        title="The token is not stored in readable form"
+                    >
+                        Rotate the token to issue a new one; it is shown once,
+                        immediately after the rotation.
                     </InlineAlert>
                 ) : (
                     <div className="space-y-2">
@@ -117,13 +125,16 @@ export function DeployHookPanel({ serviceId }: { serviceId: string }) {
                             It is shown once and cannot be read back.
                         </InlineAlert>
                         <span className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-sm break-all">{token}</span>
+                            <span className="font-mono text-sm break-all">
+                                {token}
+                            </span>
                             <CopyButton value={token} label="deploy token" />
                         </span>
                         <CodeBlock
                             label="curl command"
                             copy={false}
                             wrap
+                            lang="shell"
                             maxHeight="12rem"
                             code={command}
                         />

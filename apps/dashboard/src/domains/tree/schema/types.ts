@@ -36,29 +36,95 @@ export type OptionSource =
     /** Roles that can be granted in a group. */
     | { kind: 'roles' }
 
-export type ProviderKind = 'dns' | 'registry' | 'git' | 'secrets' | 'notification' | 'certificate'
+export type ProviderKind =
+    'dns' | 'registry' | 'git' | 'secrets' | 'notification' | 'certificate'
 
-export const PROVIDER_KINDS: readonly { kind: ProviderKind; label: string; plural: string; connectHint: string }[] = [
-    { kind: 'dns', label: 'DNS provider', plural: 'DNS providers', connectHint: 'Connect a DNS account in Network.' },
-    { kind: 'registry', label: 'Container registry', plural: 'Container registries', connectHint: 'Add a registry in Settings.' },
-    { kind: 'git', label: 'Git host', plural: 'Git hosts', connectHint: 'Connect a git account in Integrations.' },
-    { kind: 'secrets', label: 'Secret manager', plural: 'Secret managers', connectHint: 'Connect a secret manager in Integrations.' },
-    { kind: 'notification', label: 'Alert channel', plural: 'Alert channels', connectHint: 'Add a channel in Alerts.' },
-    { kind: 'certificate', label: 'Certificate authority', plural: 'Certificate authorities', connectHint: 'Add a certificate issuer in Network.' },
+export const PROVIDER_KINDS: readonly {
+    kind: ProviderKind
+    label: string
+    plural: string
+    connectHint: string
+}[] = [
+    {
+        kind: 'dns',
+        label: 'DNS provider',
+        plural: 'DNS providers',
+        connectHint: 'Connect a DNS account in Network.',
+    },
+    {
+        kind: 'registry',
+        label: 'Container registry',
+        plural: 'Container registries',
+        connectHint: 'Add a registry in Settings.',
+    },
+    {
+        kind: 'git',
+        label: 'Git host',
+        plural: 'Git hosts',
+        connectHint: 'Connect a git account in Integrations.',
+    },
+    {
+        kind: 'secrets',
+        label: 'Secret manager',
+        plural: 'Secret managers',
+        connectHint: 'Connect a secret manager in Integrations.',
+    },
+    {
+        kind: 'notification',
+        label: 'Alert channel',
+        plural: 'Alert channels',
+        connectHint: 'Add a channel in Alerts.',
+    },
+    {
+        kind: 'certificate',
+        label: 'Certificate authority',
+        plural: 'Certificate authorities',
+        connectHint: 'Add a certificate issuer in Network.',
+    },
 ]
 
 /** Free text is allowed only with a format, and the format is enforced. */
-export type TextFormat = 'domain' | 'hostname' | 'url-pattern' | 'cidr' | 'email' | 'slug' | 'env-name' | 'label'
+export type TextFormat =
+    | 'domain'
+    | 'hostname'
+    | 'url-pattern'
+    | 'cidr'
+    | 'email'
+    | 'slug'
+    | 'env-name'
+    | 'label'
+    | 'text'
 
 export type Control =
     | { type: 'toggle'; onLabel?: string; offLabel?: string }
     | { type: 'select'; source: OptionSource }
     | { type: 'multiselect'; source: OptionSource; max?: number }
-    | { type: 'number'; min?: number; max?: number; step?: number; unit?: string }
-    | { type: 'duration'; units: readonly ('m' | 'h' | 'd')[]; min?: number; max?: number }
-    | { type: 'text'; format: TextFormat; placeholder?: string; maxLength?: number }
+    | {
+          type: 'number'
+          min?: number
+          max?: number
+          step?: number
+          unit?: string
+      }
+    | {
+          type: 'duration'
+          units: readonly ('m' | 'h' | 'd')[]
+          min?: number
+          max?: number
+      }
+    | {
+          type: 'text'
+          format: TextFormat
+          placeholder?: string
+          maxLength?: number
+      }
     /** Names to values: variables, labels. The key format is strict; values are text or a secret reference. */
-    | { type: 'map'; keyFormat: TextFormat | 'env-var'; valueKind: 'text' | 'secret-ref'; max?: number }
+    | {
+          type: 'map'
+          keyFormat: TextFormat | 'env-var'
+          valueKind: 'text' | 'secret-ref'
+          max?: number
+      }
 
 /** What a condition reads. */
 export type Subject =
@@ -153,7 +219,14 @@ export interface SchemaContext {
 }
 
 export const EMPTY_CONTEXT: SchemaContext = {
-    providers: { dns: [], registry: [], git: [], secrets: [], notification: [], certificate: [] },
+    providers: {
+        dns: [],
+        registry: [],
+        git: [],
+        secrets: [],
+        notification: [],
+        certificate: [],
+    },
     regions: [],
     owners: [],
     roles: [],
@@ -163,7 +236,11 @@ export const EMPTY_CONTEXT: SchemaContext = {
 export type Availability =
     | { state: 'editable' }
     /** Shown, but cannot be changed here: an ancestor enforces it, or a precondition does not hold. */
-    | { state: 'disabled'; reason: string; because: 'enforced' | 'requires' | 'descendants' }
+    | {
+          state: 'disabled'
+          reason: string
+          because: 'enforced' | 'requires' | 'descendants'
+      }
     /** Not shown: it does not apply to this node. */
     | { state: 'hidden' }
 

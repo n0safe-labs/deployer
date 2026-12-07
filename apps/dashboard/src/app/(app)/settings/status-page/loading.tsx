@@ -1,5 +1,5 @@
 import { RouteLoading } from '@/components/states/route-loading'
 
 export default function Loading() {
-    return <RouteLoading variant="form" label="Loading the status page settings" />
+    return <RouteLoading variant="list" label="Loading the status page" />
 }

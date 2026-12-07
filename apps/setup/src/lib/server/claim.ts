@@ -1,4 +1,7 @@
-import { randomBytes, timingSafeEqual as nodeTimingSafeEqual } from 'node:crypto'
+import {
+    randomBytes,
+    timingSafeEqual as nodeTimingSafeEqual,
+} from 'node:crypto'
 
 import { SETUP_CLAIM_COOKIE, SETUP_CLAIM_HEADER } from '../claim-constants'
 import { CLAIM_TOKEN_MIN } from '../env'
@@ -161,7 +164,8 @@ export function decideClaim(
     // and redirects to the same path WITHOUT the token (other query parameters are kept).
     const link = request.searchParams.get('claim')
     if (link !== null && link.length > 0) {
-        if (expired) return { action: 'refuse', status: 410, message: EXPIRED_MESSAGE }
+        if (expired)
+            return { action: 'refuse', status: 410, message: EXPIRED_MESSAGE }
         if (state.completed) {
             return {
                 action: 'refuse',
@@ -179,7 +183,11 @@ export function decideClaim(
             }
         }
         if (!claimsMatch(link, token)) {
-            return { action: 'refuse', status: 401, message: 'Invalid setup claim token.' }
+            return {
+                action: 'refuse',
+                status: 401,
+                message: 'Invalid setup claim token.',
+            }
         }
         state.exchanged = true
         const rest = new URLSearchParams(request.searchParams)
@@ -187,7 +195,10 @@ export function decideClaim(
         const query = rest.toString()
         return {
             action: 'exchange',
-            redirectTo: query === '' ? request.pathname : `${request.pathname}?${query}`,
+            redirectTo:
+                query === ''
+                    ? request.pathname
+                    : `${request.pathname}?${query}`,
             cookie: {
                 name: SETUP_CLAIM_COOKIE,
                 value: token,
@@ -206,7 +217,8 @@ export function decideClaim(
 
     if (!isClaimedPath(request.pathname)) return { action: 'pass' }
 
-    if (expired) return { action: 'refuse', status: 410, message: EXPIRED_MESSAGE }
+    if (expired)
+        return { action: 'refuse', status: 410, message: EXPIRED_MESSAGE }
 
     const presented = presentedClaim(request.headerClaim, request.cookieHeader)
     if (presented === undefined || !claimsMatch(presented, token)) {

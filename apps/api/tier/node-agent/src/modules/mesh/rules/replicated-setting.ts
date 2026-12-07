@@ -74,11 +74,11 @@ export function generateSettingKeyPair(): SettingKeyPair {
         privateKey: pair.privateKey.export({
             type: 'pkcs8',
             format: 'pem',
-        }) as string,
+        }),
         publicKey: pair.publicKey.export({
             type: 'spki',
             format: 'pem',
-        }) as string,
+        }),
     }
 }
 
@@ -128,7 +128,8 @@ const REPLICATED_KEYS: readonly {
 /** The capability a writer needs for `key`, or null when the key is not on the allowlist. */
 export function settingWriterCapability(key: string): string | null {
     for (const entry of REPLICATED_KEYS) {
-        if (entry.key !== undefined && entry.key === key) return entry.capability
+        if (entry.key !== undefined && entry.key === key)
+            return entry.capability
         if (entry.prefix !== undefined && key.startsWith(entry.prefix)) {
             return entry.capability
         }

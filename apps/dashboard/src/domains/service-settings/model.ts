@@ -1,10 +1,9 @@
 import { sameValue } from '@deployer/capabilities'
+import type { SettingSpec } from '@deployer/capabilities'
 import { SETTING_SPEC_BY_KEY } from '@deployer/contracts-entities'
 
-import type { SettingSpec } from '@deployer/capabilities'
-
 /** The wire shape the BFF returns; kept structural so the dashboard need not import a service contract. */
-export type SettingsValue = {
+export interface SettingsValue {
     readonly key: string
     readonly visible: boolean
     readonly disabledReason?: string
@@ -18,22 +17,22 @@ export type SettingsValue = {
     readonly lockedBy?: string
 }
 
-export type SettingsIssue = {
+export interface SettingsIssue {
     readonly key: string
     readonly code: string
     readonly message: string
 }
 
-export type SettingsView = {
+export interface SettingsView {
     readonly values: readonly SettingsValue[]
     readonly issues: readonly SettingsIssue[]
     readonly etag: string
 }
 
 /** What the form may send: a key removed is `null`, a key unchanged is absent. */
-export type SettingsDraft = Readonly<Record<string, unknown | null>>
+export type SettingsDraft = Readonly<Record<string, unknown>>
 
-export type SettingsPatch = {
+export interface SettingsPatch {
     readonly set: Record<string, unknown>
     readonly unset: string[]
 }
@@ -72,7 +71,7 @@ export function isCleanPatch(patch: SettingsPatch): boolean {
     return Object.keys(patch.set).length === 0 && patch.unset.length === 0
 }
 
-export type FormRow = {
+export interface FormRow {
     readonly key: string
     readonly spec: SettingSpec
     readonly visible: boolean

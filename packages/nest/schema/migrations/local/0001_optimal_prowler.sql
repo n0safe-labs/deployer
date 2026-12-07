@@ -10,7 +10,7 @@ CREATE TABLE `__new_node_mesh_config` (
 	`control_envelope_trust_required` integer DEFAULT false NOT NULL,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
-	CONSTRAINT "singleton_check" CHECK("__new_node_mesh_config"."id" = 1)
+	CONSTRAINT "singleton_check" CHECK("id" = 1)
 );
 --> statement-breakpoint
 INSERT INTO `__new_node_mesh_config` (

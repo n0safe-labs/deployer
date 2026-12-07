@@ -5,20 +5,23 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
-import type { EnvService } from '../../../../config/env/env.module'
 import {
     MANAGED_CONFIG_FILE,
     ManagedIngressConfigPublisher,
+    NoopIngressConfigPublisher,
     type ManagedIngressConfigPublisherShape,
 } from './managed-ingress-config-publisher.service'
 
 import type { TraefikIngressConfigServiceShape } from './traefik-ingress-config.service'
+import type { EnvService } from '../../../../config/env/env.module'
 
 const config = {
     buildDynamicConfig: () =>
         Effect.succeed({
             http: {
-                routers: { 'platform-api-local': { rule: 'Host(`api.local`)' } },
+                routers: {
+                    'platform-api-local': { rule: 'Host(`api.local`)' },
+                },
                 services: {},
             },
         }),
@@ -31,16 +34,13 @@ const envOf = (values: Record<string, string>) =>
 const publish = (
     service: ManagedIngressConfigPublisherShape
 ): Promise<boolean> =>
-    Effect.runPromise(
-        service.publish() as unknown as Effect.Effect<boolean>
-    )
+    Effect.runPromise(service.publish() as unknown as Effect.Effect<boolean>)
 
 describe('ManagedIngressConfigPublisher', () => {
     it('writes the same dynamic config the HTTP endpoint serves', async () => {
         const dir = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'lanes-'))
         const service = new ManagedIngressConfigPublisher.live(
             envOf({
-                MANAGED_TRAEFIK_ENABLED: 'true',
                 TRAEFIK_CONFIG_BASE_PATH: dir,
             }),
             config
@@ -56,15 +56,8 @@ describe('ManagedIngressConfigPublisher', () => {
         ])
     })
 
-    it('does nothing when the deployment owns Traefik (swarm polls the endpoint)', async () => {
-        const dir = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'lanes-'))
-        const service = new ManagedIngressConfigPublisher.live(
-            envOf({
-                MANAGED_TRAEFIK_ENABLED: 'false',
-                TRAEFIK_CONFIG_BASE_PATH: dir,
-            }),
-            config
-        )
+    it('is a no-op for the platform/swarm provider (Traefik polls the endpoint)', async () => {
+        const service = new NoopIngressConfigPublisher()
 
         await expect(publish(service)).resolves.toBe(false)
     })
@@ -72,7 +65,6 @@ describe('ManagedIngressConfigPublisher', () => {
     it('does nothing when the config volume is not mounted here', async () => {
         const service = new ManagedIngressConfigPublisher.live(
             envOf({
-                MANAGED_TRAEFIK_ENABLED: 'true',
                 TRAEFIK_CONFIG_BASE_PATH: '/definitely/not/a/mounted/volume',
             }),
             config

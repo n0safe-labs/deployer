@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { SetupGateService } from './setup-gate.service'
@@ -22,6 +23,11 @@ function makeGate(pending: unknown): SetupGateService['Service'] {
         SetupGateService.live.prototype
     ) as SetupGateService['Service']
     ;(gate as unknown as { pendingTrigger: unknown }).pendingTrigger = pending
+    ;(
+        gate as unknown as {
+            nodeConfig: { find: () => Effect.Effect<null> }
+        }
+    ).nodeConfig = { find: () => Effect.succeed(null) }
     return gate
 }
 

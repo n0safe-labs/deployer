@@ -19,7 +19,13 @@ function parseMemoryBytes(value: string | undefined): number | undefined {
     if (!Number.isFinite(amount) || amount <= 0) return undefined
     const unit = (match[2] ?? '').toLowerCase()
     const multiplier =
-        unit === 'g' ? 1024 ** 3 : unit === 'm' ? 1024 ** 2 : unit === 'k' ? 1024 : 1
+        unit === 'g'
+            ? 1024 ** 3
+            : unit === 'm'
+              ? 1024 ** 2
+              : unit === 'k'
+                ? 1024
+                : 1
     return Math.trunc(amount * multiplier)
 }
 

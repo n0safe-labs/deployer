@@ -48,7 +48,10 @@ function controlIssue(
     path: string
 ): SettingIssue | null {
     const control = spec.control
-    const bad = (message: string, code: SettingIssue['code'] = 'type'): SettingIssue => ({
+    const bad = (
+        message: string,
+        code: SettingIssue['code'] = 'type'
+    ): SettingIssue => ({
         key: spec.key,
         path,
         code,
@@ -58,9 +61,7 @@ function controlIssue(
     switch (control.kind) {
         case 'text':
         case 'secret':
-            return typeof value === 'string'
-                ? null
-                : bad('Expected text.')
+            return typeof value === 'string' ? null : bad('Expected text.')
         case 'boolean':
             return typeof value === 'boolean'
                 ? null
@@ -72,10 +73,16 @@ function controlIssue(
             }
             if (control.kind === 'number') {
                 if (control.min !== undefined && value < control.min) {
-                    return bad(`Must be at least ${String(control.min)}.`, 'range')
+                    return bad(
+                        `Must be at least ${String(control.min)}.`,
+                        'range'
+                    )
                 }
                 if (control.max !== undefined && value > control.max) {
-                    return bad(`Must be at most ${String(control.max)}.`, 'range')
+                    return bad(
+                        `Must be at most ${String(control.max)}.`,
+                        'range'
+                    )
                 }
             } else if (value < 0) {
                 return bad('Must not be negative.', 'range')
@@ -91,7 +98,9 @@ function controlIssue(
                   )
         case 'multiselect': {
             if (!isJsonArray(value)) return bad('Expected a list.')
-            const allowed = new Set(control.options.map((option) => option.value))
+            const allowed = new Set(
+                control.options.map((option) => option.value)
+            )
             const unknown = value.find(
                 (item) => typeof item !== 'string' || !allowed.has(item)
             )
@@ -117,7 +126,10 @@ function controlIssue(
             if (!Array.isArray(value)) return bad('Expected rows.')
             for (const [index, row] of value.entries()) {
                 if (!isRecord(row)) {
-                    return bad(`Row ${String(index + 1)} is not an object.`, 'row')
+                    return bad(
+                        `Row ${String(index + 1)} is not an object.`,
+                        'row'
+                    )
                 }
                 for (const column of control.columns) {
                     const cell = row[column.key] as MaybeValue | undefined
@@ -137,7 +149,9 @@ function controlIssue(
             if (control.uniqueBy !== undefined) {
                 const seen = new Set<string>()
                 for (const [index, row] of value.entries()) {
-                    const id = String((row as Record<string, unknown>)[control.uniqueBy])
+                    const id = String(
+                        (row as Record<string, unknown>)[control.uniqueBy]
+                    )
                     if (seen.has(id)) {
                         return bad(
                             `Row ${String(index + 1)} repeats '${id}'.`,
@@ -243,7 +257,11 @@ export function validateSettings(input: Input): readonly SettingIssue[] {
             }
         }
 
-        for (const problem of spec.validate?.(value as Json, context.values, context.facts) ?? []) {
+        for (const problem of spec.validate?.(
+            value as Json,
+            context.values,
+            context.facts
+        ) ?? []) {
             issues.push({
                 key: spec.key,
                 path: problem.path,

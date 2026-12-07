@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { previewMiddleware, type ScopedMiddlewareDefinitionView } from './middleware-preview'
+import {
+    previewMiddleware,
+    type ScopedMiddlewareDefinitionView,
+} from './middleware-preview'
 
 import type { MiddlewareValueView } from './middleware-values'
 
@@ -31,15 +34,27 @@ describe('middleware preview', () => {
             [definition({ id: 'd' })],
             [
                 value({ id: 'global', config: { average: 20 } }),
-                value({ id: 'group', scopeKind: 'group', groupId: 'g', config: { burst: 5 } }),
-                value({ id: 'service', scopeKind: 'service', serviceId: 's', config: { period: '1m' } }),
+                value({
+                    id: 'group',
+                    scopeKind: 'group',
+                    groupId: 'g',
+                    config: { burst: 5 },
+                }),
+                value({
+                    id: 'service',
+                    scopeKind: 'service',
+                    serviceId: 's',
+                    config: { period: '1m' },
+                }),
             ],
             { groupId: 'g', serviceId: 's', envKind: 'production' }
         )
 
         expect(preview.issues).toEqual([])
         expect(preview.items[0]?.config).toEqual({ average: 20 })
-        expect(preview.items[0]?.rendered).toEqual({ rateLimit: { average: 20 } })
+        expect(preview.items[0]?.rendered).toEqual({
+            rateLimit: { average: 20 },
+        })
     })
 
     it('resolves a service definition through global, group, service and env rows', () => {
@@ -52,8 +67,18 @@ describe('middleware preview', () => {
                 }),
             ],
             [
-                value({ id: 'group', scopeKind: 'group', groupId: 'g', config: { burst: 5 } }),
-                value({ id: 'service', scopeKind: 'service', serviceId: 's', config: { period: '1m' } }),
+                value({
+                    id: 'group',
+                    scopeKind: 'group',
+                    groupId: 'g',
+                    config: { burst: 5 },
+                }),
+                value({
+                    id: 'service',
+                    scopeKind: 'service',
+                    serviceId: 's',
+                    config: { period: '1m' },
+                }),
                 value({
                     id: 'prod',
                     scopeKind: 'service',

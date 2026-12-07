@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useForm, useSelector } from '@tanstack/react-form'
+import { useState, type ChangeEvent, type SyntheticEvent } from 'react'
 
 import {
     hasErrors,
@@ -65,7 +66,7 @@ export interface FormState<T extends Record<string, unknown>> {
      */
     submit: (
         onValid: (values: T) => void | Promise<void>
-    ) => (event?: FormEvent<HTMLFormElement>) => void
+    ) => (event?: SyntheticEvent<HTMLFormElement>) => void
     /** Errors from the server ("name already taken"), cleared per field as it is edited. */
     setServerErrors: (errors: FormErrors<T>) => void
     /** Back to the initial values (or to `next`, which also becomes the new baseline). */
@@ -81,9 +82,13 @@ export interface FormState<T extends Record<string, unknown>> {
 }
 
 /**
- * Small controlled-state form helper: no library, no schema, about 100 lines. Errors appear after
- * a field is left (blur) or after the first submit attempt, never while typing the first
- * character. See the README recipe "Form in a sheet".
+ * The app's form facade over TanStack Form. `values`, changes and resets are owned by a
+ * `useForm` instance; this hook adds the things the console's forms need everywhere: the
+ * declarative `rules`/`spec` model, errors that stay quiet until blur or submit, server
+ * errors that clear as the field is edited, and the busy state of an async submit.
+ *
+ * The public shape is unchanged, so every existing form (34 files) gains TanStack Form's
+ * state model, devtools registration and reset semantics without touching call sites.
  *
  * ```tsx
  * const form = useFormState({
@@ -98,7 +103,10 @@ export interface FormState<T extends Record<string, unknown>> {
 export function useFormState<T extends Record<string, unknown>>(
     options: UseFormStateOptions<T>
 ): FormState<T> {
-    const [values, setValuesState] = useState<T>(options.initial)
+    const form = useForm({
+        defaultValues: options.initial,
+    })
+    const values = useSelector(form.store, (state) => state.values)
     const [baseline, setBaseline] = useState<T>(options.initial)
     const [touched, setTouched] = useState<Record<string, boolean>>({})
     const [attempted, setAttempted] = useState(false)
@@ -109,9 +117,9 @@ export function useFormState<T extends Record<string, unknown>>(
         const specErrors: Record<string, string | undefined> =
             options.spec === undefined
                 ? {}
-                : (validateSpec(options.spec, current, {
+                : validateSpec(options.spec, current, {
                       required: (key) => `Enter ${key}`,
-                  }) as Record<string, string | undefined>)
+                  })
         const merged: Record<string, string | undefined> = {
             ...specErrors,
             ...(options.rules ? validateFields(current, options.rules) : {}),
@@ -129,13 +137,23 @@ export function useFormState<T extends Record<string, unknown>>(
         setServerErrorsState((previous) => {
             if (!(key in previous)) return previous
             const next: Record<string, string | undefined> = { ...previous }
-            delete next[key]
+            Reflect.deleteProperty(next, key)
             return next as FormErrors<T>
         })
     }
 
+    /** Write a whole values object through the form, applying the spec's normalization. */
+    function replace(next: T) {
+        const normalized = withState(next)
+        for (const key of Object.keys(normalized) as (keyof T & string)[]) {
+            if (!Object.is(form.state.values[key], normalized[key])) {
+                form.setFieldValue(key, normalized[key] as never)
+            }
+        }
+    }
+
     function set<K extends keyof T>(key: K, value: T[K]) {
-        setValuesState((previous) => withState({ ...previous, [key]: value }))
+        replace({ ...form.state.values, [key]: value })
         clearServerError(String(key))
     }
 
@@ -143,7 +161,7 @@ export function useFormState<T extends Record<string, unknown>>(
         values,
         set,
         setValues: (patch) => {
-            setValuesState((previous) => withState({ ...previous, ...patch }))
+            replace({ ...form.state.values, ...patch })
             for (const key of Object.keys(patch)) clearServerError(key)
         },
         bind: (key) => ({
@@ -166,12 +184,12 @@ export function useFormState<T extends Record<string, unknown>>(
             event?.preventDefault()
             setAttempted(true)
             if (hasErrors({ ...validateAll(values), ...serverErrors })) {
-                const form = event?.currentTarget
+                const formElement = event?.currentTarget
                 // Focus after the errors have rendered so `aria-invalid` is set.
                 setTimeout(() => {
-                    form?.querySelector<HTMLElement>(
-                        '[aria-invalid="true"]'
-                    )?.focus()
+                    formElement
+                        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+                        ?.focus()
                 }, 0)
                 return
             }
@@ -206,7 +224,7 @@ export function useFormState<T extends Record<string, unknown>>(
                 : payloadOf(options.spec, values),
         reset: (next) => {
             const target = next ?? baseline
-            setValuesState(target)
+            form.reset(target)
             if (next) setBaseline(next)
             setTouched({})
             setAttempted(false)

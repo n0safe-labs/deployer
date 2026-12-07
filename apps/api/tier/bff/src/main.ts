@@ -13,8 +13,8 @@ import {
 } from '@deployer/shared/server'
 
 import { BffModule } from './bff.module'
-import { serviceAuthContextEdge } from './clients/service-auth-context.edge'
 import { previewWakePageHandler } from './clients/preview-wake.edge'
+import { serviceAuthContextEdge } from './clients/service-auth-context.edge'
 import { webhookProxyHandler } from './clients/webhook-proxy.edge'
 
 /**

@@ -60,7 +60,8 @@ export function startMeshHealthMonitor(
                     recover(
                         Effect.gen(function* () {
                             const ingress = yield* IngressEdgeService
-                            const publisher = yield* LocalEventOutboxDispatcherService
+                            const publisher =
+                                yield* LocalEventOutboxDispatcherService
 
                             const state = yield* ingress.mesh()
                             const now = new Date()
@@ -84,11 +85,9 @@ export function startMeshHealthMonitor(
                                                 aggregateType: 'mesh-link',
                                                 aggregateId:
                                                     transition.memberId,
-                                                eventType:
-                                                    transition.eventType,
+                                                eventType: transition.eventType,
                                                 version: '1',
-                                                occurredAt:
-                                                    now.toISOString(),
+                                                occurredAt: now.toISOString(),
                                                 payload: payloadOf(transition),
                                             },
                                         })

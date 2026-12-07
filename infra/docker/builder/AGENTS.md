@@ -11,49 +11,54 @@ This file documents the multi-stage Docker build architecture for this monorepo,
 
 ## Architecture Overview
 
-All Dockerfiles follow a **5-stage architecture** (dev) or **6-stage architecture** (prod):
+There are two architectures, and they no longer share a recipe:
 
+```text
+DEV:    BASE -> WORKSPACE -> APP        (all applications share the workspace layers)
+                     \----> BUILDER    (the dependency-builder target)
+
+PROD:   BASE -> PRUNER-JSON -> PRUNER-FULL -> INSTALLER -> BUILDER -> RUNNER
 ```
-DEV:    BASE → PRUNER-JSON → PRUNER-FULL → INSTALLER → RUNNER
-PROD:   BASE → PRUNER-JSON → PRUNER-FULL → INSTALLER → BUILDER → RUNNER
-```
 
-The pruner is **split in two stages** to maximize cache hit rate:
-
-- **`pruner-json`** — only handles manifests (package.json files, turbo.json, bun.lock). Cache invalidates only when a manifest or lockfile changes.
-- **`pruner-full`** — bind-mounts the build context to access source files and re-runs `turbo prune` to produce `out/full/`. Because `--mount=type=bind` does NOT participate in cache-key calculation, source-only changes in unrelated apps do NOT invalidate this stage.
+The production path is the six-stage prune/install described from **Stage Details**
+onward. The dev path is one shared workspace stage. Keeping them separate is the
+point: production wants the smallest possible per-application tree, dev wants the
+same installed tree for every application so nine containers do not store nine
+copies of it.
 
 ```mermaid
 flowchart TB
-    subgraph STAGES["🏗️ Docker Build Stages"]
-        direction TB
+    subgraph DEV["Dev images — one rootfs"]
+        DBASE["shared-dev-base<br/>alpine + toolchain + node 22"]
+        WS["workspace<br/>COPY manifests -> bun ci -> COPY sources<br/>strip apps -> git baseline -> turbo bake"]
+        APP["app (default target)<br/>entrypoint + APP/APP_SRC_DIR metadata"]
+        BUILDER["builder target<br/>dependency-builder CMD"]
+        DBASE --> WS
+        WS --> APP
+        WS --> BUILDER
+    end
 
-        BASE["1️⃣ BASE<br/>Alpine + bun + turbo + system deps"]
-        PRUNER_JSON["2️⃣ PRUNER-JSON<br/>COPY manifests only<br/>(turbo.json + package.json + bun.lock + **/package.json)<br/>turbo prune {app} --docker → out/json/"]
-        PRUNER_FULL["3️⃣ PRUNER-FULL<br/>COPY --from=pruner-json out/json/<br/>bind-mount sources → cp turbo.json + bun.lock<br/>turbo prune {app} --docker → out/full/"]
-        INSTALLER["4️⃣ INSTALLER<br/>COPY --from=pruner-json out/json/<br/>COPY --from=pruner-full bun.lock<br/>bun install"]
-        RUNNER_DEV["5️⃣ RUNNER (dev)<br/>COPY --from=pruner-full out/full/<br/>tar node_modules → build → dev server"]
-        BUILDER["5️⃣ BUILDER (prod)<br/>COPY --from=pruner-full out/full/<br/>tar node_modules → turbo build"]
-        RUNNER_PROD["6️⃣ RUNNER (prod)<br/>Selective COPY from builder<br/>jumped package selection + tar node_modules"]
-
-        BASE --> PRUNER_JSON
-        BASE --> PRUNER_FULL
-        BASE --> INSTALLER
-        BASE --> RUNNER_DEV
-        BASE --> BUILDER
-        BASE --> RUNNER_PROD
-        PRUNER_JSON --> PRUNER_FULL
-        PRUNER_JSON --> INSTALLER
-        PRUNER_FULL --> INSTALLER
-        PRUNER_FULL --> RUNNER_DEV
-        PRUNER_FULL --> BUILDER
-        INSTALLER --> RUNNER_DEV
-        INSTALLER --> BUILDER
-        BUILDER --> RUNNER_PROD
+    subgraph PROD["Production images — pruned per application"]
+        PBASE["shared-prod-base"]
+        PJ["pruner-json"]
+        PF["pruner-full"]
+        PI["installer"]
+        PB["builder"]
+        PR["runner"]
+        PBASE --> PJ
+        PBASE --> PF
+        PBASE --> PI
+        PJ --> PF
+        PJ --> PI
+        PF --> PI
+        PI --> PB
+        PB --> PR
     end
 ```
 
-> **Note**: The `source-copier` stage from the previous architecture was removed. The pruner already produces the exact pruned source in `out/full/`, so the runner/builder can copy directly from there (local image-to-image COPY, no build-context transfer).
+> **Note**: the `source-copier` stage is gone; the pruner already produces the exact
+> pruned source in `out/full/`. The production runner/builder copies directly from
+> there (local image-to-image COPY, no build-context transfer).
 
 ## The build context is the PRODUCT root
 
@@ -63,150 +68,153 @@ Every compose `build:` in `infra/docker/compose/` sets `context:` to the product
 2. **The product's `.dockerignore` applies.** It lives at the context root, so the context is ~37 MB; a superproject-root context transferred 5.8 GB (`.claude/worktrees`, `node_modules`, `.git`).
 3. **`vendor/` is part of the context and of the workspaces.** The `@n0safe-labs/*` packages the product's manifests resolve by name are *copies* synced by `scripts/product.ts` (`bun run ws link on <product>`, or any `bun run product <product> …` on a linked product). A stale `vendor/` fails the build with `@n0safe-labs/… failed to resolve`, so sync before building.
 
-The product's committed `bun.lock` is the registry-mode one (`scripts/product.ts` installs with `--no-save`); with `vendor/` present it no longer describes the tree, so every installer runs `bun install --frozen-lockfile || bun install` and lets the second arm re-resolve inside the image.
+The product's committed `bun.lock` is the registry-mode one (`scripts/product.ts` installs with `--no-save`); with `vendor/` present it must still describe the tree. Every installer runs strict `bun ci` — there is deliberately no `|| bun install` fallback — so a stale lockfile or vendor mismatch fails the build instead of silently re-resolving inside the image. Run `bun install` at the product root, commit `bun.lock`, and rebuild.
 
-## Shared base stages (`Dockerfile.base` + `sync-base.ts`)
+## Shared stages (`Dockerfile.base` + `sync-base.ts`)
 
-A Dockerfile cannot include another, and BuildKit keys a layer on the text of its instruction, so images share base layers only if that text is identical. `Dockerfile.base` is the single source of two stages, `shared-prod-base` (api, web, doc, setup, node-agent) and `shared-dev-base` (app, dependency-builder); each Dockerfile carries a verbatim copy between `# >>> shared-*-base` markers and then adds only its own on top (`FROM shared-prod-base AS base` + `NODE_ENV`, build args).
+A Dockerfile cannot include another, and BuildKit keys a layer on the text of its
+instruction, so images share layers only if that text is identical.
+`Dockerfile.base` is the single source of three blocks:
 
-- Edit the base in `Dockerfile.base`, then run `bun infra/docker/builder/sync-base.ts` (`--check` fails on drift).
-- Never put a build arg or anything app-specific inside a shared block: it would make the layer per-application.
-- Prod and dev stay separate bases: a union would ship git/python/g++/node 22 in every production runner.
+| Block | Used by | Holds |
+|---|---|---|
+| `shared-prod-base` | api, setup, doc, dashboard, node-agent prod files | alpine, nodejs, docker/buildpack CLIs |
+| `shared-dev-base` | `app/Dockerfile.app.dev` | alpine, dev toolchain, nodejs compat, global turbo |
+| `shared-dev-workspace` | `app/Dockerfile.app.dev` | ONE `bun ci`, full source, package bake |
 
-## The `dev-dependency-builder` profile's two images
+`app/Dockerfile.app.dev` carries **two** blocks, in this order: the dev base, then
+the workspace. The workspace block begins `FROM shared-dev-base AS workspace`, so
+the second stage inherits the first.
 
-The `dev-dependency-builder` compose profile uses a different pair of images. It
-is the only profile where internal packages are built ONCE, by a dedicated
-container, instead of once per application image.
+- Edit a base in `Dockerfile.base`, then run `bun infra/docker/builder/sync-base.ts`
+  (`--check` fails on drift).
+- Never put a build arg or anything app-specific inside a shared block: it would
+  make the layer per-application and share nothing.
+- Prod and dev stay separate bases: a union would ship git/python/g++/node 22 in
+  every production runner.
 
-| Image | File | Carries | Builds internal packages |
-|-------|------|---------|--------------------------|
-| applications | `app/Dockerfile.app.dev` | ONE pruned application (`--build-arg APP=<name>`) | no — consumes them |
-| the builder | `dependency-builder/Dockerfile.dependency-builder.dev` | the FULL workspace | yes — the union, once |
+## The dev workspace: one install, one source tree, one bake
 
-### One Dockerfile for all four applications
+`shared-dev-workspace` is the whole dev architecture. It runs, in order:
 
-`app/Dockerfile.app.dev` builds api, web, setup and doc. They need the same five
-stages; only the prune target differs, so an `APP` build arg selects it. All four
-`*-dependency-builder` compose variants point at this one file.
+1. `COPY` root manifests (`package.json`, `bun.lock`, `turbo.json`, `bunfig.toml`,
+   `.gitignore`) and every workspace `package.json`.
+2. `COPY` the three non-manifest install inputs: the root `scripts/` postinstall,
+   `apps/doc/source.config.ts` (fumadocs-mdx's postinstall), and
+   `vendor/tooling/bin-pkg-build/bin` (Bun only links a bin whose target exists).
+3. `bun ci` with one shared download cache, then `bun prune --omit=peer`
+   and a re-run of the root self-link script. The prune drops the optional
+   peer tree `better-auth` pulls in (Next + `@next/swc`, ~367 MB measured
+   on `svc-health`) and wrong-platform native packages, while keeping
+   devDependencies. It also removes the self-links, hence the re-link.
+   `DEV_OMIT_PEERS=1` additionally drops optional peers; it is opt-in because
+   the shared store serves Next apps and API services at once. The default
+   plain `bun prune` still drops wrong-platform native packages.
+4. `strip-applications.ts /app`, using the exact function the runtime uses.
+5. `COPY apps packages tooling vendor` — the full source tree, last.
+6. `git init && git add -A && git commit` — a baseline so Turbo hashes only what
+   git tracks, not per-process temp files.
+7. `turbo run build --filter='!./apps/**'` with `PKG_BUILD_KEEP_DIST=1`, writing
+   the cache to a BuildKit cache mount and copying it to `/opt/turbo-cache`.
 
-**`ARG APP` is declared as LATE as possible** — immediately before the prune,
-never at the top of the file. An instruction's cache key includes the build args
-in scope at that point, so hoisting `ARG APP` to the top would make every layer
-above it per-application and the file would share nothing.
+Every dev application image and the dependency-builder inherit this stage with
+`FROM workspace`. BuildKit stores its layers once and every tag references them;
+the per-application stages add only image config (`WORKDIR`, `ENV`, `ENTRYPOINT`,
+`CMD`) and an optional production prune. There is no `turbo prune`, no
+per-application `bun ci`, and no per-application `node_modules` in dev.
 
-**A shared step must also sit ABOVE the first per-application step.** This holds
-even for instructions that do not mention `APP`: BuildKit's cache key for a COPY
-includes the layer it is applied to, so a build-context COPY placed after a
-per-application COPY is itself per-application. The entrypoint COPY was measured
-NOT cached for the second application when it sat at the end of the runner stage;
-moved above the pruned source, it is.
+### Why the dev image is not pruned
 
-Measured, building all four from a cold cache with the builder image already
-present:
+A pruned install is the right shape for a production runner and the wrong shape
+for a dev image. Nine dev applications, all changing while the stack runs, each
+produced a different `node_modules` layer, so nothing below the shared base could
+be reused. The full workspace is one layer set for all of them, and the pruned
+path still exists where it belongs: `Dockerfile.api.prod`, `setup`, `doc`,
+`dashboard` and `node-agent`.
 
-```text
-api    202s   CACHED=7    the first build populates the shared layers
-web    159s   CACHED=11
-setup  178s   CACHED=11
-doc    131s   CACHED=11
-```
+The dependency-builder still computes the runtime union and publishes only the
+packages the enabled applications need to `/app/dep-output`. Applications link
+those dists over the image's baked ones in **volume** mode, so the image remains a
+cache, not a second source of truth.
 
-The 11 reused steps are the whole `base` stage (apk, Node 22, global tools), the
-root manifests, every package.json, the installer's manifest COPY, and the
-entrypoint. The runner stage is **4 steps**, down from 6:
+### `ARG APP` is late, and per-application only
 
-```text
-[runner 1/4] RUN ln -sf $(which bun) /usr/local/bin/npm
-[runner 2/4] COPY entrypoint-app.sh            ← shared, above the per-app steps
-[runner 3/4] COPY --from=pruner-full out/full/ ← per-app, source AND lockfile
-[runner 4/4] RUN tar node_modules from installer ← per-app
-```
+`APP` / `APP_SRC_DIR` / `APP_DEPS_MODE` / `APP_INSTALL_PRODUCTION` are declared in
+the final `app` stage, after every shared layer. An instruction's cache key
+includes the build args in scope; declaring them in `workspace` would make the
+install, sources and bake per-application and share nothing.
 
-Steps that had no cacheable boundary between them are merged, since each is a
-stored layer: node/npm/npx symlinks + global install → one `RUN`; three `ENV`
-lines → one `ENV`; `turbo.json` + `package.json` + `bun.lock*` → one `COPY`;
-pruned source + pruned lockfile → one `COPY`. The redundant `WORKDIR /app` lines
-were dropped — every stage is `FROM base` and inherits it, and a redundant
-`WORKDIR` is still a layer.
+`APP` is the workspace **package name** (`@deployer/svc-health`), because that is
+what `turbo prune` and `turbo run --filter` accept. `APP_SRC_DIR` is the source
+**directory** (`api/tier/health`), because that is what the runner `WORKDIR`s
+into. They coincided for the original four apps and stopped agreeing when services
+arrived; deriving one from the other produces `/app/apps/@deployer/svc-health`, a
+directory that never exists.
 
-To make the single runner COPY possible, `pruner-full` places the pruned lockfile
-inside `out/full/`, which otherwise has none at its root. It must be the PRUNED
-lockfile: the original references workspaces that no longer exist, so `bun ci`
-would fail with "lockfile had changes".
+### The two dependency modes
 
-The `base` stage installs the UNION of what the four need — Node 22, `gcc`,
-`musl-dev`, `@nestjs/cli` — even though only api/setup use some of it. A
-conditional install would make that layer per-application and cost far more than
-the unused tools do, since BuildKit then stores it once for all four.
+| Mode | Used by | Source of internal packages |
+|---|---|---|
+| `volume` | compose dev | `dep-output` volume, written by the dependency-builder |
+| `baked` | `prod`, swarm | the image's baked `dist/` trees |
 
-### The application image does not build
+`app/entrypoint-app.sh` implements the volume half: it points each union package's
+`dist/` at `/app/dep-output/packages/<npm-name>/dist`, waits for the builder's
+stamp, then `exec`s the image's `CMD`. The volume path is keyed by NPM name
+(`@n0safe-labs/logger`), not directory name (`logger`).
 
-`app/entrypoint-app.sh` runs at container start and:
+The baked half needs no entrypoint work: the workspace bake built every internal
+package, so the app's closure is already in the image. `APP_INSTALL_PRODUCTION=1`
+(only deployment targets set it) removes dev-only toolchain directories after the
+build; that adds whiteouts to the container view, not duplicate bytes to the
+image, because the install layer is shared.
 
-1. points each pruned package's `dist/` at `/dep-output/packages/<npm-name>/dist`
-   on the shared volume (the Dockerfile `CMD` is then the app's own dev server)
-2. waits for the builder's stamp, so it never starts against a partial tree
-3. `exec`s the image's `CMD`
+### One download cache, one bake cache
 
-It derives the application's name from the working directory
-(`/app/apps/<name>`, which compose sets), so the shared image needs no per-app
-environment beyond `APP_DIR` and `DEP_OUTPUT_ROOT`.
+- `/root/.bun/install/cache`, `id=deployer-bun-downloads`, `sharing=shared` — one
+  cache for every dev image. Never mount `/root/.bun` itself: the global bin
+  symlinks point into `/root/.bun/install/global`, and a mount there is not
+  committed to the image (see "One bun download cache" below).
+- `/root/.turbo-bake`, `id=deployer-turbo-bake`, `sharing=locked` — the bake's
+  Turbo cache. `--cache-dir` is not part of a task hash, so the mount can move
+  without invalidating entries; the copy to `/opt/turbo-cache` keeps the path
+  `cacheDirFor()` reads.
 
-**The volume path is keyed by NPM NAME, not directory name.** The builder
-publishes `@n0safe-labs/logger` at `packages/@n0safe-labs/logger/dist`; using the directory
-(`logger`) would point the symlink at a directory nothing writes to.
+### What a change invalidates
 
-### Why the builder image is NOT pruned
+| Change | Dev effect |
+|---|---|
+| source under `apps/` or `packages/` | workspace source COPY + bake replay; `bun ci` stays cached |
+| `package.json` / `bun.lock` in the workspace | `bun ci` + bake re-run once; every app image reuses the result |
+| per-app `APP` / `APP_SRC_DIR` | metadata-only layer; shared layers reused |
+| Dockerfile / base | rebuild, but the install and bake caches still apply |
 
-Every other image prunes. The builder must not: it computes the union of the
-enabled applications' packages AT RUNTIME from the manifests on disk, so pruning
-to any one application would remove exactly the manifests it reads. It learns
-which applications are enabled by reading `COMPOSE_PROFILES` from its own
-environment — the same value compose used to select the application containers —
-and the applications' prune volumes are not mounted into it at all.
+## The `dev-dependency-builder` profile's two targets
 
-### The builder image's layers are ordered for its own rebuilds
+The `dev-dependency-builder` profile builds from **one file** with two targets:
 
-Six rules, each measured on the real image:
+| Target | File | Carries | Builds internal packages |
+|--------|------|---------|--------------------------|
+| `app` (default) | `app/Dockerfile.app.dev` | the full shared workspace + entrypoint | no — consumes `dep-output` in volume mode |
+| `builder` | `app/Dockerfile.app.dev` (`target: builder`) | the same shared workspace | yes — the union, once (baked at image time) |
 
-1. **Manifests before sources, in two COPYs.** `bun install` reads manifests and
-   the lockfile and nothing else, so the source trees come AFTER it. With one
-   combined COPY, every edit under `packages/` paid a full reinstall — 41 s
-   measured for `bun install --frozen-lockfile` in this image.
-2. **`bunfig.toml` is copied with the manifests.** It is install policy
-   (`linker`, `globalStore`, `prefere`), and leaving it out installed the image
-   with bun's defaults while the host used the repository's.
-3. **`patches/` is copied just before every install stage.** The root manifest
-   carries `patchedDependencies` (currently `tw-animate-css`, whose `exports`
-   needs a `default` condition for Turbopack's CSS resolver), and `bun install` /
-   `bun ci` abort with `patch file not found` when the patch is outside the build
-   context.
-4. **The `apps/**` strip runs between install and sources.** It reads the root
-   manifest only, so below the source COPYs it re-ran on every source edit for
-   nothing. It must still precede the bake (see the graph note in the tool's
-   AGENTS), and it must FOLLOW the install, which needs the full workspace list.
-5. **The bake writes into a BuildKit cache mount, then copies the entries into
-   the layer at `/opt/turbo-cache`.** A source edit invalidates the bake layer,
-   and its parent holds no cache, so the bake used to be cold every time (71 s
-   for 42 packages). With the mount it is `FULL TURBO` on a rebuild, and the copy
-   keeps the runtime's `cacheDirFor()` path populated. This is safe because
-   `--cache-dir` is not part of a task's hash — measured: identical
-   `tasks[].hash` for two different cache directories.
-6. **`/opt/turbo-cache` is mounted from a named volume at runtime**
-   (`dep_builder_turbo_cache_dev`, mounted only by this service). Docker seeds a
-   new empty volume from the image path, so the first start inherits the bake;
-   entries `turbo watch` writes afterwards then survive `up --build` instead of
-   dying with the container. A later image does not refresh the populated volume
-   — stale entries only miss. Remove the volume to re-seed it from a new bake.
+The builder image is NOT pruned: it computes the union of the enabled
+applications' packages AT RUNTIME from the manifests on disk, so pruning to any
+one application would remove exactly the manifests it reads. It learns which
+applications are enabled from its own environment; the applications' sources are
+not mounted into it.
 
-The runtime side of the same guarantee — which files the `develop.watch` sync
-must NOT bring into `/app` — is documented in
+The runtime side of the cache guarantee — which files `develop.watch` must NOT
+bring into `/app` — is documented in
 [`tooling/dependency-builder/AGENTS.md`](../../../tooling/dependency-builder/AGENTS.md):
 `$TURBO_DEFAULT$` hashes every file in a workspace, so the sync ignore list has
 to mirror `.dockerignore`.
 
-## Stage Details
+## Stage Details (production)
+
+> The stages below describe the **production** Dockerfiles. The dev images no longer use the pruner or the
+> installer: they inherit `shared-dev-workspace` (see above). Read this section when changing `Dockerfile.api.prod`,
+> `Dockerfile.setup.prod`, the doc/dashboard prod files, or the node-agent image.
 
 ### Stage 1: BASE
 
@@ -355,11 +363,17 @@ unified `Dockerfile.prod` relies on.
 
 | Image | File | Runs |
 |---|---|---|
-| `node-agent/Dockerfile.svc-node-agent` | `@deployer/svc-node-agent` from the pruned workspace (`src/main.ts`), with `wireguard-tools` + `iproute2` |
+| dev | `app/Dockerfile.app.dev` (`APP=@deployer/svc-node-agent`, `APP_DEPS_MODE=baked`) | the same shared workspace as every dev app, plus `wireguard-tools`/`iproute2` |
+| prod | `node-agent/Dockerfile.svc-node-agent` | the pruned host-container image the orchestrator starts before Swarm |
 
-`build-svc-node-agent` (dev-supervised compose) tags it
-`${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}` and declares no running container: it is an image producer only
-(the launcher creates the container at runtime).
+`build-svc-node-agent` is the dev producer and uses the app Dockerfile, so the
+agent shares the workspace layers, the bake and the entrypoint with every other dev
+application. The prod producer keeps the dedicated node-agent Dockerfile because
+that image is a self-contained host container, not a compose service. In dev the
+running container is the shared `node-agent` service in
+`common/node-agent/docker-compose.config.yml`; in prod the orchestrator starts the
+image as a host container before founding the swarm. (A multi-node swarm uses the
+`NODE_AGENT_SWARM_MODE=true` GLOBAL service instead.)
 
 **Why it runs source, not `dist`:** it is a normal workspace service, so it
 resolves `@deployer/*` through `node_modules`; only the workspace packages it
@@ -577,6 +591,9 @@ WORKDIR /app
 
 # Copy ONLY the pruned package.json structure (not all workspaces)
 COPY --from=pruner-json /app/out/json/ .
+# Restore the ORIGINAL root manifest: turbo prune rewrites `workspaces` and
+# empties `patchedDependencies`, so the original bun.lock no longer matches it.
+COPY --from=pruner-json /app/package.json ./package.json
 # The root postinstall script is NOT a dependency of anything, so prune drops it.
 COPY scripts ./scripts
 # Use the ORIGINAL bun.lock from pruner-full (not the corrupted out/bun.lock
@@ -585,7 +602,7 @@ COPY --from=pruner-full /app/bun.lock ./bun.lock
 
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,target=/root/.cache \
-    bun install --frozen-lockfile || bun install
+    bun ci
 ```
 
 **Key insight**: This stage only depends on `pruner-json`'s output. Source
@@ -596,12 +613,12 @@ code changes don't affect this stage's cache at all.
 **Known bug workaround**: `turbo prune` generates a slightly corrupted
 `out/json/bun.lock` (see [turborepo#10783](https://github.com/vercel/turborepo/issues/10783),
 [#11074](https://github.com/vercel/turborepo/issues/11074)) — the lockfile
-may not be perfectly consistent with the pruned `package.json`. The fix:
-**all installer stages use `bun install --frozen-lockfile || bun install`** —
-the `|| bun install` fallback regenerates the lockfile when the pruned one
-is inconsistent. This is the original `api dev` pattern that the repo
-documented before; we extended it to all 11 Dockerfiles so the build
-never fails on the pruned-lockfile bug.
+may not be perfectly consistent with the pruned `package.json`. The fix is
+**use the ORIGINAL lockfile and the ORIGINAL root `package.json`** (restored
+with `COPY --from=pruner-json /app/package.json ./package.json`). Do **not** add a
+`|| bun install` fallback: `bun ci` must fail when the lockfile is genuinely
+stale, so the drift is fixed in the repository instead of silently re-resolved
+inside the image. All installer stages use `bun ci`.
 
 **Doc app special case**: `apps/doc/source.config.ts` is needed at install
 time for the fumadocs postinstall script. The dev installer copies it
@@ -616,7 +633,7 @@ the source changes. Prod installers skip postinstall
 
 ---
 
-### Stage 4: RUNNER (dev) / BUILDER (prod)
+### Stage 4: BUILDER (production)
 
 Combines source code + `node_modules` and either runs the dev server or
 builds the production artifacts.
@@ -662,143 +679,148 @@ when downstream build steps change the local filesystem.
 
 ## Cache Behavior by Change Type
 
-### Scenario 1: Source Code Change in the Target App (e.g., edit `apps/api/bff/src/foo.ts`)
+### Dev images (shared workspace)
 
-| Stage | Status | Time |
-|-------|--------|------|
-| BASE | ✅ Cached | 0s |
-| PRUNER-JSON | ✅ **CACHED** (only manifest would change it) | 0s |
-| PRUNER-FULL | ⚠️ Re-used (bind mount = stale `out/full/`) | 0s |
-| INSTALLER | ✅ **CACHED** | 0s |
-| RUNNER (or BUILDER) | 🔄 Re-runs (depends on `out/full/`, which is stale) | ~5-15s |
+| Change | Effect |
+|---|---|
+| source in any app or package | workspace source COPY + bake replay; `bun ci` stays cached |
+| manifest / `bun.lock` | one `bun ci` + one bake; every app image reuses them |
+| `APP_SRC_DIR` / `APP` | metadata-only layer; shared rootfs reused |
+| Dockerfile / `Dockerfile.base` | rebuild; install and bake caches still apply |
+| no change | every stage cached |
 
-**Total: ~5-15 seconds** ⚡
+The important difference from the old dev recipe: a dependency change no longer
+reinstalls once per application. It runs once in the workspace, and the app
+images only re-read that layer.
 
-> **Trade-off note**: The bind-mount trick trades source-change cache
-> invalidation for cross-service cache stability. The runner may use a
-> slightly stale `out/full/` until you run `docker build --no-cache` or
-> clear the cache. In typical CI, this is a non-issue because images are
-> rebuilt from a fresh commit. In local dev, the bind mount in the runner
-> compose files handles hot-reload, so stale `out/full/` doesn't affect
-> day-to-day work.
+### Production images (pruned)
 
-### Scenario 2: Source Code Change in an Unrelated App (e.g., edit `apps/web/src/foo.ts` while building `api`)
+| Change | Effect |
+|---|---|
+| source in the target app | pruner-full is reused (bind mount is not in the cache key), runner/builder re-runs; ~5-15s |
+| source in an unrelated app | pruner-full cached; runner/builder re-runs only for that app |
+| manifest / `bun.lock` | pruner-json and pruner-full re-run, installer reinstalls; ~50-160s |
+| no change | all stages cached |
 
-| Stage | Status | Time |
-|-------|--------|------|
-| BASE | ✅ Cached | 0s |
-| PRUNER-JSON | ✅ **CACHED** | 0s |
-| PRUNER-FULL | ✅ **CACHED** (web is not in `api`'s `out/full/`) | 0s |
-| INSTALLER | ✅ **CACHED** | 0s |
-| RUNNER (or BUILDER) | 🔄 Re-runs | ~5-15s |
+> **Prod trade-off**: the bind mount keeps `pruner-full` stable across unrelated
+> edits, at the cost of a source edit inside the target app not auto-invalidating
+> `out/full/`. Use `docker build --no-cache` (or `docker buildx prune`) when
+> iterating on the pruned source itself.
 
-**Total: ~5-15 seconds** ⚡
+## Doc App Special Case: `source.config.ts`
 
-> **Win**: This is the main benefit of the bind-mount pattern. Without it,
-> `COPY . .` in the old pruner would invalidate the cache every time any
-> file in the repo changes.
+`apps/doc` has a `fumadocs-mdx` postinstall that imports `source.config.ts`.
 
-### Scenario 3: Dependency Change (e.g., edit `package.json` or `bun.lock`)
+- **Dev**: the shared workspace copies it ABOVE `bun ci`
+  (`COPY apps/doc/source.config.ts ./apps/doc/source.config.ts`). It is an install
+  input, so it belongs with the manifests, not with the source COPY that follows
+  the install.
+- **Prod**: `bun ci --production` skips postinstall, so the prod installers do not
+  need it; the runner gets it with the rest of `out/full/`.
 
-| Stage | Status | Time |
-|-------|--------|------|
-| BASE | ✅ Cached | 0s |
-| PRUNER-JSON | 🔄 Re-runs | ~2-3s |
-| PRUNER-FULL | 🔄 Re-runs (depends on pruner-json) | ~2-3s |
-| INSTALLER | 🔄 Re-runs | ~30-120s |
-| RUNNER (or BUILDER) | 🔄 Re-runs | ~10-30s |
+## Disk and cache policy
 
-**Total: ~50-160 seconds** 🐢
+`docker images` reports each tag's virtual size and will show every dev image as
+"large" even though they share one rootfs. The number that matters is
+`docker system df` (unique layers). With the shared workspace there is ONE
+`node_modules` layer, ONE source layer and ONE bake layer, referenced by every
+dev tag.
 
-### Scenario 4: No Changes (rebuild)
+Keep the builder cache bounded on a dev machine:
 
-| Stage | Status | Time |
-|-------|--------|------|
-| All stages | ✅ Cached | ~0.1-2s |
+```bash
+bun run docker:disk            # read-only: system df, buildx du, builders
+bun run docker:cleanup:cache   # cap regular cache at 6 GB, keep 8 GB free; keep images
+bun run docker:cleanup:hard    # drop ALL build cache + images unused for 7 days
+```
 
----
-
-## Doc App Special Case: `source.config.ts` (RESOLVED)
-
-The `doc` app uses **fumadocs** which has a postinstall script that imports `source.config.ts`. With the two-stage pruner:
-
-- The dev installer runs `bun ci` (which executes postinstall) and copies
-  `source.config.ts` from `pruner-full`'s `out/full/apps/doc/source.config.ts`:
-  ```dockerfile
-  COPY --from=pruner-full /app/out/full/apps/doc/source.config.ts ./apps/doc/source.config.ts
-  ```
-- Prod installers run `bun ci --production` (postinstall skipped) so they
-  don't need it; the runner pulls everything from `out/full/` later.
+- Both prune modes leave **volumes** alone. `dep_output_dev`,
+  `dep_builder_turbo_cache_dev`, the bun cache and the database data are not
+  build cache; remove a volume only when you intend to re-seed it.
+- `docker:cleanup:cache` caps `type=regular` at 6 GB / 8 GB free and
+  `type=exec.cachemount` at 3 GB (buildx 0.39). The separate mount cap keeps the
+  ~2.2 GB bun download cache and the Turbo bakes from being evicted with the
+  big layers. Override with `DOCKER_BUILD_CACHE_MAX`, `DOCKER_MIN_FREE_SPACE` and
+  `DOCKER_CACHE_MOUNT_MAX`.
+- A corrupted/full containerd store can make `docker images` fail with
+  `input/output error`. That is a disk/VM problem, not a Dockerfile problem:
+  prune the builder, then restart Colima; if it persists, recreate the Colima
+  profile (which destroys images and volumes).
 
 ## Compose-Level Caching
 
-The 13 compose files with `build:` sections are configured for cross-machine cache reuse. **However, dev compose files deliberately omit `cache_to`** because Docker Compose's `cache_to` doesn't support the safer `type=local` option, and `type=inline` causes a BuildKit race condition during parallel builds.
+Current Docker Compose (v2.40+ / 2026) **does** support `cache_to: type=local`.
+Dev still deliberately omits it:
 
-### Dev compose files: NO `cache_to` (default BuildKit local cache)
+- The local exporter writes a second OCI-layout copy of the layers. Cache mounts
+  are **not** exported, so the 2.2 GB bun cache and the Turbo caches are not in
+  it anyway.
+- `docker compose up --build` builds services in parallel. Multiple writers to
+  one `dest` race; one `dest` per service multiplies storage by the number of
+  services.
+- The builder's internal cache is already shared by every service. An export is
+  pure duplication on one machine.
 
-```yaml
-build:
-  context: ../../..
-  dockerfile: ./docker/builder/<service>/Dockerfile.<service>.<env>
-  args:
-    - BUILDKIT_INLINE_CACHE=1     # harmless: arg is ignored without cache_to
-  # No cache_to: see "Why no cache_to in dev?" below
-```
+Use `type=registry` (or `type=gha` in CI) only when the cache must cross
+machines. `BUILDKIT_INLINE_CACHE=1` is a no-op without
+`cache_to: type=inline`; it has been removed from the dev compose files.
 
-**Why no `cache_to` in dev?** Docker Compose's `cache_to` only supports `type=inline|registry|gha|s3`. There is no `type=local` option (even though BuildKit supports it natively, Docker Compose doesn't expose it through the compose file format).
+### BuildKit GC on Colima
 
-- `type=inline` causes a BuildKit race condition when `docker compose up --build` runs all 5 services in parallel — concurrent writes to the inline cache metadata corrupt the snapshot, producing errors like:
-  ```
-  target doc-dev: failed to solve: failed to commit <snap> to <ref> during finalize:
-  failed to stat active key during commit: snapshot <snap> does not exist: not found
-  ```
-- `type=registry` requires a registry (not available in local dev).
-- `type=gha` and `type=s3` are CI-only.
+The default GC is sized from the VM's disk. On this machine the daemon reports
+`Max Used Space: 13.97GiB` — it will happily fill the whole 19 GiB VM, and the
+host's sparse disk file grows with it. Two levers, in order of reliability:
 
-Without `cache_to`, the default BuildKit local cache is used (stored in `~/.cache/buildx/` by default). This is file-based, shared across all builds on the same machine, and immune to the parallel-build race.
+1. **`bun run docker:cleanup:cache`** (the `docker-disk.sh` script). It applies
+   the caps immediately, using flags buildx 0.39 actually supports:
 
-### Prod-like compose files still use `type=inline` (for CI)
+   ```bash
+   docker buildx prune -f --filter type=regular --max-used-space 6GB --min-free-space 8GB
+   docker buildx prune -f --filter type=exec.cachemount --max-used-space 3GB
+   ```
 
-```yaml
-build:
-  context: ../../..
-  dockerfile: ./docker/builder/<service>/Dockerfile.<service>.<env>
-  args:
-    - BUILDKIT_INLINE_CACHE=1
-  cache_to:
-    - type=inline                  # embeds cache metadata in the image
-```
+   The separate cache-mount cap is deliberate: the default 48h/512MB rule
+   includes `exec.cachemount`, so a single global cap would evict the ~2.2 GB
+   bun download cache instead of the old install layers. Run this weekly, or
+   after a big rebuild.
 
-`type=inline` is fine for prod-like because:
-- Prod-like compose files are used for single-service production builds (no parallel race).
-- The inline cache can be pulled from a registry in CI via `cache_from: type=registry`.
+2. **Colima's daemon config.** Some Colima versions persist a `docker.builder.gc`
+   block into `/etc/docker/daemon.json`; others rewrite `colima.yaml` on start
+   (observed here: the block disappeared after `colima restart`). If you edit
+   `~/.colima/default/colima.yaml`, verify it survived:
 
-### Why this matters
+   ```yaml
+   docker:
+     builder:
+       gc:
+         enabled: true
+         defaultKeepStorage: "6GB"
+   ```
 
-- `BUILDKIT_INLINE_CACHE=1` (build arg) tells BuildKit to track all layers as cacheable and write the cache metadata into the image.
-- `cache_to: [type=inline]` (compose) tells BuildKit where to write the cache — inline = inside the image itself.
-- `cache_to: [type=local]` writes the cache to a file system directory shared across builds.
+   ```bash
+   colima restart
+   docker buildx inspect colima | sed -n '/GC Policy/,$p'
+   cat ~/.colima/default/colima.yaml | sed -n '/^docker:/,+4p'
+   ```
 
-### How to use the cache across machines (CI)
+   If the block is gone, the daemon does not support it in this Colima build;
+   use the script. Never rely on the default policy: it is derived from the VM
+   disk, not from the host, and `--filter until=48h` keeps today's duplicated
+   installer layers.
 
-To reuse the cache from a previous build, use `cache_from`:
+   After pruning, `colima ssh -- sudo fstrim -av` returns freed blocks to macOS.
+   If `docker buildx du` still shows a large cache but the host file does not
+   shrink, a Colima restart is needed before fstrim.
 
-```yaml
-build:
-  cache_from:
-    - type=registry,ref=ghcr.io/myorg/api-dev:cache
-```
-
-Combined with `BUILDKIT_INLINE_CACHE=1` + `cache_to: type=inline`, this enables the "registry cache" pattern: every push of the image publishes the build cache alongside it, and every CI run pulls the cache before building, dramatically reducing build time.
-
-### Other compose caching practices already in place
+### Other compose caching practices
 
 - `pull_policy: never` for locally-built images (one-shot jobs use `pull_policy: build`).
-- The 5 mesh nodes (`api-mesh-dev-1..5`) share the same image via `image: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-api-dev:latest` — no re-build per node.
-- `docker compose ... up --watch` (dev workflow) uses `develop.watch` rules so only `package.json` / `bun.lock*` / Dockerfile changes trigger a rebuild; everything else uses fast `sync`.
-- The local BuildKit cache is shared across all 5 services in dev (via `dest=/tmp/.buildx-cache-${COMPOSE_PROJECT_NAME:-default}`). Same `COMPOSE_PROJECT_NAME` = same cache = faster rebuilds.
-
----
+- Mesh nodes share one image via `image:`; no rebuild per node.
+- `docker compose ... up --watch` uses `develop.watch`: only manifest/lockfile/
+  Dockerfile changes trigger `rebuild`, everything else is a fast `sync`.
+- BuildKit cache mounts are global to the active builder, not to a compose
+  project. Use the `colima` context everywhere; a second context is a second,
+  empty cache and a second image store.
 
 ## Why Not Share Dockerfile Stages?
 
@@ -813,21 +835,25 @@ Docker does NOT support importing stages from external Dockerfiles. Each Dockerf
 
 ## Recommendations
 
-1. **Keep postinstall scripts minimal** - Only depend on small config files
-2. **Don't edit `source.config.ts` frequently** - It invalidates doc's installer cache
-3. **Use BuildKit cache mounts** - `--mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared` (never mount `/root/.bun` itself — see "One bun download cache")
-4. **Preserve symlinks with tar** - Never use plain `COPY` for `node_modules`
-5. **Use original `bun.lock`** - The pruned one is buggy; always copy from `pruner-full`'s root
-6. **Use single-tar pattern** - See below
-7. **Use `out/full/` directly** - The pruner already produces the exact pruned source
-8. **Use the two-stage pruner** - `pruner-json` + `pruner-full` is the canonical
-   pattern. It eliminates the heavy `COPY . .` and gives cross-service cache
-   isolation via bind mount.
-9. **Wipe cache after source-only edits inside the target app** - Because the
-   bind mount is not in the cache key, source changes inside the service
-   you're building do not auto-invalidate `pruner-full`. Use
-   `docker build --no-cache` or `docker builder prune` to force a rebuild,
-   or rely on the runner's bind mounts in dev for hot-reload.
+1. **Dev: one workspace stage, one install.** Do not reintroduce `turbo prune` or
+   `bun ci` into `Dockerfile.app.dev`; the pruned path belongs to production.
+2. **Dev: keep `ARG APP` in the final stage.** Any build arg declared before the
+   workspace layers makes them per-application and destroys the sharing.
+3. **Prod: keep the two-stage pruner.** `pruner-json` + `pruner-full` is the
+   canonical production pattern; it eliminates the heavy `COPY . .` and gives
+   cross-service cache isolation via bind mount.
+4. **Use BuildKit cache mounts** — `--mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared` (never mount `/root/.bun` itself — see "One bun download cache").
+5. **Prod: preserve symlinks with tar** — never use a plain `COPY` for a pruned
+   `node_modules` tree.
+6. **Prod: use the original `bun.lock`** — the pruned one is buggy; always copy
+   from `pruner-full`'s root.
+7. **Prod: use `out/full/` directly** — the pruner already produces the exact
+   pruned source.
+8. **Keep postinstall scripts minimal** — a workspace postinstall that reads a
+   source file becomes an install input in the dev workspace.
+9. **Force a pruned-tree rebuild** when iterating on source inside the target
+   app: `docker build --no-cache` or `docker buildx prune`. Dev watch mode does
+   not need this.
 
 ## Optimized Tar Pattern for `node_modules`
 
@@ -1130,17 +1156,23 @@ writing one cache directory would corrupt it.
 ```
 infra/docker/builder/
 ├── AGENTS.md                                # This file
-├── api/
-│   └── Dockerfile.api.prod                  # API tier production build (one image per app: BFF + 5 services)
-├── web/
-│   ├── Dockerfile.web.dev                   # Web dev build
-│   ├── Dockerfile.web.build-time.prod       # Web prod, build at build-time
-│   └── Dockerfile.web.runtime.prod          # Web prod, build at container start
+├── Dockerfile.base                          # single source of shared-* stages
+├── sync-base.ts                             # copies the blocks into each Dockerfile
+├── app/
+│   ├── Dockerfile.app.dev                   # dev: one workspace, targets `app` (default) + `builder`
+│   └── entrypoint-app.sh                    # volume/baked entrypoint
+├── api/Dockerfile.api.prod                  # API tier production build
+├── dashboard/Dockerfile.dashboard.prod      # dashboard production build
 ├── doc/
-│   ├── Dockerfile.doc.dev                   # Doc dev build
-│   ├── Dockerfile.doc.build-time.prod       # Doc prod, build at build-time
-│   └── Dockerfile.doc.runtime.prod          # Doc prod, build at container start
+│   ├── Dockerfile.doc.build-time.prod
+│   └── Dockerfile.doc.runtime.prod
+├── node-agent/Dockerfile.svc-node-agent       # prod host-container image (dev uses app/Dockerfile.app.dev)
+└── setup/Dockerfile.setup.prod
 ```
+
+`relay/Dockerfile.relay` is a separate, hosted image (`apps/relay`); it is not
+used by any Compose service and is published by the release script, not by the
+platform stack.
 
 ---
 

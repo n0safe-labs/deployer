@@ -70,7 +70,9 @@ export function applySettingsToSavedService(
     if (cleared('runtime.memoryMiB') || memory !== undefined) {
         next.resourceLimits = {
             ...(next.resourceLimits ?? {}),
-            memory: cleared('runtime.memoryMiB') ? null : `${String(memory)}MiB`,
+            memory: cleared('runtime.memoryMiB')
+                ? null
+                : `${String(memory)}MiB`,
         }
     }
 
@@ -143,12 +145,14 @@ export function applySettingsToSavedService(
         ([key]) => input.set[key] !== undefined || cleared(key)
     )
     if (updateTouched) {
+        const previousUpdateConfig = next.builderConfig?.updateConfig as
+            Record<string, unknown> | undefined
         const updateConfig: Record<string, unknown> = {
-            ...((next.builderConfig?.updateConfig as Record<string, unknown>) ??
-                {}),
+            ...(previousUpdateConfig ?? {}),
         }
         const set = (target: string, value: unknown) => {
-            if (value === undefined) delete updateConfig[target]
+            if (value === undefined)
+                Reflect.deleteProperty(updateConfig, target)
             else updateConfig[target] = value
         }
         set(
@@ -339,7 +343,8 @@ export function applySettingsToSavedService(
     }
 
     const interval = number('runtime.health.intervalSeconds')
-    if (cleared('runtime.health.intervalSeconds')) next.healthCheckInterval = null
+    if (cleared('runtime.health.intervalSeconds'))
+        next.healthCheckInterval = null
     else if (interval !== undefined) next.healthCheckInterval = interval
 
     const timeout = number('runtime.health.timeoutSeconds')
@@ -355,7 +360,8 @@ export function applySettingsToSavedService(
 
     const retries = number('runtime.health.retries')
     if (cleared('runtime.health.retries')) next.healthCheckRetries = null
-    else if (retries !== undefined) next.healthCheckRetries = Math.trunc(retries)
+    else if (retries !== undefined)
+        next.healthCheckRetries = Math.trunc(retries)
 
     const method = text('runtime.health.method')
     if (cleared('runtime.health.method')) next.healthCheckMethod = null
@@ -371,23 +377,30 @@ export function applySettingsToSavedService(
 
     const healthPort = number('runtime.health.port')
     if (cleared('runtime.health.port')) next.healthCheckPort = null
-    else if (healthPort !== undefined) next.healthCheckPort = Math.trunc(healthPort)
+    else if (healthPort !== undefined)
+        next.healthCheckPort = Math.trunc(healthPort)
 
     const startPeriod = number('runtime.health.startPeriodSeconds')
-    if (cleared('runtime.health.startPeriodSeconds')) next.healthCheckStartPeriod = null
-    else if (startPeriod !== undefined) next.healthCheckStartPeriod = startPeriod
+    if (cleared('runtime.health.startPeriodSeconds'))
+        next.healthCheckStartPeriod = null
+    else if (startPeriod !== undefined)
+        next.healthCheckStartPeriod = startPeriod
 
     const expectedStatus = number('runtime.health.expectedStatus')
-    if (cleared('runtime.health.expectedStatus')) next.healthCheckExpectedStatus = null
-    else if (expectedStatus !== undefined) next.healthCheckExpectedStatus = Math.trunc(expectedStatus)
+    if (cleared('runtime.health.expectedStatus'))
+        next.healthCheckExpectedStatus = null
+    else if (expectedStatus !== undefined)
+        next.healthCheckExpectedStatus = Math.trunc(expectedStatus)
 
     const expectedText = text('runtime.health.expectedText')
-    if (cleared('runtime.health.expectedText')) next.healthCheckExpectedText = null
-    else if (expectedText !== undefined) next.healthCheckExpectedText = expectedText
+    if (cleared('runtime.health.expectedText'))
+        next.healthCheckExpectedText = null
+    else if (expectedText !== undefined)
+        next.healthCheckExpectedText = expectedText
 
     const command = text('runtime.health.command')
     if (cleared('runtime.health.command')) next.healthCheckCommand = null
     else if (command !== undefined) next.healthCheckCommand = command
 
-    return next as SavedServiceConfig
+    return next
 }

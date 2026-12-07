@@ -9,10 +9,7 @@ import {
     type MeteringCollectorShape,
 } from './services/metering-collector.service'
 
-import type {
-    MeteringRepositoryShape,
-    MeteringSample,
-} from './metering.types'
+import type { MeteringRepositoryShape, MeteringSample } from './metering.types'
 
 const SERVICE = '22222222-2222-4222-8222-222222222222'
 const PROJECT = '11111111-1111-4111-8111-111111111111'
@@ -30,13 +27,15 @@ function container(id: string, serviceId = SERVICE) {
     }
 }
 
-function stats(overrides: {
-    cpu?: number
-    rx?: number
-    tx?: number
-    read?: number
-    write?: number
-} = {}) {
+function stats(
+    overrides: {
+        cpu?: number
+        rx?: number
+        tx?: number
+        read?: number
+        write?: number
+    } = {}
+) {
     return {
         cpu_stats: {
             cpu_usage: { total_usage: overrides.cpu ?? 1_000_000_000 },
@@ -46,7 +45,10 @@ function stats(overrides: {
             stats: { cache: 50 * 1024 * 1024 },
         },
         networks: {
-            eth0: { rx_bytes: overrides.rx ?? 1000, tx_bytes: overrides.tx ?? 2000 },
+            eth0: {
+                rx_bytes: overrides.rx ?? 1000,
+                tx_bytes: overrides.tx ?? 2000,
+            },
         },
         blkio_stats: {
             io_service_bytes_recursive: [
@@ -80,10 +82,12 @@ function runCollect(
     repository: MeteringRepositoryShape
 ) {
     return Effect.runPromise(
-        collector.collectOnce().pipe(
-            Effect.provideService(DockerEngine, engine as never),
-            Effect.provideService(MeteringRepositoryPort, repository)
-        )
+        collector
+            .collectOnce()
+            .pipe(
+                Effect.provideService(DockerEngine, engine as never),
+                Effect.provideService(MeteringRepositoryPort, repository)
+            )
     )
 }
 
@@ -133,13 +137,16 @@ describe('MeteringCollector', () => {
         })
 
         now += 60_000
-        Object.assign(current, stats({
-            cpu: 31_000_000_000,
-            rx: 4_000,
-            tx: 8_000,
-            read: 9_000,
-            write: 14_000,
-        }))
+        Object.assign(
+            current,
+            stats({
+                cpu: 31_000_000_000,
+                rx: 4_000,
+                tx: 8_000,
+                read: 9_000,
+                write: 14_000,
+            })
+        )
         await runCollect(collector, engine, repository)
 
         expect(samples).toHaveLength(2)
@@ -196,9 +203,7 @@ describe('MeteringCollector', () => {
                     Effect.promise(async () => {
                         active += 1
                         maxActive = Math.max(maxActive, active)
-                        await new Promise((resolve) =>
-                            setTimeout(resolve, 5)
-                        )
+                        await new Promise((resolve) => setTimeout(resolve, 5))
                         active -= 1
                         return stats()
                     })

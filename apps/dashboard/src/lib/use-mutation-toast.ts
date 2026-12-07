@@ -56,7 +56,9 @@ export function useMutationToast<
                 void queryClient.invalidateQueries({ queryKey })
             }
             notify.success(
-                typeof success === 'function' ? success(data, variables) : success
+                typeof success === 'function'
+                    ? success(data, variables)
+                    : success
             )
             return mutationOptions.onSuccess?.(...args)
         },

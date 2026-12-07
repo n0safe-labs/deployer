@@ -1,7 +1,6 @@
 import { Effect, Layer } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
 import {
     Actor,
     CurrentActor,
@@ -9,6 +8,8 @@ import {
     systemRequest,
 } from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
+
+import { SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
 import { clearRoleSnapshot } from '@deployer/shared/core/authz/role-catalog'
 
 import { DatabasePort } from '@identity/core/database/database.port'

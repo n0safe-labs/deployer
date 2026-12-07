@@ -1,6 +1,7 @@
 import { groupById, serviceById } from '../../path'
-import type { SettingSpec } from '../../schema/types'
 import { levelsOf, type Resolved } from '../../settings'
+
+import type { SettingSpec } from '../../schema/types'
 import type { SettingValue, TreeState } from '../../types'
 
 /**
@@ -28,14 +29,33 @@ export interface Rung {
 
 /** A group or service by the name a person reads. */
 export function nodeName(state: TreeState, nodeId: string): string {
-    return groupById(state, nodeId)?.name ?? serviceById(state, nodeId)?.name ?? nodeId
+    return (
+        groupById(state, nodeId)?.name ??
+        serviceById(state, nodeId)?.name ??
+        nodeId
+    )
 }
 
-export function buildLadder(state: TreeState, nodeId: string, spec: SettingSpec, resolved: Resolved | null): Rung[] {
+export function buildLadder(
+    state: TreeState,
+    nodeId: string,
+    spec: SettingSpec,
+    resolved: Resolved | null
+): Rung[] {
     const merge = spec.mode === 'merge'
     const rungs: Rung[] = []
     if (spec.default !== undefined) {
-        rungs.push({ id: 'platform', name: 'Platform default', self: false, platform: true, value: spec.default, enforced: false, scoped: false, winner: resolved === null, adds: false })
+        rungs.push({
+            id: 'platform',
+            name: 'Platform default',
+            self: false,
+            platform: true,
+            value: spec.default,
+            enforced: false,
+            scoped: false,
+            winner: resolved === null,
+            adds: false,
+        })
     }
     for (const level of levelsOf(state, nodeId)) {
         const layer = resolved?.layers.find((entry) => entry.nodeId === level)
@@ -47,7 +67,11 @@ export function buildLadder(state: TreeState, nodeId: string, spec: SettingSpec,
             value: layer?.value,
             enforced: layer?.enforced === true,
             scoped: layer !== undefined && layer.envKind !== null,
-            winner: !merge && resolved !== null && layer !== undefined && resolved.fromNodeId === level,
+            winner:
+                !merge &&
+                resolved !== null &&
+                layer !== undefined &&
+                resolved.fromNodeId === level,
             adds: merge && layer !== undefined,
         })
     }
@@ -56,7 +80,16 @@ export function buildLadder(state: TreeState, nodeId: string, spec: SettingSpec,
 }
 
 /** Whether a setting has a value scoped to some environment at this node or above it. */
-export function hasScopedValue(state: TreeState, nodeId: string, key: string): boolean {
+export function hasScopedValue(
+    state: TreeState,
+    nodeId: string,
+    key: string
+): boolean {
     const levels = new Set(levelsOf(state, nodeId))
-    return state.settings.some((entry) => entry.key === key && entry.envKind !== null && levels.has(entry.nodeId))
+    return state.settings.some(
+        (entry) =>
+            entry.key === key &&
+            entry.envKind !== null &&
+            levels.has(entry.nodeId)
+    )
 }

@@ -3,6 +3,7 @@
  * progress events built from them. Pure functions over scanner output, so the parsing is tested without a scanner.
  */
 import { nonEmptyString } from '@n0safe-labs/type-guards'
+
 import type {
     DockerImageLayerEfficiency,
     DockerImageSecurityScanEvent,

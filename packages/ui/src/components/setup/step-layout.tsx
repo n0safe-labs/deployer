@@ -1,10 +1,10 @@
 'use client'
 
-import type { ReactNode } from 'react'
-
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import { InfoTip } from '@deployer/ui/components/setup/info-tip'
+
+import type { ReactNode } from 'react'
 
 /**
  * The shared rhythm of every wizard step: an eyebrow that says where the

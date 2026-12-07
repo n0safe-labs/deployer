@@ -212,9 +212,7 @@ function closeQuietly(socket: ReturnType<typeof createSocket>): void {
  * tick configures the interface (the endpoint is planned first). Once the interface holds the port the bind fails and
  * the questions go out from an ephemeral one.
  */
-async function openStunSocket(
-    listenPort: number
-): Promise<{
+async function openStunSocket(listenPort: number): Promise<{
     readonly socket: ReturnType<typeof createSocket>
     readonly boundToListenPort: boolean
 } | null> {

@@ -9,7 +9,14 @@ import {
     SwarmCredential,
     swarmCredentialFrom,
 } from '../../../local/swarm-credential'
+import { WireguardTick } from '../../../network/wireguard-tick.service'
+import {
+    WireguardDriver,
+    type WireguardDriverShape,
+} from '../../../network/wireguard.service'
+import { AgentMetrics } from '../../../observability/agent-metrics.service'
 import { NodeLabels } from '../../node/services/node-labels.service'
+import { NodeState } from '../../node/services/node-state.service'
 import { MeshDirectoryRepository } from '../repositories/directory.repository'
 import { AccessChecks } from '../services/access-checks.service'
 import {
@@ -18,20 +25,17 @@ import {
 } from '../services/agent-link-factory.service'
 import { AgentLoad } from '../services/agent-load.service'
 import { AuditTrail } from '../services/audit-trail.service'
-import { RosterCheckpoints } from '../services/roster-checkpoints.service'
 import { MeshBroker } from '../services/broker.service'
 import { CredentialRotation } from '../services/credential-rotation.service'
 import { MeshDirectory } from '../services/directory.service'
-import { MeshDns } from '../services/mesh-dns.service'
 import { JoinTokens } from '../services/join-tokens.service'
 import { KeyHints } from '../services/key-hints.service'
 import { LeaseSigner, leaseSignerOver } from '../services/lease-signer.service'
 import { MeshClock } from '../services/mesh-clock.service'
+import { MeshDns } from '../services/mesh-dns.service'
 import { NodeAgents } from '../services/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
 import { PendingSeeds } from '../services/pending-seeds.service'
-import { AgentMetrics } from '../../../observability/agent-metrics.service'
-import { NodeState } from '../../node/services/node-state.service'
 import {
     RelayMetrics,
     type RelayMetricsShape,
@@ -41,22 +45,18 @@ import {
     type RelaySettingsShape,
 } from '../services/relay-settings.service'
 import { MeshRelay } from '../services/relay.service'
-import { RosterAuthority } from '../services/roster-authority.service'
-import { RosterQuorum } from '../services/roster-quorum.service'
 import {
     ReplicaLinks,
     type ReplicaLinksShape,
 } from '../services/replica-links.service'
+import { RosterAuthority } from '../services/roster-authority.service'
+import { RosterCheckpoints } from '../services/roster-checkpoints.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
 } from '../services/roster-gossip.service'
-import { WireguardTick } from '../../../network/wireguard-tick.service'
-import {
-    WireguardDriver,
-    type WireguardDriverShape,
-} from '../../../network/wireguard.service'
+import { RosterQuorum } from '../services/roster-quorum.service'
 import { SettingSigner } from '../services/setting-signer.service'
 
 import type { ReplicaRecord } from '../rules/replica-record'

@@ -16,7 +16,10 @@ describe('rules', () => {
         expect(rules.maxLength(3, 'Too long')('abcd')).toBe('Too long')
     })
     it('matches uses the pattern', () => {
-        const rule = rules.matches(/^[a-z-]+$/, 'Use lowercase letters and dashes')
+        const rule = rules.matches(
+            /^[a-z-]+$/,
+            'Use lowercase letters and dashes'
+        )
         expect(rule('api-gateway')).toBeUndefined()
         expect(rule('API')).toBe('Use lowercase letters and dashes')
     })
@@ -40,12 +43,17 @@ describe('validateFields', () => {
             name: 'Enter a name',
             email: 'Enter a valid email address',
         })
-        expect(validateFields({ name: 'ab', email: 'a@b.co' }, fieldRules)).toEqual({
+        expect(
+            validateFields({ name: 'ab', email: 'a@b.co' }, fieldRules)
+        ).toEqual({
             name: 'Use at least 3 characters',
         })
     })
     it('returns no errors for valid input', () => {
-        const errors = validateFields({ name: 'api', email: 'a@b.co' }, fieldRules)
+        const errors = validateFields(
+            { name: 'api', email: 'a@b.co' },
+            fieldRules
+        )
         expect(errors).toEqual({})
         expect(hasErrors(errors)).toBe(false)
     })

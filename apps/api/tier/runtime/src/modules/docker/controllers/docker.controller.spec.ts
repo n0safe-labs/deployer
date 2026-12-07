@@ -65,6 +65,10 @@ const streamScan = vi.fn(
     }
 )
 
+const listScanHistory = vi.fn(() =>
+    Promise.resolve({ items: [], nextCursor: null })
+)
+
 const scanHost: EffectHostShape = {
     run: () => Promise.reject(new Error('not used')),
     runUnwrapped: () => Promise.reject(new Error('not used')),
@@ -82,6 +86,7 @@ const scanHost: EffectHostShape = {
 const scanService = new DockerImageSecurityScanService.live(
     {
         getPersistedImageSecurityScan: vi.fn(() => Promise.resolve(null)),
+        listImageSecurityScanHistory: listScanHistory,
         streamImageSecurityScan: streamScan,
     },
     { relayRuntimeEvent: vi.fn() },
@@ -249,6 +254,22 @@ describe('DockerController authorization', () => {
             expect(streamScan).toHaveBeenCalled()
         })
         expect(streamScan.mock.calls[0]?.[0]).toBe('sha256:abc')
+    })
+
+    it('reads the stored scan history without starting a scan', async () => {
+        await expect(
+            call(
+                controller.listImageSecurityScanHistory(),
+                { query: { imageId: 'sha256:abc' } },
+                'viewer'
+            )
+        ).resolves.toEqual({ items: [], nextCursor: null })
+
+        expect(listScanHistory).toHaveBeenCalledWith({
+            imageId: 'sha256:abc',
+            limit: 25,
+        })
+        expect(streamScan).not.toHaveBeenCalled()
     })
 
     it('keeps every mutating procedure behind requireAuth', () => {

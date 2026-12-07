@@ -6,14 +6,15 @@ import { ProjectDb } from '@project/core/database/project-db'
 
 import { ProjectConflict } from '../domain/project.errors'
 import { EnvironmentVariableStore } from '../repositories/environment-variable.repository'
-import type {
-    EnvironmentVariableRecord,
-    EnvironmentVariableWrite,
-} from '../repositories/environment-variable.repository'
 import { ProjectStore } from '../repositories/project.repository'
 import { VariableGroupStore } from '../repositories/variable-group.repository'
 
 import { EnvironmentVariableServiceImpl } from './environment-variable.service'
+
+import type {
+    EnvironmentVariableRecord,
+    EnvironmentVariableWrite,
+} from '../repositories/environment-variable.repository'
 
 type Fn = ReturnType<typeof vi.fn>
 type Fakes<T> = { [K in keyof T]: Fn }
@@ -74,8 +75,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
         ) as Promise<A>
 
     const written = (): EnvironmentVariableWrite[] =>
-        (variables.replaceForEnvironment.mock.calls[0]?.[1] ??
-            []) as unknown as EnvironmentVariableWrite[]
+        variables.replaceForEnvironment.mock.calls[0]?.[1] ?? []
 
     beforeEach(() => {
         variables = {

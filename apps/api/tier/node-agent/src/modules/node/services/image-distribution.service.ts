@@ -8,6 +8,9 @@ import {
     type MeshImagesHave,
 } from '@deployer/node-agent-contracts'
 
+import { AgentLinkFactory } from '../../mesh/services/agent-link-factory.service'
+import { NodeAgents } from '../../mesh/services/node-agents.service'
+import { GossipSettings } from '../../mesh/services/roster-gossip.service'
 import {
     ImageDigestInvalid,
     ImageDigestMismatch,
@@ -16,10 +19,6 @@ import {
 } from '../image-distribution.errors'
 
 import { ImageBlobStore } from './image-blob-store.service'
-
-import { AgentLinkFactory } from '../../mesh/services/agent-link-factory.service'
-import { NodeAgents } from '../../mesh/services/node-agents.service'
-import { GossipSettings } from '../../mesh/services/roster-gossip.service'
 
 const HAVE_PATH = ['images', 'have']
 const BLOB_PATH = ['images', 'blob']

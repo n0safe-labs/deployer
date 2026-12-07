@@ -7,6 +7,7 @@ import { Fragment, type ComponentProps, type ReactNode } from 'react'
 import { IconButton } from '../input/icon-button'
 import { cn } from '../lib/cn'
 import { DefaultLink } from '../lib/default-link'
+
 import type { LinkComponent } from '../lib/types'
 
 /** Keyboard (Radix): Enter/Space/ArrowDown opens, arrows move, type-ahead, Escape closes. */
@@ -51,7 +52,8 @@ export function DropdownMenuItem({
         <MenuPrimitive.Item
             className={cn(
                 ITEM,
-                tone === 'danger' && 'text-fault data-[highlighted]:bg-fault-soft',
+                tone === 'danger' &&
+                    'text-fault data-[highlighted]:bg-fault-soft',
                 className
             )}
             {...props}
@@ -65,7 +67,10 @@ export function DropdownMenuCheckboxItem({
     ...props
 }: ComponentProps<typeof MenuPrimitive.CheckboxItem>) {
     return (
-        <MenuPrimitive.CheckboxItem className={cn(ITEM, 'pl-8', className)} {...props}>
+        <MenuPrimitive.CheckboxItem
+            className={cn(ITEM, 'pl-8', className)}
+            {...props}
+        >
             <span className="absolute left-2 grid size-4 place-items-center">
                 <MenuPrimitive.ItemIndicator>
                     <Check aria-hidden />
@@ -82,7 +87,10 @@ export function DropdownMenuRadioItem({
     ...props
 }: ComponentProps<typeof MenuPrimitive.RadioItem>) {
     return (
-        <MenuPrimitive.RadioItem className={cn(ITEM, 'pl-8', className)} {...props}>
+        <MenuPrimitive.RadioItem
+            className={cn(ITEM, 'pl-8', className)}
+            {...props}
+        >
             <span className="absolute left-2 grid size-4 place-items-center">
                 <MenuPrimitive.ItemIndicator>
                     <Check aria-hidden />
@@ -99,7 +107,10 @@ export function DropdownMenuLabel({
 }: ComponentProps<typeof MenuPrimitive.Label>) {
     return (
         <MenuPrimitive.Label
-            className={cn('text-muted-foreground px-2 py-1.5 text-sm', className)}
+            className={cn(
+                'text-muted-foreground px-2 py-1.5 text-sm',
+                className
+            )}
             {...props}
         />
     )
@@ -155,16 +166,27 @@ export function ActionMenu({
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <IconButton aria-label={label} size="sm" tooltip={false} disabled={disabled}>
+                <IconButton
+                    aria-label={label}
+                    size="sm"
+                    tooltip={false}
+                    disabled={disabled}
+                >
                     <MoreHorizontal aria-hidden />
                 </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={align}>
                 {items.map((item) => (
                     <Fragment key={item.label}>
-                        {item.separatorBefore ? <DropdownMenuSeparator /> : null}
+                        {item.separatorBefore ? (
+                            <DropdownMenuSeparator />
+                        ) : null}
                         {item.href !== undefined ? (
-                            <DropdownMenuItem asChild tone={item.tone} disabled={item.disabled}>
+                            <DropdownMenuItem
+                                asChild
+                                tone={item.tone}
+                                disabled={item.disabled}
+                            >
                                 <Link href={item.href}>
                                     {item.icon}
                                     {item.label}

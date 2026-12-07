@@ -2,8 +2,8 @@ import { Effect } from 'effect'
 
 import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
 
-import { EventLogUnavailable, type EventLogStoreShape } from '@deployer/events'
 import { resolveNodeId } from '@deployer/env'
+import { EventLogUnavailable, type EventLogStoreShape } from '@deployer/events'
 import {
     createGlobalModule,
     EffectHost,
@@ -34,8 +34,8 @@ import { CoreEventStreamRepository } from './repositories/core-event-stream.repo
 import { CoreEventSyncService } from './services/core-event-sync.service'
 
 import type { CoreEventStreamPoolServiceShape } from './base/index'
-import type { EventConsumerRegistryShape } from './consumers/event-consumer-registry'
 import type { PostgresEventBusShape } from './bus/postgres-event-bus.service'
+import type { EventConsumerRegistryShape } from './consumers/event-consumer-registry'
 import type { CoreEventStreamRepositoryShape } from './repositories/core-event-stream.repository'
 import type { Context } from 'effect'
 import type { Pool } from 'pg'

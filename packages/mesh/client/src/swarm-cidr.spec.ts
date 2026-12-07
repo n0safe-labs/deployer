@@ -21,9 +21,7 @@ describe('inSwarmCidr', () => {
         expect(inSwarmCidr('ws://127.0.0.1:1/mesh/ws', '127.0.0.0/8')).toBe(
             true
         )
-        expect(inSwarmCidr('ws://10.88.0.1/mesh/ws', '127.0.0.0/8')).toBe(
-            false
-        )
+        expect(inSwarmCidr('ws://10.88.0.1/mesh/ws', '127.0.0.0/8')).toBe(false)
         expect(SWARM_CIDR).toBe('10.88.0.0/16')
     })
 

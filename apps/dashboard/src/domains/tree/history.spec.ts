@@ -20,7 +20,8 @@ describe('pushHistory', () => {
 
     it('keeps 20 entries by default', () => {
         let stack: number[] = []
-        for (let index = 1; index <= 25; index += 1) stack = pushHistory(stack, index)
+        for (let index = 1; index <= 25; index += 1)
+            stack = pushHistory(stack, index)
         expect(stack).toHaveLength(20)
         expect(stack[0]).toBe(6)
         expect(stack[19]).toBe(25)

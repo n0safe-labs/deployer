@@ -2,14 +2,19 @@
 
 import { useCallback, useMemo } from 'react'
 
-import { useTree } from '@/domains/tree/store'
-import { setSetting } from '@/domains/tree/state'
 import { pathOfGroup, rootGroup } from '@/domains/tree/path'
+import { setSetting } from '@/domains/tree/state'
+import { useTree } from '@/domains/tree/store'
 
 import { useNetworkDnsZones, useNetworkOverview } from '../hooks'
 import { groupDomainsHref } from '../zones/zone-model'
 
-import { assessAll, dnsProviderProblem, domainsInUse, type DomainEntry } from './domain-model'
+import {
+    assessAll,
+    dnsProviderProblem,
+    domainsInUse,
+    type DomainEntry,
+} from './domain-model'
 
 /**
  * What the Domains tab reads: the platform's public domain, the tree of groups (who uses which
@@ -24,15 +29,25 @@ export function useDomainsData(providerId: string) {
     const zones = useNetworkDnsZones(providerId)
 
     const publicDomain = overview.data?.settings?.publicDomain ?? null
-    const treeStatus: DomainsSource = tree.restored ? 'ready' : tree.isError ? 'error' : 'loading'
+    const treeStatus: DomainsSource = tree.restored
+        ? 'ready'
+        : tree.isError
+          ? 'error'
+          : 'loading'
 
-    const rows = useMemo(() => domainsInUse(tree.state, publicDomain), [tree.state, publicDomain])
+    const rows = useMemo(
+        () => domainsInUse(tree.state, publicDomain),
+        [tree.state, publicDomain]
+    )
 
     const zoneList = zones.data?.zones
     /** Null while the zones are not known: a failed or unfinished read is not "no zones". */
     const entries: DomainEntry[] | null = useMemo(
-        () => (zoneList === undefined || (zones.data?.notChecked.length ?? 0) > 0 ? null : assessAll(rows, zoneList, providerId)),
-        [rows, zoneList, zones.data?.notChecked.length, providerId]
+        () =>
+            zoneList === undefined || (zones.data?.notChecked.length ?? 0) > 0
+                ? null
+                : assessAll(rows, zoneList, providerId),
+        [rows, zoneList, zones.data?.notChecked, providerId]
     )
 
     const root = rootGroup(tree.state)
@@ -42,11 +57,24 @@ export function useDomainsData(providerId: string) {
     const state = tree.state
     const writeDnsProvider = useCallback(
         (nodeId: string, providerId_: string, label: string): void => {
-            apply((current) => setSetting(current, nodeId, 'domains.dnsProvider', providerId_), label)
+            apply(
+                (current) =>
+                    setSetting(
+                        current,
+                        nodeId,
+                        'domains.dnsProvider',
+                        providerId_
+                    ),
+                label
+            )
         },
         [apply]
     )
-    const problemFor = useCallback((nodeId: string, providerId_: string) => dnsProviderProblem(state, nodeId, providerId_), [state])
+    const problemFor = useCallback(
+        (nodeId: string, providerId_: string) =>
+            dnsProviderProblem(state, nodeId, providerId_),
+        [state]
+    )
 
     return {
         treeStatus,

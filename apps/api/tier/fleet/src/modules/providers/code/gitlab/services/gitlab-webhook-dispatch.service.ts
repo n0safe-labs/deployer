@@ -95,8 +95,7 @@ type GatewayRequirements =
 
 /** The reporter's own collaborators (the GitLab account store / fleet database). */
 type ReporterRequirements =
-    | GitlabPreviewReporter
-    | RequirementsOfShape<GitlabPreviewReporterShape>
+    GitlabPreviewReporter | RequirementsOfShape<GitlabPreviewReporterShape>
 
 /** The preview name and URL a merge request resolves to. */
 type PreviewNamingPair = {
@@ -366,7 +365,9 @@ export class GitlabWebhookDispatchService extends Context.Service<
 
                 yield* this.reportPreview(event, {
                     outcome: 'success',
-                    description: isCreate ? 'Preview created' : 'Preview updated',
+                    description: isCreate
+                        ? 'Preview created'
+                        : 'Preview updated',
                     previewUrl: previewNaming.resolvedUrl,
                 })
                 return {

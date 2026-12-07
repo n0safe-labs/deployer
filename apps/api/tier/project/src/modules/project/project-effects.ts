@@ -9,7 +9,6 @@ import {
 } from '@n0safe-labs/errors'
 
 import { DbError } from '@deployer/effect-infra'
-
 import type { RuntimeConfigurationInvalid } from '@deployer/shared/core/modules/configuration/configuration.errors'
 import {
     DomainAlreadyExistsError,
@@ -132,7 +131,7 @@ export function conflictFromUniqueViolation(
     cause: unknown
 ): ProjectConflict | null {
     const error = cause as { code?: unknown; constraint?: unknown } | null
-    if (!error || error.code !== '23505') return null
+    if (error?.code !== '23505') return null
     return new ProjectConflict({
         reason:
             UNIQUE_VIOLATION_REASONS[String(error.constraint)] ??

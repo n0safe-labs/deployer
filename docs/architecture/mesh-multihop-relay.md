@@ -193,7 +193,7 @@ Boot / integration:
 - [x] `apps/doc/.../mesh-agent.mdx`: same, in the operator-facing voice.
 - [x] `ROADMAP.md` §8 row; tick the item in `roadmap/networking.md` if an ID matches (`NET-*`).
 - [x] Default on with `MESH_RELAY_MAX_HOPS=2`; kill switch `0`; document in `.env.example`.
-- [x] Optional: a netns/firewall e2e script under `apps/api/services/node-agent/scripts/` (not CI) proving a real
+- [x] Optional: a netns/firewall e2e script under `apps/api/tier/node-agent/scripts/` (not CI) proving a real
   partition.
 
 ## 6. Risks and mitigations

@@ -15,11 +15,11 @@ import type {
     projectVariableCreateInputSchema,
     projectVariableUpdateInputSchema,
 } from '@deployer/bff-contracts'
-
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
-import { ServiceClients } from '@/clients/service-clients'
-import type { ProjectClient } from '@/clients/project/project.client'
 import { runtimeImpactContract } from '@deployer/runtime-contracts'
+
+import type { ProjectClient } from '@/clients/project/project.client'
+import { ServiceClients } from '@/clients/service-clients'
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
 import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
@@ -48,7 +48,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 class ProjectsWriteServiceImpl {
     createProject(input: In<typeof projectCreateInputSchema>) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             const created = yield* projects.effect.project.create({
                 name: input.name,
@@ -60,7 +60,7 @@ class ProjectsWriteServiceImpl {
     }
 
     serviceSettings(serviceId: string, environmentKind?: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             return yield* projects.effect.service.settings.read({
                 params: { serviceId },
@@ -82,7 +82,7 @@ class ProjectsWriteServiceImpl {
             expectedEtag?: string
         }
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             return yield* projects.effect.service.settings.patch({
                 params: { serviceId },
@@ -115,7 +115,7 @@ class ProjectsWriteServiceImpl {
             environmentKind?: string
         }
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             const report = yield* projects.effect.service.settings.impact({
                 params: { id: serviceId },
@@ -166,7 +166,7 @@ class ProjectsWriteServiceImpl {
         key: string,
         environmentKind?: string
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             return yield* projects.effect.service.settings.explain({
                 params: { serviceId },
@@ -185,7 +185,7 @@ class ProjectsWriteServiceImpl {
         projectId: string,
         input: In<typeof projectResourceConfigUpdateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             return yield* projects.effect.project.updateResourceConfig({
                 params: { id: projectId },
@@ -198,7 +198,7 @@ class ProjectsWriteServiceImpl {
         projectId: string,
         input: In<typeof projectUpdateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.update({
                 id: projectId,
@@ -209,7 +209,7 @@ class ProjectsWriteServiceImpl {
                 ...(input.baseDomain === undefined
                     ? {}
                     : { baseDomain: input.baseDomain }),
-                // A timestamp archives and null restores; the service stamps the time itself.
+                // A timestamp archives and null restores; the service stamps the time itthis.
                 ...(input.archived === undefined
                     ? {}
                     : {
@@ -223,7 +223,7 @@ class ProjectsWriteServiceImpl {
     }
 
     removeProject(projectId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.delete({ params: { id: projectId } })
             return ACK
@@ -234,7 +234,7 @@ class ProjectsWriteServiceImpl {
         projectId: string,
         input: In<typeof projectInviteInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.inviteCollaborator({
                 params: { id: projectId },
@@ -249,7 +249,7 @@ class ProjectsWriteServiceImpl {
         userId: string,
         input: In<typeof projectChangeRoleInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.updateCollaborator({
                 params: { id: projectId, userId },
@@ -260,7 +260,7 @@ class ProjectsWriteServiceImpl {
     }
 
     removeMember(projectId: string, userId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.removeCollaborator({
                 params: { id: projectId, userId },
@@ -270,7 +270,7 @@ class ProjectsWriteServiceImpl {
     }
 
     transfer(projectId: string, userId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.transferOwnership({
                 params: { id: projectId },
@@ -284,7 +284,7 @@ class ProjectsWriteServiceImpl {
         projectId: string,
         input: In<typeof projectEnvironmentCreateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.createEnvironment({
                 params: { id: projectId },
@@ -308,7 +308,7 @@ class ProjectsWriteServiceImpl {
         environmentId: string,
         input: In<typeof projectEnvironmentUpdateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.updateEnvironment({
                 params: { id: projectId, environmentId },
@@ -326,7 +326,7 @@ class ProjectsWriteServiceImpl {
     }
 
     removeEnvironment(projectId: string, environmentId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.deleteEnvironment({
                 params: { id: projectId, environmentId },
@@ -341,7 +341,7 @@ class ProjectsWriteServiceImpl {
         input: In<typeof projectVariableCreateInputSchema>,
         serviceId: string | null = null
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.createEnvironmentVariable({
                 params: { id: projectId, environmentId },
@@ -366,7 +366,7 @@ class ProjectsWriteServiceImpl {
         variableId: string,
         input: In<typeof projectVariableUpdateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.updateEnvironmentVariable({
                 params: { id: projectId, environmentId, variableId },
@@ -392,7 +392,7 @@ class ProjectsWriteServiceImpl {
         environmentId: string,
         variableId: string
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.project.deleteEnvironmentVariable({
                 params: { id: projectId, environmentId, variableId },
@@ -403,7 +403,7 @@ class ProjectsWriteServiceImpl {
 
     /** The project behind a service, or the typed not-found the screens already render. */
     private serviceProject(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
             if (service === null) {
@@ -421,12 +421,11 @@ class ProjectsWriteServiceImpl {
         environmentId: string,
         input: In<typeof projectVariableCreateInputSchema>
     ) {
-        const self = this
-        return Effect.gen(function* () {
-            const projectId = yield* self.serviceProject(serviceId)
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.serviceProject(serviceId)
             // The service tab ALWAYS writes a service-scoped row. That is what
             // stops a value entered here from reaching every sibling service.
-            return yield* self.createVariable(
+            return yield* this.createVariable(
                 projectId,
                 environmentId,
                 input,
@@ -441,9 +440,8 @@ class ProjectsWriteServiceImpl {
         variableId: string,
         input: In<typeof projectVariableUpdateInputSchema>
     ) {
-        const self = this
-        return Effect.gen(function* () {
-            const projectId = yield* self.serviceProject(serviceId)
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.serviceProject(serviceId)
             const projects = yield* ProjectReadsPort
             const list =
                 yield* projects.effect.project.listEnvironmentVariables({
@@ -452,10 +450,10 @@ class ProjectsWriteServiceImpl {
             const row = list.variables.find(
                 (variable) => variable.id === variableId
             )
-            if (row === undefined || row.serviceId !== serviceId) {
+            if (row?.serviceId !== serviceId) {
                 return yield* new ProjectVariableScopeError({ variableId })
             }
-            return yield* self.updateVariable(
+            return yield* this.updateVariable(
                 projectId,
                 environmentId,
                 variableId,
@@ -469,9 +467,8 @@ class ProjectsWriteServiceImpl {
         environmentId: string,
         variableId: string
     ) {
-        const self = this
-        return Effect.gen(function* () {
-            const projectId = yield* self.serviceProject(serviceId)
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.serviceProject(serviceId)
             const projects = yield* ProjectReadsPort
             const list =
                 yield* projects.effect.project.listEnvironmentVariables({
@@ -480,10 +477,10 @@ class ProjectsWriteServiceImpl {
             const row = list.variables.find(
                 (variable) => variable.id === variableId
             )
-            if (row === undefined || row.serviceId !== serviceId) {
+            if (row?.serviceId !== serviceId) {
                 return yield* new ProjectVariableScopeError({ variableId })
             }
-            return yield* self.removeVariable(
+            return yield* this.removeVariable(
                 projectId,
                 environmentId,
                 variableId
@@ -495,7 +492,7 @@ class ProjectsWriteServiceImpl {
         projectId: string,
         input: In<typeof projectServiceCreateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             if (!hasServiceSource(input)) {
                 return yield* new ProjectServiceSourceError({
@@ -513,7 +510,7 @@ class ProjectsWriteServiceImpl {
         serviceId: string,
         input: In<typeof projectServiceUpdateInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             const reads = yield* ScreenReadService
             // The two configs are JSON: a PATCH must be merged with what is stored, or a field the
@@ -762,7 +759,8 @@ class ProjectsWriteServiceImpl {
                     'cacheControl',
                     'composeFile',
                 ] as const) {
-                    if (input[key] === null) delete builderConfig[key]
+                    if (input[key] === null)
+                        Reflect.deleteProperty(builderConfig, key)
                 }
                 if (input.composeProfiles === null) {
                     delete (builderConfig as Record<string, unknown>).profiles
@@ -850,7 +848,7 @@ class ProjectsWriteServiceImpl {
     }
 
     removeService(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.service.crud.delete({
                 params: { id: serviceId },
@@ -863,7 +861,7 @@ class ProjectsWriteServiceImpl {
         projectId: string,
         input: In<typeof projectDomainAddInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             const added = yield* projects.effect.domain.addProjectDomain({
                 params: { projectId },
@@ -888,7 +886,7 @@ class ProjectsWriteServiceImpl {
     }
 
     removeDomain(projectId: string, domainId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.domain.removeProjectDomain({
                 params: { projectId, domainId },
@@ -898,7 +896,7 @@ class ProjectsWriteServiceImpl {
     }
 
     verifyDomain(projectId: string, domainId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             const result = yield* projects.effect.domain.verifyProjectDomain({
                 params: { projectId, domainId },
@@ -915,7 +913,7 @@ class ProjectsWriteServiceImpl {
         serviceId: string,
         input: In<typeof projectServiceDomainAttachInputSchema>
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             const added = yield* projects.effect.domain.addServiceDomain({
                 params: { serviceId },
@@ -943,7 +941,7 @@ class ProjectsWriteServiceImpl {
     }
 
     detachServiceDomain(serviceId: string, mappingId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             yield* projects.effect.domain.removeServiceDomain({
                 params: { serviceId, mappingId },

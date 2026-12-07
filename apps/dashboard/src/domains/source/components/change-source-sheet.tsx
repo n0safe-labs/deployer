@@ -1,14 +1,21 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type SyntheticEvent } from 'react'
+
+import { FormSheet, InlineAlert } from '@deployer/ui/dashboard'
 
 import { setComponentSource } from '@/domains/topology/state'
 import { useProjectTopology } from '@/domains/topology/store'
 
-import { FormSheet, InlineAlert } from '@deployer/ui/dashboard'
-
 import { useSourceConnections } from '../hooks'
-import { buildProblems, normalizeBuild, emptySource, sourceProblems, type BuildDecl, type SourceDecl } from '../model'
+import {
+    buildProblems,
+    normalizeBuild,
+    emptySource,
+    sourceProblems,
+    type BuildDecl,
+    type SourceDecl,
+} from '../model'
 
 import { BuildEditor } from './build-editor'
 import { PipelineStrip } from './pipeline-strip'
@@ -37,15 +44,24 @@ export function ChangeSourceSheet({
 }) {
     const topology = useProjectTopology(projectId)
     const { connections } = useSourceConnections()
-    const service = topology.state.services.find((entry) => entry.serviceId === serviceId)
-    const component = service?.components.find((entry) => entry.id === componentId)
-    const [source, setSource] = useState<SourceDecl>(() => component?.source ?? emptySource('github'))
-    const [build, setBuild] = useState<BuildDecl>(() => normalizeBuild(component?.build))
+    const service = topology.state.services.find(
+        (entry) => entry.serviceId === serviceId
+    )
+    const component = service?.components.find(
+        (entry) => entry.id === componentId
+    )
+    const [source, setSource] = useState<SourceDecl>(
+        () => component?.source ?? emptySource('github')
+    )
+    const [build, setBuild] = useState<BuildDecl>(() =>
+        normalizeBuild(component?.build)
+    )
     const [problems, setProblems] = useState<string[]>([])
 
     // Start from what the component has each time the sheet opens, or when another component is picked.
     useEffect(() => {
         if (!open) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the editor resets from the component when the sheet opens
         setSource(component?.source ?? emptySource('github'))
         setBuild(normalizeBuild(component?.build))
         setProblems([])
@@ -53,14 +69,29 @@ export function ChangeSourceSheet({
     }, [open, componentId])
 
     if (service === undefined || component === undefined) return null
-    const services = topology.state.services.filter((entry) => entry.serviceId !== serviceId).map((entry) => ({ id: entry.serviceId, name: entry.name }))
+    const services = topology.state.services
+        .filter((entry) => entry.serviceId !== serviceId)
+        .map((entry) => ({ id: entry.serviceId, name: entry.name }))
 
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
-        const found = [...sourceProblems(source, connections, `“${component?.name ?? 'The component'}”`), ...buildProblems(build, source, `“${component?.name ?? 'The component'}”`)]
+        const found = [
+            ...sourceProblems(
+                source,
+                connections,
+                `“${component?.name ?? 'The component'}”`
+            ),
+            ...buildProblems(
+                build,
+                source,
+                `“${component?.name ?? 'The component'}”`
+            ),
+        ]
         setProblems(found)
         if (found.length > 0) return
-        topology.apply((state) => setComponentSource(state, serviceId, componentId, source, build))
+        topology.apply((state) =>
+            setComponentSource(state, serviceId, componentId, source, build)
+        )
         onOpenChange(false)
     }
 
@@ -74,9 +105,20 @@ export function ChangeSourceSheet({
             size="lg"
             onSubmit={submit}
         >
-            <PipelineStrip source={source} build={build} runs={`${String(component.placement.replicas)} ${component.placement.replicas === 1 ? 'copy' : 'copies'}`} />
+            <PipelineStrip
+                source={source}
+                build={build}
+                runs={`${String(component.placement.replicas)} ${component.placement.replicas === 1 ? 'copy' : 'copies'}`}
+            />
             {problems.length > 0 ? (
-                <InlineAlert tone="danger" title={problems.length === 1 ? 'One thing to fix' : `${String(problems.length)} things to fix`}>
+                <InlineAlert
+                    tone="danger"
+                    title={
+                        problems.length === 1
+                            ? 'One thing to fix'
+                            : `${String(problems.length)} things to fix`
+                    }
+                >
                     <ul className="list-disc space-y-1 pl-4">
                         {problems.map((problem) => (
                             <li key={problem}>{problem}</li>
@@ -84,10 +126,18 @@ export function ChangeSourceSheet({
                     </ul>
                 </InlineAlert>
             ) : null}
-            <SourceEditor source={source} onChange={setSource} connections={connections} services={services} />
+            <SourceEditor
+                source={source}
+                onChange={setSource}
+                connections={connections}
+                services={services}
+            />
             <h3 className="pt-2 text-base font-medium">How it is built</h3>
             <BuildEditor build={build} source={source} onChange={setBuild} />
-            <InlineAlert tone="info">Saved to the project’s topology in this tab. The project API still holds one git or image source per service.</InlineAlert>
+            <InlineAlert tone="info">
+                Saved to the project’s topology in this tab. The project API
+                still holds one git or image source per service.
+            </InlineAlert>
         </FormSheet>
     )
 }

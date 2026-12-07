@@ -18,8 +18,10 @@ import {
     type BackoffSettings,
 } from './model'
 
-const utc = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi)
-const iso = (ms: number | undefined) => (ms === undefined ? 'none' : new Date(ms).toISOString())
+const utc = (y: number, mo: number, d: number, h = 0, mi = 0) =>
+    Date.UTC(y, mo - 1, d, h, mi)
+const iso = (ms: number | undefined) =>
+    ms === undefined ? 'none' : new Date(ms).toISOString()
 
 function schedule(expression: string) {
     const parsed = parseCron(expression)
@@ -123,11 +125,16 @@ describe('nextRuns', () => {
 
     it('never returns the instant it starts from', () => {
         const runs = nextRuns('0 9 * * *', utc(2026, 1, 1, 9, 0), 2)
-        expect(runs.map(iso)).toEqual(['2026-01-02T09:00:00.000Z', '2026-01-03T09:00:00.000Z'])
+        expect(runs.map(iso)).toEqual([
+            '2026-01-02T09:00:00.000Z',
+            '2026-01-03T09:00:00.000Z',
+        ])
     })
 
     it('returns a run that is one minute away', () => {
-        expect(iso(nextRuns('1 0 * * *', utc(2026, 1, 1, 0, 0), 1)[0])).toBe('2026-01-01T00:01:00.000Z')
+        expect(iso(nextRuns('1 0 * * *', utc(2026, 1, 1, 0, 0), 1)[0])).toBe(
+            '2026-01-01T00:01:00.000Z'
+        )
     })
 
     it('rolls over hours, days and months', () => {
@@ -162,7 +169,9 @@ describe('nextRuns', () => {
     })
 
     it('finds a leap day years ahead', () => {
-        expect(iso(nextRuns('0 0 29 2 *', utc(2026, 1, 1), 1)[0])).toBe('2028-02-29T00:00:00.000Z')
+        expect(iso(nextRuns('0 0 29 2 *', utc(2026, 1, 1), 1)[0])).toBe(
+            '2028-02-29T00:00:00.000Z'
+        )
     })
 
     it('gives up on a date that does not exist', () => {
@@ -175,26 +184,35 @@ describe('nextRuns', () => {
     })
 
     it('honours a time zone, winter and summer', () => {
-        expect(iso(nextRuns('0 9 * * *', utc(2026, 1, 15), 1, 'Europe/Paris')[0])).toBe(
-            '2026-01-15T08:00:00.000Z'
-        )
-        expect(iso(nextRuns('0 9 * * *', utc(2026, 7, 15), 1, 'Europe/Paris')[0])).toBe(
-            '2026-07-15T07:00:00.000Z'
-        )
+        expect(
+            iso(nextRuns('0 9 * * *', utc(2026, 1, 15), 1, 'Europe/Paris')[0])
+        ).toBe('2026-01-15T08:00:00.000Z')
+        expect(
+            iso(nextRuns('0 9 * * *', utc(2026, 7, 15), 1, 'Europe/Paris')[0])
+        ).toBe('2026-07-15T07:00:00.000Z')
     })
 
     it('uses the zone for the day of the week as well', () => {
         // 23:30 UTC on Sunday 2026-01-04 is already Monday 00:30 in Paris.
-        const runs = nextRuns('0 1 * * 1', utc(2026, 1, 4, 23, 30), 1, 'Europe/Paris')
+        const runs = nextRuns(
+            '0 1 * * 1',
+            utc(2026, 1, 4, 23, 30),
+            1,
+            'Europe/Paris'
+        )
         expect(iso(runs[0])).toBe('2026-01-05T00:00:00.000Z')
     })
 
     it('returns an empty list for an unknown zone', () => {
-        expect(nextRuns('* * * * *', utc(2026, 1, 1), 2, 'Mars/Olympus')).toEqual([])
+        expect(
+            nextRuns('* * * * *', utc(2026, 1, 1), 2, 'Mars/Olympus')
+        ).toEqual([])
     })
 
     it('accepts a Date as the start', () => {
-        expect(nextRuns('0 * * * *', new Date(utc(2026, 1, 1, 0, 30)), 1)).toEqual([utc(2026, 1, 1, 1, 0)])
+        expect(
+            nextRuns('0 * * * *', new Date(utc(2026, 1, 1, 0, 30)), 1)
+        ).toEqual([utc(2026, 1, 1, 1, 0)])
     })
 
     it('returns exactly the count asked for', () => {
@@ -226,14 +244,32 @@ describe('minIntervalMs and overlapRisk', () => {
     })
 
     it('warns when the timeout is longer than the gap', () => {
-        expect(overlapRisk({ cron: '*/5 * * * *', timeoutSeconds: 600, from: utc(2026, 1, 1) })).toEqual({
+        expect(
+            overlapRisk({
+                cron: '*/5 * * * *',
+                timeoutSeconds: 600,
+                from: utc(2026, 1, 1),
+            })
+        ).toEqual({
             gapMs: 300_000,
         })
     })
 
     it('does not warn when the run fits', () => {
-        expect(overlapRisk({ cron: '*/5 * * * *', timeoutSeconds: 120, from: utc(2026, 1, 1) })).toBeNull()
-        expect(overlapRisk({ cron: '*/5 * * * *', timeoutSeconds: 300, from: utc(2026, 1, 1) })).toBeNull()
+        expect(
+            overlapRisk({
+                cron: '*/5 * * * *',
+                timeoutSeconds: 120,
+                from: utc(2026, 1, 1),
+            })
+        ).toBeNull()
+        expect(
+            overlapRisk({
+                cron: '*/5 * * * *',
+                timeoutSeconds: 300,
+                from: utc(2026, 1, 1),
+            })
+        ).toBeNull()
     })
 })
 
@@ -295,19 +331,31 @@ describe('backoff', () => {
     }
 
     it('doubles each time and stops at the ceiling', () => {
-        expect([1, 2, 3, 4, 5, 6].map((n) => backoffDelayMs(exponential, n))).toEqual([
-            10_000, 20_000, 40_000, 80_000, 160_000, 300_000,
-        ])
+        expect(
+            [1, 2, 3, 4, 5, 6].map((n) => backoffDelayMs(exponential, n))
+        ).toEqual([10_000, 20_000, 40_000, 80_000, 160_000, 300_000])
     })
 
     it('adds a step each time for linear', () => {
-        const linear: BackoffSettings = { ...exponential, strategy: 'linear', initialBackoffMs: 5_000 }
-        expect([1, 2, 3].map((n) => backoffDelayMs(linear, n))).toEqual([5_000, 10_000, 15_000])
+        const linear: BackoffSettings = {
+            ...exponential,
+            strategy: 'linear',
+            initialBackoffMs: 5_000,
+        }
+        expect([1, 2, 3].map((n) => backoffDelayMs(linear, n))).toEqual([
+            5_000, 10_000, 15_000,
+        ])
     })
 
     it('stays put for fixed', () => {
-        const fixed: BackoffSettings = { ...exponential, strategy: 'fixed', initialBackoffMs: 30_000 }
-        expect([1, 5].map((n) => backoffDelayMs(fixed, n))).toEqual([30_000, 30_000])
+        const fixed: BackoffSettings = {
+            ...exponential,
+            strategy: 'fixed',
+            initialBackoffMs: 30_000,
+        }
+        expect([1, 5].map((n) => backoffDelayMs(fixed, n))).toEqual([
+            30_000, 30_000,
+        ])
     })
 
     it('treats attempt 0 as the first failure', () => {
@@ -315,10 +363,23 @@ describe('backoff', () => {
     })
 
     it('describes a policy in words', () => {
-        expect(describeBackoff(exponential)).toBe('Exponential, 10 s up to 5 min')
-        expect(describeBackoff({ ...exponential, strategy: 'fixed', initialBackoffMs: 30_000 })).toBe('Fixed, 30 s')
+        expect(describeBackoff(exponential)).toBe(
+            'Exponential, 10 s up to 5 min'
+        )
         expect(
-            describeBackoff({ ...exponential, strategy: 'exponential_jitter', initialBackoffMs: 500, maxBackoffMs: 5_400_000 })
+            describeBackoff({
+                ...exponential,
+                strategy: 'fixed',
+                initialBackoffMs: 30_000,
+            })
+        ).toBe('Fixed, 30 s')
+        expect(
+            describeBackoff({
+                ...exponential,
+                strategy: 'exponential_jitter',
+                initialBackoffMs: 500,
+                maxBackoffMs: 5_400_000,
+            })
         ).toBe('Exponential with jitter, 500 ms up to 1 h 30 min')
     })
 })
@@ -337,22 +398,71 @@ describe('queue maths', () => {
     })
 
     it('does not wait when a slot is free', () => {
-        expect(estimateWaitMs({ position: 1, running: 0, limit: 2, averageMs: 60_000 })).toBe(0)
-        expect(estimateWaitMs({ position: 2, running: 0, limit: 2, averageMs: 60_000 })).toBe(0)
+        expect(
+            estimateWaitMs({
+                position: 1,
+                running: 0,
+                limit: 2,
+                averageMs: 60_000,
+            })
+        ).toBe(0)
+        expect(
+            estimateWaitMs({
+                position: 2,
+                running: 0,
+                limit: 2,
+                averageMs: 60_000,
+            })
+        ).toBe(0)
     })
 
     it('waits half a run for the first slot when everything is busy', () => {
-        expect(estimateWaitMs({ position: 1, running: 2, limit: 2, averageMs: 60_000 })).toBe(30_000)
+        expect(
+            estimateWaitMs({
+                position: 1,
+                running: 2,
+                limit: 2,
+                averageMs: 60_000,
+            })
+        ).toBe(30_000)
     })
 
     it('adds a whole run for every further wave', () => {
-        expect(estimateWaitMs({ position: 3, running: 2, limit: 2, averageMs: 60_000 })).toBe(90_000)
-        expect(estimateWaitMs({ position: 2, running: 1, limit: 2, averageMs: 60_000 })).toBe(30_000)
+        expect(
+            estimateWaitMs({
+                position: 3,
+                running: 2,
+                limit: 2,
+                averageMs: 60_000,
+            })
+        ).toBe(90_000)
+        expect(
+            estimateWaitMs({
+                position: 2,
+                running: 1,
+                limit: 2,
+                averageMs: 60_000,
+            })
+        ).toBe(30_000)
     })
 
     it('has no estimate when the limit leaves no slot', () => {
-        expect(estimateWaitMs({ position: 1, running: 0, limit: 0, averageMs: 60_000 })).toBeNull()
-        expect(estimateWaitMs({ position: 0, running: 0, limit: 2, averageMs: 60_000 })).toBeNull()
+        expect(
+            estimateWaitMs({
+                position: 1,
+                running: 0,
+                limit: 0,
+                averageMs: 60_000,
+            })
+        ).toBeNull()
+        expect(
+            estimateWaitMs({
+                position: 0,
+                running: 0,
+                limit: 2,
+                averageMs: 60_000,
+            })
+        ).toBeNull()
     })
 
     it('grades a heartbeat by its age', () => {

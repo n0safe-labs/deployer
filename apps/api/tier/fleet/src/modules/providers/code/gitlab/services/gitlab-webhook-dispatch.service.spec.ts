@@ -108,9 +108,8 @@ function setup() {
         ),
     }
     const reporter = {
-        report: vi.fn(
-            (): Effect.Effect<{ reported: boolean }, unknown> =>
-                Effect.succeed({ reported: true })
+        report: vi.fn((): Effect.Effect<{ reported: boolean }, unknown> =>
+            Effect.succeed({ reported: true })
         ),
     }
     const service = provideTo(

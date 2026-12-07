@@ -242,9 +242,7 @@ export class InvitationService extends Context.Service<
             })
         }
 
-        preview(
-            token: string
-        ): ReturnType<InvitationServiceShape['preview']> {
+        preview(token: string): ReturnType<InvitationServiceShape['preview']> {
             const repository = this.repository
             return Effect.gen(function* () {
                 const row = yield* repository.previewByToken(

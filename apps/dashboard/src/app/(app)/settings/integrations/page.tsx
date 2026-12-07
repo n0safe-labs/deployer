@@ -3,7 +3,24 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
-import { AppLink } from '@/lib/app-link'
+import type {
+    IntegrationGithubApp,
+    IntegrationGitlabAccount,
+} from '@deployer/bff-contracts'
+import {
+    Badge,
+    Button,
+    ConfirmDialog,
+    DataTable,
+    EmptyState,
+    NotChecked,
+    Panel,
+    ReadError,
+    SearchInput,
+    StatusMark,
+    Time,
+} from '@deployer/ui/dashboard'
+
 import {
     AddGithubAppSheet,
     AddGithubTokenSheet,
@@ -18,24 +35,9 @@ import {
     useStartGithubManifest,
 } from '@/domains/integrations/hooks'
 import { githubCallbackUrl } from '@/domains/integrations/model'
-
-import {
-    Badge,
-    Button,
-    ConfirmDialog,
-    DataTable,
-    EmptyState,
-    NotChecked,
-    Panel,
-    ReadError,
-    StatusMark,
-    Time,
-} from '@deployer/ui/dashboard'
-
-import type {
-    IntegrationGithubApp,
-    IntegrationGitlabAccount,
-} from '@deployer/bff-contracts'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 /** Hand the manifest to GitHub: its create-app page takes it as a form post. */
 function postManifest(target: string, manifest: string) {
@@ -60,20 +62,29 @@ function ActiveMark({ active }: { active: boolean }) {
     )
 }
 
+/** Each panel searches its own loaded rows; the providers read is not paginated. */
+const SEARCH = {
+    github: param.string(),
+    gitlab: param.string(),
+}
+
 export default function GitProvidersPage() {
     const router = useRouter()
+    const { state, set } = useUrlState(SEARCH)
     const query = useGitProviders()
     const data = query.data
     const retry = () => void query.refetch()
     const wholeFailure = query.isError && !data
-    const githubUnread = data?.notChecked.includes('github') === true
-    const gitlabUnread = data?.notChecked.includes('gitlab') === true
+    const githubUnread = data?.notChecked.includes('github')
+    const gitlabUnread = data?.notChecked.includes('gitlab')
 
     const [addApp, setAddApp] = useState(false)
     const [addToken, setAddToken] = useState(false)
     const [addGitlab, setAddGitlab] = useState(false)
     const [editing, setEditing] = useState<IntegrationGithubApp | null>(null)
-    const [deletingApp, setDeletingApp] = useState<IntegrationGithubApp | null>(null)
+    const [deletingApp, setDeletingApp] = useState<IntegrationGithubApp | null>(
+        null
+    )
     const [deletingGitlab, setDeletingGitlab] =
         useState<IntegrationGitlabAccount | null>(null)
 
@@ -95,12 +106,33 @@ export default function GitProvidersPage() {
     const apps = data?.githubApps ?? []
     const accounts = data?.gitlabAccounts ?? []
 
+    const githubNeedle = state.github.trim().toLowerCase()
+    const githubRows = apps.filter(
+        (app) =>
+            githubNeedle === '' ||
+            app.name.toLowerCase().includes(githubNeedle) ||
+            (app.appId ?? '').toLowerCase().includes(githubNeedle) ||
+            (app.kind === 'app' ? 'app' : 'access token').includes(githubNeedle)
+    )
+    const gitlabNeedle = state.gitlab.trim().toLowerCase()
+    const gitlabRows = accounts.filter(
+        (account) =>
+            gitlabNeedle === '' ||
+            account.name.toLowerCase().includes(gitlabNeedle) ||
+            account.url.toLowerCase().includes(gitlabNeedle) ||
+            (account.isActive ? 'active' : 'inactive').includes(gitlabNeedle)
+    )
+
     return (
         <>
             <Panel
                 title="GitHub"
                 description="Apps and tokens the platform uses to read repositories and receive push events."
-                meta={wholeFailure || githubUnread ? undefined : String(apps.length)}
+                meta={
+                    wholeFailure || githubUnread
+                        ? undefined
+                        : String(apps.length)
+                }
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <Button
@@ -131,8 +163,22 @@ export default function GitProvidersPage() {
             >
                 <DataTable<IntegrationGithubApp>
                     caption="GitHub apps and tokens"
-                    rows={apps}
+                    rows={githubRows}
                     getRowId={(app) => app.id}
+                    toolbar={
+                        <div className="flex flex-wrap items-center gap-3">
+                            <SearchInput
+                                className="max-w-xs"
+                                aria-label="Search GitHub apps"
+                                placeholder="Search name or app id"
+                                value={state.github}
+                                onValueChange={(github) => {
+                                    set({ github })
+                                }}
+                                debounceMs={250}
+                            />
+                        </div>
+                    }
                     columns={[
                         {
                             id: 'name',
@@ -151,7 +197,11 @@ export default function GitProvidersPage() {
                             id: 'kind',
                             header: 'Type',
                             cell: (app) => (
-                                <Badge>{app.kind === 'app' ? 'App' : 'Access token'}</Badge>
+                                <Badge>
+                                    {app.kind === 'app'
+                                        ? 'App'
+                                        : 'Access token'}
+                                </Badge>
                             ),
                         },
                         {
@@ -160,9 +210,13 @@ export default function GitProvidersPage() {
                             hideBelow: 'md',
                             cell: (app) =>
                                 app.appId === null ? (
-                                    <span className="text-muted-foreground">—</span>
+                                    <span className="text-muted-foreground">
+                                        —
+                                    </span>
                                 ) : (
-                                    <span className="font-mono text-sm">{app.appId}</span>
+                                    <span className="font-mono text-sm">
+                                        {app.appId}
+                                    </span>
                                 ),
                         },
                         {
@@ -174,7 +228,10 @@ export default function GitProvidersPage() {
                             id: 'installation',
                             header: 'Installation',
                             cell: (app) => (
-                                <InstallationCell appId={app.id} appName={app.name} />
+                                <InstallationCell
+                                    appId={app.id}
+                                    appName={app.name}
+                                />
                             ),
                         },
                         {
@@ -214,23 +271,52 @@ export default function GitProvidersPage() {
                     }
                     notChecked={
                         githubUnread ? (
-                            <NotChecked sources={['GitHub apps']} onRetry={retry} />
+                            <NotChecked
+                                sources={['GitHub apps']}
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     empty={
-                        <EmptyState
-                            title="No GitHub app is connected"
-                            hint="Connect one to deploy from private repositories and to receive push events."
-                            action={
-                                <Button
-                                    variant="primary"
-                                    loading={startManifest.pending}
-                                    onClick={createWithGithub}
-                                >
-                                    Create GitHub app
-                                </Button>
-                            }
-                        />
+                        githubNeedle === '' || apps.length === 0 ? (
+                            <EmptyState
+                                title="No GitHub app is connected"
+                                hint="Connect one to deploy from private repositories and to receive push events."
+                                action={
+                                    <Button
+                                        variant="primary"
+                                        loading={startManifest.pending}
+                                        onClick={createWithGithub}
+                                    >
+                                        Create GitHub app
+                                    </Button>
+                                }
+                            />
+                        ) : (
+                            <EmptyState
+                                title="No GitHub app matches"
+                                hint="Search the name, app id or type, or clear the search to see every app and token."
+                                action={
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => {
+                                            set({ github: '' })
+                                        }}
+                                    >
+                                        Clear search
+                                    </Button>
+                                }
+                            />
+                        )
+                    }
+                    footer={
+                        apps.length === 0 ? undefined : (
+                            <p className="text-muted-foreground px-4 py-3 text-sm">
+                                Showing {githubRows.length} of {apps.length}{' '}
+                                GitHub apps and tokens. This read is not
+                                paginated.
+                            </p>
+                        )
                     }
                     maxHeight="none"
                 />
@@ -239,7 +325,11 @@ export default function GitProvidersPage() {
             <Panel
                 title="GitLab"
                 description="Accounts the platform uses to read GitLab repositories."
-                meta={wholeFailure || gitlabUnread ? undefined : String(accounts.length)}
+                meta={
+                    wholeFailure || gitlabUnread
+                        ? undefined
+                        : String(accounts.length)
+                }
                 actions={
                     <Button
                         variant="secondary"
@@ -253,8 +343,22 @@ export default function GitProvidersPage() {
             >
                 <DataTable<IntegrationGitlabAccount>
                     caption="GitLab accounts"
-                    rows={accounts}
+                    rows={gitlabRows}
                     getRowId={(account) => account.id}
+                    toolbar={
+                        <div className="flex flex-wrap items-center gap-3">
+                            <SearchInput
+                                className="max-w-xs"
+                                aria-label="Search GitLab accounts"
+                                placeholder="Search name or address"
+                                value={state.gitlab}
+                                onValueChange={(gitlab) => {
+                                    set({ gitlab })
+                                }}
+                                debounceMs={250}
+                            />
+                        </div>
+                    }
                     columns={[
                         {
                             id: 'name',
@@ -273,20 +377,26 @@ export default function GitProvidersPage() {
                             id: 'url',
                             header: 'Address',
                             cell: (account) => (
-                                <span className="font-mono text-sm">{account.url}</span>
+                                <span className="font-mono text-sm">
+                                    {account.url}
+                                </span>
                             ),
                         },
                         {
                             id: 'status',
                             header: 'Status',
-                            cell: (account) => <ActiveMark active={account.isActive} />,
+                            cell: (account) => (
+                                <ActiveMark active={account.isActive} />
+                            ),
                         },
                         {
                             id: 'added',
                             header: 'Added',
                             align: 'end',
                             hideBelow: 'md',
-                            cell: (account) => <Time value={account.createdAt} />,
+                            cell: (account) => (
+                                <Time value={account.createdAt} />
+                            ),
                         },
                     ]}
                     onRowClick={(account) => {
@@ -306,29 +416,60 @@ export default function GitProvidersPage() {
                     loading={query.isPending}
                     error={
                         wholeFailure ? (
-                            <ReadError what="the GitLab accounts" onRetry={retry} />
+                            <ReadError
+                                what="the GitLab accounts"
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     notChecked={
                         gitlabUnread ? (
-                            <NotChecked sources={['GitLab accounts']} onRetry={retry} />
+                            <NotChecked
+                                sources={['GitLab accounts']}
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     empty={
-                        <EmptyState
-                            title="No GitLab account is connected"
-                            hint="Add an instance address and an access token to deploy from GitLab."
-                            action={
-                                <Button
-                                    variant="primary"
-                                    onClick={() => {
-                                        setAddGitlab(true)
-                                    }}
-                                >
-                                    Add GitLab account
-                                </Button>
-                            }
-                        />
+                        gitlabNeedle === '' || accounts.length === 0 ? (
+                            <EmptyState
+                                title="No GitLab account is connected"
+                                hint="Add an instance address and an access token to deploy from GitLab."
+                                action={
+                                    <Button
+                                        variant="primary"
+                                        onClick={() => {
+                                            setAddGitlab(true)
+                                        }}
+                                    >
+                                        Add GitLab account
+                                    </Button>
+                                }
+                            />
+                        ) : (
+                            <EmptyState
+                                title="No GitLab account matches"
+                                hint="Search the name or address, or clear the search to see every account."
+                                action={
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => {
+                                            set({ gitlab: '' })
+                                        }}
+                                    >
+                                        Clear search
+                                    </Button>
+                                }
+                            />
+                        )
+                    }
+                    footer={
+                        accounts.length === 0 ? undefined : (
+                            <p className="text-muted-foreground px-4 py-3 text-sm">
+                                Showing {gitlabRows.length} of {accounts.length}{' '}
+                                GitLab accounts. This read is not paginated.
+                            </p>
+                        )
                     }
                     maxHeight="none"
                 />
@@ -358,7 +499,9 @@ export default function GitProvidersPage() {
                 onConfirm={() =>
                     deletingApp === null
                         ? undefined
-                        : deleteApp.mutateAsync({ params: { id: deletingApp.id } })
+                        : deleteApp.mutateAsync({
+                              params: { id: deletingApp.id },
+                          })
                 }
             />
             <ConfirmDialog

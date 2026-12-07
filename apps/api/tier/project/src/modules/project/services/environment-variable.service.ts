@@ -13,6 +13,9 @@ import {
     type SelectedPreviewVariable,
 } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
 
+import { DatabasePort } from '@project/core/database/database.port'
+import { ProjectDb } from '@project/core/database/project-db'
+
 import { resolveEnvironmentVariables } from '../domain/environment-variable-resolution'
 import {
     ProjectConflict,
@@ -20,6 +23,7 @@ import {
     ProjectInvalid,
     ResourceNotFound,
 } from '../domain/project.errors'
+import { refuse, type AttemptFailure } from '../project-effects'
 import {
     EnvironmentVariableStore,
     type EnvironmentDependencyEdge,
@@ -32,10 +36,6 @@ import {
     type AttachedVariableGroup,
 } from '../repositories/variable-group.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
-import { ProjectDb } from '@project/core/database/project-db'
-
-import { assertProjectAccess } from './project-access'
 import {
     edgeTarget,
     resolveEnvironmentGraph,
@@ -44,7 +44,7 @@ import {
     type EnvLayers,
     type EnvResolveFailure,
 } from './env-resolver'
-import { refuse, type AttemptFailure } from '../project-effects'
+import { assertProjectAccess } from './project-access'
 
 function failureMessage(failure: EnvResolveFailure): string {
     switch (failure.code) {

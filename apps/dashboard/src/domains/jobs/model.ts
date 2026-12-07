@@ -31,8 +31,7 @@ export interface CronSchedule {
 }
 
 export type CronParse =
-    | { ok: true; schedule: CronSchedule }
-    | { ok: false; error: string }
+    { ok: true; schedule: CronSchedule } | { ok: false; error: string }
 
 const MACROS: Readonly<Record<string, string>> = {
     '@yearly': '0 0 1 1 *',
@@ -45,11 +44,27 @@ const MACROS: Readonly<Record<string, string>> = {
 }
 
 const MONTH_NAMES: Readonly<Record<string, number>> = {
-    jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-    jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+    jan: 1,
+    feb: 2,
+    mar: 3,
+    apr: 4,
+    may: 5,
+    jun: 6,
+    jul: 7,
+    aug: 8,
+    sep: 9,
+    oct: 10,
+    nov: 11,
+    dec: 12,
 }
 const DAY_NAMES: Readonly<Record<string, number>> = {
-    sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6,
+    sun: 0,
+    mon: 1,
+    tue: 2,
+    wed: 3,
+    thu: 4,
+    fri: 5,
+    sat: 6,
 }
 
 interface FieldSpec {
@@ -66,7 +81,13 @@ const SPECS = {
     hour: { label: 'Hour', min: 0, max: 23, starMax: 23 },
     dayOfMonth: { label: 'Day of month', min: 1, max: 31, starMax: 31 },
     month: { label: 'Month', min: 1, max: 12, starMax: 12, names: MONTH_NAMES },
-    dayOfWeek: { label: 'Day of week', min: 0, max: 7, starMax: 6, names: DAY_NAMES },
+    dayOfWeek: {
+        label: 'Day of week',
+        min: 0,
+        max: 7,
+        starMax: 6,
+        names: DAY_NAMES,
+    },
 } as const satisfies Record<keyof CronFields, FieldSpec>
 
 class CronError extends Error {}
@@ -75,21 +96,29 @@ function fieldValue(token: string, spec: FieldSpec): number {
     if (/^\d+$/.test(token)) return Number(token)
     const named = spec.names?.[token.toLowerCase()]
     if (named !== undefined) return named
-    throw new CronError(`${spec.label}: "${token}" is not a number${spec.names ? ' or a name' : ''}`)
+    throw new CronError(
+        `${spec.label}: "${token}" is not a number${spec.names ? ' or a name' : ''}`
+    )
 }
 
 function parseField(text: string, spec: FieldSpec): number[] {
     const out = new Set<number>()
     for (const part of text.split(',')) {
-        if (part === '') throw new CronError(`${spec.label}: remove the empty item in the list`)
+        if (part === '')
+            throw new CronError(
+                `${spec.label}: remove the empty item in the list`
+            )
         const pieces = part.split('/')
-        if (pieces.length > 2) throw new CronError(`${spec.label}: use one step, like */5`)
+        if (pieces.length > 2)
+            throw new CronError(`${spec.label}: use one step, like */5`)
         const rangeText = pieces[0] ?? ''
         const stepText = pieces[1]
         let step = 1
         if (stepText !== undefined) {
             if (!/^\d+$/.test(stepText) || Number(stepText) < 1) {
-                throw new CronError(`${spec.label}: the step after / must be 1 or more`)
+                throw new CronError(
+                    `${spec.label}: the step after / must be 1 or more`
+                )
             }
             step = Number(stepText)
         }
@@ -100,16 +129,24 @@ function parseField(text: string, spec: FieldSpec): number[] {
             high = spec.starMax
         } else if (rangeText.includes('-')) {
             const ends = rangeText.split('-')
-            if (ends.length !== 2) throw new CronError(`${spec.label}: "${rangeText}" is not a range`)
+            if (ends.length !== 2)
+                throw new CronError(
+                    `${spec.label}: "${rangeText}" is not a range`
+                )
             low = fieldValue(ends[0] ?? '', spec)
             high = fieldValue(ends[1] ?? '', spec)
-            if (low > high) throw new CronError(`${spec.label}: the range ${rangeText} runs backwards`)
+            if (low > high)
+                throw new CronError(
+                    `${spec.label}: the range ${rangeText} runs backwards`
+                )
         } else {
             low = fieldValue(rangeText, spec)
             high = stepText === undefined ? low : spec.max
         }
         if (low < spec.min || high > spec.max) {
-            throw new CronError(`${spec.label}: use ${String(spec.min)} to ${String(spec.max)}`)
+            throw new CronError(
+                `${spec.label}: use ${String(spec.min)} to ${String(spec.max)}`
+            )
         }
         for (let value = low; value <= high; value += step) out.add(value)
     }
@@ -120,7 +157,11 @@ function parseField(text: string, spec: FieldSpec): number[] {
 export function parseCron(expression: string): CronParse {
     const trimmed = expression.trim()
     const expanded = MACROS[trimmed.toLowerCase()] ?? trimmed
-    if (expanded === '') return { ok: false, error: 'Enter a schedule with five fields, like 0 3 * * *' }
+    if (expanded === '')
+        return {
+            ok: false,
+            error: 'Enter a schedule with five fields, like 0 3 * * *',
+        }
     const parts = expanded.split(/\s+/)
     if (parts.length !== 5) {
         return {
@@ -128,10 +169,18 @@ export function parseCron(expression: string): CronParse {
             error: `A schedule has five fields (minute, hour, day, month, weekday); this has ${String(parts.length)}`,
         }
     }
-    const [minute = '', hour = '', dayOfMonth = '', month = '', dayOfWeek = ''] = parts
+    const [
+        minute = '',
+        hour = '',
+        dayOfMonth = '',
+        month = '',
+        dayOfWeek = '',
+    ] = parts
     const raw: CronFields = { minute, hour, dayOfMonth, month, dayOfWeek }
     try {
-        const weekdays = parseField(dayOfWeek, SPECS.dayOfWeek).map((day) => (day === 7 ? 0 : day))
+        const weekdays = parseField(dayOfWeek, SPECS.dayOfWeek).map((day) =>
+            day === 7 ? 0 : day
+        )
         return {
             ok: true,
             schedule: {
@@ -146,7 +195,13 @@ export function parseCron(expression: string): CronParse {
             },
         }
     } catch (error) {
-        return { ok: false, error: error instanceof CronError ? error.message : 'Not a valid schedule' }
+        return {
+            ok: false,
+            error:
+                error instanceof CronError
+                    ? error.message
+                    : 'Not a valid schedule',
+        }
     }
 }
 
@@ -189,8 +244,16 @@ export function isValidTimezone(timeZone: string): boolean {
 export function zoneOffsetMs(instantMs: number, timeZone: string): number {
     if (timeZone === 'UTC') return 0
     const parts = formatterFor(timeZone).formatToParts(new Date(instantMs))
-    const read = (type: string): number => Number(parts.find((part) => part.type === type)?.value ?? '0')
-    const wall = Date.UTC(read('year'), read('month') - 1, read('day'), read('hour'), read('minute'), read('second'))
+    const read = (type: string): number =>
+        Number(parts.find((part) => part.type === type)?.value ?? '0')
+    const wall = Date.UTC(
+        read('year'),
+        read('month') - 1,
+        read('day'),
+        read('hour'),
+        read('minute'),
+        read('second')
+    )
     return wall - Math.floor(instantMs / 1000) * 1000
 }
 
@@ -248,7 +311,8 @@ export function nextRuns(
             cursor += MINUTE
         } else {
             const instant = wallToInstant(cursor, timeZone)
-            if (instant > fromMs && out[out.length - 1] !== instant) out.push(instant)
+            if (instant > fromMs && out[out.length - 1] !== instant)
+                out.push(instant)
             cursor += MINUTE
         }
     }
@@ -308,10 +372,28 @@ export function presetFor(expression: string): CronPreset['id'] | 'custom' {
 
 // ── Describing a schedule ───────────────────────────────────────────────────
 
-const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+const WEEKDAY_LONG = [
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+] as const
 const MONTH_LONG = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
 ] as const
 
 function joinWords(items: readonly string[]): string {
@@ -332,9 +414,13 @@ function isPlainList(raw: string): boolean {
     return /^[\d,-]+$/.test(raw)
 }
 
-function weekdayPhrase(days: readonly number[]): { every: string; plural: string } {
+function weekdayPhrase(days: readonly number[]): {
+    every: string
+    plural: string
+} {
     const key = days.join(',')
-    if (key === '1,2,3,4,5') return { every: 'Every weekday', plural: 'weekdays' }
+    if (key === '1,2,3,4,5')
+        return { every: 'Every weekday', plural: 'weekdays' }
     if (key === '0,6') return { every: 'Every weekend', plural: 'weekends' }
     const names = days.map((day) => WEEKDAY_LONG[day] ?? '')
     return { every: `Every ${joinWords(names)}`, plural: joinWords(names) }
@@ -347,7 +433,9 @@ export function describeCron(expression: string): string {
     const { schedule: s } = parsed
     const { raw } = s
     const monthAny = raw.month === '*'
-    const months = joinWords(s.months.map((month) => MONTH_LONG[month - 1] ?? ''))
+    const months = joinWords(
+        s.months.map((month) => MONTH_LONG[month - 1] ?? '')
+    )
     const dayRestricted = !s.dayOfMonthAny || !s.dayOfWeekAny || !monthAny
 
     // Times of day, when minute and hour both name exact values.
@@ -355,7 +443,9 @@ export function describeCron(expression: string): string {
         isPlainList(raw.minute) &&
         isPlainList(raw.hour) &&
         s.minutes.length * s.hours.length <= 4
-            ? s.hours.flatMap((hour) => s.minutes.map((minute) => `${pad(hour)}:${pad(minute)}`))
+            ? s.hours.flatMap((hour) =>
+                  s.minutes.map((minute) => `${pad(hour)}:${pad(minute)}`)
+              )
             : null
 
     if (exactTimes !== null) {
@@ -379,14 +469,32 @@ export function describeCron(expression: string): string {
     if (raw.minute === '*' && raw.hour === '*') {
         frequency = 'Every minute'
     } else if (minuteStep !== null && raw.hour === '*') {
-        frequency = minuteStep === 1 ? 'Every minute' : `Every ${String(minuteStep)} minutes`
-    } else if (isPlainList(raw.minute) && s.minutes.length === 1 && raw.hour === '*') {
+        frequency =
+            minuteStep === 1
+                ? 'Every minute'
+                : `Every ${String(minuteStep)} minutes`
+    } else if (
+        isPlainList(raw.minute) &&
+        s.minutes.length === 1 &&
+        raw.hour === '*'
+    ) {
         const minute = s.minutes[0] ?? 0
-        frequency = minute === 0 ? 'Every hour, on the hour' : `Every hour at minute ${String(minute)}`
-    } else if (isPlainList(raw.minute) && s.minutes.length === 1 && hourStep !== null) {
+        frequency =
+            minute === 0
+                ? 'Every hour, on the hour'
+                : `Every hour at minute ${String(minute)}`
+    } else if (
+        isPlainList(raw.minute) &&
+        s.minutes.length === 1 &&
+        hourStep !== null
+    ) {
         const minute = s.minutes[0] ?? 0
-        const hours = hourStep === 1 ? 'Every hour' : `Every ${String(hourStep)} hours`
-        frequency = minute === 0 ? `${hours}, on the hour` : `${hours} at minute ${String(minute)}`
+        const hours =
+            hourStep === 1 ? 'Every hour' : `Every ${String(hourStep)} hours`
+        frequency =
+            minute === 0
+                ? `${hours}, on the hour`
+                : `${hours} at minute ${String(minute)}`
     } else if (raw.minute === '*' && isPlainList(raw.hour)) {
         const first = s.hours[0] ?? 0
         const last = s.hours[s.hours.length - 1] ?? 0
@@ -405,7 +513,10 @@ export function describeCron(expression: string): string {
     if (!dayRestricted) return frequency
     const qualifiers: string[] = []
     if (!s.dayOfWeekAny) qualifiers.push(weekdayPhrase(s.daysOfWeek).plural)
-    if (!s.dayOfMonthAny) qualifiers.push(`day ${joinWords(s.daysOfMonth.map(String))} of the month`)
+    if (!s.dayOfMonthAny)
+        qualifiers.push(
+            `day ${joinWords(s.daysOfMonth.map(String))} of the month`
+        )
     if (qualifiers.length > 0) {
         const joined = qualifiers.join(' and ')
         frequency = `${frequency}, on ${joined}`
@@ -416,7 +527,8 @@ export function describeCron(expression: string): string {
 
 // ── Retry policies ──────────────────────────────────────────────────────────
 
-export type BackoffStrategy = 'fixed' | 'linear' | 'exponential' | 'exponential_jitter'
+export type BackoffStrategy =
+    'fixed' | 'linear' | 'exponential' | 'exponential_jitter'
 
 export interface BackoffSettings {
     strategy: BackoffStrategy
@@ -437,7 +549,10 @@ export const BACKOFF_LABEL: Readonly<Record<BackoffStrategy, string>> = {
  * The wait before attempt `attempt + 1`, after attempt number `attempt` (1-based) failed.
  * Without the random part: jitter is a ratio the runtime applies on top, shown by the screen.
  */
-export function backoffDelayMs(settings: BackoffSettings, attempt: number): number {
+export function backoffDelayMs(
+    settings: BackoffSettings,
+    attempt: number
+): number {
     const failures = Math.max(1, Math.floor(attempt))
     let delay: number
     switch (settings.strategy) {
@@ -448,7 +563,9 @@ export function backoffDelayMs(settings: BackoffSettings, attempt: number): numb
             delay = settings.initialBackoffMs * failures
             break
         default:
-            delay = settings.initialBackoffMs * Math.pow(settings.multiplier, failures - 1)
+            delay =
+                settings.initialBackoffMs *
+                Math.pow(settings.multiplier, failures - 1)
     }
     return Math.min(delay, settings.maxBackoffMs)
 }
@@ -459,16 +576,22 @@ function shortSpan(ms: number): string {
     if (seconds < 60) return `${String(seconds)} s`
     const minutes = Math.floor(seconds / 60)
     const rest = seconds % 60
-    if (minutes < 60) return rest === 0 ? `${String(minutes)} min` : `${String(minutes)} min ${String(rest)} s`
+    if (minutes < 60)
+        return rest === 0
+            ? `${String(minutes)} min`
+            : `${String(minutes)} min ${String(rest)} s`
     const hours = Math.floor(minutes / 60)
     const restMinutes = minutes % 60
-    return restMinutes === 0 ? `${String(hours)} h` : `${String(hours)} h ${String(restMinutes)} min`
+    return restMinutes === 0
+        ? `${String(hours)} h`
+        : `${String(hours)} h ${String(restMinutes)} min`
 }
 
 /** "Exponential, 10 s up to 5 min" / "Fixed, 30 s". */
 export function describeBackoff(settings: BackoffSettings): string {
     const name = BACKOFF_LABEL[settings.strategy]
-    if (settings.strategy === 'fixed') return `${name}, ${shortSpan(settings.initialBackoffMs)}`
+    if (settings.strategy === 'fixed')
+        return `${name}, ${shortSpan(settings.initialBackoffMs)}`
     return `${name}, ${shortSpan(settings.initialBackoffMs)} up to ${shortSpan(settings.maxBackoffMs)}`
 }
 
@@ -479,7 +602,9 @@ export function queuePosition(
     waiting: readonly { id: string; createdAt: string }[],
     id: string
 ): number | null {
-    const ordered = [...waiting].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    const ordered = [...waiting].sort(
+        (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
+    )
     const index = ordered.findIndex((item) => item.id === id)
     return index === -1 ? null : index + 1
 }

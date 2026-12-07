@@ -12,6 +12,14 @@
 export { cn } from './lib/cn'
 export { DefaultLink } from './lib/default-link'
 export { copyText } from './lib/clipboard'
+export {
+    chartDevtools,
+    DevtoolsRegistry,
+    highlightDevtools,
+    virtualDevtools,
+    type DevtoolsField,
+    type DevtoolsRecord,
+} from './lib/devtools-registry'
 export { phraseMatches } from './lib/confirm'
 export {
     formatBytes,

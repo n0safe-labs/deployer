@@ -2,15 +2,15 @@
 
 import { usePathname } from 'next/navigation'
 
-import { useAccessOverview } from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
-
 import {
     NotChecked,
     PageFrame,
     PageHeader,
     SectionTabs,
 } from '@deployer/ui/dashboard'
+
+import { useAccessOverview } from '@/domains/access/hooks'
+import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
 

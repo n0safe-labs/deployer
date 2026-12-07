@@ -1,9 +1,7 @@
 {
     "$comment": "OPS-024 ratchet: tasks that were already red when the gate was added. Regenerate with `bun scripts/check-quality-ratchet.ts --write` ONLY after shrinking it.",
     "tasks": [
-        "@deployer/svc-fleet#lint",
         "@deployer/svc-identity#lint",
-        "@deployer/svc-project#lint",
-        "@deployer/svc-runtime#lint"
+        "@deployer/svc-project#lint"
     ]
 }

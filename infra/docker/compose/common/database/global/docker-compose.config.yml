@@ -26,9 +26,9 @@
 # So this file and the `MANAGED_GLOBAL_DB_URL` handed to setup are ONE fix: the
 # compose database exists AND setup is pointed at it.
 #
-# The supervised profile (`docker-compose.services.dev-supervised.yml`) leaves the
-# database to the wizard — it sets `MANAGED_GLOBAL_DB_ENABLED=false` and has no such
-# include, so it keeps exercising the supervisor + swarm path.
+# A platform-owned profile such as `prod` leaves the database to the wizard — it
+# sets `MANAGED_GLOBAL_DB_ENABLED=false` and has no such include, so it keeps
+# exercising the supervisor + swarm path.
 # =====================================================================
 services:
   global-db:

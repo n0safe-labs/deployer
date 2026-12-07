@@ -1,12 +1,21 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
-import { AppLink } from '@/lib/app-link'
+import {
+    Button,
+    Checkbox,
+    Field,
+    InlineAlert,
+    SegmentedControl,
+    Select,
+    Textarea,
+    TextInput,
+} from '@deployer/ui/dashboard'
+
 import { useGithubBranches, useGithubRepos } from '@/domains/integrations/hooks'
+import { RegistryBrowserSheet } from '@/domains/registries/components/registry-browser-sheet'
 import { messageOf, splitRepository } from '@/domains/source/detect'
-import { policyForRefType, releaseModesFor, rewritePolicyRef, triggerForMode } from '@/domains/source/rules'
-import { TEMPLATES } from '@/domains/templates/mock-data'
 import {
     PROVIDER_FAMILY_LABEL,
     PROVIDERS,
@@ -24,9 +33,15 @@ import {
     type SourceDecl,
     type TargetPlatform,
 } from '@/domains/source/model'
+import {
+    policyForRefType,
+    releaseModesFor,
+    rewritePolicyRef,
+    triggerForMode,
+} from '@/domains/source/rules'
 import { UploadArchiveField } from '@/domains/source/upload/upload-archive-field'
-
-import { Checkbox, Field, InlineAlert, SegmentedControl, Select, Textarea, TextInput } from '@deployer/ui/dashboard'
+import { useTemplates } from '@/domains/templates/hooks'
+import { AppLink } from '@/lib/app-link'
 
 const FAMILIES: readonly { value: ProviderFamily; label: string }[] = [
     { value: 'git', label: 'Git host' },
@@ -46,28 +61,94 @@ function asProvider(value: string, fallback: ProviderValue): ProviderValue {
     return PROVIDER_VALUES.find((entry) => entry === value) ?? fallback
 }
 function asRef(value: string, fallback: RefType): RefType {
-    const all: RefType[] = ['branch', 'tag', 'commit', 'version', 'digest', 'pattern', 'latest']
+    const all: RefType[] = [
+        'branch',
+        'tag',
+        'commit',
+        'version',
+        'digest',
+        'pattern',
+        'latest',
+    ]
     return all.find((entry) => entry === value) ?? fallback
 }
 function asPlatform(value: string): TargetPlatform {
     return value === 'linux/amd64' || value === 'linux/arm64' ? value : 'auto'
 }
 
-const LOCATION: Partial<Record<ProviderValue, { label: string; hint: string; placeholder: string }>> = {
-    github: { label: 'Repository', hint: 'Owner and name, as on github.com.', placeholder: 'acme/api' },
-    gitlab: { label: 'Project', hint: 'The path of the project, group included.', placeholder: 'acme/platform/api' },
-    bitbucket: { label: 'Repository', hint: 'Workspace and repository.', placeholder: 'acme/api' },
-    gitea: { label: 'Repository URL', hint: 'The clone URL of the repository.', placeholder: 'https://git.example.com/acme/api.git' },
-    'git-url': { label: 'Repository URL', hint: 'Any URL git can clone, over https or ssh.', placeholder: 'https://git.example.com/acme/api.git' },
-    'docker-hub': { label: 'Image', hint: 'The name on Docker Hub. Official images have no owner.', placeholder: 'postgres or acme/api' },
-    ghcr: { label: 'Image', hint: 'Owner and name; the host ghcr.io is added for you.', placeholder: 'acme/api' },
-    'gitlab-registry': { label: 'Image', hint: 'The project path and image name.', placeholder: 'acme/platform/api' },
-    quay: { label: 'Image', hint: 'Namespace and name; the host quay.io is added for you.', placeholder: 'acme/api' },
-    ecr: { label: 'Repository', hint: 'The ECR repository name.', placeholder: 'acme/api' },
-    gar: { label: 'Image', hint: 'Project, repository and image as in the console.', placeholder: 'my-project/images/api' },
-    acr: { label: 'Repository', hint: 'The repository name in the registry.', placeholder: 'acme/api' },
-    'registry-url': { label: 'Image', hint: 'The image path in your registry, without the host.', placeholder: 'team/api' },
-    'archive-url': { label: 'Archive address', hint: 'A link to a .zip or .tar.gz that the platform can download without signing in.', placeholder: 'https://downloads.example.com/api-2.4.tar.gz' },
+const LOCATION: Partial<
+    Record<ProviderValue, { label: string; hint: string; placeholder: string }>
+> = {
+    github: {
+        label: 'Repository',
+        hint: 'Owner and name, as on github.com.',
+        placeholder: 'acme/api',
+    },
+    gitlab: {
+        label: 'Project',
+        hint: 'The path of the project, group included.',
+        placeholder: 'acme/platform/api',
+    },
+    bitbucket: {
+        label: 'Repository',
+        hint: 'Workspace and repository.',
+        placeholder: 'acme/api',
+    },
+    gitea: {
+        label: 'Repository URL',
+        hint: 'The clone URL of the repository.',
+        placeholder: 'https://git.example.com/acme/api.git',
+    },
+    'git-url': {
+        label: 'Repository URL',
+        hint: 'Any URL git can clone, over https or ssh.',
+        placeholder: 'https://git.example.com/acme/api.git',
+    },
+    'docker-hub': {
+        label: 'Image',
+        hint: 'The name on Docker Hub. Official images have no owner.',
+        placeholder: 'postgres or acme/api',
+    },
+    ghcr: {
+        label: 'Image',
+        hint: 'Owner and name; the host ghcr.io is added for you.',
+        placeholder: 'acme/api',
+    },
+    'gitlab-registry': {
+        label: 'Image',
+        hint: 'The project path and image name.',
+        placeholder: 'acme/platform/api',
+    },
+    quay: {
+        label: 'Image',
+        hint: 'Namespace and name; the host quay.io is added for you.',
+        placeholder: 'acme/api',
+    },
+    ecr: {
+        label: 'Repository',
+        hint: 'The ECR repository name.',
+        placeholder: 'acme/api',
+    },
+    gar: {
+        label: 'Image',
+        hint: 'Project, repository and image as in the console.',
+        placeholder: 'my-project/images/api',
+    },
+    acr: {
+        label: 'Repository',
+        hint: 'The repository name in the registry.',
+        placeholder: 'acme/api',
+    },
+    'registry-url': {
+        label: 'Image',
+        hint: 'The image path in your registry, without the host.',
+        placeholder: 'team/api',
+    },
+    'archive-url': {
+        label: 'Archive address',
+        hint: 'A link to a .zip or .tar.gz that the platform can download without signing in.',
+        placeholder: 'https://downloads.example.com/api-2.4.tar.gz',
+    },
 }
 
 const HOST_HINT: Partial<Record<ProviderValue, string>> = {
@@ -98,9 +179,18 @@ export function SourceEditor({
 }) {
     const kind = providerKind(source.provider)
     const accounts = connectionsFor(source.provider, connections)
-    const registryHost = kind.family === 'registry' && source.connectionId !== null
-        ? accounts.find((entry) => entry.id === source.connectionId)?.detail.trim() ?? ''
-        : ''
+    const registryHost =
+        kind.family === 'registry' && source.connectionId !== null
+            ? (accounts
+                  .find((entry) => entry.id === source.connectionId)
+                  ?.detail.trim() ?? '')
+            : ''
+    const registryAccount =
+        kind.family === 'registry'
+            ? (accounts.find((entry) => entry.id === source.connectionId) ??
+              (accounts.length === 1 ? accounts[0] : undefined))
+            : undefined
+    const [browsing, setBrowsing] = useState(false)
     const set = (patch: Partial<SourceDecl>) => {
         onChange({ ...source, ...patch })
     }
@@ -108,7 +198,13 @@ export function SourceEditor({
     // One account that fits is the account: choosing it for the operator is what they would do.
     useEffect(() => {
         const only = accounts[0]
-        if (kind.connection !== null && source.connectionId === null && accounts.length === 1 && only !== undefined && kind.connectionRequired) {
+        if (
+            kind.connection !== null &&
+            source.connectionId === null &&
+            accounts.length === 1 &&
+            only !== undefined &&
+            kind.connectionRequired
+        ) {
             onChange({ ...source, connectionId: only.id })
         }
     }, [accounts, kind.connection, kind.connectionRequired, onChange, source])
@@ -126,6 +222,28 @@ export function SourceEditor({
         repository.repo,
         github && source.refType === 'branch'
     )
+    const templates = useTemplates()
+    const templateOptions = (templates.data ?? []).map((entry) => ({
+        value: entry.key,
+        label: entry.name,
+        description:
+            entry.description === ''
+                ? 'No description reported.'
+                : entry.description,
+    }))
+    // A saved template the active catalogue no longer lists is still shown, so the form
+    // never silently drops the choice when a template is archived.
+    if (
+        source.provider === 'template' &&
+        source.location.trim() !== '' &&
+        !templateOptions.some((entry) => entry.value === source.location)
+    ) {
+        templateOptions.unshift({
+            value: source.location,
+            label: source.location,
+            description: 'Not in the current catalogue',
+        })
+    }
     const repoOptions = (repos.data?.repos ?? []).map((entry) => ({
         value: entry.fullName,
         label: entry.fullName,
@@ -133,61 +251,107 @@ export function SourceEditor({
     }))
     // A saved repository the listing does not contain (the app lost access, or a
     // different account is chosen) is still shown, so the form never silently drops it.
-    if (source.location.trim() !== '' && !repoOptions.some((entry) => entry.value === source.location)) {
-        repoOptions.unshift({ value: source.location, label: source.location, description: 'Not in the current listing' })
+    if (
+        source.location.trim() !== '' &&
+        !repoOptions.some((entry) => entry.value === source.location)
+    ) {
+        repoOptions.unshift({
+            value: source.location,
+            label: source.location,
+            description: 'Not in the current listing',
+        })
     }
     const branchOptions = (branches.data?.branches ?? []).map((entry) => ({
         value: entry.name,
         label: entry.name,
         ...(entry.protected ? { description: 'Protected' } : {}),
     }))
-    if (source.refType === 'branch' && source.ref.trim() !== '' && !branchOptions.some((entry) => entry.value === source.ref)) {
-        branchOptions.unshift({ value: source.ref, label: source.ref, description: 'Not in the current listing' })
+    if (
+        source.refType === 'branch' &&
+        source.ref.trim() !== '' &&
+        !branchOptions.some((entry) => entry.value === source.ref)
+    ) {
+        branchOptions.unshift({
+            value: source.ref,
+            label: source.ref,
+            description: 'Not in the current listing',
+        })
     }
-    const repoListReady = github && repos.data !== undefined && repos.data.repos.length > 0
+    const repoListReady =
+        github && repos.data !== undefined && repos.data.repos.length > 0
 
     /** Keep a release policy's branch in step when the watched branch is the one changed. */
     const changeProvider = (provider: ProviderValue) => {
         const next = switchProvider(source, provider)
         const release = next.release
-        if (release === undefined || releaseModesFor(next).some((entry) => entry.value === release.mode)) {
+        if (
+            release === undefined ||
+            releaseModesFor(next).some((entry) => entry.value === release.mode)
+        ) {
             onChange(next)
             return
         }
         // A git policy cannot survive a move to an image: keep its rules and scripts, but make
         // the mode legal for the new source instead of leaving an impossible release behind.
-        onChange({ ...next, release: { ...release, mode: 'manual' }, trigger: 'manual' })
+        onChange({
+            ...next,
+            release: { ...release, mode: 'manual' },
+            trigger: 'manual',
+        })
     }
 
     const changeRefType = (next: string) => {
         const refType = asRef(next, source.refType)
-        const ref = refType === 'branch' ? 'main' : refType === 'version' ? 'latest' : ''
-        const release = source.release === undefined ? undefined : policyForRefType(source.release, refType, ref)
+        const ref =
+            refType === 'branch'
+                ? 'main'
+                : refType === 'version'
+                  ? 'latest'
+                  : ''
+        const release =
+            source.release === undefined
+                ? undefined
+                : policyForRefType(source.release, refType, ref)
         onChange({
             ...source,
             refType,
             ref,
-            ...(release === undefined ? {} : { release, trigger: triggerForMode(release.mode) }),
+            ...(release === undefined
+                ? {}
+                : { release, trigger: triggerForMode(release.mode) }),
         })
     }
 
-    const defaultRefFor = (refType: RefType) => (refType === 'branch' ? 'main' : refType === 'version' ? 'latest' : '')
+    const defaultRefFor = (refType: RefType) =>
+        refType === 'branch' ? 'main' : refType === 'version' ? 'latest' : ''
 
     const setRef = (next: string) => {
         const release = source.release
-        set({ ref: next, ...(release === undefined ? {} : { release: rewritePolicyRef(release, source.ref, next) }) })
+        set({
+            ref: next,
+            ...(release === undefined
+                ? {}
+                : { release: rewritePolicyRef(release, source.ref, next) }),
+        })
     }
 
     /** Choosing a repository also chooses its default branch, as GitHub would. */
     const chooseRepository = (fullName: string) => {
-        const chosen = repos.data?.repos.find((entry) => entry.fullName === fullName)
+        const chosen = repos.data?.repos.find(
+            (entry) => entry.fullName === fullName
+        )
         const followsBranch = source.refType === 'branch'
-        const nextRef = followsBranch && chosen !== undefined ? chosen.defaultBranch : source.ref
+        const nextRef =
+            followsBranch && chosen !== undefined
+                ? chosen.defaultBranch
+                : source.ref
         const release = source.release
         set({
             location: fullName,
             ...(followsBranch && chosen !== undefined ? { ref: nextRef } : {}),
-            ...(release === undefined ? {} : { release: rewritePolicyRef(release, source.ref, nextRef) }),
+            ...(release === undefined
+                ? {}
+                : { release: rewritePolicyRef(release, source.ref, nextRef) }),
         })
     }
 
@@ -197,7 +361,11 @@ export function SourceEditor({
         // the reference from becoming `nginx:alpine:latest`, which Docker refuses.
         if (family === 'registry' && next !== '') {
             const parts = splitImage(next)
-            if (parts.refType === 'digest' || parts.ref !== 'latest' || next.includes(':')) {
+            if (
+                parts.refType === 'digest' ||
+                parts.ref !== 'latest' ||
+                next.includes(':')
+            ) {
                 const release = source.release
                 set({
                     location: parts.location,
@@ -206,7 +374,13 @@ export function SourceEditor({
                     ref: parts.ref,
                     ...(release === undefined
                         ? {}
-                        : { release: rewritePolicyRef(release, source.ref, parts.ref) }),
+                        : {
+                              release: rewritePolicyRef(
+                                  release,
+                                  source.ref,
+                                  parts.ref
+                              ),
+                          }),
                 })
                 return
             }
@@ -216,7 +390,9 @@ export function SourceEditor({
         set({
             location: next,
             ref,
-            ...(release === undefined ? {} : { release: rewritePolicyRef(release, source.ref, ref) }),
+            ...(release === undefined
+                ? {}
+                : { release: rewritePolicyRef(release, source.ref, ref) }),
         })
     }
 
@@ -225,13 +401,18 @@ export function SourceEditor({
         const ref = defaultRefFor(source.refType)
         const release = source.release
         const account = accounts.find((entry) => entry.id === nextId)
-        const suppliedHost = kind.family === 'registry' && account !== undefined ? account.detail.trim() : ''
+        const suppliedHost =
+            kind.family === 'registry' && account !== undefined
+                ? account.detail.trim()
+                : ''
         set({
             connectionId: nextId,
             location: '',
             ref,
             ...(suppliedHost === '' ? {} : { host: suppliedHost }),
-            ...(release === undefined ? {} : { release: rewritePolicyRef(release, source.ref, ref) }),
+            ...(release === undefined
+                ? {}
+                : { release: rewritePolicyRef(release, source.ref, ref) }),
         })
     }
 
@@ -248,7 +429,9 @@ export function SourceEditor({
                     options={FAMILIES}
                 />
             </Field>
-            <p className="text-muted-foreground text-sm">{PROVIDER_FAMILY_LABEL[family]}.</p>
+            <p className="text-muted-foreground text-sm">
+                {PROVIDER_FAMILY_LABEL[family]}.
+            </p>
 
             {providersOf(family).length > 1 ? (
                 <Field label="Provider" hint={kind.hint}>
@@ -257,7 +440,10 @@ export function SourceEditor({
                         onValueChange={(next) => {
                             changeProvider(asProvider(next, source.provider))
                         }}
-                        options={providersOf(family).map((entry) => ({ value: entry.value, label: entry.label }))}
+                        options={providersOf(family).map((entry) => ({
+                            value: entry.value,
+                            label: entry.label,
+                        }))}
                     />
                 </Field>
             ) : (
@@ -266,15 +452,34 @@ export function SourceEditor({
 
             {kind.connection !== null ? (
                 <Field
-                    label={kind.family === 'git' ? 'Account' : 'Registry account'}
-                    hint={kind.connectionRequired ? `The connected ${kind.label} account the platform reads it with.` : 'Only for a private image. A public image needs no account.'}
-                    {...(kind.connectionRequired && source.connectionId === null ? { required: true } : { optional: !kind.connectionRequired })}
+                    label={
+                        kind.family === 'git' ? 'Account' : 'Registry account'
+                    }
+                    hint={
+                        kind.connectionRequired
+                            ? `The connected ${kind.label} account the platform reads it with.`
+                            : 'Only for a private image. A public image needs no account.'
+                    }
+                    {...(kind.connectionRequired && source.connectionId === null
+                        ? { required: true }
+                        : { optional: !kind.connectionRequired })}
                 >
                     {accounts.length === 0 ? (
-                        <InlineAlert tone={kind.connectionRequired ? 'warn' : 'info'}>
+                        <InlineAlert
+                            tone={kind.connectionRequired ? 'warn' : 'info'}
+                        >
                             No {kind.label} account is connected.{' '}
-                            <AppLink href={kind.connection === 'registry' ? '/settings/registries' : '/settings/integrations'} className="underline">
-                                {kind.connection === 'registry' ? 'Add a registry' : 'Connect one in Integrations'}
+                            <AppLink
+                                href={
+                                    kind.connection === 'registry'
+                                        ? '/settings/registries'
+                                        : '/settings/integrations'
+                                }
+                                className="underline"
+                            >
+                                {kind.connection === 'registry'
+                                    ? 'Add a registry'
+                                    : 'Connect one in Integrations'}
                             </AppLink>
                             , then come back: your answers here stay.
                         </InlineAlert>
@@ -285,8 +490,21 @@ export function SourceEditor({
                                 changeAccount(next === NONE ? null : next)
                             }}
                             options={[
-                                ...(kind.connectionRequired ? [] : [{ value: NONE, label: 'No account (public)' }]),
-                                ...accounts.map((entry) => ({ value: entry.id, label: entry.name, description: entry.active ? entry.detail : `${entry.detail} · not working` })),
+                                ...(kind.connectionRequired
+                                    ? []
+                                    : [
+                                          {
+                                              value: NONE,
+                                              label: 'No account (public)',
+                                          },
+                                      ]),
+                                ...accounts.map((entry) => ({
+                                    value: entry.id,
+                                    label: entry.name,
+                                    description: entry.active
+                                        ? entry.detail
+                                        : `${entry.detail} · not working`,
+                                })),
                             ]}
                             placeholder="Choose an account"
                         />
@@ -294,38 +512,117 @@ export function SourceEditor({
                 </Field>
             ) : null}
 
-            {family === 'git' || family === 'registry' || source.provider === 'archive-url' ? (
+            {family === 'git' ||
+            family === 'registry' ||
+            source.provider === 'archive-url' ? (
                 <>
                     {family === 'registry' && kind.host === null ? (
-                        <Field label="Registry host" hint={registryHost === '' ? 'Where the registry answers, without https://.' : `From the chosen account: ${registryHost}.`} required>
-                            <TextInput value={registryHost === '' ? source.host : registryHost} onChange={(event) => { set({ host: event.target.value.trim() }) }} placeholder={HOST_HINT[source.provider] ?? 'registry.example.com'} mono autoComplete="off" disabled={registryHost !== ''} />
+                        <Field
+                            label="Registry host"
+                            hint={
+                                registryHost === ''
+                                    ? 'Where the registry answers, without https://.'
+                                    : `From the chosen account: ${registryHost}.`
+                            }
+                            required
+                        >
+                            <TextInput
+                                value={
+                                    registryHost === ''
+                                        ? source.host
+                                        : registryHost
+                                }
+                                onChange={(event) => {
+                                    set({ host: event.target.value.trim() })
+                                }}
+                                placeholder={
+                                    HOST_HINT[source.provider] ??
+                                    'registry.example.com'
+                                }
+                                mono
+                                autoComplete="off"
+                                disabled={registryHost !== ''}
+                            />
                         </Field>
                     ) : null}
                     {locationCopy !== undefined ? (
                         <Field
                             label={locationCopy.label}
-                            hint={github ? 'The repositories the chosen account can read. Choosing one also chooses its default branch.' : locationCopy.hint}
+                            hint={
+                                github
+                                    ? 'The repositories the chosen account can read. Choosing one also chooses its default branch.'
+                                    : locationCopy.hint
+                            }
                             required
                         >
                             {repoListReady ? (
                                 <Select
-                                    value={source.location === '' ? undefined : source.location}
+                                    value={
+                                        source.location === ''
+                                            ? undefined
+                                            : source.location
+                                    }
                                     onValueChange={chooseRepository}
                                     placeholder="Choose a repository"
                                     options={repoOptions}
                                 />
                             ) : (
-                                <TextInput value={source.location} onChange={(event) => { changeLocation(event.target.value.trim()) }} placeholder={locationCopy.placeholder} mono autoComplete="off" />
+                                <TextInput
+                                    value={source.location}
+                                    onChange={(event) => {
+                                        changeLocation(
+                                            event.target.value.trim()
+                                        )
+                                    }}
+                                    placeholder={locationCopy.placeholder}
+                                    mono
+                                    autoComplete="off"
+                                />
                             )}
-                            {github && repos.isFetching ? <p className="text-muted-foreground text-xs">Reading the repositories…</p> : null}
+                            {family === 'registry' &&
+                            registryAccount !== undefined ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setBrowsing(true)
+                                    }}
+                                >
+                                    Browse {registryAccount.name}
+                                </Button>
+                            ) : null}
+                            {github && repos.isFetching ? (
+                                <p className="text-muted-foreground text-xs">
+                                    Reading the repositories…
+                                </p>
+                            ) : null}
                             {github && repos.error !== null ? (
-                                <InlineAlert tone="warn" title="The repositories could not be listed">
-                                    {messageOf(repos.error, 'GitHub did not answer. You can still type the repository above.')}
+                                <InlineAlert
+                                    tone="warn"
+                                    title="The repositories could not be listed"
+                                >
+                                    {messageOf(
+                                        repos.error,
+                                        'GitHub did not answer. You can still type the repository above.'
+                                    )}
                                 </InlineAlert>
                             ) : null}
-                            {github && repos.data?.message !== null && repos.data?.message !== undefined ? <p className="text-muted-foreground text-xs">{repos.data.message}</p> : null}
-                            {github && repos.data !== undefined && repos.data.repos.length === 0 && repos.data.message === null ? (
-                                <p className="text-muted-foreground text-xs">This account can read no repository. Install the app on an account or organisation, then come back.</p>
+                            {github &&
+                            repos.data?.message !== null &&
+                            repos.data?.message !== undefined ? (
+                                <p className="text-muted-foreground text-xs">
+                                    {repos.data.message}
+                                </p>
+                            ) : null}
+                            {github &&
+                            repos.data?.repos.length === 0 &&
+                            repos.data.message === null ? (
+                                <p className="text-muted-foreground text-xs">
+                                    This account can read no repository. Install
+                                    the app on an account or organisation, then
+                                    come back.
+                                </p>
                             ) : null}
                         </Field>
                     ) : null}
@@ -334,30 +631,76 @@ export function SourceEditor({
 
             {refTypes.length > 0 ? (
                 <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_1fr]">
-                    <Field label={family === 'git' ? 'Follow' : 'Pick by'} group>
+                    <Field
+                        label={family === 'git' ? 'Follow' : 'Pick by'}
+                        group
+                    >
                         <Select
                             value={source.refType}
                             onValueChange={(next) => {
                                 changeRefType(next)
                             }}
-                            options={refTypes.map((entry) => ({ value: entry.value, label: entry.label, description: entry.hint }))}
+                            options={refTypes.map((entry) => ({
+                                value: entry.value,
+                                label: entry.label,
+                                description: entry.hint,
+                            }))}
                         />
                     </Field>
-                    <Field label={refTypes.find((entry) => entry.value === source.refType)?.label ?? 'Reference'} hint={refTypes.find((entry) => entry.value === source.refType)?.hint} required>
-                        {github && source.refType === 'branch' && branches.data !== undefined && branches.data.branches.length > 0 ? (
+                    <Field
+                        label={
+                            refTypes.find(
+                                (entry) => entry.value === source.refType
+                            )?.label ?? 'Reference'
+                        }
+                        hint={
+                            refTypes.find(
+                                (entry) => entry.value === source.refType
+                            )?.hint
+                        }
+                        required
+                    >
+                        {github &&
+                        source.refType === 'branch' &&
+                        branches.data !== undefined &&
+                        branches.data.branches.length > 0 ? (
                             <Select
-                                value={source.ref === '' ? undefined : source.ref}
+                                value={
+                                    source.ref === '' ? undefined : source.ref
+                                }
                                 onValueChange={setRef}
                                 placeholder="Choose a branch"
                                 options={branchOptions}
                             />
                         ) : (
-                            <TextInput value={source.ref} onChange={(event) => { setRef(event.target.value.trim()) }} placeholder={REF_PLACEHOLDER[source.refType]} mono autoComplete="off" />
+                            <TextInput
+                                value={source.ref}
+                                onChange={(event) => {
+                                    setRef(event.target.value.trim())
+                                }}
+                                placeholder={REF_PLACEHOLDER[source.refType]}
+                                mono
+                                autoComplete="off"
+                            />
                         )}
-                        {github && source.refType === 'branch' && branches.isFetching ? <p className="text-muted-foreground text-xs">Reading the branches…</p> : null}
-                        {github && source.refType === 'branch' && branches.error !== null ? (
-                            <InlineAlert tone="warn" title="The branches could not be listed">
-                                {messageOf(branches.error, 'GitHub did not answer. You can still type the branch above.')}
+                        {github &&
+                        source.refType === 'branch' &&
+                        branches.isFetching ? (
+                            <p className="text-muted-foreground text-xs">
+                                Reading the branches…
+                            </p>
+                        ) : null}
+                        {github &&
+                        source.refType === 'branch' &&
+                        branches.error !== null ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="The branches could not be listed"
+                            >
+                                {messageOf(
+                                    branches.error,
+                                    'GitHub did not answer. You can still type the branch above.'
+                                )}
                             </InlineAlert>
                         ) : null}
                     </Field>
@@ -365,32 +708,82 @@ export function SourceEditor({
             ) : null}
 
             {source.provider === 'upload' ? (
-                <Field label="Archive" hint="A .zip or .tar.gz of the project folder. The bytes are kept in this tab and sent to the platform's preview store when it is available." required>
+                <Field
+                    label="Archive"
+                    hint="A .zip or .tar.gz of the project folder. The bytes are kept in this tab and sent to the platform's preview store when it is available."
+                    required
+                >
                     <UploadArchiveField source={source} onChange={set} />
                 </Field>
             ) : null}
 
             {source.provider === 'template' ? (
-                <Field label="Template" hint="The template provides the code and the starting settings; you can change both afterwards." required>
-                    <Select
-                        value={source.location === '' ? undefined : source.location}
-                        onValueChange={(next) => { set({ location: next }) }}
-                        placeholder="Choose a template"
-                        options={TEMPLATES.map((entry) => ({ value: entry.key, label: entry.name, description: entry.description }))}
-                    />
+                <Field
+                    label="Template"
+                    hint="The template provides the code and the starting settings; you can change both afterwards."
+                    required
+                >
+                    {templates.isPending ? (
+                        <p className="text-muted-foreground text-xs">
+                            Reading the template catalogue…
+                        </p>
+                    ) : templates.error !== null ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="The template catalogue could not be read"
+                        >
+                            {messageOf(
+                                templates.error,
+                                'The API did not answer. Try again in a moment.'
+                            )}
+                        </InlineAlert>
+                    ) : templateOptions.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            The platform has no active template this form can
+                            read.
+                        </p>
+                    ) : (
+                        <Select
+                            value={
+                                source.location === ''
+                                    ? undefined
+                                    : source.location
+                            }
+                            onValueChange={(next) => {
+                                set({ location: next })
+                            }}
+                            placeholder="Choose a template"
+                            options={templateOptions}
+                        />
+                    )}
                 </Field>
             ) : null}
 
             {source.provider === 'service' ? (
-                <Field label="Service" hint="Runs the image that service builds, so a release of it can start a release here." required>
+                <Field
+                    label="Service"
+                    hint="Runs the image that service builds, so a release of it can start a release here."
+                    required
+                >
                     {services.length === 0 ? (
-                        <p className="text-muted-foreground text-sm">This project has no other service yet.</p>
+                        <p className="text-muted-foreground text-sm">
+                            This project has no other service yet.
+                        </p>
                     ) : (
                         <Select
-                            value={source.location === '' ? undefined : source.location}
-                            onValueChange={(next) => { set({ location: next }) }}
+                            value={
+                                source.location === ''
+                                    ? undefined
+                                    : source.location
+                            }
+                            onValueChange={(next) => {
+                                set({ location: next })
+                            }}
                             placeholder="Choose a service"
-                            options={services.map((entry) => ({ value: entry.id, label: entry.name }))}
+                            options={services.map((entry) => ({
+                                value: entry.id,
+                                label: entry.name,
+                            }))}
                         />
                     )}
                 </Field>
@@ -398,29 +791,67 @@ export function SourceEditor({
 
             {family === 'git' ? (
                 <>
-                    <Field label="Folder in the repository" hint="For a monorepo: where this component lives. Empty is the root." optional>
-                        <TextInput value={source.rootDirectory} onChange={(event) => { set({ rootDirectory: event.target.value.trim() }) }} placeholder="apps/api" mono autoComplete="off" />
+                    <Field
+                        label="Folder in the repository"
+                        hint="For a monorepo: where this component lives. Empty is the root."
+                        optional
+                    >
+                        <TextInput
+                            value={source.rootDirectory}
+                            onChange={(event) => {
+                                set({
+                                    rootDirectory: event.target.value.trim(),
+                                })
+                            }}
+                            placeholder="apps/api"
+                            mono
+                            autoComplete="off"
+                        />
                     </Field>
                     {source.trigger === 'push' ? (
-                        <Field label="Only for changes in" hint="One path or glob per line. Empty releases on every push." optional>
+                        <Field
+                            label="Only for changes in"
+                            hint="One path or glob per line. Empty releases on every push."
+                            optional
+                        >
                             <Textarea
                                 value={source.watchPaths.join('\n')}
-                                onChange={(event) => { set({ watchPaths: event.target.value.split('\n').map((line) => line.trim()).filter((line) => line !== '') }) }}
+                                onChange={(event) => {
+                                    set({
+                                        watchPaths: event.target.value
+                                            .split('\n')
+                                            .map((line) => line.trim())
+                                            .filter((line) => line !== ''),
+                                    })
+                                }}
                                 rows={2}
                                 placeholder={'apps/api/**\npackages/shared/**'}
                                 className="font-mono"
                             />
                         </Field>
                     ) : null}
-                    <Checkbox checked={source.submodules} onCheckedChange={(checked) => { set({ submodules: checked }) }} label="Fetch git submodules" description="Needs the account to be able to read them too." />
+                    <Checkbox
+                        checked={source.submodules}
+                        onCheckedChange={(checked) => {
+                            set({ submodules: checked })
+                        }}
+                        label="Fetch git submodules"
+                        description="Needs the account to be able to read them too."
+                    />
                 </>
             ) : null}
 
             {family === 'registry' ? (
-                <Field label="Architecture" hint="Auto uses the architecture of the node it runs on. Pick one only for an image that publishes just one." optional>
+                <Field
+                    label="Architecture"
+                    hint="Auto uses the architecture of the node it runs on. Pick one only for an image that publishes just one."
+                    optional
+                >
                     <Select
                         value={source.platform}
-                        onValueChange={(next) => { set({ platform: asPlatform(next) }) }}
+                        onValueChange={(next) => {
+                            set({ platform: asPlatform(next) })
+                        }}
                         options={[
                             { value: 'auto', label: 'The node’s own' },
                             { value: 'linux/amd64', label: 'linux/amd64' },
@@ -432,8 +863,33 @@ export function SourceEditor({
 
             {image !== null && image !== '' ? (
                 <p className="text-muted-foreground text-xs">
-                    Pulls <span className="text-foreground font-mono">{image}</span>
+                    Pulls{' '}
+                    <span className="text-foreground font-mono">{image}</span>
                 </p>
+            ) : null}
+
+            {browsing && registryAccount !== undefined ? (
+                <RegistryBrowserSheet
+                    registry={{
+                        id: registryAccount.id,
+                        name: registryAccount.name,
+                        host: registryAccount.detail,
+                    }}
+                    open
+                    onOpenChange={(next) => {
+                        if (!next) setBrowsing(false)
+                    }}
+                    onUseImage={(reference) => {
+                        const parts = splitImage(reference)
+                        onChange({
+                            ...source,
+                            location: parts.location,
+                            host: parts.host,
+                            refType: parts.refType,
+                            ref: parts.ref,
+                        })
+                    }}
+                />
             ) : null}
         </div>
     )

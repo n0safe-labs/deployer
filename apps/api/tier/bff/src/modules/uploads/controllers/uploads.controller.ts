@@ -31,7 +31,11 @@ export class UploadsController {
     create() {
         return procedure(uploadArchiveCreateContract)
             .use(requireAuth())
-            .use(accessPublic('the archive is keyed by a client-generated id and kept only briefly'))
+            .use(
+                accessPublic(
+                    'the archive is keyed by a client-generated id and kept only briefly'
+                )
+            )
             .effect(function* ({ input }) {
                 const store = yield* ArchiveStoreService
                 return yield* store.put(input.archiveId, input.file)
@@ -42,7 +46,11 @@ export class UploadsController {
     get() {
         return procedure(uploadArchiveGetContract)
             .use(requireAuth())
-            .use(accessPublic('the archive is keyed by a client-generated id and kept only briefly'))
+            .use(
+                accessPublic(
+                    'the archive is keyed by a client-generated id and kept only briefly'
+                )
+            )
             .effect(function* ({ input }) {
                 const store = yield* ArchiveStoreService
                 return yield* store.get(input.params.archiveId)

@@ -1,0 +1,14 @@
+{
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "rootDir": "./",
+        "module": "ES2022",
+        "moduleResolution": "bundler",
+        "types": ["node"],
+        "paths": {
+            "@deployer/setup-contracts/*": ["./*"]
+        }
+    },
+    "include": ["pkg-build.config.ts", "modules/**/*", "index.ts"],
+    "exclude": ["node_modules", "dist", ".turbo", "scripts", "*.txt"]
+}

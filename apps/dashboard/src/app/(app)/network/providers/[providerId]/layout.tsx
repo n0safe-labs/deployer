@@ -3,25 +3,6 @@
 import { useRouter, usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-import {
-    ProviderSettingsSheet,
-    RemoveProviderDialog,
-    ReplaceTokenSheet,
-} from '@/domains/network/dns-providers'
-import { useNetworkDnsProviders, useVerifyDnsProvider } from '@/domains/network/hooks'
-import {
-    CAPABILITY_LABEL,
-    PROVIDERS_HREF,
-    capabilitiesOf,
-    kindOf,
-    providerHref,
-    usable,
-} from '@/domains/network/provider-model'
-import { TokenLine } from '@/domains/network/provider/provider-card'
-import { useCarriesPublicEdge, useProviderRouteId, useProviderUsage } from '@/domains/network/provider/use-provider-usage'
-import { providerMark } from '@/domains/network/words'
-
 import {
     Breadcrumbs,
     Button,
@@ -34,6 +15,32 @@ import {
     SkeletonCard,
     StatusBadge,
 } from '@deployer/ui/dashboard'
+
+import {
+    ProviderSettingsSheet,
+    RemoveProviderDialog,
+    ReplaceTokenSheet,
+} from '@/domains/network/dns-providers'
+import {
+    useNetworkDnsProviders,
+    useVerifyDnsProvider,
+} from '@/domains/network/hooks'
+import { TokenLine } from '@/domains/network/provider/provider-card'
+import {
+    useCarriesPublicEdge,
+    useProviderRouteId,
+    useProviderUsage,
+} from '@/domains/network/provider/use-provider-usage'
+import {
+    CAPABILITY_LABEL,
+    PROVIDERS_HREF,
+    capabilitiesOf,
+    kindOf,
+    providerHref,
+    usable,
+} from '@/domains/network/provider-model'
+import { providerMark } from '@/domains/network/words'
+import { AppLink } from '@/lib/app-link'
 
 type Dialog = 'token' | 'settings' | 'remove' | null
 
@@ -61,27 +68,43 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
         if (query.isError) {
             return (
                 <PageFrame>
-                    <Breadcrumbs items={crumbs('Provider account')} link={AppLink} />
-                    <ReadError what="the provider account" onRetry={() => void query.refetch()} />
+                    <Breadcrumbs
+                        items={crumbs('Provider account')}
+                        link={AppLink}
+                    />
+                    <ReadError
+                        what="the provider account"
+                        onRetry={() => void query.refetch()}
+                    />
                 </PageFrame>
             )
         }
         return (
             <PageFrame>
-                <Breadcrumbs items={crumbs('Provider account')} link={AppLink} />
+                <Breadcrumbs
+                    items={crumbs('Provider account')}
+                    link={AppLink}
+                />
                 <div role="status" aria-live="polite">
-                    <span className="sr-only">Loading the provider account</span>
+                    <span className="sr-only">
+                        Loading the provider account
+                    </span>
                     <SkeletonCard lines={3} />
                 </div>
             </PageFrame>
         )
     }
 
-    const provider = query.data.providers.find((entry) => entry.id === providerId)
+    const provider = query.data.providers.find(
+        (entry) => entry.id === providerId
+    )
     if (provider === undefined) {
         return (
             <PageFrame>
-                <Breadcrumbs items={crumbs('Provider account')} link={AppLink} />
+                <Breadcrumbs
+                    items={crumbs('Provider account')}
+                    link={AppLink}
+                />
                 <Missing
                     what="provider account here"
                     hint={
@@ -89,7 +112,10 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
                             ? 'The provider accounts could not be read, so this one cannot be shown. Try again in a moment.'
                             : 'It may have been removed, or the link may be from before it was connected.'
                     }
-                    action={{ label: 'Back to the providers', href: PROVIDERS_HREF }}
+                    action={{
+                        label: 'Back to the providers',
+                        href: PROVIDERS_HREF,
+                    }}
                 />
             </PageFrame>
         )
@@ -103,7 +129,9 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
     return (
         <PageFrame>
             <PageHeader
-                breadcrumbs={<Breadcrumbs items={crumbs(provider.name)} link={AppLink} />}
+                breadcrumbs={
+                    <Breadcrumbs items={crumbs(provider.name)} link={AppLink} />
+                }
                 title={provider.name}
                 meta={
                     <>
@@ -143,21 +171,25 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
             {canUse ? null : (
                 <InlineAlert
                     tone="warn"
-                    title={provider.isActive ? 'This account cannot be used right now' : 'This account is switched off'}
-                {...(provider.isActive && provider.tokenState !== 'rejected'
-                    ? {
-                          action: (
-                              <Button
-                                  loading={verify.pending}
-                                  onClick={() => {
-                                      verify.mutate({ id: provider.id })
-                                  }}
-                              >
-                                  Verify now
-                              </Button>
-                          ),
-                      }
-                    : {})}
+                    title={
+                        provider.isActive
+                            ? 'This account cannot be used right now'
+                            : 'This account is switched off'
+                    }
+                    {...(provider.isActive && provider.tokenState !== 'rejected'
+                        ? {
+                              action: (
+                                  <Button
+                                      loading={verify.pending}
+                                      onClick={() => {
+                                          verify.mutate({ id: provider.id })
+                                      }}
+                                  >
+                                      Verify now
+                                  </Button>
+                              ),
+                          }
+                        : {})}
                 >
                     {provider.isActive
                         ? (provider.error ??
@@ -173,7 +205,11 @@ export default function ProviderLayout({ children }: { children: ReactNode }) {
                 current={pathname}
                 link={AppLink}
                 items={[
-                    { href: providerHref(provider.id), label: 'Overview', exact: true },
+                    {
+                        href: providerHref(provider.id),
+                        label: 'Overview',
+                        exact: true,
+                    },
                     ...capabilities.map((capability) => ({
                         href: providerHref(provider.id, capability),
                         label: CAPABILITY_LABEL[capability],

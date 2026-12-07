@@ -8,9 +8,12 @@ import {
     projectAckSchema,
     projectCreateInputSchema,
     projectCreatedSchema,
+    projectDetailViewSchema,
     projectDomainAddInputSchema,
     projectDomainAddedSchema,
     projectDomainVerifiedSchema,
+    projectListQuerySchema,
+    projectListViewSchema,
 } from './service-schemas'
 
 /**
@@ -22,11 +25,39 @@ import {
  */
 const projectOps = standard.zod(projectCreatedSchema, 'project')
 
-export const projectCreateContract = projectOps
+export const bffProjectCreateContract = projectOps
     .create()
     .path('/projects')
     .input((b) => b.body(projectCreateInputSchema))
     .output(projectCreatedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const projectListOps = standard.zod(projectListViewSchema, 'projectList')
+const projectDetailOps = standard.zod(projectDetailViewSchema, 'projectDetail')
+
+/**
+ * Projects, paginated — the list the CLI's `projects list` and the dashboard's
+ * Projects section read.
+ *
+ * The project service already owns the filter language and the caller's access
+ * scope (`memberId` is intersected with the caller's membership, never widened),
+ * so this procedure forwards the translated query and reshapes nothing but the
+ * page envelope.
+ */
+export const bffProjectListContract = projectListOps
+    .list()
+    .path('/projects')
+    .input((b) => b.query(projectListQuerySchema))
+    .output(projectListViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** One project with its services, environments, domains and the sections that could not be read. */
+export const projectGetContract = projectDetailOps
+    .read({ idFieldName: 'projectId', idSchema: z.string() })
+    .input((b) => b.params((p) => p`/projects/${p('projectId', z.string())}`))
+    .output(projectDetailViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -124,7 +155,9 @@ export const resourceConfigContract = oc.router({
 })
 
 export const projectsContract = oc.router({
-    create: projectCreateContract,
+    list: bffProjectListContract,
+    get: projectGetContract,
+    create: bffProjectCreateContract,
     addDomain: projectAddDomainContract,
     verifyDomain: projectVerifyDomainContract,
     removeDomain: projectRemoveDomainContract,

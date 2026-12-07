@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common'
 
 import {
     DockerClient,
+    DockerEngine,
     DockerHost,
     DockerLayer,
     makeDockerHost,
@@ -75,5 +76,5 @@ export const CoreDockerModule = createGlobalModule({
         },
         DockerLayer,
     ],
-    exports: [DockerHost, DockerLayer],
+    exports: [DockerHost, DockerEngine, DockerLayer],
 })

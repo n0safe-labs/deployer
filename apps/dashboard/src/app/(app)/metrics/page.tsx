@@ -2,16 +2,7 @@
 
 import { Activity, RefreshCw } from 'lucide-react'
 
-import {
-    alertHref,
-    alertLabel,
-    countLabel,
-    isAlertSource,
-    sourceLabel,
-} from '@/domains/platform-metrics/model'
-import { usePlatformMetrics } from '@/domains/platform-metrics/hooks'
-import { AppLink } from '@/lib/app-link'
-
+import type { PlatformAlert } from '@deployer/bff-contracts'
 import {
     Button,
     EmptyState,
@@ -29,7 +20,15 @@ import {
     NotChecked,
 } from '@deployer/ui/dashboard'
 
-import type { PlatformAlert } from '@deployer/bff-contracts'
+import { usePlatformMetrics } from '@/domains/platform-metrics/hooks'
+import {
+    alertHref,
+    alertLabel,
+    countLabel,
+    isAlertSource,
+    sourceLabel,
+} from '@/domains/platform-metrics/model'
+import { AppLink } from '@/lib/app-link'
 
 function AlertRow({ alert }: { alert: PlatformAlert }) {
     const href = alertHref(alert.code)

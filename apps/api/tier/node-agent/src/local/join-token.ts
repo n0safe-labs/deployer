@@ -52,7 +52,10 @@ export type DecodedJoinToken =
 
 export type VerifiedJoinToken =
     | { readonly ok: true; readonly claims: JoinTokenClaims }
-    | { readonly ok: false; readonly reason: 'malformed' | 'bad-signature' | 'expired' }
+    | {
+          readonly ok: false
+          readonly reason: 'malformed' | 'bad-signature' | 'expired'
+      }
 
 const signatureOf = (payload: string, secret: string) =>
     createHmac('sha256', secret).update(payload).digest('base64url')
@@ -61,9 +64,7 @@ const signatureOf = (payload: string, secret: string) =>
 const signatureMatches = (presented: string, expected: string): boolean => {
     const actual = Buffer.from(presented)
     const wanted = Buffer.from(expected)
-    return (
-        actual.length === wanted.length && timingSafeEqual(actual, wanted)
-    )
+    return actual.length === wanted.length && timingSafeEqual(actual, wanted)
 }
 
 /** Splits a token into its payload and signature; anything else is malformed before any crypto runs. */
@@ -129,10 +130,7 @@ export function hasJoinTokenSignature(
  * Structure and expiry only. The joiner cannot check the MAC — it has no swarm secret until the token is accepted — so
  * this is exactly what it may decide locally, and the credential it gets back is what proves the rest.
  */
-export function decodeJoinToken(
-    token: string,
-    now: number
-): DecodedJoinToken {
+export function decodeJoinToken(token: string, now: number): DecodedJoinToken {
     const claims = readJoinTokenClaims(token)
     if (claims === null) return { ok: false, reason: 'malformed' }
     if (claims.expiresAt <= now) return { ok: false, reason: 'expired' }

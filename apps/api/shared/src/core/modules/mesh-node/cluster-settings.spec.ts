@@ -52,7 +52,10 @@ function fakeDoor(stored: readonly NodeDoorSetting[] | null) {
                     writer: 'A',
                 }
                 writes.push(written)
-                return Promise.resolve({ applied: true as const, setting: written })
+                return Promise.resolve({
+                    applied: true as const,
+                    setting: written,
+                })
             }
         ),
         issueJoinToken: () => Promise.resolve(null),

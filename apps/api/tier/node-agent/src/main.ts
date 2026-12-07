@@ -4,8 +4,9 @@ import '@orpc/effect/extensions/effect'
 // `@deployer/shared/core/...` so it is the SAME module identity the shared code resolves.
 import '@deployer/shared/core/orpc/context'
 
-import { apiServicePort } from '@deployer/env'
 import { logger } from '@n0safe-labs/logger'
+
+import { apiServicePort } from '@deployer/env'
 import { assertRequirementsMet } from '@deployer/nest-effect'
 import { primaryLanAddress } from '@deployer/node-agent-container'
 import {
@@ -45,11 +46,8 @@ function resolvePeerDoorOrExit(): PeerDoorPlan {
         return resolvePeerDoorBind({
             bindAddress: process.env.NODE_AGENT_BIND_ADDRESS,
             dataplane: resolveDataplane({
-                MESH_AGENT_DATAPLANE:
-                    process.env.MESH_AGENT_DATAPLANE as
-                        | 'observe'
-                        | 'wireguard'
-                        | undefined,
+                MESH_AGENT_DATAPLANE: process.env.MESH_AGENT_DATAPLANE as
+                    'observe' | 'wireguard' | undefined,
             }),
             allowPlaintext: plaintextPeerDoorAllowed({
                 NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT:
@@ -103,9 +101,11 @@ const doorWarning = doorImageWarning({
         process.env.NODE_AGENT_ALLOW_FLOATING_IMAGES,
 })
 if (doorWarning !== null) logger.scope(NAME).warn(doorWarning)
-logger.scope(NAME).info(
-    `pinned images: agent=${process.env.NODE_AGENT_VERSION ?? process.env.NODE_AGENT_IMAGE ?? '(not declared)'} door=${resolveDoorImage({ NODE_AGENT_DOOR_IMAGE: process.env.NODE_AGENT_DOOR_IMAGE })}`
-)
+logger
+    .scope(NAME)
+    .info(
+        `pinned images: agent=${process.env.NODE_AGENT_VERSION ?? process.env.NODE_AGENT_IMAGE ?? '(not declared)'} door=${resolveDoorImage({ NODE_AGENT_DOOR_IMAGE: process.env.NODE_AGENT_DOOR_IMAGE })}`
+    )
 
 const overlayWarning = dataplaneWarning({
     NODE_ENV: process.env.NODE_ENV,
@@ -117,9 +117,11 @@ if (overlayWarning !== null) logger.scope(NAME).warn(overlayWarning)
 // on at 3am; it is the line an operator greps for when the firewall rule looks unnecessary.
 logger.scope(NAME).info(`Peer door on ${peerDoor.host} (${peerDoor.exposure})`)
 if (peerDoor.exposure === 'plaintext')
-    logger.scope(NAME).warn(
-        `Peer door is plaintext on ${peerDoor.host}: the swarm credential is the only authentication, so keep 3106/tcp closed to everything but this node's peers (docs/runbooks/firewall.md)`
-    )
+    logger
+        .scope(NAME)
+        .warn(
+            `Peer door is plaintext on ${peerDoor.host}: the swarm credential is the only authentication, so keep 3106/tcp closed to everything but this node's peers (docs/runbooks/firewall.md)`
+        )
 // A door on loopback while advertising another address is a node no peer can reach, and the two values come from
 // different variables: say so instead of letting the roster look healthy.
 const advertised = resolveAdvertisedAddress({
@@ -127,9 +129,11 @@ const advertised = resolveAdvertisedAddress({
 })
 const advertisesLoopback = isLoopbackHost(advertisedHost(advertised))
 if (peerDoor.exposure === 'loopback' && !advertisesLoopback)
-    logger.scope(NAME).warn(
-        `This agent advertises ${advertised} but its peer door only serves ${peerDoor.host}: no peer will reach it. Set NODE_AGENT_BIND_ADDRESS (with NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true for a LAN address) or MESH_ADVERTISE_URL.`
-    )
+    logger
+        .scope(NAME)
+        .warn(
+            `This agent advertises ${advertised} but its peer door only serves ${peerDoor.host}: no peer will reach it. Set NODE_AGENT_BIND_ADDRESS (with NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true for a LAN address) or MESH_ADVERTISE_URL.`
+        )
 
 // The transport is a module: binding the port is all this file does. Nest's shutdown hook closes the app on SIGTERM, and
 // this process then waits for the transport's drain before it exits — the last in-flight call or stream gets its answer

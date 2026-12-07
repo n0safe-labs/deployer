@@ -37,8 +37,6 @@ import {
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { ProjectDb } from '@project/core/database/project-db'
-
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 import {
     ProjectInvalid,
@@ -48,6 +46,8 @@ import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ProjectService } from '@/modules/project/services/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service.service'
+
+import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'
 

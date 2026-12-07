@@ -1,6 +1,7 @@
+import { hostname } from 'node:os'
+
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
-import { hostname } from 'node:os'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 

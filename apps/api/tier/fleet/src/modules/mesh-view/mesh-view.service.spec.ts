@@ -143,9 +143,7 @@ describe('MeshView', () => {
             admitted: false,
         })
 
-        const older = meshViewOver(() =>
-            agentAnswering({ 'node.status': {} })
-        )
+        const older = meshViewOver(() => agentAnswering({ 'node.status': {} }))
         expect(await Effect.runPromise(older.overlayAdmission())).toBeNull()
 
         const none = meshViewOver(() => undefined)
@@ -167,7 +165,9 @@ describe('MeshView', () => {
             () => adminLink
         )
 
-        expect(await Effect.runPromise(service.retryOverlayAdmission())).toEqual({
+        expect(
+            await Effect.runPromise(service.retryOverlayAdmission())
+        ).toEqual({
             salt: 3,
             address: '10.88.1.7',
             attempts: 2,
@@ -460,7 +460,9 @@ describe('MeshView', () => {
         )
 
         expect(
-            await Effect.runPromise(service.revokeAdmission({ nodeId: 'guest-1' }))
+            await Effect.runPromise(
+                service.revokeAdmission({ nodeId: 'guest-1' })
+            )
         ).toEqual({ blocked: ['guest-1'] })
         expect(adminLink.call).toHaveBeenCalledWith(
             ['roster', 'block'],
@@ -500,10 +502,13 @@ describe('MeshView', () => {
 
         const refusing = meshViewOver(
             () => agentAnswering({}),
-            () => agentAnswering({ 'roster.describeAdmission': new Error('no') })
+            () =>
+                agentAnswering({ 'roster.describeAdmission': new Error('no') })
         )
         expect(
-            await Effect.runPromise(refusing.describeAdmission({ token: 'bad' }))
+            await Effect.runPromise(
+                refusing.describeAdmission({ token: 'bad' })
+            )
         ).toEqual({ admission: null, address: null })
     })
 })

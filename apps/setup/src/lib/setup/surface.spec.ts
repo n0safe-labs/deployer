@@ -59,9 +59,7 @@ describe('deriveSurface', () => {
             )
         ).toBe('running')
         expect(
-            deriveSurface(
-                input({ configured: undefined, triggeredHere: true })
-            )
+            deriveSurface(input({ configured: undefined, triggeredHere: true }))
         ).toBe('running')
     })
 })
@@ -70,14 +68,24 @@ describe('previousFailure', () => {
     it('reports a failure this tab did not cause', () => {
         expect(
             previousFailure(
-                { phase: 'failed', detail: 'No space left', apiUp: false, apiReady: false },
+                {
+                    phase: 'failed',
+                    detail: 'No space left',
+                    apiUp: false,
+                    apiReady: false,
+                },
                 false
             )
         ).toBe('No space left')
     })
 
     it('stays quiet for this tab’s own failure, and for other phases', () => {
-        const failed = { phase: 'failed' as const, detail: 'x', apiUp: false, apiReady: false }
+        const failed = {
+            phase: 'failed' as const,
+            detail: 'x',
+            apiUp: false,
+            apiReady: false,
+        }
         expect(previousFailure(failed, true)).toBeNull()
         expect(
             previousFailure({ ...failed, phase: 'collecting' }, false)
@@ -87,18 +95,32 @@ describe('previousFailure', () => {
 })
 
 describe('parsePhase', () => {
-    const detail = { phase: 'clustering', detail: 'Founding the cluster…', apiUp: false, apiReady: false }
+    const detail = {
+        phase: 'clustering',
+        detail: 'Founding the cluster…',
+        apiUp: false,
+        apiReady: false,
+    }
 
     it('reads the 200 body (gate open)', () => {
         expect(
-            parsePhase({ status: 'ok', info: { setup: { status: 'up', ...detail } } })
+            parsePhase({
+                status: 'ok',
+                info: { setup: { status: 'up', ...detail } },
+            })
         ).toMatchObject({ phase: 'clustering' })
     })
 
     it('reads the 503 body (gate closed)', () => {
         expect(
-            parsePhase({ status: 'error', error: { setup: { status: 'down', ...detail } } })
-        ).toMatchObject({ phase: 'clustering', detail: 'Founding the cluster…' })
+            parsePhase({
+                status: 'error',
+                error: { setup: { status: 'down', ...detail } },
+            })
+        ).toMatchObject({
+            phase: 'clustering',
+            detail: 'Founding the cluster…',
+        })
     })
 
     it('prefers `details`', () => {
@@ -113,7 +135,9 @@ describe('parsePhase', () => {
     it('returns null for anything else', () => {
         expect(parsePhase(null)).toBeNull()
         expect(parsePhase('nope')).toBeNull()
-        expect(parsePhase({ details: { setup: { phase: 'mystery' } } })).toBeNull()
+        expect(
+            parsePhase({ details: { setup: { phase: 'mystery' } } })
+        ).toBeNull()
         expect(parsePhase({ status: 'ok' })).toBeNull()
     })
 })
@@ -121,13 +145,19 @@ describe('parsePhase', () => {
 describe('classifyTriggerFailure', () => {
     it('recognises a finished install', () => {
         expect(
-            classifyTriggerFailure({ code: 'CONFLICT', message: 'Setup is already complete on this node' })
+            classifyTriggerFailure({
+                code: 'CONFLICT',
+                message: 'Setup is already complete on this node',
+            })
         ).toBe('complete')
     })
 
     it('recognises a run in progress', () => {
         expect(
-            classifyTriggerFailure({ code: 'CONFLICT', message: 'Setup is already running on this node' })
+            classifyTriggerFailure({
+                code: 'CONFLICT',
+                message: 'Setup is already running on this node',
+            })
         ).toBe('running')
     })
 
@@ -157,7 +187,12 @@ describe('isStaleStartedHere', () => {
     })
 
     it('keeps the flag mid-install, whichever tab restored it', () => {
-        for (const phase of ['clustering', 'launching', 'provisioning', 'handover'] as const) {
+        for (const phase of [
+            'clustering',
+            'launching',
+            'provisioning',
+            'handover',
+        ] as const) {
             expect(isStaleStartedHere({ ...base, phase })).toBe(false)
         }
     })
@@ -167,16 +202,24 @@ describe('isStaleStartedHere', () => {
     })
 
     it('keeps the flag on a configured node: the progress view owns the hand-off', () => {
-        expect(isStaleStartedHere({ ...base, configured: true, phase: 'ready' })).toBe(false)
+        expect(
+            isStaleStartedHere({ ...base, configured: true, phase: 'ready' })
+        ).toBe(false)
     })
 
     it('never drops a run this page just started, however idle the phase still reads', () => {
-        expect(isStaleStartedHere({ ...base, startedThisPage: true })).toBe(false)
+        expect(isStaleStartedHere({ ...base, startedThisPage: true })).toBe(
+            false
+        )
     })
 
     it('waits until the server has answered', () => {
-        expect(isStaleStartedHere({ ...base, configured: undefined })).toBe(false)
+        expect(isStaleStartedHere({ ...base, configured: undefined })).toBe(
+            false
+        )
         expect(isStaleStartedHere({ ...base, phaseSettled: false })).toBe(false)
-        expect(isStaleStartedHere({ ...base, triggeredHere: false })).toBe(false)
+        expect(isStaleStartedHere({ ...base, triggeredHere: false })).toBe(
+            false
+        )
     })
 })

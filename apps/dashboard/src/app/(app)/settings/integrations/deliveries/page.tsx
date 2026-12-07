@@ -2,12 +2,7 @@
 
 import { useMemo } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-import { useChannels, useDeliveries } from '@/domains/integrations/hooks'
-import { attemptMark } from '@/domains/integrations/model'
-
+import type { IntegrationDelivery } from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
@@ -21,7 +16,11 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { IntegrationDelivery } from '@deployer/bff-contracts'
+import { useChannels, useDeliveries } from '@/domains/integrations/hooks'
+import { attemptMark } from '@/domains/integrations/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const STATUSES = ['all', 'delivered', 'failed', 'suppressed'] as const
 const SCHEMA = {
@@ -81,7 +80,10 @@ export default function DeliveryLogPage() {
                         primary: true,
                         cell: (row) => (
                             <span className="font-medium">
-                                {row.eventLabel ?? (row.kind === 'test' ? 'Test message' : 'No event')}
+                                {row.eventLabel ??
+                                    (row.kind === 'test'
+                                        ? 'Test message'
+                                        : 'No event')}
                             </span>
                         ),
                     },
@@ -89,10 +91,10 @@ export default function DeliveryLogPage() {
                         id: 'channel',
                         header: 'Channel',
                         cell: (row) =>
-                            row.channelName === null ? (
-                                <span className="text-muted-foreground">Deleted channel</span>
-                            ) : (
-                                row.channelName
+                            row.channelName ?? (
+                                <span className="text-muted-foreground">
+                                    Deleted channel
+                                </span>
                             ),
                     },
                     {
@@ -100,7 +102,9 @@ export default function DeliveryLogPage() {
                         header: 'Result',
                         cell: (row) => {
                             const mark = attemptMark(row)
-                            return <StatusMark tone={mark.tone} word={mark.word} />
+                            return (
+                                <StatusMark tone={mark.tone} word={mark.word} />
+                            )
                         },
                     },
                     {
@@ -125,7 +129,10 @@ export default function DeliveryLogPage() {
                             row.error === null ? (
                                 <span className="text-muted-foreground">—</span>
                             ) : (
-                                <span className="block max-w-72 truncate" title={row.error}>
+                                <span
+                                    className="block max-w-72 truncate"
+                                    title={row.error}
+                                >
                                     {row.error}
                                 </span>
                             ),
@@ -141,9 +148,16 @@ export default function DeliveryLogPage() {
                     <div className="flex flex-wrap items-center gap-3">
                         <Select
                             aria-label="Channel"
-                            value={state.channel === '' ? ALL_CHANNELS : state.channel}
+                            value={
+                                state.channel === ''
+                                    ? ALL_CHANNELS
+                                    : state.channel
+                            }
                             onValueChange={(value) => {
-                                set({ channel: value === ALL_CHANNELS ? '' : value })
+                                set({
+                                    channel:
+                                        value === ALL_CHANNELS ? '' : value,
+                                })
                             }}
                             options={channelOptions}
                             className="w-56"
@@ -152,12 +166,17 @@ export default function DeliveryLogPage() {
                             aria-label="Result"
                             value={state.status}
                             onValueChange={(value) => {
-                                const next = STATUSES.find((status) => status === value)
+                                const next = STATUSES.find(
+                                    (status) => status === value
+                                )
                                 if (next !== undefined) set({ status: next })
                             }}
                             options={STATUSES.map((status) => ({
                                 value: status,
-                                label: status === 'all' ? 'All' : attemptWord(status),
+                                label:
+                                    status === 'all'
+                                        ? 'All'
+                                        : attemptWord(status),
                             }))}
                         />
                     </div>
@@ -174,7 +193,11 @@ export default function DeliveryLogPage() {
                             title="No loaded attempt matches"
                             hint="Older attempts may match. Load more, or clear the filter."
                             action={
-                                <Button onClick={() => { set({ status: 'all' }) }}>
+                                <Button
+                                    onClick={() => {
+                                        set({ status: 'all' })
+                                    }}
+                                >
                                     Clear filter
                                 </Button>
                             }
@@ -191,7 +214,9 @@ export default function DeliveryLogPage() {
                                         </AppLink>
                                     </Button>
                                 ) : (
-                                    <Button onClick={reset}>Show every channel</Button>
+                                    <Button onClick={reset}>
+                                        Show every channel
+                                    </Button>
                                 )
                             }
                         />
@@ -215,7 +240,9 @@ export default function DeliveryLogPage() {
     )
 }
 
-function attemptWord(status: Exclude<(typeof STATUSES)[number], 'all'>): string {
+function attemptWord(
+    status: Exclude<(typeof STATUSES)[number], 'all'>
+): string {
     return status === 'delivered'
         ? 'Delivered'
         : status === 'failed'

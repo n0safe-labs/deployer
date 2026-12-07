@@ -69,9 +69,7 @@ export class SchedulesService extends Context.Service<
     SchedulesServiceShape
 >()('bff/SchedulesService') {
     static readonly live = class SchedulesServiceImpl {
-        list(
-            serviceId: string
-        ): ReturnType<SchedulesServiceShape['list']> {
+        list(serviceId: string): ReturnType<SchedulesServiceShape['list']> {
             return Effect.gen(function* () {
                 const schedules = yield* runtimeSchedules()
                 const rows = yield* schedules.list({

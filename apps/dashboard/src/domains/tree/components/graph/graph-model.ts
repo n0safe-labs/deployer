@@ -1,7 +1,27 @@
 import { EDGE_WORD, ENV_WORD } from '@/domains/infra/components/view-model'
-import { ancestorsOf, indexChildren, visibleGraph } from '@/domains/infra/expand'
-import { blastRadius, dependencies, dependencyOf, descendants } from '@/domains/infra/query'
-import { ALL_KINDS, ENV_KINDS, type EdgeKind, type EnvKind, type Expansion, type InfraEdge, type InfraFilters, type InfraGraph, type InfraKind, type InfraNode } from '@/domains/infra/types'
+import {
+    ancestorsOf,
+    indexChildren,
+    visibleGraph,
+} from '@/domains/infra/expand'
+import {
+    blastRadius,
+    dependencies,
+    dependencyOf,
+    descendants,
+} from '@/domains/infra/query'
+import {
+    ALL_KINDS,
+    ENV_KINDS,
+    type EdgeKind,
+    type EnvKind,
+    type Expansion,
+    type InfraEdge,
+    type InfraFilters,
+    type InfraGraph,
+    type InfraKind,
+    type InfraNode,
+} from '@/domains/infra/types'
 
 /**
  * The pure side of a group's Graph tab: what the controls mean for the canvas, which environments
@@ -25,7 +45,13 @@ export interface GraphView {
 }
 
 /** The calm start: every environment, long-lived and previews, services only. */
-export const DEFAULT_GRAPH_VIEW: GraphView = { lens: 'all', mode: 'both', detail: 'services', onlyCrossings: false, query: '' }
+export const DEFAULT_GRAPH_VIEW: GraphView = {
+    lens: 'all',
+    mode: 'both',
+    detail: 'services',
+    onlyCrossings: false,
+    query: '',
+}
 
 const ENV_VALUES: readonly EnvKind[] = ENV_KINDS.map((entry) => entry.value)
 const MODES: readonly GraphMode[] = ['long-lived', 'previews', 'both']
@@ -34,11 +60,17 @@ const DETAILS: readonly GraphDetail[] = ['services', 'instances', 'components']
 /** Kinds that only hold other things. */
 const GROUPING: readonly InfraKind[] = ['organization', 'group']
 
-export const graphStorageKey = (path: string): string => `deployer.group-graph.${path}`
+export const graphStorageKey = (path: string): string =>
+    `deployer.group-graph.${path}`
 
 /** What is kept for a group in sessionStorage. The search text is not kept. */
 export function serialiseView(view: GraphView): string {
-    return JSON.stringify({ lens: view.lens, mode: view.mode, detail: view.detail, onlyCrossings: view.onlyCrossings })
+    return JSON.stringify({
+        lens: view.lens,
+        mode: view.mode,
+        detail: view.detail,
+        onlyCrossings: view.onlyCrossings,
+    })
 }
 
 /** The view kept earlier, or null when there is none or it is not one we wrote. */
@@ -52,11 +84,25 @@ export function parseStoredView(raw: string | null): GraphView | null {
         const mode = record.mode
         const detail = record.detail
         const crossings = record.onlyCrossings
-        const okLens = lens === 'all' || (typeof lens === 'string' && (ENV_VALUES as readonly string[]).includes(lens))
-        const okMode = typeof mode === 'string' && (MODES as readonly string[]).includes(mode)
-        const okDetail = typeof detail === 'string' && (DETAILS as readonly string[]).includes(detail)
-        if (!okLens || !okMode || !okDetail || typeof crossings !== 'boolean') return null
-        return { lens: lens as EnvLens, mode: mode as GraphMode, detail: detail as GraphDetail, onlyCrossings: crossings, query: '' }
+        const okLens =
+            lens === 'all' ||
+            (typeof lens === 'string' &&
+                (ENV_VALUES as readonly string[]).includes(lens))
+        const okMode =
+            typeof mode === 'string' &&
+            (MODES as readonly string[]).includes(mode)
+        const okDetail =
+            typeof detail === 'string' &&
+            (DETAILS as readonly string[]).includes(detail)
+        if (!okLens || !okMode || !okDetail || typeof crossings !== 'boolean')
+            return null
+        return {
+            lens: lens as EnvLens,
+            mode: mode as GraphMode,
+            detail: detail as GraphDetail,
+            onlyCrossings: crossings,
+            query: '',
+        }
     } catch {
         return null
     }
@@ -66,19 +112,26 @@ export function parseStoredView(raw: string | null): GraphView | null {
 
 /** The group's own node and everything below it. */
 export function insideIds(graph: InfraGraph, rootId: string): Set<string> {
-    return new Set([rootId, ...descendants(graph, rootId).map((node) => node.id)])
+    return new Set([
+        rootId,
+        ...descendants(graph, rootId).map((node) => node.id),
+    ])
 }
 
 /** Everything below the group, not the group itself. */
 export function nodesInside(graph: InfraGraph, rootId: string): InfraNode[] {
     const inside = insideIds(graph, rootId)
-    return graph.nodes.filter((node) => inside.has(node.id) && node.id !== rootId)
+    return graph.nodes.filter(
+        (node) => inside.has(node.id) && node.id !== rootId
+    )
 }
 
 /** The environment kinds that exist among the group's instances, in the usual order. */
 export function envKindsPresent(graph: InfraGraph, rootId: string): EnvKind[] {
     const found = new Set<EnvKind>()
-    for (const node of nodesInside(graph, rootId)) if (node.kind === 'instance' && node.envKind !== null) found.add(node.envKind)
+    for (const node of nodesInside(graph, rootId))
+        if (node.kind === 'instance' && node.envKind !== null)
+            found.add(node.envKind)
     return ENV_VALUES.filter((kind) => found.has(kind))
 }
 
@@ -93,8 +146,10 @@ export function previewNodeIds(graph: InfraGraph, rootId: string): string[] {
 export function serviceNodes(graph: InfraGraph, rootId: string): InfraNode[] {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     return nodesInside(graph, rootId).filter((node) => {
-        if (GROUPING.includes(node.kind) || node.kind === 'network') return false
-        const parent = node.parentId === null ? undefined : byId.get(node.parentId)
+        if (GROUPING.includes(node.kind) || node.kind === 'network')
+            return false
+        const parent =
+            node.parentId === null ? undefined : byId.get(node.parentId)
         return parent !== undefined && GROUPING.includes(parent.kind)
     })
 }
@@ -105,7 +160,10 @@ export function serviceNodes(graph: InfraGraph, rootId: string): InfraNode[] {
 export function filtersFor(view: GraphView): InfraFilters {
     return {
         envKinds: view.lens === 'all' ? [...ENV_VALUES] : [view.lens],
-        kinds: view.detail === 'services' ? ALL_KINDS.filter((kind) => kind !== 'network') : [...ALL_KINDS],
+        kinds:
+            view.detail === 'services'
+                ? ALL_KINDS.filter((kind) => kind !== 'network')
+                : [...ALL_KINDS],
         showPreviews: view.mode !== 'long-lived',
         showPlatform: false,
         showExternal: true,
@@ -119,7 +177,11 @@ export function filtersFor(view: GraphView): InfraFilters {
  * stops there; with instances opens each service that has instances; with components opens
  * everything that has something inside.
  */
-export function baseExpansion(graph: InfraGraph, rootId: string, detail: GraphDetail): Set<string> {
+export function baseExpansion(
+    graph: InfraGraph,
+    rootId: string,
+    detail: GraphDetail
+): Set<string> {
     const open = new Set<string>([rootId])
     const inside = nodesInside(graph, rootId)
     const services = new Set(serviceNodes(graph, rootId).map((node) => node.id))
@@ -135,22 +197,37 @@ export function baseExpansion(graph: InfraGraph, rootId: string, detail: GraphDe
             open.add(node.id)
             continue
         }
-        if (detail === 'instances' && services.has(node.id) && parentsWithInstances.has(node.id)) open.add(node.id)
-        if (detail === 'components' && parentsWithChildren.has(node.id)) open.add(node.id)
+        if (
+            detail === 'instances' &&
+            services.has(node.id) &&
+            parentsWithInstances.has(node.id)
+        )
+            open.add(node.id)
+        if (detail === 'components' && parentsWithChildren.has(node.id))
+            open.add(node.id)
     }
     return open
 }
 
 /** One more level opened everywhere something drawn is still closed. */
-export function expandOneLevel(scoped: InfraGraph, expanded: Expansion, filters: InfraFilters): Set<string> {
+export function expandOneLevel(
+    scoped: InfraGraph,
+    expanded: Expansion,
+    filters: InfraFilters
+): Set<string> {
     const view = visibleGraph(scoped, expanded, filters)
     const next = new Set(expanded)
-    for (const entry of view.byId.values()) if (entry.childCount > 0 && !entry.expanded) next.add(entry.node.id)
+    for (const entry of view.byId.values())
+        if (entry.childCount > 0 && !entry.expanded) next.add(entry.node.id)
     return next
 }
 
 /** In Previews mode, the previews stand out and the rest dims. Null when nothing needs lighting. */
-export function previewHighlight(graph: InfraGraph, rootId: string, mode: GraphMode): ReadonlySet<string> | null {
+export function previewHighlight(
+    graph: InfraGraph,
+    rootId: string,
+    mode: GraphMode
+): ReadonlySet<string> | null {
     if (mode !== 'previews') return null
     const ids = previewNodeIds(graph, rootId)
     return ids.length === 0 ? null : new Set(ids)
@@ -225,7 +302,9 @@ export interface LinksOptions {
 }
 
 function lowerFirst(text: string): string {
-    return text === '' ? text : `${text.charAt(0).toLowerCase()}${text.slice(1)}`
+    return text === ''
+        ? text
+        : `${text.charAt(0).toLowerCase()}${text.slice(1)}`
 }
 
 function verbOf(kind: EdgeKind, crossing: boolean): string {
@@ -264,23 +343,33 @@ function splitLabel(label: string): { name: string; exposure: string } {
 
 function nameOf(node: InfraNode, byId: ReadonlyMap<string, InfraNode>): string {
     const parent = node.parentId === null ? undefined : byId.get(node.parentId)
-    if (parent === undefined || GROUPING.includes(parent.kind)) return node.label
+    if (parent === undefined || GROUPING.includes(parent.kind))
+        return node.label
     if (node.kind === 'instance') return `${parent.label}@${node.label}`
     if (parent.kind === 'instance') {
-        const service = parent.parentId === null ? undefined : byId.get(parent.parentId)
+        const service =
+            parent.parentId === null ? undefined : byId.get(parent.parentId)
         return `${service === undefined ? '' : `${service.label}/`}${node.label}@${parent.label}`
     }
     return `${parent.label}/${node.label}`
 }
 
-function envsOf(node: InfraNode, children: ReadonlyMap<string | null, InfraNode[]>, shown: ReadonlySet<EnvKind>): EnvKind[] {
+function envsOf(
+    node: InfraNode,
+    children: ReadonlyMap<string | null, InfraNode[]>,
+    shown: ReadonlySet<EnvKind>
+): EnvKind[] {
     const found = new Set<EnvKind>()
     if (node.envKind !== null) found.add(node.envKind)
-    else for (const child of children.get(node.id) ?? []) if (child.kind === 'instance' && child.envKind !== null) found.add(child.envKind)
+    else
+        for (const child of children.get(node.id) ?? [])
+            if (child.kind === 'instance' && child.envKind !== null)
+                found.add(child.envKind)
     return ENV_VALUES.filter((kind) => found.has(kind) && shown.has(kind))
 }
 
-const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name)
+const byName = (a: { name: string }, b: { name: string }): number =>
+    a.name.localeCompare(b.name)
 
 /**
  * The connections of a selected node, or of the whole group when none is selected, as rows a
@@ -291,18 +380,37 @@ const byName = (a: { name: string }, b: { name: string }): number => a.name.loca
  *   - usedBy: everything that stops working if this goes down (blast radius)
  *   - dependsOn: everything this needs to work, from anywhere
  */
-export function buildLinks(graph: InfraGraph, rootId: string, selectedId: string | null, options: LinksOptions): LinksModel {
+export function buildLinks(
+    graph: InfraGraph,
+    rootId: string,
+    selectedId: string | null,
+    options: LinksOptions
+): LinksModel {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const children = indexChildren(graph.nodes)
     const inside = insideIds(graph, rootId)
     const shown = new Set(options.envKinds)
-    const selected = selectedId !== null && selectedId !== rootId ? byId.get(selectedId) : undefined
-    const scope = selected === undefined ? inside : new Set([selected.id, ...descendants(graph, selected.id).map((node) => node.id)])
+    const selected =
+        selectedId !== null && selectedId !== rootId
+            ? byId.get(selectedId)
+            : undefined
+    const scope =
+        selected === undefined
+            ? inside
+            : new Set([
+                  selected.id,
+                  ...descendants(graph, selected.id).map((node) => node.id),
+              ])
 
     const endOf = (id: string): LinkEnd => {
         const node = byId.get(id)
         if (node === undefined) return { id, name: id, envs: [], inEnv: false }
-        return { id, name: nameOf(node, byId), envs: envsOf(node, children, shown), inEnv: node.envKind !== null }
+        return {
+            id,
+            name: nameOf(node, byId),
+            envs: envsOf(node, children, shown),
+            inEnv: node.envKind !== null,
+        }
     }
 
     const rowOf = (edge: InfraEdge): LinkRow => {
@@ -311,12 +419,22 @@ export function buildLinks(graph: InfraGraph, rootId: string, selectedId: string
         const flags = flagsOf(edge)
         const { name, exposure } = splitLabel(edge.label)
         const kindWord = EDGE_WORD[edge.kind]
-        const inner = flags.length > 0 ? flags.map((flag) => lowerFirst(CROSSING_WORD[flag])) : [lowerFirst(kindWord), exposure !== '' ? `${exposure} exposure` : name].filter((part) => part !== '')
+        const inner =
+            flags.length > 0
+                ? flags.map((flag) => lowerFirst(CROSSING_WORD[flag]))
+                : [
+                      lowerFirst(kindWord),
+                      exposure !== '' ? `${exposure} exposure` : name,
+                  ].filter((part) => part !== '')
         const sentence = `${from.name} ${verbOf(edge.kind, flags.length > 0)} ${to.name}${inner.length > 0 ? ` (${inner.join(', ')})` : ''}`
-        const focus = selected === undefined ? from : scope.has(edge.from) ? to : from
+        const focus =
+            selected === undefined ? from : scope.has(edge.from) ? to : from
         const envNote = [from, to]
             .filter((end) => !end.inEnv && end.envs.length > 0)
-            .map((end) => `${end.name}: ${end.envs.map((kind) => ENV_WORD[kind]).join(', ')}`)
+            .map(
+                (end) =>
+                    `${end.name}: ${end.envs.map((kind) => ENV_WORD[kind]).join(', ')}`
+            )
             .join(' · ')
         return {
             id: edge.id,
@@ -334,11 +452,20 @@ export function buildLinks(graph: InfraGraph, rootId: string, selectedId: string
             href: byId.get(focus.id)?.href ?? null,
         }
     }
-    const order = (a: LinkRow, b: LinkRow): number => a.from.name.localeCompare(b.from.name) || a.to.name.localeCompare(b.to.name) || a.kind.localeCompare(b.kind)
+    const order = (a: LinkRow, b: LinkRow): number =>
+        a.from.name.localeCompare(b.from.name) ||
+        a.to.name.localeCompare(b.to.name) ||
+        a.kind.localeCompare(b.kind)
 
-    const touching = graph.edges.filter((edge) => scope.has(edge.from) || scope.has(edge.to))
+    const touching = graph.edges.filter(
+        (edge) => scope.has(edge.from) || scope.has(edge.to)
+    )
     const wholeGroup = selected === undefined
-    const listed = wholeGroup ? touching.filter((edge) => inside.has(edge.from) && inside.has(edge.to)) : touching
+    const listed = wholeGroup
+        ? touching.filter(
+              (edge) => inside.has(edge.from) && inside.has(edge.to)
+          )
+        : touching
     const connections = listed
         .filter((edge) => !options.onlyCrossings || flagsOf(edge).length > 0)
         .map(rowOf)
@@ -350,37 +477,65 @@ export function buildLinks(graph: InfraGraph, rootId: string, selectedId: string
     const fromOutside = touching
         .filter((edge) => {
             const link = dependencyOf(edge)
-            return link !== null && scope.has(link.dependency) && !inside.has(link.dependent)
+            return (
+                link !== null &&
+                scope.has(link.dependency) &&
+                !inside.has(link.dependent)
+            )
         })
         .map(rowOf)
         .sort(order)
 
     // Reach: the group's services (or the selection and what is inside it) are the starting points.
-    const members = selected === undefined ? serviceNodes(graph, rootId).map((node) => node.id) : [...scope]
+    const members =
+        selected === undefined
+            ? serviceNodes(graph, rootId).map((node) => node.id)
+            : [...scope]
     const exclude = new Set<string>(scope)
-    if (selected !== undefined) for (const ancestor of ancestorsOf(byId, selected.id)) exclude.add(ancestor.id)
+    if (selected !== undefined)
+        for (const ancestor of ancestorsOf(byId, selected.id))
+            exclude.add(ancestor.id)
     const reach = (direction: 'dependents' | 'dependencies'): ReachRow[] => {
         const best = new Map<string, number>()
         for (const id of members) {
-            const found = direction === 'dependents' ? blastRadius(graph, id) : dependencies(graph, id)
+            const found =
+                direction === 'dependents'
+                    ? blastRadius(graph, id)
+                    : dependencies(graph, id)
             for (const [other, distance] of found.distances) {
                 if (exclude.has(other)) continue
                 const known = best.get(other)
-                if (known === undefined || distance < known) best.set(other, distance)
+                if (known === undefined || distance < known)
+                    best.set(other, distance)
             }
         }
         const rows: ReachRow[] = []
         for (const [id, distance] of best) {
             const node = byId.get(id)
-            if (node === undefined || node.kind === 'router' || node.kind === 'lb' || node.kind === 'network') continue
-            rows.push({ id, name: nameOf(node, byId), envs: envsOf(node, children, shown), distance, href: node.href })
+            if (
+                node === undefined ||
+                node.kind === 'router' ||
+                node.kind === 'lb' ||
+                node.kind === 'network'
+            )
+                continue
+            rows.push({
+                id,
+                name: nameOf(node, byId),
+                envs: envsOf(node, children, shown),
+                distance,
+                href: node.href,
+            })
         }
         return rows.sort((a, b) => a.distance - b.distance || byName(a, b))
     }
 
     return {
         subjectId: selected === undefined ? rootId : selected.id,
-        subjectName: selected === undefined ? (byId.get(rootId)?.label ?? 'This group') : nameOf(selected, byId),
+        subjectName:
+            selected === undefined
+                ? (byId.get(rootId)?.label ?? 'This group')
+                : nameOf(selected, byId),
         wholeGroup,
         connections,
         crossings,

@@ -1,7 +1,7 @@
 # The service implementation rule — no forwarding, no ports record, no generics
 
 > **Status:** canonical, **normative**
-> **Applies to:** every service under `apps/api/services/*`, `apps/api/bff` and `apps/api/shared`
+> **Applies to:** every service under `apps/api/tier/*`, `apps/api/tier/bff` and `apps/api/shared`
 > **Enforced by:** code review, the lint config, and the migration gates in
 > `docs/architecture/effect-migration-audit-2026-11-06.md`
 
@@ -25,7 +25,7 @@ export class IngressEdgeService extends Context.Service<IngressEdgeService, Ingr
 }
 ```
 
-`apps/api/services/fleet/src/modules/reachability/services/ingress-edge.service.ts` is the reference. `apps/api/services/health`
+`apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts` is the reference. `apps/api/tier/health`
 (`HealthService`), node-agent `NodeState` and `FleetSecrets`, fleet `SecretInventory` and `Enrollment` follow it too.
 
 ## What is banned, and why

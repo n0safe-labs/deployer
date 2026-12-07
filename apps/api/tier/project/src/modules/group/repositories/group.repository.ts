@@ -2,6 +2,11 @@ import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
+    projectCollaborators,
+    projects,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
+import {
     groupBlueprints,
     groupEnvironments,
     groupServiceEnvironments,
@@ -12,22 +17,13 @@ import {
     serviceBindings,
     servicePorts,
 } from '@deployer/nest-schema/global/project/group'
-import {
-    projectCollaborators,
-    projects,
-    services,
-} from '@deployer/nest-schema/global/project/deployment'
-
-import { DatabasePort } from '@project/core/database/database.port'
-
-import { containsSettingValue } from '../setting-value'
-import {
-    isGroupSettableKey,
-    validateGroupSettingRows,
-} from '../group-settings-validation'
-
-import { ProjectInvalid as GroupInvalid, ResourceNotFound } from '../../project/domain/project.errors'
-
+import type {
+    GroupBlueprintRow,
+    GroupEnvironmentRow,
+    GroupRow,
+    GroupSettingAllowRow,
+    GroupSettingRow,
+} from '@deployer/nest-schema/global/project/group'
 import type {
     GroupApplyView,
     GroupBindingView,
@@ -40,7 +36,18 @@ import type {
     GroupSettingView,
     GroupTreeView,
 } from '@deployer/project-contracts'
-import type { GroupBlueprintRow, GroupEnvironmentRow, GroupRow, GroupSettingAllowRow, GroupSettingRow } from '@deployer/nest-schema/global/project/group'
+
+import { DatabasePort } from '@project/core/database/database.port'
+
+import {
+    ProjectInvalid as GroupInvalid,
+    ResourceNotFound,
+} from '../../project/domain/project.errors'
+import {
+    isGroupSettableKey,
+    validateGroupSettingRows,
+} from '../group-settings-validation'
+import { containsSettingValue } from '../setting-value'
 
 const MAX_DEPTH = 8
 const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
@@ -67,7 +74,8 @@ function pathOf(byId: ReadonlyMap<string, GroupRow>, id: string): string {
     while (current !== undefined && !seen.has(current.id)) {
         seen.add(current.id)
         parts.unshift(current.slug)
-        current = current.parentId === null ? undefined : byId.get(current.parentId)
+        current =
+            current.parentId === null ? undefined : byId.get(current.parentId)
     }
     return parts.join('/')
 }
@@ -79,7 +87,8 @@ function depthOf(byId: ReadonlyMap<string, GroupRow>, id: string): number {
     while (current !== undefined && !seen.has(current.id)) {
         seen.add(current.id)
         depth += 1
-        current = current.parentId === null ? undefined : byId.get(current.parentId)
+        current =
+            current.parentId === null ? undefined : byId.get(current.parentId)
     }
     return depth
 }
@@ -149,14 +158,14 @@ const settingView = (row: GroupSettingRow): GroupSettingView => ({
     key: row.key,
     value: row.value as GroupSettingView['value'],
     enforced: row.enforced,
-    envKind: row.envKind as GroupSettingView['envKind'],
+    envKind: row.envKind,
 })
 
 const allowView = (row: GroupSettingAllowRow): GroupSettingAllowView => ({
     id: row.id,
     groupId: row.groupId,
     key: row.key,
-    envKind: row.envKind as GroupSettingAllowView['envKind'],
+    envKind: row.envKind,
     allow: row.allow as GroupSettingAllowView['allow'],
 })
 
@@ -184,15 +193,33 @@ class GroupStoreImpl {
     private rows(ownerId: string) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
-            return yield* Effect.promise(() => db.select().from(groups).where(eq(groups.ownerId, ownerId)).orderBy(asc(groups.createdAt)))
+            return yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(groups)
+                    .where(eq(groups.ownerId, ownerId))
+                    .orderBy(asc(groups.createdAt))
+            )
         })
     }
 
     private owned(ownerId: string, groupId: string) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() => db.select().from(groups).where(and(eq(groups.id, groupId), eq(groups.ownerId, ownerId))).limit(1))
-            if (row === undefined) return yield* new ResourceNotFound({ entity: 'Group', id: groupId })
+            const [row] = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(groups)
+                    .where(
+                        and(eq(groups.id, groupId), eq(groups.ownerId, ownerId))
+                    )
+                    .limit(1)
+            )
+            if (row === undefined)
+                return yield* new ResourceNotFound({
+                    entity: 'Group',
+                    id: groupId,
+                })
             return row
         })
     }
@@ -203,9 +230,27 @@ class GroupStoreImpl {
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((row) => [row.id, row]))
             const ids = rows.map((row) => row.id)
-            const serviceRows = ids.length === 0 ? [] : yield* Effect.promise(() => db.select({ id: services.id, groupId: services.groupId, name: services.name, projectId: services.projectId, type: services.type, providerId: services.providerId, port: services.port }).from(services).where(inArray(services.groupId, ids)))
+            const serviceRows =
+                ids.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select({
+                                  id: services.id,
+                                  groupId: services.groupId,
+                                  name: services.name,
+                                  projectId: services.projectId,
+                                  type: services.type,
+                                  providerId: services.providerId,
+                                  port: services.port,
+                              })
+                              .from(services)
+                              .where(inArray(services.groupId, ids))
+                      )
             const counts = new Map<string, number>()
-            for (const row of serviceRows) if (row.groupId !== null) counts.set(row.groupId, (counts.get(row.groupId) ?? 0) + 1)
+            for (const row of serviceRows)
+                if (row.groupId !== null)
+                    counts.set(row.groupId, (counts.get(row.groupId) ?? 0) + 1)
             const slugCounts = new Map<string, number>()
             const serviceViews = serviceRows.flatMap((row) => {
                 if (row.groupId === null) return []
@@ -213,10 +258,26 @@ class GroupStoreImpl {
                 const key = `${row.groupId}/${base}`
                 const seen = (slugCounts.get(key) ?? 0) + 1
                 slugCounts.set(key, seen)
-                return [{ id: row.id, groupId: row.groupId, slug: seen === 1 ? base : `${base}-${String(seen)}`, name: row.name, type: row.type, providerId: row.providerId, port: row.port, projectId: row.projectId }]
+                return [
+                    {
+                        id: row.id,
+                        groupId: row.groupId,
+                        slug: seen === 1 ? base : `${base}-${String(seen)}`,
+                        name: row.name,
+                        type: row.type,
+                        providerId: row.providerId,
+                        port: row.port,
+                        projectId: row.projectId,
+                    },
+                ]
             })
             const childCounts = new Map<string, number>()
-            for (const row of rows) if (row.parentId !== null) childCounts.set(row.parentId, (childCounts.get(row.parentId) ?? 0) + 1)
+            for (const row of rows)
+                if (row.parentId !== null)
+                    childCounts.set(
+                        row.parentId,
+                        (childCounts.get(row.parentId) ?? 0) + 1
+                    )
             const view: GroupNodeView[] = rows.map((row) => ({
                 id: row.id,
                 parentId: row.parentId,
@@ -230,31 +291,132 @@ class GroupStoreImpl {
                 services: counts.get(row.id) ?? 0,
                 groups: childCounts.get(row.id) ?? 0,
             }))
-            const settings = ids.length === 0 ? [] : yield* Effect.promise(() => db.select().from(groupSettings).where(inArray(groupSettings.groupId, ids)).orderBy(asc(groupSettings.createdAt)))
-            const allows = ids.length === 0 ? [] : yield* Effect.promise(() => db.select().from(groupSettingAllows).where(inArray(groupSettingAllows.groupId, ids)).orderBy(asc(groupSettingAllows.createdAt)))
-            const environments = ids.length === 0 ? [] : yield* Effect.promise(() => db.select().from(groupEnvironments).where(inArray(groupEnvironments.groupId, ids)).orderBy(asc(groupEnvironments.order), asc(groupEnvironments.name)))
-            const blueprints = ids.length === 0 ? [] : yield* Effect.promise(() => db.select().from(groupBlueprints).where(inArray(groupBlueprints.groupId, ids)))
-            const serviceEnvironments = serviceRows.length === 0 ? [] : yield* Effect.promise(() =>
-                db
-                    .select()
-                    .from(groupServiceEnvironments)
-                    .where(inArray(groupServiceEnvironments.serviceId, serviceRows.map((row) => row.id)))
-            )
+            const settings =
+                ids.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(groupSettings)
+                              .where(inArray(groupSettings.groupId, ids))
+                              .orderBy(asc(groupSettings.createdAt))
+                      )
+            const allows =
+                ids.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(groupSettingAllows)
+                              .where(inArray(groupSettingAllows.groupId, ids))
+                              .orderBy(asc(groupSettingAllows.createdAt))
+                      )
+            const environments =
+                ids.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(groupEnvironments)
+                              .where(inArray(groupEnvironments.groupId, ids))
+                              .orderBy(
+                                  asc(groupEnvironments.order),
+                                  asc(groupEnvironments.name)
+                              )
+                      )
+            const blueprints =
+                ids.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(groupBlueprints)
+                              .where(inArray(groupBlueprints.groupId, ids))
+                      )
+            const serviceEnvironments =
+                serviceRows.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(groupServiceEnvironments)
+                              .where(
+                                  inArray(
+                                      groupServiceEnvironments.serviceId,
+                                      serviceRows.map((row) => row.id)
+                                  )
+                              )
+                      )
             const byService = new Map<string, string[]>()
-            for (const entry of serviceEnvironments) byService.set(entry.serviceId, [...(byService.get(entry.serviceId) ?? []), entry.environmentId])
+            for (const entry of serviceEnvironments)
+                byService.set(entry.serviceId, [
+                    ...(byService.get(entry.serviceId) ?? []),
+                    entry.environmentId,
+                ])
             const serviceIds = serviceRows.map((row) => row.id)
-            const portRows = serviceIds.length === 0 ? [] : yield* Effect.promise(() => db.select().from(servicePorts).where(inArray(servicePorts.serviceId, serviceIds)))
-            const bindingRows = serviceIds.length === 0 ? [] : yield* Effect.promise(() => db.select().from(serviceBindings).where(inArray(serviceBindings.consumerId, serviceIds)))
-            const policyRows = ids.length === 0 ? [] : yield* Effect.promise(() => db.select().from(networkPolicies).where(inArray(networkPolicies.groupId, ids)))
+            const portRows =
+                serviceIds.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(servicePorts)
+                              .where(
+                                  inArray(servicePorts.serviceId, serviceIds)
+                              )
+                      )
+            const bindingRows =
+                serviceIds.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(serviceBindings)
+                              .where(
+                                  inArray(
+                                      serviceBindings.consumerId,
+                                      serviceIds
+                                  )
+                              )
+                      )
+            const policyRows =
+                ids.length === 0
+                    ? []
+                    : yield* Effect.promise(() =>
+                          db
+                              .select()
+                              .from(networkPolicies)
+                              .where(inArray(networkPolicies.groupId, ids))
+                      )
             return {
                 groups: view,
                 services: serviceViews,
                 settings: settings.map(settingView),
                 allows: allows.map(allowView),
                 environments: environments.map(environmentView),
-                serviceEnvironments: [...byService].map(([serviceId, environmentIds]) => ({ serviceId, environmentIds })),
+                serviceEnvironments: [...byService].map(
+                    ([serviceId, environmentIds]) => ({
+                        serviceId,
+                        environmentIds,
+                    })
+                ),
                 blueprints: blueprints.map(blueprintView),
-                ports: portRows.map((row) => ({ ...row, exposure: row.exposureKind === 'ancestor' ? { kind: 'ancestor' as const, groupId: row.exposureGroupId ?? '' } : { kind: row.exposureKind as 'process' | 'service' | 'group' | 'public' } })) as GroupPortView[],
+                ports: portRows.map((row) => ({
+                    ...row,
+                    exposure:
+                        row.exposureKind === 'ancestor'
+                            ? {
+                                  kind: 'ancestor' as const,
+                                  groupId: row.exposureGroupId ?? '',
+                              }
+                            : {
+                                  kind: row.exposureKind as
+                                      | 'process'
+                                      | 'service'
+                                      | 'group'
+                                      | 'public',
+                              },
+                })) as GroupPortView[],
                 bindings: bindingRows as GroupBindingView[],
                 policies: policyRows as GroupNetworkPolicyView[],
             } satisfies GroupTreeView
@@ -271,36 +433,79 @@ class GroupStoreImpl {
                 const inserted = yield* Effect.promise(() =>
                     db
                         .insert(groups)
-                        .values({ ownerId, name: 'Company', slug: 'company', parentId: null, description: 'The whole company.' })
+                        .values({
+                            ownerId,
+                            name: 'Company',
+                            slug: 'company',
+                            parentId: null,
+                            description: 'The whole company.',
+                        })
                         .returning()
                 )
                 root = inserted[0]
-                if (root === undefined) return yield* new GroupInvalid({ reason: 'The root group could not be created.' })
+                if (root === undefined)
+                    return yield* new GroupInvalid({
+                        reason: 'The root group could not be created.',
+                    })
             }
-            if (!existing.some((row) => row.parentId === root.id && row.slug === '_internal')) {
+            if (
+                !existing.some(
+                    (row) =>
+                        row.parentId === root.id && row.slug === '_internal'
+                )
+            ) {
                 yield* Effect.promise(() =>
-                    db.insert(groups).values({ ownerId, name: '_internal', slug: '_internal', parentId: root.id, description: 'Services the platform itself runs.', reserved: true }).onConflictDoNothing()
+                    db
+                        .insert(groups)
+                        .values({
+                            ownerId,
+                            name: '_internal',
+                            slug: '_internal',
+                            parentId: root.id,
+                            description: 'Services the platform itself runs.',
+                            reserved: true,
+                        })
+                        .onConflictDoNothing()
                 )
             }
 
-            const collaborating = db.select({ id: projectCollaborators.projectId }).from(projectCollaborators).where(eq(projectCollaborators.userId, ownerId))
+            const collaborating = db
+                .select({ id: projectCollaborators.projectId })
+                .from(projectCollaborators)
+                .where(eq(projectCollaborators.userId, ownerId))
             const projectRows = yield* Effect.promise(() =>
                 db
                     .select({ id: projects.id, name: projects.name })
                     .from(projects)
-                    .where(or(eq(projects.ownerId, ownerId), inArray(projects.id, collaborating)))
+                    .where(
+                        or(
+                            eq(projects.ownerId, ownerId),
+                            inArray(projects.id, collaborating)
+                        )
+                    )
             )
             const current = yield* this.rows(ownerId)
-            const siblings = current.filter((row) => row.parentId === root.id).map((row) => row.slug)
+            const siblings = current
+                .filter((row) => row.parentId === root.id)
+                .map((row) => row.slug)
             for (const project of projectRows) {
                 let group = current.find((row) => row.projectId === project.id)
                 if (group === undefined) {
-                    const slug = uniqueSlug(slugOf(project.name) || 'project', siblings)
+                    const slug = uniqueSlug(
+                        slugOf(project.name) || 'project',
+                        siblings
+                    )
                     siblings.push(slug)
                     const inserted = yield* Effect.promise(() =>
                         db
                             .insert(groups)
-                            .values({ ownerId, parentId: root.id, projectId: project.id, name: project.name, slug })
+                            .values({
+                                ownerId,
+                                parentId: root.id,
+                                projectId: project.id,
+                                name: project.name,
+                                slug,
+                            })
                             .returning()
                     )
                     group = inserted[0]
@@ -308,36 +513,81 @@ class GroupStoreImpl {
                     current.push(group)
                 }
                 // A service created after the group existed has no group yet; attach it on every sync.
-                yield* Effect.promise(() => db.update(services).set({ groupId: group.id }).where(and(eq(services.projectId, project.id), isNull(services.groupId))))
+                yield* Effect.promise(() =>
+                    db
+                        .update(services)
+                        .set({ groupId: group.id })
+                        .where(
+                            and(
+                                eq(services.projectId, project.id),
+                                isNull(services.groupId)
+                            )
+                        )
+                )
             }
             return yield* this.tree(ownerId)
         })
     }
 
-    create(ownerId: string, input: { parentId: string | null; name: string; description?: string }) {
+    create(
+        ownerId: string,
+        input: { parentId: string | null; name: string; description?: string }
+    ) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
             const slug = slugOf(input.name)
-            if (!SLUG.test(slug)) return yield* new GroupInvalid({ reason: 'Use letters, digits and dashes.' })
+            if (!SLUG.test(slug))
+                return yield* new GroupInvalid({
+                    reason: 'Use letters, digits and dashes.',
+                })
             const rows = yield* this.rows(ownerId)
-            const parent = input.parentId === null ? rows.find((row) => row.parentId === null) : rows.find((row) => row.id === input.parentId)
-            if (parent === undefined && input.parentId !== null) return yield* new ResourceNotFound({ entity: 'Group', id: input.parentId })
+            const parent =
+                input.parentId === null
+                    ? rows.find((row) => row.parentId === null)
+                    : rows.find((row) => row.id === input.parentId)
+            if (parent === undefined && input.parentId !== null)
+                return yield* new ResourceNotFound({
+                    entity: 'Group',
+                    id: input.parentId,
+                })
             if (parent !== undefined) {
                 const byId = new Map(rows.map((row) => [row.id, row]))
-                if (depthOf(byId, parent.id) >= MAX_DEPTH) return yield* new GroupInvalid({ reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.` })
-                if (parent.reserved) return yield* new GroupInvalid({ reason: 'Reserved groups cannot hold new groups.' })
+                if (depthOf(byId, parent.id) >= MAX_DEPTH)
+                    return yield* new GroupInvalid({
+                        reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.`,
+                    })
+                if (parent.reserved)
+                    return yield* new GroupInvalid({
+                        reason: 'Reserved groups cannot hold new groups.',
+                    })
             }
-            const taken = rows.filter((row) => row.parentId === (parent?.id ?? null)).map((row) => row.slug)
-            if (taken.includes(slug)) return yield* new GroupInvalid({ reason: 'A group with that name already exists here.' })
+            const taken = rows
+                .filter((row) => row.parentId === (parent?.id ?? null))
+                .map((row) => row.slug)
+            if (taken.includes(slug))
+                return yield* new GroupInvalid({
+                    reason: 'A group with that name already exists here.',
+                })
             const inserted = yield* Effect.promise(() =>
                 db
                     .insert(groups)
-                    .values({ ownerId, parentId: parent?.id ?? null, name: input.name.trim(), slug, description: input.description?.trim() ?? null })
+                    .values({
+                        ownerId,
+                        parentId: parent?.id ?? null,
+                        name: input.name.trim(),
+                        slug,
+                        description: input.description?.trim() ?? null,
+                    })
                     .returning()
             )
             const row = inserted[0]
-            if (row === undefined) return yield* new GroupInvalid({ reason: 'The group could not be created.' })
-            const byId = new Map([...rows, row].map((entry) => [entry.id, entry]))
+            if (row === undefined)
+                return yield* new GroupInvalid({
+                    reason: 'The group could not be created.',
+                })
+            const byId = new Map(
+                [...rows, row].map((entry) => [entry.id, entry])
+            )
             return {
                 id: row.id,
                 parentId: row.parentId,
@@ -354,35 +604,93 @@ class GroupStoreImpl {
         })
     }
 
-    update(ownerId: string, groupId: string, input: { name?: string; description?: string | null; parentId?: string | null }) {
+    update(
+        ownerId: string,
+        groupId: string,
+        input: {
+            name?: string
+            description?: string | null
+            parentId?: string | null
+        }
+    ) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
             const row = yield* this.owned(ownerId, groupId)
-            if (row.reserved) return yield* new GroupInvalid({ reason: 'Reserved groups cannot be renamed or moved.' })
+            if (row.reserved)
+                return yield* new GroupInvalid({
+                    reason: 'Reserved groups cannot be renamed or moved.',
+                })
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((entry) => [entry.id, entry]))
             const nextName = input.name?.trim() ?? row.name
             const nextSlug = slugOf(nextName)
-            if (!SLUG.test(nextSlug)) return yield* new GroupInvalid({ reason: 'Use letters, digits and dashes.' })
-            const nextParent = input.parentId === undefined ? row.parentId : input.parentId
+            if (!SLUG.test(nextSlug))
+                return yield* new GroupInvalid({
+                    reason: 'Use letters, digits and dashes.',
+                })
+            const nextParent =
+                input.parentId === undefined ? row.parentId : input.parentId
             if (nextParent !== null) {
-                if (!byId.has(nextParent)) return yield* new ResourceNotFound({ entity: 'Group', id: nextParent })
-                if (nextParent === groupId) return yield* new GroupInvalid({ reason: 'A group cannot contain itself.' })
+                if (!byId.has(nextParent))
+                    return yield* new ResourceNotFound({
+                        entity: 'Group',
+                        id: nextParent,
+                    })
+                if (nextParent === groupId)
+                    return yield* new GroupInvalid({
+                        reason: 'A group cannot contain itself.',
+                    })
                 let cursor: string | null = nextParent
                 while (cursor !== null) {
-                    if (cursor === groupId) return yield* new GroupInvalid({ reason: 'A group cannot be moved inside itself.' })
+                    if (cursor === groupId)
+                        return yield* new GroupInvalid({
+                            reason: 'A group cannot be moved inside itself.',
+                        })
                     cursor = byId.get(cursor)?.parentId ?? null
                 }
                 const movedDepth = depthOf(byId, nextParent) + 1
-                const height = Math.max(...rows.filter((entry) => entry.id === groupId || entry.parentId === groupId).map((entry) => depthOf(byId, entry.id) - depthOf(byId, groupId) + movedDepth))
-                if (Number.isFinite(height) && height > MAX_DEPTH) return yield* new GroupInvalid({ reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.` })
+                const height = Math.max(
+                    ...rows
+                        .filter(
+                            (entry) =>
+                                entry.id === groupId ||
+                                entry.parentId === groupId
+                        )
+                        .map(
+                            (entry) =>
+                                depthOf(byId, entry.id) -
+                                depthOf(byId, groupId) +
+                                movedDepth
+                        )
+                )
+                if (Number.isFinite(height) && height > MAX_DEPTH)
+                    return yield* new GroupInvalid({
+                        reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.`,
+                    })
             }
-            const clash = rows.find((entry) => entry.id !== groupId && entry.parentId === nextParent && entry.slug === nextSlug)
-            if (clash !== undefined) return yield* new GroupInvalid({ reason: 'A group with that name already exists there.' })
+            const clash = rows.find(
+                (entry) =>
+                    entry.id !== groupId &&
+                    entry.parentId === nextParent &&
+                    entry.slug === nextSlug
+            )
+            if (clash !== undefined)
+                return yield* new GroupInvalid({
+                    reason: 'A group with that name already exists there.',
+                })
             yield* Effect.promise(() =>
                 db
                     .update(groups)
-                    .set({ name: nextName, slug: nextSlug, parentId: nextParent, description: input.description === undefined ? row.description : input.description, updatedAt: new Date() })
+                    .set({
+                        name: nextName,
+                        slug: nextSlug,
+                        parentId: nextParent,
+                        description:
+                            input.description === undefined
+                                ? row.description
+                                : input.description,
+                        updatedAt: new Date(),
+                    })
                     .where(eq(groups.id, groupId))
             )
             return { ok: true as const }
@@ -393,17 +701,49 @@ class GroupStoreImpl {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
             const row = yield* this.owned(ownerId, groupId)
-            if (row.parentId === null) return yield* new GroupInvalid({ reason: 'The root group cannot be deleted.' })
-            if (row.reserved) return yield* new GroupInvalid({ reason: 'Reserved groups cannot be deleted.' })
-            const [child] = yield* Effect.promise(() => db.select({ id: groups.id }).from(groups).where(eq(groups.parentId, groupId)).limit(1))
-            const [service] = yield* Effect.promise(() => db.select({ id: services.id }).from(services).where(eq(services.groupId, groupId)).limit(1))
-            if (child !== undefined || service !== undefined) return yield* new GroupInvalid({ reason: 'Move or delete what is inside first.' })
-            yield* Effect.promise(() => db.delete(groups).where(eq(groups.id, groupId)))
+            if (row.parentId === null)
+                return yield* new GroupInvalid({
+                    reason: 'The root group cannot be deleted.',
+                })
+            if (row.reserved)
+                return yield* new GroupInvalid({
+                    reason: 'Reserved groups cannot be deleted.',
+                })
+            const [child] = yield* Effect.promise(() =>
+                db
+                    .select({ id: groups.id })
+                    .from(groups)
+                    .where(eq(groups.parentId, groupId))
+                    .limit(1)
+            )
+            const [service] = yield* Effect.promise(() =>
+                db
+                    .select({ id: services.id })
+                    .from(services)
+                    .where(eq(services.groupId, groupId))
+                    .limit(1)
+            )
+            if (child !== undefined || service !== undefined)
+                return yield* new GroupInvalid({
+                    reason: 'Move or delete what is inside first.',
+                })
+            yield* Effect.promise(() =>
+                db.delete(groups).where(eq(groups.id, groupId))
+            )
             return { ok: true as const }
         })
     }
 
-    setSetting(ownerId: string, input: { groupId: string; key: string; value: unknown; enforced: boolean; envKind: GroupSettingView['envKind'] }) {
+    setSetting(
+        ownerId: string,
+        input: {
+            groupId: string
+            key: string
+            value: unknown
+            enforced: boolean
+            envKind: GroupSettingView['envKind']
+        }
+    ) {
         return Effect.gen({ self: this }, function* () {
             if (!isGroupSettableKey(input.key)) {
                 return yield* new GroupInvalid({
@@ -425,12 +765,24 @@ class GroupStoreImpl {
                     db
                         .select()
                         .from(groupSettings)
-                        .where(and(inArray(groupSettings.groupId, ancestors), eq(groupSettings.key, input.key), eq(groupSettings.enforced, true)))
+                        .where(
+                            and(
+                                inArray(groupSettings.groupId, ancestors),
+                                eq(groupSettings.key, input.key),
+                                eq(groupSettings.enforced, true)
+                            )
+                        )
                 )
                 for (const setting of enforced) {
-                    if (setting.envKind !== null && setting.envKind !== input.envKind) continue
+                    if (
+                        setting.envKind !== null &&
+                        setting.envKind !== input.envKind
+                    )
+                        continue
                     if (!keepsValue(setting.value, input.value)) {
-                        return yield* new GroupInvalid({ reason: 'A group above enforces this setting, so here you can add to it but not remove what it sets.' })
+                        return yield* new GroupInvalid({
+                            reason: 'A group above enforces this setting, so here you can add to it but not remove what it sets.',
+                        })
                     }
                 }
             }
@@ -438,7 +790,15 @@ class GroupStoreImpl {
                 db
                     .select()
                     .from(groupSettings)
-                    .where(and(eq(groupSettings.groupId, input.groupId), eq(groupSettings.key, input.key), input.envKind === null ? isNull(groupSettings.envKind) : eq(groupSettings.envKind, input.envKind)))
+                    .where(
+                        and(
+                            eq(groupSettings.groupId, input.groupId),
+                            eq(groupSettings.key, input.key),
+                            input.envKind === null
+                                ? isNull(groupSettings.envKind)
+                                : eq(groupSettings.envKind, input.envKind)
+                        )
+                    )
                     .limit(1)
             )
             const current = existing[0]
@@ -446,20 +806,36 @@ class GroupStoreImpl {
                 const [updated] = yield* Effect.promise(() =>
                     db
                         .update(groupSettings)
-                        .set({ value: input.value, enforced: input.enforced, updatedAt: new Date() })
+                        .set({
+                            value: input.value,
+                            enforced: input.enforced,
+                            updatedAt: new Date(),
+                        })
                         .where(eq(groupSettings.id, current.id))
                         .returning()
                 )
-                if (updated === undefined) return yield* new GroupInvalid({ reason: 'The setting could not be saved.' })
+                if (updated === undefined)
+                    return yield* new GroupInvalid({
+                        reason: 'The setting could not be saved.',
+                    })
                 return settingView(updated)
             }
             const [created] = yield* Effect.promise(() =>
                 db
                     .insert(groupSettings)
-                    .values({ groupId: input.groupId, key: input.key, value: input.value, enforced: input.enforced, envKind: input.envKind })
+                    .values({
+                        groupId: input.groupId,
+                        key: input.key,
+                        value: input.value,
+                        enforced: input.enforced,
+                        envKind: input.envKind,
+                    })
                     .returning()
             )
-            if (created === undefined) return yield* new GroupInvalid({ reason: 'The setting could not be saved.' })
+            if (created === undefined)
+                return yield* new GroupInvalid({
+                    reason: 'The setting could not be saved.',
+                })
             return settingView(created)
         })
     }
@@ -472,35 +848,90 @@ class GroupStoreImpl {
                     .select()
                     .from(groupSettings)
                     .innerJoin(groups, eq(groupSettings.groupId, groups.id))
-                    .where(and(eq(groupSettings.id, settingId), eq(groups.ownerId, ownerId)))
+                    .where(
+                        and(
+                            eq(groupSettings.id, settingId),
+                            eq(groups.ownerId, ownerId)
+                        )
+                    )
                     .limit(1)
             )
-            if (row === undefined) return yield* new ResourceNotFound({ entity: 'Setting', id: settingId })
-            yield* Effect.promise(() => db.delete(groupSettings).where(eq(groupSettings.id, settingId)))
+            if (row === undefined)
+                return yield* new ResourceNotFound({
+                    entity: 'Setting',
+                    id: settingId,
+                })
+            yield* Effect.promise(() =>
+                db.delete(groupSettings).where(eq(groupSettings.id, settingId))
+            )
             return { ok: true as const }
         })
     }
 
-    declareEnvironment(ownerId: string, input: { groupId: string; name: string; kind: GroupEnvironmentView['kind']; order: number; enforced: boolean }) {
+    declareEnvironment(
+        ownerId: string,
+        input: {
+            groupId: string
+            name: string
+            kind: GroupEnvironmentView['kind']
+            order: number
+            enforced: boolean
+        }
+    ) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
             yield* this.owned(ownerId, input.groupId)
             const name = slugOf(input.name)
-            if (!SLUG.test(name)) return yield* new GroupInvalid({ reason: 'Use lowercase letters, digits and dashes.' })
-            const [clash] = yield* Effect.promise(() => db.select({ id: groupEnvironments.id }).from(groupEnvironments).where(and(eq(groupEnvironments.groupId, input.groupId), eq(groupEnvironments.name, name))).limit(1))
-            if (clash !== undefined) return yield* new GroupInvalid({ reason: 'This group already declares an environment with this name.' })
+            if (!SLUG.test(name))
+                return yield* new GroupInvalid({
+                    reason: 'Use lowercase letters, digits and dashes.',
+                })
+            const [clash] = yield* Effect.promise(() =>
+                db
+                    .select({ id: groupEnvironments.id })
+                    .from(groupEnvironments)
+                    .where(
+                        and(
+                            eq(groupEnvironments.groupId, input.groupId),
+                            eq(groupEnvironments.name, name)
+                        )
+                    )
+                    .limit(1)
+            )
+            if (clash !== undefined)
+                return yield* new GroupInvalid({
+                    reason: 'This group already declares an environment with this name.',
+                })
             const [created] = yield* Effect.promise(() =>
                 db
                     .insert(groupEnvironments)
-                    .values({ groupId: input.groupId, name, kind: input.kind, order: input.order, enforced: input.enforced })
+                    .values({
+                        groupId: input.groupId,
+                        name,
+                        kind: input.kind,
+                        order: input.order,
+                        enforced: input.enforced,
+                    })
                     .returning()
             )
-            if (created === undefined) return yield* new GroupInvalid({ reason: 'The environment could not be declared.' })
+            if (created === undefined)
+                return yield* new GroupInvalid({
+                    reason: 'The environment could not be declared.',
+                })
             return environmentView(created)
         })
     }
 
-    updateEnvironment(ownerId: string, environmentId: string, input: { name?: string; kind?: GroupEnvironmentView['kind']; order?: number; enforced?: boolean }) {
+    updateEnvironment(
+        ownerId: string,
+        environmentId: string,
+        input: {
+            name?: string
+            kind?: GroupEnvironmentView['kind']
+            order?: number
+            enforced?: boolean
+        }
+    ) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
             const [row] = yield* Effect.promise(() =>
@@ -508,25 +939,52 @@ class GroupStoreImpl {
                     .select()
                     .from(groupEnvironments)
                     .innerJoin(groups, eq(groupEnvironments.groupId, groups.id))
-                    .where(and(eq(groupEnvironments.id, environmentId), eq(groups.ownerId, ownerId)))
+                    .where(
+                        and(
+                            eq(groupEnvironments.id, environmentId),
+                            eq(groups.ownerId, ownerId)
+                        )
+                    )
                     .limit(1)
             )
             const environment = row?.group_environments
-            if (environment === undefined) return yield* new ResourceNotFound({ entity: 'Environment', id: environmentId })
-            const name = input.name === undefined ? environment.name : slugOf(input.name)
-            if (!SLUG.test(name)) return yield* new GroupInvalid({ reason: 'Use lowercase letters, digits and dashes.' })
+            if (environment === undefined)
+                return yield* new ResourceNotFound({
+                    entity: 'Environment',
+                    id: environmentId,
+                })
+            const name =
+                input.name === undefined ? environment.name : slugOf(input.name)
+            if (!SLUG.test(name))
+                return yield* new GroupInvalid({
+                    reason: 'Use lowercase letters, digits and dashes.',
+                })
             const [clash] = yield* Effect.promise(() =>
                 db
                     .select({ id: groupEnvironments.id })
                     .from(groupEnvironments)
-                    .where(and(eq(groupEnvironments.groupId, environment.groupId), eq(groupEnvironments.name, name), ne(groupEnvironments.id, environmentId)))
+                    .where(
+                        and(
+                            eq(groupEnvironments.groupId, environment.groupId),
+                            eq(groupEnvironments.name, name),
+                            ne(groupEnvironments.id, environmentId)
+                        )
+                    )
                     .limit(1)
             )
-            if (clash !== undefined) return yield* new GroupInvalid({ reason: 'This group already declares an environment with this name.' })
+            if (clash !== undefined)
+                return yield* new GroupInvalid({
+                    reason: 'This group already declares an environment with this name.',
+                })
             yield* Effect.promise(() =>
                 db
                     .update(groupEnvironments)
-                    .set({ name, kind: input.kind ?? environment.kind, order: input.order ?? environment.order, enforced: input.enforced ?? environment.enforced })
+                    .set({
+                        name,
+                        kind: input.kind ?? environment.kind,
+                        order: input.order ?? environment.order,
+                        enforced: input.enforced ?? environment.enforced,
+                    })
                     .where(eq(groupEnvironments.id, environmentId))
             )
             return { ok: true as const }
@@ -541,11 +999,24 @@ class GroupStoreImpl {
                     .select({ id: groupEnvironments.id })
                     .from(groupEnvironments)
                     .innerJoin(groups, eq(groupEnvironments.groupId, groups.id))
-                    .where(and(eq(groupEnvironments.id, environmentId), eq(groups.ownerId, ownerId)))
+                    .where(
+                        and(
+                            eq(groupEnvironments.id, environmentId),
+                            eq(groups.ownerId, ownerId)
+                        )
+                    )
                     .limit(1)
             )
-            if (row === undefined) return yield* new ResourceNotFound({ entity: 'Environment', id: environmentId })
-            yield* Effect.promise(() => db.delete(groupEnvironments).where(eq(groupEnvironments.id, environmentId)))
+            if (row === undefined)
+                return yield* new ResourceNotFound({
+                    entity: 'Environment',
+                    id: environmentId,
+                })
+            yield* Effect.promise(() =>
+                db
+                    .delete(groupEnvironments)
+                    .where(eq(groupEnvironments.id, environmentId))
+            )
             return { ok: true as const }
         })
     }
@@ -554,22 +1025,53 @@ class GroupStoreImpl {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
             yield* this.owned(ownerId, input.groupId)
-            const empty = [input.stack, input.primitive, input.builder, input.runnerKind, input.tier, input.owner].every((value) => value === null)
+            const empty = [
+                input.stack,
+                input.primitive,
+                input.builder,
+                input.runnerKind,
+                input.tier,
+                input.owner,
+            ].every((value) => value === null)
             if (empty) {
-                yield* Effect.promise(() => db.delete(groupBlueprints).where(eq(groupBlueprints.groupId, input.groupId)))
+                yield* Effect.promise(() =>
+                    db
+                        .delete(groupBlueprints)
+                        .where(eq(groupBlueprints.groupId, input.groupId))
+                )
                 return { ...input, groupId: input.groupId }
             }
             const [saved] = yield* Effect.promise(() =>
                 db
                     .insert(groupBlueprints)
-                    .values({ groupId: input.groupId, stack: input.stack, primitive: input.primitive, builder: input.builder, runnerKind: input.runnerKind, tier: input.tier, owner: input.owner, updatedAt: new Date() })
+                    .values({
+                        groupId: input.groupId,
+                        stack: input.stack,
+                        primitive: input.primitive,
+                        builder: input.builder,
+                        runnerKind: input.runnerKind,
+                        tier: input.tier,
+                        owner: input.owner,
+                        updatedAt: new Date(),
+                    })
                     .onConflictDoUpdate({
                         target: groupBlueprints.groupId,
-                        set: { stack: input.stack, primitive: input.primitive, builder: input.builder, runnerKind: input.runnerKind, tier: input.tier, owner: input.owner, updatedAt: new Date() },
+                        set: {
+                            stack: input.stack,
+                            primitive: input.primitive,
+                            builder: input.builder,
+                            runnerKind: input.runnerKind,
+                            tier: input.tier,
+                            owner: input.owner,
+                            updatedAt: new Date(),
+                        },
                     })
                     .returning()
             )
-            if (saved === undefined) return yield* new GroupInvalid({ reason: 'The blueprint could not be saved.' })
+            if (saved === undefined)
+                return yield* new GroupInvalid({
+                    reason: 'The blueprint could not be saved.',
+                })
             return blueprintView(saved)
         })
     }
@@ -586,8 +1088,13 @@ class GroupStoreImpl {
             const existingIds = new Set(existing.map((row) => row.id))
             const byId = new Map(existing.map((row) => [row.id, row]))
             const ids = new Set(input.groups.map((group) => group.id))
-            const roots = input.groups.filter((group) => group.parentId === null)
-            if (roots.length !== 1) return yield* new GroupInvalid({ reason: 'The tree has exactly one root group.' })
+            const roots = input.groups.filter(
+                (group) => group.parentId === null
+            )
+            if (roots.length !== 1)
+                return yield* new GroupInvalid({
+                    reason: 'The tree has exactly one root group.',
+                })
 
             const next = new Map(input.groups.map((group) => [group.id, group]))
             const depth = new Map<string, number>()
@@ -595,9 +1102,18 @@ class GroupStoreImpl {
                 const known = depth.get(id)
                 if (known !== undefined) return known
                 const group = next.get(id)
-                if (group === undefined) throw new GroupInvalid({ reason: 'A group points at a parent that is not in the tree.' })
-                const value = group.parentId === null ? 1 : depthOfInput(group.parentId) + 1
-                if (value > MAX_DEPTH) throw new GroupInvalid({ reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.` })
+                if (group === undefined)
+                    throw new GroupInvalid({
+                        reason: 'A group points at a parent that is not in the tree.',
+                    })
+                const value =
+                    group.parentId === null
+                        ? 1
+                        : depthOfInput(group.parentId) + 1
+                if (value > MAX_DEPTH)
+                    throw new GroupInvalid({
+                        reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.`,
+                    })
                 depth.set(id, value)
                 return value
             }
@@ -605,20 +1121,41 @@ class GroupStoreImpl {
             for (const group of input.groups) {
                 yield* Effect.try({
                     try: () => depthOfInput(group.id),
-                    catch: (error) => (error instanceof GroupInvalid ? error : new GroupInvalid({ reason: String(error) })),
+                    catch: (error) =>
+                        error instanceof GroupInvalid
+                            ? error
+                            : new GroupInvalid({ reason: String(error) }),
                 })
-                if (!SLUG.test(group.slug) && !group.reserved) return yield* new GroupInvalid({ reason: 'A group name must use letters, digits and dashes.' })
+                if (!SLUG.test(group.slug) && !group.reserved)
+                    return yield* new GroupInvalid({
+                        reason: 'A group name must use letters, digits and dashes.',
+                    })
                 const parent = group.parentId ?? ''
                 const taken = siblings.get(parent) ?? []
-                if (taken.includes(group.slug)) return yield* new GroupInvalid({ reason: 'Two groups in one place share a name.' })
+                if (taken.includes(group.slug))
+                    return yield* new GroupInvalid({
+                        reason: 'Two groups in one place share a name.',
+                    })
                 taken.push(group.slug)
                 siblings.set(parent, taken)
                 const current = byId.get(group.id)
-                if (current !== undefined && current.projectId !== group.projectId) return yield* new GroupInvalid({ reason: 'A group cannot be repointed to another project.' })
-                if (current === undefined && group.projectId !== null) return yield* new GroupInvalid({ reason: 'Only a real project creates a group with a project.' })
+                if (
+                    current !== undefined &&
+                    current.projectId !== group.projectId
+                )
+                    return yield* new GroupInvalid({
+                        reason: 'A group cannot be repointed to another project.',
+                    })
+                if (current === undefined && group.projectId !== null)
+                    return yield* new GroupInvalid({
+                        reason: 'Only a real project creates a group with a project.',
+                    })
             }
             for (const service of input.services) {
-                if (!ids.has(service.groupId)) return yield* new GroupInvalid({ reason: 'Every service must sit in a group in the tree.' })
+                if (!ids.has(service.groupId))
+                    return yield* new GroupInvalid({
+                        reason: 'Every service must sit in a group in the tree.',
+                    })
             }
 
             // A whole-tree write is where a typo used to become permanent: every row is
@@ -637,7 +1174,17 @@ class GroupStoreImpl {
             }
 
             // Enforced settings from the current tree cannot be dropped or loosened by a replace.
-            const currentEnforced = yield* Effect.promise(() => db.select().from(groupSettings).where(and(inArray(groupSettings.groupId, [...existingIds]), eq(groupSettings.enforced, true))))
+            const currentEnforced = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(groupSettings)
+                    .where(
+                        and(
+                            inArray(groupSettings.groupId, [...existingIds]),
+                            eq(groupSettings.enforced, true)
+                        )
+                    )
+            )
             for (const setting of currentEnforced) {
                 const kept = input.settings.find(
                     (entry) =>
@@ -647,7 +1194,10 @@ class GroupStoreImpl {
                         entry.enforced &&
                         keepsValue(setting.value, entry.value)
                 )
-                if (kept === undefined) return yield* new GroupInvalid({ reason: 'A group above enforces a setting, so it cannot be removed or loosened here.' })
+                if (kept === undefined)
+                    return yield* new GroupInvalid({
+                        reason: 'A group above enforces a setting, so it cannot be removed or loosened here.',
+                    })
             }
 
             const serviceRows = yield* Effect.promise(() =>
@@ -657,7 +1207,9 @@ class GroupStoreImpl {
                     .innerJoin(projects, eq(services.projectId, projects.id))
                     .where(eq(projects.ownerId, ownerId))
             )
-            const ownedServices = new Map(serviceRows.map((row) => [row.id, row.projectId]))
+            const ownedServices = new Map(
+                serviceRows.map((row) => [row.id, row.projectId])
+            )
             const projectOfInput = (id: string): string | null => {
                 let current: string | null = id
                 const seen = new Set<string>()
@@ -672,20 +1224,34 @@ class GroupStoreImpl {
             }
             for (const service of input.services) {
                 const projectId = ownedServices.get(service.id)
-                if (projectId === undefined) return yield* new GroupInvalid({ reason: 'A service in the tree is not yours to move.' })
+                if (projectId === undefined)
+                    return yield* new GroupInvalid({
+                        reason: 'A service in the tree is not yours to move.',
+                    })
                 if (projectOfInput(service.groupId) !== projectId) {
-                    return yield* new GroupInvalid({ reason: 'A service cannot move to another project.' })
+                    return yield* new GroupInvalid({
+                        reason: 'A service cannot move to another project.',
+                    })
                 }
             }
 
             yield* Effect.promise(() =>
                 db.transaction(async (tx) => {
-                    const ordered = [...input.groups].sort((a, b) => (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0))
+                    const ordered = [...input.groups].sort(
+                        (a, b) =>
+                            (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0)
+                    )
                     for (const group of ordered) {
                         if (existingIds.has(group.id)) {
                             await tx
                                 .update(groups)
-                                .set({ parentId: group.parentId, name: group.name, slug: group.slug, description: group.description, updatedAt: new Date() })
+                                .set({
+                                    parentId: group.parentId,
+                                    name: group.name,
+                                    slug: group.slug,
+                                    description: group.description,
+                                    updatedAt: new Date(),
+                                })
                                 .where(eq(groups.id, group.id))
                         } else {
                             await tx.insert(groups).values({
@@ -700,11 +1266,28 @@ class GroupStoreImpl {
                         }
                     }
                     if (ids.size > 0) {
-                        await tx.delete(groups).where(and(eq(groups.ownerId, ownerId), notInArray(groups.id, [...ids])))
-                        await tx.delete(groupSettings).where(inArray(groupSettings.groupId, [...ids]))
-                        await tx.delete(groupSettingAllows).where(inArray(groupSettingAllows.groupId, [...ids]))
-                        await tx.delete(groupEnvironments).where(inArray(groupEnvironments.groupId, [...ids]))
-                        await tx.delete(groupBlueprints).where(inArray(groupBlueprints.groupId, [...ids]))
+                        await tx
+                            .delete(groups)
+                            .where(
+                                and(
+                                    eq(groups.ownerId, ownerId),
+                                    notInArray(groups.id, [...ids])
+                                )
+                            )
+                        await tx
+                            .delete(groupSettings)
+                            .where(inArray(groupSettings.groupId, [...ids]))
+                        await tx
+                            .delete(groupSettingAllows)
+                            .where(
+                                inArray(groupSettingAllows.groupId, [...ids])
+                            )
+                        await tx
+                            .delete(groupEnvironments)
+                            .where(inArray(groupEnvironments.groupId, [...ids]))
+                        await tx
+                            .delete(groupBlueprints)
+                            .where(inArray(groupBlueprints.groupId, [...ids]))
                     }
                     if (input.settings.length > 0) {
                         await tx.insert(groupSettings).values(
@@ -741,7 +1324,16 @@ class GroupStoreImpl {
                             }))
                         )
                     }
-                    const blueprints = input.blueprints.filter((blueprint) => [blueprint.stack, blueprint.primitive, blueprint.builder, blueprint.runnerKind, blueprint.tier, blueprint.owner].some((value) => value !== null))
+                    const blueprints = input.blueprints.filter((blueprint) =>
+                        [
+                            blueprint.stack,
+                            blueprint.primitive,
+                            blueprint.builder,
+                            blueprint.runnerKind,
+                            blueprint.tier,
+                            blueprint.owner,
+                        ].some((value) => value !== null)
+                    )
                     if (blueprints.length > 0) {
                         await tx.insert(groupBlueprints).values(
                             blueprints.map((blueprint) => ({
@@ -757,51 +1349,82 @@ class GroupStoreImpl {
                         )
                     }
                     for (const service of input.services) {
-                        await tx.update(services).set({ groupId: service.groupId }).where(eq(services.id, service.id))
+                        await tx
+                            .update(services)
+                            .set({ groupId: service.groupId })
+                            .where(eq(services.id, service.id))
                     }
-                    const serviceIds = input.services.map((service) => service.id)
+                    const serviceIds = input.services.map(
+                        (service) => service.id
+                    )
                     if (serviceIds.length > 0) {
-                        await tx.delete(groupServiceEnvironments).where(inArray(groupServiceEnvironments.serviceId, serviceIds))
+                        await tx
+                            .delete(groupServiceEnvironments)
+                            .where(
+                                inArray(
+                                    groupServiceEnvironments.serviceId,
+                                    serviceIds
+                                )
+                            )
                     }
                     const links = input.serviceEnvironments.flatMap((entry) =>
-                        entry.environmentIds.map((environmentId) => ({ serviceId: entry.serviceId, environmentId }))
+                        entry.environmentIds.map((environmentId) => ({
+                            serviceId: entry.serviceId,
+                            environmentId,
+                        }))
                     )
-                    if (links.length > 0) await tx.insert(groupServiceEnvironments).values(links)
-                    await tx.delete(serviceBindings).where(inArray(serviceBindings.consumerId, serviceIds))
-                    await tx.delete(servicePorts).where(inArray(servicePorts.serviceId, serviceIds))
+                    if (links.length > 0)
+                        await tx.insert(groupServiceEnvironments).values(links)
+                    await tx
+                        .delete(serviceBindings)
+                        .where(inArray(serviceBindings.consumerId, serviceIds))
+                    await tx
+                        .delete(servicePorts)
+                        .where(inArray(servicePorts.serviceId, serviceIds))
                     if (input.ports.length > 0) {
-                        await tx.insert(servicePorts).values(input.ports.map((port) => ({
-                            id: port.id,
-                            serviceId: port.serviceId,
-                            name: port.name,
-                            number: port.number,
-                            protocol: port.protocol,
-                            exposureKind: port.exposure.kind,
-                            exposureGroupId: port.exposure.kind === 'ancestor' ? port.exposure.groupId : null,
-                            confirmed: port.confirmed,
-                        })))
+                        await tx.insert(servicePorts).values(
+                            input.ports.map((port) => ({
+                                id: port.id,
+                                serviceId: port.serviceId,
+                                name: port.name,
+                                number: port.number,
+                                protocol: port.protocol,
+                                exposureKind: port.exposure.kind,
+                                exposureGroupId:
+                                    port.exposure.kind === 'ancestor'
+                                        ? port.exposure.groupId
+                                        : null,
+                                confirmed: port.confirmed,
+                            }))
+                        )
                     }
                     if (input.bindings.length > 0) {
-                        await tx.insert(serviceBindings).values(input.bindings.map((binding) => ({
-                            id: binding.id,
-                            consumerId: binding.consumerId,
-                            providerPortId: binding.providerPortId,
-                            alias: binding.alias,
-                            envVar: binding.envVar,
-                            consumerEnvId: binding.consumerEnvId,
-                            providerEnvId: binding.providerEnvId,
-                        })))
+                        await tx.insert(serviceBindings).values(
+                            input.bindings.map((binding) => ({
+                                id: binding.id,
+                                consumerId: binding.consumerId,
+                                providerPortId: binding.providerPortId,
+                                alias: binding.alias,
+                                envVar: binding.envVar,
+                                consumerEnvId: binding.consumerEnvId,
+                                providerEnvId: binding.providerEnvId,
+                            }))
+                        )
                     }
-                    await tx.delete(networkPolicies).where(inArray(networkPolicies.groupId, [...ids]))
+                    await tx
+                        .delete(networkPolicies)
+                        .where(inArray(networkPolicies.groupId, [...ids]))
                     if (input.policies.length > 0) {
-                        await tx.insert(networkPolicies).values(input.policies.map((policy) => ({
-                            id: policy.id,
-                            groupId: policy.groupId,
-                            effect: policy.effect,
-                            fromServiceId: policy.fromServiceId,
-                            toServiceId: policy.toServiceId,
-                            port: policy.port,
-                        })))
+                        await tx.insert(networkPolicies).values(
+                            input.policies.map((policy) => ({
+                                id: policy.id,
+                                groupId: policy.groupId,
+                                effect: policy.effect,
+                                fromServiceId: policy.fromServiceId,
+                                toServiceId: policy.toServiceId,
+                                port: policy.port,
+                            }))
+                        )
                     }
                 })
             )
@@ -818,16 +1441,36 @@ class GroupStoreImpl {
                     .select({ id: services.id, projectId: services.projectId })
                     .from(services)
                     .innerJoin(projects, eq(services.projectId, projects.id))
-                    .where(and(eq(services.id, serviceId), eq(projects.ownerId, ownerId)))
+                    .where(
+                        and(
+                            eq(services.id, serviceId),
+                            eq(projects.ownerId, ownerId)
+                        )
+                    )
                     .limit(1)
             )
-            if (service === undefined) return yield* new GroupInvalid({ reason: 'That service was not found.' })
+            if (service === undefined)
+                return yield* new GroupInvalid({
+                    reason: 'That service was not found.',
+                })
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((row) => [row.id, row]))
             let cursor: typeof target | undefined = target
-            while (cursor !== undefined && cursor.projectId === null) cursor = cursor.parentId === null ? undefined : byId.get(cursor.parentId)
-            if (cursor?.projectId !== service.projectId) return yield* new GroupInvalid({ reason: 'A service cannot move to another project.' })
-            yield* Effect.promise(() => db.update(services).set({ groupId, updatedAt: new Date() }).where(eq(services.id, serviceId)))
+            while (cursor?.projectId === null)
+                cursor =
+                    cursor.parentId === null
+                        ? undefined
+                        : byId.get(cursor.parentId)
+            if (cursor?.projectId !== service.projectId)
+                return yield* new GroupInvalid({
+                    reason: 'A service cannot move to another project.',
+                })
+            yield* Effect.promise(() =>
+                db
+                    .update(services)
+                    .set({ groupId, updatedAt: new Date() })
+                    .where(eq(services.id, serviceId))
+            )
             return { ok: true as const }
         })
     }
@@ -835,6 +1478,8 @@ class GroupStoreImpl {
 
 export type GroupStoreShape = GroupStoreImpl
 
-export class GroupStore extends Context.Service<GroupStore, GroupStoreShape>()('project/GroupStore') {
+export class GroupStore extends Context.Service<GroupStore, GroupStoreShape>()(
+    'project/GroupStore'
+) {
     static readonly live: GroupStoreShape = new GroupStoreImpl()
 }

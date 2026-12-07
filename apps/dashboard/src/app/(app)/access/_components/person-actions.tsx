@@ -2,18 +2,7 @@
 
 import { useState } from 'react'
 
-import {
-    useChangeRole,
-    useDeletePerson,
-    useRoleCatalogue,
-    useSetPassword,
-    useSuspension,
-    type AccessCapabilities,
-} from '@/domains/access/hooks'
-import { PasswordInput } from '@/components/password-input'
-import { authClient } from '@/lib/auth'
-import { generatePassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
-
+import type { AccessUserRow } from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
@@ -29,16 +18,22 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
+import { PasswordInput } from '@/components/password-input'
+import {
+    useChangeRole,
+    useDeletePerson,
+    useRoleCatalogue,
+    useSetPassword,
+    useSuspension,
+    type AccessCapabilities,
+} from '@/domains/access/hooks'
+import { authClient } from '@/lib/auth'
+import { generatePassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
+
 import { StepUpNotice, useStepUpBlocked } from './step-up'
 
-import type { AccessUserRow } from '@deployer/bff-contracts'
-
 export type PersonAction =
-    | 'role'
-    | 'suspend'
-    | 'password'
-    | 'impersonate'
-    | 'remove'
+    'role' | 'suspend' | 'password' | 'impersonate' | 'remove'
 
 export interface PersonTarget {
     person: AccessUserRow
@@ -69,28 +64,36 @@ export function personActionItems({
         items.push({
             label: 'Change role',
             disabled: blocked,
-            onSelect: () => onAction('role'),
+            onSelect: () => {
+                onAction('role')
+            },
         })
     }
     if (caps.can(person.suspended ? 'user:unban' : 'user:ban')) {
         items.push({
             label: person.suspended ? 'Reinstate person' : 'Suspend person',
             disabled: blocked,
-            onSelect: () => onAction('suspend'),
+            onSelect: () => {
+                onAction('suspend')
+            },
         })
     }
     if (caps.can('user:set-password')) {
         items.push({
             label: 'Set temporary password',
             disabled: blocked,
-            onSelect: () => onAction('password'),
+            onSelect: () => {
+                onAction('password')
+            },
         })
     }
     if (caps.can('user:impersonate')) {
         items.push({
             label: 'Impersonate',
             disabled: blocked,
-            onSelect: () => onAction('impersonate'),
+            onSelect: () => {
+                onAction('impersonate')
+            },
         })
     }
     if (caps.can('user:delete')) {
@@ -99,7 +102,9 @@ export function personActionItems({
             tone: 'danger',
             separatorBefore: items.length > 0,
             disabled: blocked,
-            onSelect: () => onAction('remove'),
+            onSelect: () => {
+                onAction('remove')
+            },
         })
     }
     return items
@@ -161,10 +166,10 @@ function ChangeRoleSheet({
                 <StepUpNotice quiet />
                 {catalogue.isPending ? (
                     <p className="text-muted-foreground">Reading the roles…</p>
-                ) : catalogue.isError || catalogue.data === undefined ? (
+                ) : catalogue.isError ? (
                     <InlineAlert tone="danger" title="Couldn’t read the roles">
-                        Without the role list there is nothing to choose from. Close
-                        this and try again.
+                        Without the role list there is nothing to choose from.
+                        Close this and try again.
                     </InlineAlert>
                 ) : (
                     <>
@@ -176,7 +181,9 @@ function ChangeRoleSheet({
                         >
                             <Select
                                 value={form.values.role}
-                                onValueChange={(role) => form.set('role', role)}
+                                onValueChange={(role) => {
+                                    form.set('role', role)
+                                }}
                                 placeholder="Choose a role"
                                 disabled={options.length === 0}
                                 options={options.map((role) => ({
@@ -188,8 +195,8 @@ function ChangeRoleSheet({
                         </Field>
                         {options.length === 0 ? (
                             <p className="text-muted-foreground text-sm">
-                                No other role ranks below yours, so there is nothing you
-                                can assign here.
+                                No other role ranks below yours, so there is
+                                nothing you can assign here.
                             </p>
                         ) : null}
                         {next !== undefined ? (
@@ -207,7 +214,9 @@ function ChangeRoleSheet({
                                 ) : null}
                                 {gained.length > 0 ? (
                                     <p>
-                                        <span className="font-medium">Gains</span>{' '}
+                                        <span className="font-medium">
+                                            Gains
+                                        </span>{' '}
                                         <span className="text-muted-foreground">
                                             {summarise(gained)}
                                         </span>
@@ -215,7 +224,9 @@ function ChangeRoleSheet({
                                 ) : null}
                                 {lost.length > 0 ? (
                                     <p>
-                                        <span className="font-medium">Loses</span>{' '}
+                                        <span className="font-medium">
+                                            Loses
+                                        </span>{' '}
                                         <span className="text-muted-foreground">
                                             {summarise(lost)}
                                         </span>

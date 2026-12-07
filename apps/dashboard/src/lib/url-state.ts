@@ -43,7 +43,10 @@ export const param = {
         bounds: { min?: number; max?: number } = {}
     ): UrlParam<number> {
         const clamp = (n: number) =>
-            Math.min(bounds.max ?? Infinity, Math.max(bounds.min ?? -Infinity, n))
+            Math.min(
+                bounds.max ?? Infinity,
+                Math.max(bounds.min ?? -Infinity, n)
+            )
         return {
             parse: (raw) => {
                 if (raw === null || !/^-?\d+$/.test(raw)) return fallback

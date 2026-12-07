@@ -20,6 +20,31 @@ const DELEGATED =
  */
 @Controller()
 export class ProjectsController {
+    @Implement(bffContract.projects.list)
+    list() {
+        return procedure(bffContract.projects.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectsReadService
+                return yield* projects.list(input.query)
+            })
+    }
+
+    @Implement(bffContract.projects.get)
+    get() {
+        return procedure(bffContract.projects.get)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const projects = yield* ProjectsReadService
+                return yield* projects.detail(
+                    input.params.projectId,
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
     @Implement(bffContract.projects.create)
     create() {
         return procedure(bffContract.projects.create)

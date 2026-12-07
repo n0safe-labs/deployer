@@ -9,11 +9,12 @@ import { formatAdmission, meshConnect } from '../commands'
 const admit = (body: unknown, status = 200) =>
     vi.stubGlobal(
         'fetch',
-        vi.fn(async () =>
-            new Response(JSON.stringify(body), {
-                status,
-                headers: { 'content-type': 'application/json' },
-            })
+        vi.fn(
+            () =>
+                new Response(JSON.stringify(body), {
+                    status,
+                    headers: { 'content-type': 'application/json' },
+                })
         )
     )
 

@@ -44,7 +44,9 @@ describe('readUrlState', () => {
     })
 
     it('falls back on garbage instead of throwing', () => {
-        const state = read('status=exploded&offset=abc&limit=9999&sort=name:sideways&mine=maybe')
+        const state = read(
+            'status=exploded&offset=abc&limit=9999&sort=name:sideways&mine=maybe'
+        )
         expect(state.status).toBe('all')
         expect(state.offset).toBe(0)
         expect(state.limit).toBe(100)
@@ -81,35 +83,50 @@ describe('buildSearch', () => {
     it('goes back to the first page when a filter changes', () => {
         const options = { resetKeys: ['offset'] as const }
         expect(
-            buildSearch(schema, 'offset=40&status=all', { status: 'live' }, options)
+            buildSearch(
+                schema,
+                'offset=40&status=all',
+                { status: 'live' },
+                options
+            )
         ).toBe('status=live')
     })
 
     it('does not reset the page when only the page changes', () => {
         const options = { resetKeys: ['offset'] as const }
-        expect(buildSearch(schema, 'status=live', { offset: 20 }, options)).toBe(
-            'status=live&offset=20'
-        )
+        expect(
+            buildSearch(schema, 'status=live', { offset: 20 }, options)
+        ).toBe('status=live&offset=20')
     })
 
     it('does not reset the page when the filter did not actually change', () => {
         const options = { resetKeys: ['offset'] as const }
         expect(
-            buildSearch(schema, 'status=live&offset=20', { status: 'live' }, options)
+            buildSearch(
+                schema,
+                'status=live&offset=20',
+                { status: 'live' },
+                options
+            )
         ).toBe('status=live&offset=20')
     })
 
     it('leaves an offset set in the same patch alone', () => {
         const options = { resetKeys: ['offset'] as const }
         expect(
-            buildSearch(schema, 'offset=40', { status: 'live', offset: 20 }, options)
+            buildSearch(
+                schema,
+                'offset=40',
+                { status: 'live', offset: 20 },
+                options
+            )
         ).toBe('offset=20&status=live')
     })
 
     it('writes a sort, and drops it when it equals the default', () => {
-        expect(buildSearch(schema, '', { sort: { id: 'name', direction: 'asc' } })).toBe(
-            'sort=name%3Aasc'
-        )
+        expect(
+            buildSearch(schema, '', { sort: { id: 'name', direction: 'asc' } })
+        ).toBe('sort=name%3Aasc')
         expect(
             buildSearch(schema, 'sort=name:asc', {
                 sort: { id: 'createdAt', direction: 'desc' },
@@ -127,7 +144,9 @@ describe('buildSearch', () => {
 
 describe('withSearch', () => {
     it('adds the query only when there is one', () => {
-        expect(withSearch('/releases', 'status=live')).toBe('/releases?status=live')
+        expect(withSearch('/releases', 'status=live')).toBe(
+            '/releases?status=live'
+        )
         expect(withSearch('/releases', '')).toBe('/releases')
     })
 })

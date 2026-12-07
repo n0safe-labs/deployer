@@ -64,9 +64,10 @@ describe('AuditTrail', () => {
             subject: 'edge.cloudflare-tunnel',
             payloadHash: '0'.repeat(64),
             issuedAt: 9_999,
-            publicKey: stranger.publicKey
-                .export({ type: 'spki', format: 'pem' })
-                .toString(),
+            publicKey: stranger.publicKey.export({
+                type: 'spki',
+                format: 'pem',
+            }),
         }
         const hash = auditEventHash(body)
         await mesh.run(

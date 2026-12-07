@@ -5,8 +5,9 @@ import { DockerEngine } from '@deployer/docker'
 
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
-import type { ImageGcConfig } from './image-garbage-collection.policy'
 import { ImageGarbageCollectionService } from './image-garbage-collection.service'
+
+import type { ImageGcConfig } from './image-garbage-collection.policy'
 
 /** The shape `findRetentionTargets` hands the sweep, so the mock can carry any policy field. */
 type RetentionTarget = {

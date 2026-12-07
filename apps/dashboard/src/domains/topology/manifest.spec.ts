@@ -6,14 +6,32 @@ import { newDraft, proposeLinks, type ComponentDraft } from './create-draft'
 import { renderManifest } from './manifest'
 
 function web(): ComponentDraft {
-    return { ...newDraft('webapp', 'web', true), source: { ...emptySource('github'), connectionId: 'gh', location: 'acme/shop' } }
+    return {
+        ...newDraft('webapp', 'web', true),
+        source: {
+            ...emptySource('github'),
+            connectionId: 'gh',
+            location: 'acme/shop',
+        },
+    }
 }
 
-const base = { name: 'shop', scope: 'project' as const, environments: ['Production'], tier: 'critical' as const, owner: 'payments', dependencies: [] }
+const base = {
+    name: 'shop',
+    scope: 'project' as const,
+    environments: ['Production'],
+    tier: 'critical' as const,
+    owner: 'payments',
+    dependencies: [],
+}
 
 describe('the service manifest', () => {
     const drafts = [web(), newDraft('database', 'db', true)]
-    const text = renderManifest({ ...base, drafts, links: proposeLinks(drafts) })
+    const text = renderManifest({
+        ...base,
+        drafts,
+        links: proposeLinks(drafts),
+    })
 
     it('names the service, its tier and its owner', () => {
         expect(text).toContain('service: shop')
@@ -28,7 +46,9 @@ describe('the service manifest', () => {
         expect(text).toMatch(/builder: Detect on the shared builder/)
         expect(text).toContain('  db:')
         expect(text).toMatch(/builder: "?none, pulls postgres:16-alpine/)
-        expect(text).toMatch(/runner: Long-running service, restarts after a crash, checks GET \//)
+        expect(text).toMatch(
+            /runner: Long-running service, restarts after a crash, checks GET \//
+        )
     })
 
     it('shows the wire from the web app to the database', () => {
@@ -43,7 +63,12 @@ describe('the service manifest', () => {
     })
 
     it('says so when nothing leaves the service, and lists dependencies', () => {
-        const none = renderManifest({ ...base, drafts: [newDraft('worker', 'worker', false)], links: [], dependencies: [{ name: 'billing', envVar: 'BILLING_URL' }] })
+        const none = renderManifest({
+            ...base,
+            drafts: [newDraft('worker', 'worker', false)],
+            links: [],
+            dependencies: [{ name: 'billing', envVar: 'BILLING_URL' }],
+        })
         expect(none).toContain('nothing outside the service')
         expect(none).toContain('depends on:')
         expect(none).toContain('billing (BILLING_URL)')

@@ -13,8 +13,7 @@ import type { ClientContext, ClientLink } from '@orpc/client'
 
 /** Why a replica is not dialled. Travels with the error so a broker, a metric or an operator can say which it was. */
 export type ReplicaDialBlockReason =
-    | 'address-outside-swarm-cidr'
-    | 'link-failed'
+    'address-outside-swarm-cidr' | 'link-failed'
 
 /** A replica this agent will not dial, and why. The replica's address came from gossip: it is data, not an instruction. */
 export class ReplicaDialBlocked extends Error {
@@ -116,11 +115,11 @@ export function replicaLinksOver(
             const link = pooledLink<ClientContext>({
                 target: replica.replicaId,
                 ...POOL,
-                open: async () => {
+                open: () => {
                     try {
-                        const connection = await connect(replica)
+                        const connection = connect(replica)
                         blocked.delete(replica.replicaId)
-                        return connection
+                        return Promise.resolve(connection)
                     } catch (error) {
                         block(replica.replicaId, 'link-failed')
                         throw error

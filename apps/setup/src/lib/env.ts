@@ -87,7 +87,9 @@ export function readSetupEnv(): SetupEnv {
 }
 
 /** Where an operator should point a browser: the public host, not the port. */
-export function setupPublicHost(env: Pick<SetupEnv, 'DEPLOYER_PREFIX'>): string {
+export function setupPublicHost(
+    env: Pick<SetupEnv, 'DEPLOYER_PREFIX'>
+): string {
     const prefix = env.DEPLOYER_PREFIX ?? ''
     return prefix === ''
         ? 'setup.deployer.localhost'

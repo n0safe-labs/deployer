@@ -23,7 +23,8 @@ import { logger } from '@n0safe-labs/logger'
 /** A trace id is 16 bytes, a span id 8: the widths `traceparent` fixes. */
 const TRACE_ID_BYTES = 16
 const SPAN_ID_BYTES = 8
-const TRACEPARENT = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/
+const TRACEPARENT =
+    /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/
 
 /** The closed attribute set a hop span may carry. */
 export type SpanAttributes = {
@@ -58,9 +59,12 @@ export type FinishedSpan = ActiveSpan & {
  * hop) needs no provider: `withSpan` mints a root trace when it finds no parent.
  */
 export const CurrentSpan: Context.Reference<ActiveSpan | null> =
-    Context.Reference<ActiveSpan | null>('node-agent/observability/CurrentSpan', {
-        defaultValue: () => null,
-    })
+    Context.Reference<ActiveSpan | null>(
+        'node-agent/observability/CurrentSpan',
+        {
+            defaultValue: () => null,
+        }
+    )
 
 const hex = (bytes: number) => randomBytes(bytes).toString('hex')
 

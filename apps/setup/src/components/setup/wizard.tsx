@@ -56,7 +56,8 @@ const FORM_ID = 'wizard-form'
 const COPY: Record<StepId, { title: string; description: string }> = {
     start: {
         title: 'How do you want to start?',
-        description: 'Start a new platform on this server, or add it to one you already run.',
+        description:
+            'Start a new platform on this server, or add it to one you already run.',
     },
     server: {
         title: 'Set up this server',
@@ -69,7 +70,8 @@ const COPY: Record<StepId, { title: string; description: string }> = {
     },
     account: {
         title: 'Create the admin account',
-        description: 'You sign in with it and manage every node of the platform from it.',
+        description:
+            'You sign in with it and manage every node of the platform from it.',
     },
     join: {
         title: 'Join the cluster',
@@ -78,7 +80,8 @@ const COPY: Record<StepId, { title: string; description: string }> = {
     },
     review: {
         title: 'Review and start',
-        description: 'Nothing has changed yet. This is what the installation will do to this server.',
+        description:
+            'Nothing has changed yet. This is what the installation will do to this server.',
     },
 }
 
@@ -120,7 +123,8 @@ export function Wizard({
     // Steps with text inputs are real forms, so Enter submits them. The others (choice lists, the
     // review) are not: the first screen embeds the mesh section, which has forms of its own, and
     // forms cannot nest.
-    const formStep = step === 'account' || step === 'join' || step === 'database'
+    const formStep =
+        step === 'account' || step === 'join' || step === 'database'
     const blockers = isReview ? startBlockers(draft) : []
 
     const patch = useCallback((change: Partial<Draft>) => {
@@ -173,11 +177,29 @@ export function Wizard({
             case 'server':
                 return <ServerStep draft={draft} patch={patch} />
             case 'database':
-                return <DatabaseStep draft={draft} patch={patch} onChecking={setChecking} />
+                return (
+                    <DatabaseStep
+                        draft={draft}
+                        patch={patch}
+                        onChecking={setChecking}
+                    />
+                )
             case 'account':
-                return <AccountStep draft={draft} patch={patch} attempted={attempted} />
+                return (
+                    <AccountStep
+                        draft={draft}
+                        patch={patch}
+                        attempted={attempted}
+                    />
+                )
             case 'join':
-                return <JoinStep draft={draft} patch={patch} attempted={attempted} />
+                return (
+                    <JoinStep
+                        draft={draft}
+                        patch={patch}
+                        attempted={attempted}
+                    />
+                )
             case 'review':
                 return (
                     <ReviewStep
@@ -279,7 +301,9 @@ export function Wizard({
                                 type={formStep ? 'submit' : 'button'}
                                 form={formStep ? FORM_ID : undefined}
                                 disabled={disabled}
-                                aria-describedby={reason === null ? undefined : reasonId}
+                                aria-describedby={
+                                    reason === null ? undefined : reasonId
+                                }
                                 onClick={formStep ? undefined : advance}
                             >
                                 {nextLabel}

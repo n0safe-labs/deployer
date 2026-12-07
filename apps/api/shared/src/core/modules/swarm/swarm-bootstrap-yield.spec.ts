@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, ManagedRuntime } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { DockerEngine } from '@deployer/docker'
 import {
     ServiceLifecycleRunner,
     type ServiceLifecycleShape,
@@ -13,8 +14,6 @@ import {
     type SwarmBootstrapPorts,
     SwarmParticipationDefaultsService,
 } from '@deployer/swarm'
-import { DockerEngine } from '@deployer/docker'
-
 import {
     SwarmParticipation,
     type SwarmParticipationShape,

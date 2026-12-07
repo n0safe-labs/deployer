@@ -34,13 +34,13 @@ export type ChannelConfig = {
 }
 
 /** The row shape is mutable JSON; the input is readonly. */
-const storedConfig = (config: ChannelConfig): {
+const storedConfig = (
+    config: ChannelConfig
+): {
     userIds?: string[]
     recipients?: string[]
 } => ({
-    ...(config.userIds === undefined
-        ? {}
-        : { userIds: [...config.userIds] }),
+    ...(config.userIds === undefined ? {} : { userIds: [...config.userIds] }),
     ...(config.recipients === undefined
         ? {}
         : { recipients: [...config.recipients] }),
@@ -465,7 +465,10 @@ export class NotificationRepository extends Context.Service<
                     query.channelId === null
                         ? cursor
                         : cursor === undefined
-                          ? eq(notificationDeliveries.channelId, query.channelId)
+                          ? eq(
+                                notificationDeliveries.channelId,
+                                query.channelId
+                            )
                           : and(
                                 eq(
                                     notificationDeliveries.channelId,

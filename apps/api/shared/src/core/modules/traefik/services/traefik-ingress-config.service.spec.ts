@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { provideTo } from '@n0safe-labs/effect-core'
+
 import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
 import type { DockerEngineShape } from '@deployer/docker'
 import { DockerEngine } from '@deployer/docker'
-import { provideTo } from '@n0safe-labs/effect-core'
 
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
 import {

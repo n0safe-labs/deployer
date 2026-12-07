@@ -1,29 +1,22 @@
 'use client'
 
 import { useForm, useSelector } from '@tanstack/react-form'
-import {
-    Database,
-    Sparkles,
-    Server,
-    Check,
-} from 'lucide-react'
+import { Database, Sparkles, Server, Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { cn } from '@n0safe-labs/ui/lib/utils'
 
 import {
     ConnectionStatus,
     type ConnectionState,
 } from '@deployer/ui/components/setup/connection-status'
-import {
-    FormField,
-    fieldIds,
-} from '@deployer/ui/components/setup/form-field'
+import { FormField, fieldIds } from '@deployer/ui/components/setup/form-field'
 import { InfoTip, Tip } from '@deployer/ui/components/setup/info-tip'
 import { StepHeader } from '@deployer/ui/components/setup/step-layout'
-import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
-import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { cn } from '@n0safe-labs/ui/lib/utils'
+import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 
 interface Props {
     api: SetupWizardApi
@@ -303,8 +296,8 @@ export function LocalDatabaseStep({
                     </span>
                     <InfoTip label="About the dashboard">
                         Whether this instance runs its own web dashboard,
-                        supervised by the platform, or serves the API alone.
-                        You can change this later from the platform console.
+                        supervised by the platform, or serves the API alone. You
+                        can change this later from the platform console.
                     </InfoTip>
                 </div>
                 <div

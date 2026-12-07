@@ -7,6 +7,7 @@ import {
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { MeshCoreModule } from '@deployer/shared/core/modules/mesh/mesh-core.module'
 import {
     SystemMeshClusterRepository,
@@ -32,7 +33,7 @@ export class EnrollmentModule extends createModuleContext(
     {
         // This node's agent vouches for the token, the fleet's swarm role decision is the grant, and the registry of nodes is
         // what an enrollment writes to.
-        imports: [MeshCoreModule, SwarmCoreModule, EnvModule],
+        imports: [CoreDockerModule, MeshCoreModule, SwarmCoreModule, EnvModule],
         controllers: [EnrollmentController],
         providers: [
             {

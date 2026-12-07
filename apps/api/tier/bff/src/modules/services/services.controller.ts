@@ -8,7 +8,6 @@ import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
 import { recordServiceVariableChange } from '../platform-audit/services/platform-audit.recorded-events'
-
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
@@ -23,6 +22,17 @@ const contract = bffContract.services
 /** Services by id. The group behind a service is resolved here, never carried in the address. */
 @Controller()
 export class ServicesController {
+    @Implement(contract.list)
+    list() {
+        return procedure(contract.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const reads = yield* ProjectsReadService
+                return yield* reads.listServices(input.query)
+            })
+    }
+
     @Implement(contract.get)
     get() {
         return procedure(contract.get)
@@ -43,15 +53,32 @@ export class ServicesController {
                 const writes = yield* ProjectsWriteService
                 const projects = yield* ProjectReadsPort
                 const tree = yield* projects.effect.group.tree({})
-                const byId = new Map(tree.groups.map((group) => [group.id, group]))
+                const byId = new Map(
+                    tree.groups.map((group) => [group.id, group])
+                )
                 let group = byId.get(input.groupId)
-                while (group !== undefined && group.projectId === null) group = group.parentId === null ? undefined : byId.get(group.parentId)
+                // eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- `undefined` must exit the loop.
+                while (group !== undefined && group.projectId === null) {
+                    group =
+                        group.parentId === null
+                            ? undefined
+                            : byId.get(group.parentId)
+                }
+                // eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- `undefined` is not a null project.
                 if (group === undefined || group.projectId === null) {
-                    throw new Error('A service needs a group backed by a project.')
+                    throw new Error(
+                        'A service needs a group backed by a project.'
+                    )
                 }
                 const { groupId: _groupId, ...body } = input
-                const created = yield* writes.createService(group.projectId, body)
-                yield* projects.effect.group.moveService({ serviceId: created.id, groupId: input.groupId })
+                const created = yield* writes.createService(
+                    group.projectId,
+                    body
+                )
+                yield* projects.effect.group.moveService({
+                    serviceId: created.id,
+                    groupId: input.groupId,
+                })
                 return created
             })
     }
@@ -63,7 +90,10 @@ export class ServicesController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.updateService(input.params.serviceId, input.body ?? {})
+                return yield* writes.updateService(
+                    input.params.serviceId,
+                    input.body ?? {}
+                )
             })
     }
 
@@ -96,7 +126,10 @@ export class ServicesController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const reads = yield* ProjectsReadService
-                return yield* reads.serviceVariables(input.params.serviceId, input.params.environmentId)
+                return yield* reads.serviceVariables(
+                    input.params.serviceId,
+                    input.params.environmentId
+                )
             })
     }
 
@@ -120,7 +153,7 @@ export class ServicesController {
                     method: 'POST',
                     path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables`,
                     actorUserId: user.id,
-                    actorLabel: user.name?.trim() || user.email || user.id,
+                    actorLabel: user.name.trim() || user.email || user.id,
                 })
                 return result
             })
@@ -148,7 +181,7 @@ export class ServicesController {
                     method: 'PATCH',
                     path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/${input.params.variableId}`,
                     actorUserId: user.id,
-                    actorLabel: user.name?.trim() || user.email || user.id,
+                    actorLabel: user.name.trim() || user.email || user.id,
                 })
                 return result
             })
@@ -174,7 +207,7 @@ export class ServicesController {
                     method: 'DELETE',
                     path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/${input.params.variableId}`,
                     actorUserId: user.id,
-                    actorLabel: user.name?.trim() || user.email || user.id,
+                    actorLabel: user.name.trim() || user.email || user.id,
                 })
                 return result
             })
@@ -187,7 +220,10 @@ export class ServicesController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.attachServiceDomain(input.params.serviceId, input.body)
+                return yield* writes.attachServiceDomain(
+                    input.params.serviceId,
+                    input.body
+                )
             })
     }
 
@@ -198,7 +234,10 @@ export class ServicesController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.detachServiceDomain(input.params.serviceId, input.params.mappingId)
+                return yield* writes.detachServiceDomain(
+                    input.params.serviceId,
+                    input.params.mappingId
+                )
             })
     }
 
@@ -226,9 +265,9 @@ export class ServicesController {
                 return yield* writes.patchServiceSettings(
                     input.params.serviceId,
                     {
-                        set: input.body.set as Record<string, unknown>,
-                        unset: input.body?.unset ?? [],
-                        ...(input.body?.environmentKind === undefined
+                        set: input.body.set,
+                        unset: input.body.unset,
+                        ...(input.body.environmentKind === undefined
                             ? {}
                             : { environmentKind: input.body.environmentKind }),
                         ...(input.body.expectedEtag === undefined
@@ -246,16 +285,13 @@ export class ServicesController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.previewServiceSettings(
-                    input.params?.id ?? '',
-                    {
-                        set: (input.body?.set ?? {}) as Record<string, unknown>,
-                        unset: input.body?.unset ?? [],
-                        ...(input.body?.environmentKind === undefined
-                            ? {}
-                            : { environmentKind: input.body.environmentKind }),
-                    }
-                )
+                return yield* writes.previewServiceSettings(input.params.id, {
+                    set: input.body.set,
+                    unset: input.body.unset,
+                    ...(input.body.environmentKind === undefined
+                        ? {}
+                        : { environmentKind: input.body.environmentKind }),
+                })
             })
     }
 
@@ -268,8 +304,8 @@ export class ServicesController {
                 const writes = yield* ProjectsWriteService
                 return yield* writes.explainServiceSetting(
                     input.params.serviceId,
-                    input.query?.key ?? '',
-                    input.query?.environmentKind
+                    input.query.key,
+                    input.query.environmentKind
                 )
             })
     }
@@ -313,7 +349,7 @@ export class ServicesController {
                 const history = yield* ServiceHistoryService
                 return yield* history.revisions(
                     input.params.serviceId,
-                    input.query?.limit ?? 50
+                    input.query.limit
                 )
             })
     }

@@ -26,9 +26,9 @@ export type GitCredential =
 
 /** `AUTHORIZATION: basic …` for a token; the username defaults to GitHub's accepted placeholder. */
 function basicAuthValue(token: string, username = 'x-access-token'): string {
-    return `AUTHORIZATION: basic ${Buffer.from(
-        `${username}:${token}`
-    ).toString('base64')}`
+    return `AUTHORIZATION: basic ${Buffer.from(`${username}:${token}`).toString(
+        'base64'
+    )}`
 }
 
 /** The environment that authorises a git child process; empty for an anonymous clone. */

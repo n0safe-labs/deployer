@@ -1,8 +1,23 @@
 'use client'
 
-import { ArrowRight, Box, Folder, FolderOpen, Lock, Move, Plus, Trash2 } from 'lucide-react'
+import {
+    ArrowRight,
+    Box,
+    Folder,
+    FolderOpen,
+    Lock,
+    Move,
+    Plus,
+    Trash2,
+} from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+    useEffect,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type ReactNode,
+} from 'react'
 
 import {
     Button,
@@ -19,33 +34,52 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
+import { GroupSettingsPanel } from '@/domains/group-settings/group-settings-panel'
+import { ProjectLimitsPanel } from '@/domains/group-settings/project-limits-panel'
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
 import { InternalGroupView } from '@/domains/tree/components/internal/internal-group-view'
 import { AppLink } from '@/lib/app-link'
 
 import { instancesOf, visibleEnvironments } from '../environments'
 import { boundaryOf } from '../exposure'
-import { childGroups, childServices, groupById, internalName, pathOfGroup, pathOfService } from '../path'
+import {
+    childGroups,
+    childServices,
+    groupById,
+    internalName,
+    pathOfGroup,
+    pathOfService,
+} from '../path'
 import { resolvePreviewDefaults } from '../previews'
-import { countsOf, deleteGroup, deleteGroupProblem, describeGroup, renameGroup } from '../state'
+import {
+    countsOf,
+    deleteGroup,
+    deleteGroupProblem,
+    describeGroup,
+    renameGroup,
+} from '../state'
 import { useTree } from '../store'
-import type { GroupNode, ServiceNode, TreeState } from '../types'
 
+import { AccessPanel } from './access/access-panel'
 import { EnvironmentsPanel } from './environments-panel'
 import { GroupGraph } from './graph/group-graph'
 import { MoveSheet } from './move-sheet'
-import { GroupUses } from './uses/group-uses'
-import { NewGroupSheet } from './new-group-sheet'
-import { AccessPanel } from './access/access-panel'
-import { PreviewsPanel } from './previews-panel'
-import { ReachLine } from './reach-line'
-import { groupHref, PathCrumbs, serviceHref } from './path-crumbs'
 import { NetworkTab } from './network/network-tab'
 import { useNetworkSummary } from './network/use-network-summary'
-import { GroupSettingsPanel } from '@/domains/group-settings/group-settings-panel'
-import { ProjectLimitsPanel } from '@/domains/group-settings/project-limits-panel'
-import { SetupCard } from './setup/setup-card'
+import { NewGroupSheet } from './new-group-sheet'
+import {
+    groupHref,
+    PathCrumbs,
+    realProjectOf,
+    serviceHref,
+} from './path-crumbs'
+import { PreviewsPanel } from './previews-panel'
+import { ReachLine } from './reach-line'
 import { ownEntries } from './settings/sections'
+import { SetupCard } from './setup/setup-card'
+import { GroupUses } from './uses/group-uses'
+
+import type { GroupNode, ServiceNode, TreeState } from '../types'
 
 const TABS = [
     { value: 'contents', label: 'Contents' },
@@ -60,7 +94,8 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['value']
 
-const isTabId = (value: string): value is TabId => TABS.some((entry) => entry.value === value)
+const isTabId = (value: string): value is TabId =>
+    TABS.some((entry) => entry.value === value)
 
 function plural(count: number, one: string, many: string): string {
     return `${String(count)} ${count === 1 ? one : many}`
@@ -110,65 +145,139 @@ export function TreeReadError({ onRetry }: { onRetry: () => void }) {
     )
 }
 
-function Chip({ children, dashed = false }: { children: ReactNode; dashed?: boolean }) {
-    return <span className={cn('text-muted-foreground bg-card inline-flex h-5 items-center rounded-md border px-1.5 text-xs whitespace-nowrap', dashed ? 'border-dashed' : 'border-border')}>{children}</span>
+function Chip({
+    children,
+    dashed = false,
+}: {
+    children: ReactNode
+    dashed?: boolean
+}) {
+    return (
+        <span
+            className={cn(
+                'text-muted-foreground bg-card inline-flex h-5 items-center rounded-md border px-1.5 text-xs whitespace-nowrap',
+                dashed ? 'border-dashed' : 'border-border'
+            )}
+        >
+            {children}
+        </span>
+    )
 }
 
-function ContentRow({ state, group, service }: { state: TreeState; group?: GroupNode; service?: ServiceNode }) {
+function ContentRow({
+    state,
+    group,
+    service,
+}: {
+    state: TreeState
+    group?: GroupNode
+    service?: ServiceNode
+}) {
     if (group !== undefined) {
         const inner = countsOf(state, group.id)
-        const envs = state.environments.filter((entry) => entry.nodeId === group.id).sort((a, b) => a.order - b.order)
+        const envs = state.environments
+            .filter((entry) => entry.nodeId === group.id)
+            .sort((a, b) => a.order - b.order)
         return (
             <li>
-                <AppLink href={groupHref(pathOfGroup(state, group.id))} className="group/row hover:bg-muted focus-visible:bg-muted flex items-center gap-3 px-4 py-3 focus-visible:-outline-offset-2">
-                    {group.reserved ? <Lock aria-hidden className="text-muted-foreground size-5 shrink-0" /> : <Folder aria-hidden className="text-live size-5 shrink-0" />}
+                <AppLink
+                    href={groupHref(pathOfGroup(state, group.id))}
+                    className="group/row hover:bg-muted focus-visible:bg-muted flex items-center gap-3 px-4 py-3 focus-visible:-outline-offset-2"
+                >
+                    {group.reserved ? (
+                        <Lock
+                            aria-hidden
+                            className="text-muted-foreground size-5 shrink-0"
+                        />
+                    ) : (
+                        <Folder
+                            aria-hidden
+                            className="text-live size-5 shrink-0"
+                        />
+                    )}
                     <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-x-2">
                             <span className="font-medium">{group.name}</span>
                             {group.projectId !== null ? (
                                 <span className="text-live inline-flex items-center gap-1 text-xs font-medium">
-                                    <span aria-hidden className="bg-live size-1.5 rounded-full" />
+                                    <span
+                                        aria-hidden
+                                        className="bg-live size-1.5 rounded-full"
+                                    />
                                     Live
                                 </span>
                             ) : group.reserved ? (
-                                <span className="text-muted-foreground text-xs">Reserved</span>
+                                <span className="text-muted-foreground text-xs">
+                                    Reserved
+                                </span>
                             ) : (
                                 <Chip>Group</Chip>
                             )}
                         </span>
-                        <span className="text-muted-foreground block truncate text-sm">{group.description === '' ? pathOfGroup(state, group.id) : group.description}</span>
+                        <span className="text-muted-foreground block truncate text-sm">
+                            {group.description === ''
+                                ? pathOfGroup(state, group.id)
+                                : group.description}
+                        </span>
                     </span>
                     <span className="hidden shrink-0 flex-wrap items-center justify-end gap-1 md:flex">
                         {envs.slice(0, 3).map((entry) => (
                             <Chip key={entry.id}>{entry.name}</Chip>
                         ))}
-                        {envs.length > 3 ? <span className="text-muted-foreground text-xs">+{envs.length - 3}</span> : null}
+                        {envs.length > 3 ? (
+                            <span className="text-muted-foreground text-xs">
+                                +{envs.length - 3}
+                            </span>
+                        ) : null}
                     </span>
                     <span className="text-muted-foreground shrink-0 text-right text-xs tabular-nums">
-                        <span className="block">{plural(inner.services, 'service', 'services')}</span>
-                        {inner.groups > 0 ? <span className="block">{plural(inner.groups, 'group', 'groups')}</span> : null}
+                        <span className="block">
+                            {plural(inner.services, 'service', 'services')}
+                        </span>
+                        {inner.groups > 0 ? (
+                            <span className="block">
+                                {plural(inner.groups, 'group', 'groups')}
+                            </span>
+                        ) : null}
                     </span>
-                    <ArrowRight aria-hidden className="text-muted-foreground size-4 shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100" />
+                    <ArrowRight
+                        aria-hidden
+                        className="text-muted-foreground size-4 shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100"
+                    />
                 </AppLink>
             </li>
         )
     }
-    const svc = service as ServiceNode
+    if (service === undefined) return null
+    const svc = service
     const instances = instancesOf(state, svc.id)
     return (
         <li>
-            <AppLink href={serviceHref(state, svc)} className="group/row hover:bg-muted focus-visible:bg-muted flex items-center gap-3 px-4 py-3 focus-visible:-outline-offset-2">
-                <Box aria-hidden className="text-muted-foreground size-5 shrink-0" />
+            <AppLink
+                href={serviceHref(state, svc)}
+                className="group/row hover:bg-muted focus-visible:bg-muted flex items-center gap-3 px-4 py-3 focus-visible:-outline-offset-2"
+            >
+                <Box
+                    aria-hidden
+                    className="text-muted-foreground size-5 shrink-0"
+                />
                 <span className="min-w-0 flex-1">
                     <span className="block font-medium">{svc.name}</span>
-                    <span className="text-muted-foreground block truncate font-mono text-xs">{pathOfService(state, svc.id)}</span>
+                    <span className="text-muted-foreground block truncate font-mono text-xs">
+                        {pathOfService(state, svc.id)}
+                    </span>
                 </span>
                 <span className="hidden shrink-0 flex-wrap items-center justify-end gap-1 md:flex">
                     {instances.map((entry) => (
-                        <Chip key={entry.id}>{entry.environment ?? 'Shared'}</Chip>
+                        <Chip key={entry.id}>
+                            {entry.environment ?? 'Shared'}
+                        </Chip>
                     ))}
                 </span>
-                <ArrowRight aria-hidden className="text-muted-foreground size-4 shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100" />
+                <ArrowRight
+                    aria-hidden
+                    className="text-muted-foreground size-4 shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100"
+                />
             </AppLink>
         </li>
     )
@@ -176,17 +285,19 @@ function ContentRow({ state, group, service }: { state: TreeState; group?: Group
 
 /** One group: what is inside and how far it reaches, the settings it gives, its environments and previews. */
 export function GroupView({ groupId }: { groupId: string }) {
-    const { state, apply, ready, isError, refetch } = useTree()
+    const { state, apply, applyPersisted, ready, isError, refetch } = useTree()
     const router = useRouter()
     const pathname = usePathname()
     const [requestedTab, setTab] = useState<TabId>('contents')
     // A link with ?tab= opens that tab; one with only ?section= opens Settings on that section.
+    /* eslint-disable react-hooks/set-state-in-effect -- ?tab= and ?section= are only readable in the browser; select the tab after hydration */
     useEffect(() => {
         const params = new URLSearchParams(window.location.search)
         const wanted = params.get('tab')
         if (wanted !== null && isTabId(wanted)) setTab(wanted)
         else if (params.has('section')) setTab('settings')
     }, [])
+    /* eslint-enable react-hooks/set-state-in-effect */
     const [newOpen, setNewOpen] = useState(false)
     const [addServiceOpen, setAddServiceOpen] = useState(false)
     const [moveOpen, setMoveOpen] = useState(false)
@@ -198,10 +309,12 @@ export function GroupView({ groupId }: { groupId: string }) {
     const group = groupById(state, groupId)
     const [name, setName] = useState(group?.name ?? '')
     const [description, setDescription] = useState(group?.description ?? '')
+    /* eslint-disable react-hooks/set-state-in-effect -- the editable name and description adopt the selected group */
     useEffect(() => {
         setName(group?.name ?? '')
         setDescription(group?.description ?? '')
     }, [group?.id, group?.name, group?.description])
+    /* eslint-enable react-hooks/set-state-in-effect */
 
     if (!ready) {
         if (isError) return <TreeReadError onRetry={() => void refetch()} />
@@ -237,7 +350,9 @@ export function GroupView({ groupId }: { groupId: string }) {
 
     const boundary = boundaryOf(state, group.id)
     const environments = visibleEnvironments(state, group.id)
-    const ownEnvironments = state.environments.filter((entry) => entry.nodeId === group.id).length
+    const ownEnvironments = state.environments.filter(
+        (entry) => entry.nodeId === group.id
+    ).length
     // Only the settings the editor shows: environments and previews have their own tabs.
     const ownSettings = ownEntries(state, group.id).length
 
@@ -246,7 +361,12 @@ export function GroupView({ groupId }: { groupId: string }) {
         // Keep the tab in the address; leaving Settings drops its ?section=, ?env= and ?view=, and
         // leaving Network drops its ?net=. Each tab keeps only the parameters it owns.
         const params = new URLSearchParams({ tab: next })
-        const owned = next === 'settings' ? ['section', 'env', 'view'] : next === 'network' ? ['net'] : []
+        const owned =
+            next === 'settings'
+                ? ['section', 'env', 'view']
+                : next === 'network'
+                  ? ['net']
+                  : []
         if (owned.length > 0) {
             const current = new URLSearchParams(window.location.search)
             for (const key of owned) {
@@ -258,32 +378,76 @@ export function GroupView({ groupId }: { groupId: string }) {
     }
     const openSettings = (section: string) => {
         setTab('settings')
-        router.replace(`${pathname}?${new URLSearchParams({ tab: 'settings', section }).toString()}`, { scroll: false })
+        router.replace(
+            `${pathname}?${new URLSearchParams({ tab: 'settings', section }).toString()}`,
+            { scroll: false }
+        )
     }
     /** Where the panels ask to go: a tab id (`network` is the Network tab), or `settings:<section>`. */
     const navigate = (next: string) => {
-        if (next.startsWith('settings:')) openSettings(next.slice('settings:'.length))
+        if (next.startsWith('settings:'))
+            openSettings(next.slice('settings:'.length))
         else if (isTabId(next)) selectTab(next)
     }
 
     // The platform has its own map and its own network, so a reserved group has no Graph or Network tab.
-    const tabs = TABS.filter((entry) => !((entry.value === 'graph' || entry.value === 'network') && readOnly))
+    const tabs = TABS.filter(
+        (entry) =>
+            !(
+                (entry.value === 'graph' || entry.value === 'network') &&
+                readOnly
+            )
+    )
     // A link to a tab this group does not have falls back to Contents.
-    const tab: TabId = tabs.some((entry) => entry.value === requestedTab) ? requestedTab : 'contents'
+    const tab: TabId = tabs.some((entry) => entry.value === requestedTab)
+        ? requestedTab
+        : 'contents'
 
     const badge = (value: TabId): ReactNode => {
-        if (value === 'graph' && counts.services > 0) return <CountMark n={counts.services} label={`${plural(counts.services, 'service', 'services')} below`} />
-        if (value === 'settings' && ownSettings > 0) return <CountMark n={ownSettings} label={`${plural(ownSettings, 'setting', 'settings')} set here`} />
-        if (value === 'environments' && ownEnvironments > 0) return <CountMark n={ownEnvironments} label={`${plural(ownEnvironments, 'environment', 'environments')} declared here`} />
-        if (value === 'network' && networkProblems > 0) return <CountMark n={networkProblems} label={`${plural(networkProblems, 'network problem', 'network problems')} to look at`} />
-        if (value === 'previews' && resolvePreviewDefaults(state, group.id).enabled.value) return <DotMark label="Previews are on" />
+        if (value === 'graph' && counts.services > 0)
+            return (
+                <CountMark
+                    n={counts.services}
+                    label={`${plural(counts.services, 'service', 'services')} below`}
+                />
+            )
+        if (value === 'settings' && ownSettings > 0)
+            return (
+                <CountMark
+                    n={ownSettings}
+                    label={`${plural(ownSettings, 'setting', 'settings')} set here`}
+                />
+            )
+        if (value === 'environments' && ownEnvironments > 0)
+            return (
+                <CountMark
+                    n={ownEnvironments}
+                    label={`${plural(ownEnvironments, 'environment', 'environments')} declared here`}
+                />
+            )
+        if (value === 'network' && networkProblems > 0)
+            return (
+                <CountMark
+                    n={networkProblems}
+                    label={`${plural(networkProblems, 'network problem', 'network problems')} to look at`}
+                />
+            )
+        if (
+            value === 'previews' &&
+            resolvePreviewDefaults(state, group.id).enabled.value
+        )
+            return <DotMark label="Previews are on" />
         return null
     }
 
-    const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-        let next = index
+    const onTabKey = (
+        event: KeyboardEvent<HTMLButtonElement>,
+        index: number
+    ) => {
+        let next: number
         if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
-        else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+        else if (event.key === 'ArrowLeft')
+            next = (index - 1 + tabs.length) % tabs.length
         else if (event.key === 'Home') next = 0
         else if (event.key === 'End') next = tabs.length - 1
         else return
@@ -300,32 +464,56 @@ export function GroupView({ groupId }: { groupId: string }) {
                 <PathCrumbs state={state} groupId={group.id} />
                 <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="flex min-w-0 items-start gap-4">
-                        <span className="bg-live-soft text-live grid size-12 shrink-0 place-items-center rounded-lg" aria-hidden>
-                            {readOnly ? <Lock className="size-6" /> : <FolderOpen className="size-6" />}
+                        <span
+                            className="bg-live-soft text-live grid size-12 shrink-0 place-items-center rounded-lg"
+                            aria-hidden
+                        >
+                            {readOnly ? (
+                                <Lock className="size-6" />
+                            ) : (
+                                <FolderOpen className="size-6" />
+                            )}
                         </span>
                         <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <h1 className="font-display text-[1.75rem] leading-8 font-semibold">{group.name}</h1>
+                                <h1 className="font-display text-[1.75rem] leading-8 font-semibold">
+                                    {group.name}
+                                </h1>
                                 {group.projectId !== null ? (
                                     <span className="text-live inline-flex items-center gap-1 text-sm font-medium">
-                                        <span aria-hidden className="bg-live size-2 rounded-full" />
+                                        <span
+                                            aria-hidden
+                                            className="bg-live size-2 rounded-full"
+                                        />
                                         Live
                                     </span>
                                 ) : readOnly ? (
                                     <span className="text-muted-foreground inline-flex items-center gap-1 text-sm">
-                                        <Lock aria-hidden className="size-3.5" />
+                                        <Lock
+                                            aria-hidden
+                                            className="size-3.5"
+                                        />
                                         Reserved
                                     </span>
                                 ) : (
                                     <Chip>Group</Chip>
                                 )}
                             </div>
-                            {group.description === '' ? null : <p className="text-muted-foreground max-w-prose">{group.description}</p>}
+                            {group.description === '' ? null : (
+                                <p className="text-muted-foreground max-w-prose">
+                                    {group.description}
+                                </p>
+                            )}
                             <MonoId value={path} label="path" />
                         </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        {readOnly ? null : <GroupUses groupId={group.id} onOpenSettings={openSettings} />}
+                        {readOnly ? null : (
+                            <GroupUses
+                                groupId={group.id}
+                                onOpenSettings={openSettings}
+                            />
+                        )}
                         {readOnly || isRoot ? null : (
                             <Button
                                 iconStart={<Move aria-hidden />}
@@ -361,12 +549,24 @@ export function GroupView({ groupId }: { groupId: string }) {
                 </div>
             </header>
 
-            {readOnly ? <InlineAlert tone="info">This group is reserved for the platform. You can read it, but not change it.</InlineAlert> : null}
+            {readOnly ? (
+                <InlineAlert tone="info">
+                    This group is reserved for the platform. You can read it,
+                    but not change it.
+                </InlineAlert>
+            ) : null}
 
             {readOnly ? null : (
                 <ReachLine
                     internalName={internalName(path)}
-                    boundary={boundary === null ? null : { here: boundary.id === group.id, path: pathOfGroup(state, boundary.id) }}
+                    boundary={
+                        boundary === null
+                            ? null
+                            : {
+                                  here: boundary.id === group.id,
+                                  path: pathOfGroup(state, boundary.id),
+                              }
+                    }
                     environments={environments}
                     onEditNetwork={() => {
                         openSettings('network')
@@ -374,7 +574,11 @@ export function GroupView({ groupId }: { groupId: string }) {
                 />
             )}
 
-            <div role="tablist" aria-label="Group sections" className="border-border -mb-2 flex gap-1 overflow-x-auto border-b">
+            <div
+                role="tablist"
+                aria-label="Group sections"
+                className="border-border -mb-2 flex gap-1 overflow-x-auto border-b"
+            >
                 {tabs.map((entry, index) => {
                     const selected = tab === entry.value
                     return (
@@ -397,7 +601,9 @@ export function GroupView({ groupId }: { groupId: string }) {
                             }}
                             className={cn(
                                 '-mb-px inline-flex h-10 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap',
-                                selected ? 'border-live text-foreground' : 'text-muted-foreground hover:text-foreground border-transparent'
+                                selected
+                                    ? 'border-live text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground border-transparent'
                             )}
                         >
                             {entry.label}
@@ -407,12 +613,28 @@ export function GroupView({ groupId }: { groupId: string }) {
                 })}
             </div>
 
-            <div role="tabpanel" id={`group-panel-${tab}`} aria-labelledby={`group-tab-${tab}`} className="space-y-6">
-                {tab === 'contents' && readOnly ? <InternalGroupView group={group} /> : null}
+            <div
+                role="tabpanel"
+                id={`group-panel-${tab}`}
+                aria-labelledby={`group-tab-${tab}`}
+                className="space-y-6"
+            >
+                {tab === 'contents' && readOnly ? (
+                    <InternalGroupView group={group} />
+                ) : null}
 
-                {tab === 'graph' && !readOnly ? <GroupGraph groupId={group.id} onAddService={() => { setAddServiceOpen(true) }} /> : null}
+                {tab === 'graph' && !readOnly ? (
+                    <GroupGraph
+                        groupId={group.id}
+                        onAddService={() => {
+                            setAddServiceOpen(true)
+                        }}
+                    />
+                ) : null}
 
-                {tab === 'contents' && !readOnly ? <SetupCard groupId={group.id} /> : null}
+                {tab === 'contents' && !readOnly ? (
+                    <SetupCard groupId={group.id} />
+                ) : null}
 
                 {tab === 'contents' && !readOnly ? (
                     groups.length + services.length === 0 ? (
@@ -422,45 +644,54 @@ export function GroupView({ groupId }: { groupId: string }) {
                                 title="Nothing inside yet"
                                 hint="Groups organise services and pass settings down to them. Start with a group, or declare the environments services here will run in."
                                 action={
-                                    readOnly ? undefined : (
-                                        <div className="flex flex-wrap gap-2">
-                                            <Button
-                                                variant="primary"
-                                                iconStart={<Plus aria-hidden />}
-                                                onClick={() => {
-                                                    setAddServiceOpen(true)
-                                                }}
-                                            >
-                                                Add service
-                                            </Button>
-                                            <Button
-                                                iconStart={<Plus aria-hidden />}
-                                                onClick={() => {
-                                                    setNewOpen(true)
-                                                }}
-                                            >
-                                                New group here
-                                            </Button>
-                                            <Button
-                                                onClick={() => {
-                                                    selectTab('environments')
-                                                }}
-                                            >
-                                                Declare environments
-                                            </Button>
-                                        </div>
-                                    )
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            variant="primary"
+                                            iconStart={<Plus aria-hidden />}
+                                            onClick={() => {
+                                                setAddServiceOpen(true)
+                                            }}
+                                        >
+                                            Add service
+                                        </Button>
+                                        <Button
+                                            iconStart={<Plus aria-hidden />}
+                                            onClick={() => {
+                                                setNewOpen(true)
+                                            }}
+                                        >
+                                            New group here
+                                        </Button>
+                                        <Button
+                                            onClick={() => {
+                                                selectTab('environments')
+                                            }}
+                                        >
+                                            Declare environments
+                                        </Button>
+                                    </div>
                                 }
                             />
                         </div>
                     ) : (
-                        <section aria-label={`Contents of ${group.name}`} className="border-border bg-card rounded-lg border">
+                        <section
+                            aria-label={`Contents of ${group.name}`}
+                            className="border-border bg-card rounded-lg border"
+                        >
                             <ul className="divide-border divide-y">
                                 {groups.map((entry) => (
-                                    <ContentRow key={entry.id} state={state} group={entry} />
+                                    <ContentRow
+                                        key={entry.id}
+                                        state={state}
+                                        group={entry}
+                                    />
                                 ))}
                                 {services.map((entry) => (
-                                    <ContentRow key={entry.id} state={state} service={entry} />
+                                    <ContentRow
+                                        key={entry.id}
+                                        state={state}
+                                        service={entry}
+                                    />
                                 ))}
                             </ul>
                         </section>
@@ -475,37 +706,108 @@ export function GroupView({ groupId }: { groupId: string }) {
                                 readOnly={readOnly}
                             />
                         ) : null}
-                        <GroupSettingsPanel groupId={group.id} readOnly={readOnly} />
+                        <GroupSettingsPanel
+                            groupId={group.id}
+                            readOnly={readOnly}
+                        />
                     </>
                 ) : null}
 
-                {tab === 'network' && !readOnly ? <NetworkTab groupId={group.id} readOnly={readOnly} onNavigate={navigate} /> : null}
+                {tab === 'network' && !readOnly ? (
+                    <NetworkTab
+                        groupId={group.id}
+                        readOnly={readOnly}
+                        onNavigate={navigate}
+                    />
+                ) : null}
 
-                {tab === 'environments' ? <EnvironmentsPanel state={state} apply={apply} groupId={group.id} readOnly={readOnly} onNavigate={navigate} /> : null}
+                {tab === 'environments' ? (
+                    <EnvironmentsPanel
+                        state={state}
+                        apply={apply}
+                        groupId={group.id}
+                        readOnly={readOnly}
+                        onNavigate={navigate}
+                    />
+                ) : null}
 
-                {tab === 'access' ? <AccessPanel groupId={group.id} readOnly={readOnly} /> : null}
+                {tab === 'access' ? (
+                    <AccessPanel groupId={group.id} readOnly={readOnly} />
+                ) : null}
 
-                {tab === 'previews' ? <PreviewsPanel state={state} apply={apply} nodeId={group.id} isGroup readOnly={readOnly} onNavigate={navigate} /> : null}
+                {tab === 'previews' ? (
+                    <PreviewsPanel
+                        projectId={
+                            realProjectOf(state, group.id)?.projectId ?? null
+                        }
+                        groupId={group.id}
+                        groupName={group.name}
+                        state={state}
+                        apply={applyPersisted}
+                        readOnly={readOnly}
+                    />
+                ) : null}
 
                 {tab === 'manage' ? (
                     <div className="max-w-2xl space-y-10">
-                        <section aria-labelledby="manage-details" className="space-y-4">
+                        <section
+                            aria-labelledby="manage-details"
+                            className="space-y-4"
+                        >
                             <div>
-                                <h2 id="manage-details" className="font-display text-xl font-semibold">
+                                <h2
+                                    id="manage-details"
+                                    className="font-display text-xl font-semibold"
+                                >
                                     Details
                                 </h2>
-                                <p className="text-muted-foreground text-sm">The name and description people see for this group.</p>
+                                <p className="text-muted-foreground text-sm">
+                                    The name and description people see for this
+                                    group.
+                                </p>
                             </div>
                             <form
                                 className="space-y-4"
                                 onSubmit={(event) => {
                                     event.preventDefault()
-                                    if (renameBlocked && description === group.description) return
-                                    if (nameChanged && !renameBlocked) apply((current) => renameGroup(current, group.id, name), `Renamed group to ${name.trim()}`)
-                                    if (description !== group.description && !readOnly) apply((current) => describeGroup(current, group.id, description), 'Updated the description')
+                                    if (
+                                        renameBlocked &&
+                                        description === group.description
+                                    )
+                                        return
+                                    if (nameChanged && !renameBlocked)
+                                        apply(
+                                            (current) =>
+                                                renameGroup(
+                                                    current,
+                                                    group.id,
+                                                    name
+                                                ),
+                                            `Renamed group to ${name.trim()}`
+                                        )
+                                    if (
+                                        description !== group.description &&
+                                        !readOnly
+                                    )
+                                        apply(
+                                            (current) =>
+                                                describeGroup(
+                                                    current,
+                                                    group.id,
+                                                    description
+                                                ),
+                                            'Updated the description'
+                                        )
                                 }}
                             >
-                                <Field label="Name" hint={group.projectId !== null ? 'This is a real project. Rename it from the projects list.' : 'Changing it changes the address of everything inside.'}>
+                                <Field
+                                    label="Name"
+                                    hint={
+                                        group.projectId !== null
+                                            ? 'This is a real project. Rename it from the projects list.'
+                                            : 'Changing it changes the address of everything inside.'
+                                    }
+                                >
                                     <TextInput
                                         value={name}
                                         disabled={renameBlocked}
@@ -524,7 +826,13 @@ export function GroupView({ groupId }: { groupId: string }) {
                                     />
                                 </Field>
                                 {readOnly ? null : (
-                                    <Button type="submit" disabled={(renameBlocked || !nameChanged) && description === group.description}>
+                                    <Button
+                                        type="submit"
+                                        disabled={
+                                            (renameBlocked || !nameChanged) &&
+                                            description === group.description
+                                        }
+                                    >
                                         Save details
                                     </Button>
                                 )}
@@ -532,14 +840,23 @@ export function GroupView({ groupId }: { groupId: string }) {
                         </section>
 
                         {readOnly || isRoot ? null : (
-                            <section aria-labelledby="manage-delete" className="border-fault/40 rounded-lg border">
+                            <section
+                                aria-labelledby="manage-delete"
+                                className="border-fault/40 rounded-lg border"
+                            >
                                 <div className="bg-fault-soft/40 border-fault/40 border-b px-4 py-3">
-                                    <h2 id="manage-delete" className="font-display text-xl font-semibold">
+                                    <h2
+                                        id="manage-delete"
+                                        className="font-display text-xl font-semibold"
+                                    >
                                         Delete this group
                                     </h2>
                                 </div>
                                 <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-                                    <p className="text-muted-foreground max-w-prose text-sm">{deleteProblem ?? 'The group is empty, so it can be deleted. Its settings and environments go with it. This cannot be undone.'}</p>
+                                    <p className="text-muted-foreground max-w-prose text-sm">
+                                        {deleteProblem ??
+                                            'The group is empty, so it can be deleted. Its settings and environments go with it. This cannot be undone.'}
+                                    </p>
                                     <Button
                                         variant="danger"
                                         disabled={deleteProblem !== null}
@@ -557,13 +874,21 @@ export function GroupView({ groupId }: { groupId: string }) {
                 ) : null}
             </div>
 
-            <CreateServiceSheet open={addServiceOpen} onOpenChange={setAddServiceOpen} groupId={group.id} />
+            <CreateServiceSheet
+                open={addServiceOpen}
+                onOpenChange={setAddServiceOpen}
+                groupId={group.id}
+            />
             <NewGroupSheet
                 open={newOpen}
                 onOpenChange={setNewOpen}
                 parentId={group.id}
                 onCreated={(created, landing) => {
-                    router.push(landing === 'settings' ? `${groupHref(created)}?section=ownership` : groupHref(created))
+                    router.push(
+                        landing === 'settings'
+                            ? `${groupHref(created)}?section=ownership`
+                            : groupHref(created)
+                    )
                 }}
             />
             <MoveSheet
@@ -582,8 +907,15 @@ export function GroupView({ groupId }: { groupId: string }) {
                 confirmLabel="Delete group"
                 onConfirm={() => {
                     const parent = groupById(state, group.parentId)
-                    apply((current) => deleteGroup(current, group.id), `Deleted group ${group.name}`)
-                    router.replace(parent === undefined ? '/groups' : groupHref(pathOfGroup(state, parent.id)))
+                    apply(
+                        (current) => deleteGroup(current, group.id),
+                        `Deleted group ${group.name}`
+                    )
+                    router.replace(
+                        parent === undefined
+                            ? '/groups'
+                            : groupHref(pathOfGroup(state, parent.id))
+                    )
                 }}
             />
         </PageFrame>

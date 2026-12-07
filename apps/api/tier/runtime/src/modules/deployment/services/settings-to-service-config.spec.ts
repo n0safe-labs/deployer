@@ -52,11 +52,7 @@ describe('applySettingsToSavedService', () => {
     it('pins the environment image and never deletes the base one', () => {
         const before = base({ providerConfig: { image: 'registry/base:1' } })
 
-        const after = apply(
-            { 'runtime.image': 'registry/base:2' },
-            [],
-            before
-        )
+        const after = apply({ 'runtime.image': 'registry/base:2' }, [], before)
         expect(after.providerConfig?.image).toBe('registry/base:2')
 
         // Unsetting is a no-op on the base: removing the override reveals the saved image,
@@ -82,7 +78,10 @@ describe('applySettingsToSavedService', () => {
             restartPolicy: { condition: 'any', delaySeconds: 5 },
         })
         const next = apply(
-            { 'runtime.restartPolicy': 'on-failure', 'runtime.restartMaxAttempts': 5 },
+            {
+                'runtime.restartPolicy': 'on-failure',
+                'runtime.restartMaxAttempts': 5,
+            },
             [],
             service
         )

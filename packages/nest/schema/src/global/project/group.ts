@@ -45,15 +45,22 @@ export const groups = pgTable(
         }),
         /** `_internal`: hidden by default, read-only. */
         reserved: boolean('reserved').notNull().default(false),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
-        updatedAt: timestamp('updated_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [
         index('groups_parent_idx').on(table.parentId),
         index('groups_owner_idx').on(table.ownerId),
         index('groups_project_idx').on(table.projectId),
-        uniqueIndex('groups_owner_parent_slug_idx')
-            .on(table.ownerId, sql`coalesce(${table.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`, table.slug),
+        uniqueIndex('groups_owner_parent_slug_idx').on(
+            table.ownerId,
+            sql`coalesce(${table.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+            table.slug
+        ),
     ]
 )
 
@@ -71,12 +78,20 @@ export const groupSettings = pgTable(
         enforced: boolean('enforced').notNull().default(false),
         /** Applies only to instances of this kind; null applies to all. */
         envKind: text('env_kind'),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
-        updatedAt: timestamp('updated_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [
         index('group_settings_group_idx').on(table.groupId),
-        uniqueIndex('group_settings_scope_idx').on(table.groupId, table.key, sql`coalesce(${table.envKind}, '*')`),
+        uniqueIndex('group_settings_scope_idx').on(
+            table.groupId,
+            table.key,
+            sql`coalesce(${table.envKind}, '*')`
+        ),
     ]
 )
 
@@ -96,12 +111,20 @@ export const groupSettingAllows = pgTable(
         /** Applies only to instances of this kind; null applies to all. */
         envKind: text('env_kind'),
         allow: jsonb('allow').$type<unknown>().notNull(),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
-        updatedAt: timestamp('updated_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [
         index('group_setting_allows_group_idx').on(table.groupId),
-        uniqueIndex('group_setting_allows_scope_idx').on(table.groupId, table.key, sql`coalesce(${table.envKind}, '*')`),
+        uniqueIndex('group_setting_allows_scope_idx').on(
+            table.groupId,
+            table.key,
+            sql`coalesce(${table.envKind}, '*')`
+        ),
     ]
 )
 
@@ -119,11 +142,16 @@ export const groupEnvironments = pgTable(
         order: integer('order').notNull().default(0),
         /** A lower group may not rename or remove it. */
         enforced: boolean('enforced').notNull().default(false),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [
         index('group_environments_group_idx').on(table.groupId),
-        uniqueIndex('group_environments_name_idx').on(table.groupId, table.name),
+        uniqueIndex('group_environments_name_idx').on(
+            table.groupId,
+            table.name
+        ),
     ]
 )
 
@@ -138,7 +166,9 @@ export const groupBlueprints = pgTable('group_blueprints', {
     runnerKind: text('runner_kind'),
     tier: text('tier'),
     owner: text('owner'),
-    updatedAt: timestamp('updated_at').$defaultFn(() => new Date()).notNull(),
+    updatedAt: timestamp('updated_at')
+        .$defaultFn(() => new Date())
+        .notNull(),
 })
 
 /** Which declared environments each service runs in; none means one shared instance. */
@@ -150,13 +180,18 @@ export const groupServiceEnvironments = pgTable(
             .notNull()
             .references(() => groupEnvironments.id, { onDelete: 'cascade' }),
     },
-    (table) => [uniqueIndex('group_service_environments_idx').on(table.serviceId, table.environmentId)]
+    (table) => [
+        uniqueIndex('group_service_environments_idx').on(
+            table.serviceId,
+            table.environmentId
+        ),
+    ]
 )
 
 export type GroupRow = typeof groups.$inferSelect
 export type GroupSettingRow = typeof groupSettings.$inferSelect
 export type GroupSettingAllowRow = typeof groupSettingAllows.$inferSelect
-export type GroupEnvironmentRow =typeof groupEnvironments.$inferSelect
+export type GroupEnvironmentRow = typeof groupEnvironments.$inferSelect
 export type GroupBlueprintRow = typeof groupBlueprints.$inferSelect
 
 /** One port a service opens, and how far up the tree it reaches. */
@@ -172,10 +207,16 @@ export const servicePorts = pgTable(
         /** For an ancestor exposure: the group whose subtree may reach it. */
         exposureGroupId: uuid('exposure_group_id'),
         confirmed: boolean('confirmed').notNull().default(true),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [
-        uniqueIndex('service_ports_number_idx').on(table.serviceId, table.number, table.protocol),
+        uniqueIndex('service_ports_number_idx').on(
+            table.serviceId,
+            table.number,
+            table.protocol
+        ),
         index('service_ports_service_idx').on(table.serviceId),
     ]
 )
@@ -186,12 +227,16 @@ export const serviceBindings = pgTable(
     {
         id: uuid('id').primaryKey().defaultRandom(),
         consumerId: uuid('consumer_id').notNull(),
-        providerPortId: uuid('provider_port_id').notNull().references(() => servicePorts.id, { onDelete: 'cascade' }),
+        providerPortId: uuid('provider_port_id')
+            .notNull()
+            .references(() => servicePorts.id, { onDelete: 'cascade' }),
         alias: text('alias').notNull(),
         envVar: text('env_var'),
         consumerEnvId: uuid('consumer_env_id'),
         providerEnvId: uuid('provider_env_id'),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [index('service_bindings_consumer_idx').on(table.consumerId)]
 )
@@ -201,12 +246,16 @@ export const networkPolicies = pgTable(
     'network_policies',
     {
         id: uuid('id').primaryKey().defaultRandom(),
-        groupId: uuid('group_id').notNull().references(() => groups.id, { onDelete: 'cascade' }),
+        groupId: uuid('group_id')
+            .notNull()
+            .references(() => groups.id, { onDelete: 'cascade' }),
         effect: varchar('effect', { length: 8 }).notNull(),
         fromServiceId: uuid('from_service_id'),
         toServiceId: uuid('to_service_id'),
         port: integer('port'),
-        createdAt: timestamp('created_at').$defaultFn(() => new Date()).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
     },
     (table) => [index('network_policies_group_idx').on(table.groupId)]
 )

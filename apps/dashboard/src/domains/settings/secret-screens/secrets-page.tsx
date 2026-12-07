@@ -3,16 +3,6 @@
 import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
-import { SourceGate } from '@/app/(app)/settings/_components/source-gate'
-import { StepUpNotice } from '@/app/(app)/settings/_components/step-up-notice'
-import {
-    useRetirePlatformSecret,
-    useRotatePlatformSecret,
-    useSecrets,
-    useStepUp,
-    useStoredSecrets,
-} from '@/domains/settings/hooks'
-
 import {
     Button,
     ConfirmDialog,
@@ -23,6 +13,16 @@ import {
     PageHeader,
     Spinner,
 } from '@deployer/ui/dashboard'
+
+import { SourceGate } from '@/app/(app)/settings/_components/source-gate'
+import { StepUpNotice } from '@/app/(app)/settings/_components/step-up-notice'
+import {
+    useRetirePlatformSecret,
+    useRotatePlatformSecret,
+    useSecrets,
+    useStepUp,
+    useStoredSecrets,
+} from '@/domains/settings/hooks'
 
 import { retireBlock, retireBlockText } from './retire-model'
 import { SecretPanel } from './secret-panel'
@@ -102,7 +102,7 @@ export default function SecretsPage() {
                 denied={inventoryDenied}
                 onRetry={() => void query.refetch()}
             >
-                {data && data.secrets.length === 0 ? (
+                {data?.secrets.length === 0 ? (
                     <EmptyState
                         title="No secrets reported"
                         hint="Fleet reported no secret to compare across nodes. Each node creates its secrets on first boot; open Fleet to see whether the node has joined."
@@ -114,7 +114,9 @@ export default function SecretsPage() {
                                 key={secret.id}
                                 secret={secret}
                                 onRetire={
-                                    secret.id === 'platform' ? setRetiring : null
+                                    secret.id === 'platform'
+                                        ? setRetiring
+                                        : null
                                 }
                             />
                         ))}

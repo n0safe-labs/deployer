@@ -4,7 +4,7 @@ Status: **built and live, not yet production-ready** (updated 2026-10-31; readin
 [`node-agent-production-readiness.md`](node-agent-production-readiness.md)). The new service is the node's only mesh agent: `apps/mesh-agent`,
 `packages/infrastructure/mesh-network` and the shared `mesh-agent` module are deleted. The design was written 2026-10-29;
 the service, its client, the relay with grants, roster/join and gossip, the overlay, the runtime node router and fleet's
-dashboard view are in code and tested (`apps/api/services/node-agent`, `packages/mesh/{client,server,service}`,
+dashboard view are in code and tested (`apps/api/tier/node-agent`, `packages/mesh/{client,server,service}`,
 `packages/node/agent-container`, `packages/contracts/{node-agent,runtime}`, fleet's `mesh-view`). The decisions it rests
 on are in `docs/qa/node-agent/`.
 
@@ -71,9 +71,12 @@ talk to and no second path to keep in step.
 `ClusterSettings.write` (`roster.setting`); gossip carries it to the other agents, and the local one converges its doors
 from its store. A failed publish is logged and never fails the supervisor.
 
-The new agent also has an **image and a compose producer**: `infra/docker/builder/node-agent/Dockerfile.svc-node-agent`
-(pruned workspace, source-run, `wireguard-tools` + `iproute2`), built by `build-svc-node-agent` and tagged
-`NODE_AGENT_IMAGE`; it boots (routes mapped, local socket created).
+The new agent has an **image and a compose producer**. The dev stack builds it from
+`infra/docker/builder/app/Dockerfile.app.dev` (`APP=@deployer/svc-node-agent`, `APP_DEPS_MODE=baked`), so it shares
+the workspace install and bake with every other dev app; the prod host-container image uses
+`infra/docker/builder/node-agent/Dockerfile.svc-node-agent` (pruned workspace). Both are source-run with
+`wireguard-tools` + `iproute2`, built by `build-svc-node-agent` and tagged `NODE_AGENT_IMAGE`; the agent boots
+(routes mapped, local socket created).
 
 **One agent, one image, one socket.** Setup's launcher and the API's boot ensure the agent's container
 (`ensureNodeAgentContainer` in `@deployer/node-agent-container`), and both read the node's state from `node.status`
@@ -134,22 +137,21 @@ candidate, and `node.status` reports `declaredAddresses` with `declaredAddressIn
 shared `mesh-agent` module (`MeshAgentClient`, `MeshAdmissionService`, `MeshEnrollmentService`, `ClusterSettingsService`,
 the bootstrap). What replaced each of its last duties:
 
-| Old duty | Now |
-|---|---|
-| `/v1/status`, `/v1/settings` | `node.status` / `node.settings` on the node door, read through `NodeDoorClient` |
-| `/v1/settings` writes | `roster.setting` on the node door |
+| Old duty                             | Now                                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `/v1/status`, `/v1/settings`         | `node.status` / `node.settings` on the node door, read through `NodeDoorClient`                   |
+| `/v1/settings` writes                | `roster.setting` on the node door                                                                 |
 | `/v1/join-request`, `/v1/admissions` | join tokens: `roster.token` on a member, `roster.join` on the joiner, `roster.check` on the fleet |
-| member labels | `node.labels` (`deployer.node-id` written by the API at boot) |
-| member revocation | `roster.block` / `roster.unblock` (a blocklist the gossip never re-learns) |
-| container creation | `packages/node/agent-container` (`NODE_AGENT_IMAGE`, the default) |
-| cluster settings service | `ClusterSettings` in `apps/api/shared/.../mesh-node/`, over the node door |
+| member labels                        | `node.labels` (`deployer.node-id` written by the API at boot)                                     |
+| member revocation                    | `roster.block` / `roster.unblock` (a blocklist the gossip never re-learns)                        |
+| container creation                   | `packages/node/agent-container` (`NODE_AGENT_IMAGE`, the default)                                 |
+| cluster settings service             | `ClusterSettings` in `apps/api/shared/.../mesh-node/`, over the node door                         |
 
 The one thing the old agent still taught us: its wire formats (STUN, WireGuard) were copied into the service before the
 deletion, and the overlay's address scheme is its own (deterministic, no signed roster).
 
 Still missing: the **onboarding agent** (a node that has never been in a swarm is already useful, but the wizard flow
 around it is not finished) and byte accounting from the transport.
-
 
 ## Why
 
@@ -160,24 +162,47 @@ dedicated service, `node-agent`, running on every node; everyone else is a clien
 
 ## Two primitives
 
-| | **Node mesh** | **Global mesh** |
-|---|---|---|
-| Addressed by | a node id (or "all nodes") | a service name, optionally a resource key |
-| Path | caller -> its local node-agent -> (bridges) -> the target node's agent -> the service on that node | caller -> its local node-agent (which resolves the replica through the service directory) -> the target replica, brokered by the agent's pooled links; a **direct lease** replaces the brokered hop only for load, streams and direct resource access |
-| Answered by | the services on that node | any replica, or the one replica that holds the resource |
-| Typical use | per-node docker ops (containers, logs, files, terminals), node usage, inventory, ingress doors | streaming and requests not tied to a node (deployment streams, resource discovery), and work that needs the replica holding some in-memory state |
+|              | **Node mesh**                                                                                      | **Global mesh**                                                                                                                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Addressed by | a node id (or "all nodes")                                                                         | a service name, optionally a resource key                                                                                                                                                                                                             |
+| Path         | caller -> its local node-agent -> (bridges) -> the target node's agent -> the service on that node | caller -> its local node-agent (which resolves the replica through the service directory) -> the target replica, brokered by the agent's pooled links; a **direct lease** replaces the brokered hop only for load, streams and direct resource access |
+| Answered by  | the services on that node                                                                          | any replica, or the one replica that holds the resource                                                                                                                                                                                               |
+| Typical use  | per-node docker ops (containers, logs, files, terminals), node usage, inventory, ingress doors     | streaming and requests not tied to a node (deployment streams, resource discovery), and work that needs the replica holding some in-memory state                                                                                                      |
 
 Both are **oRPC**, and every client is built with `createEffectClient` (from `@orpc/effect`) over the link, so a call
 is an Effect and can use Effect features (retry, timeout, tracing, interruption, typed errors). A service declares an
 ordinary contract and implements it; a caller builds the client over a mesh link:
 
 ```ts
-const nodes = createEffectClient(createORPCClient(nodeMeshLink({ node: "node-b" })));
-const runtime = createEffectClient(createORPCClient(serviceMeshLink({ service: "runtime" })));
-const owner = createEffectClient(createORPCClient(serviceMeshLink({ service: "runtime", key: deploymentId })));
+const nodes = createEffectClient(
+    createORPCClient(nodeMeshLink({ node: 'node-b' }))
+)
+const runtime = createEffectClient(
+    createORPCClient(serviceMeshLink({ service: 'runtime' }))
+)
+const owner = createEffectClient(
+    createORPCClient(serviceMeshLink({ service: 'runtime', key: deploymentId }))
+)
 ```
 
 Callers never see topics, correlation ids, replicas or connections.
+
+### Cross-node container logs
+
+`logs.stream` is the node-mesh procedure for a container's output. Its input names a Swarm/compose **service** or an
+exact **container**, a bounded `tail` (0–5000), and optional `follow`/`since`; its output is an oRPC event iterator of
+`line` events (`container`, `stdout|stderr`, text) followed by `ended`. It is served on the peer door and allowlisted on
+the service door, so a service only ever dials its own agent: it passes the target's **agent** id in `node`, and that
+agent forwards the same call over its pooled link (with the swarm credential) to the target agent, which reads its own
+Docker engine. The target never leaves its node, and the caller never mounts another node's engine.
+
+A Swarm task names its node by the **engine** id, while a mesh member is named by the id its agent generated. The agent
+therefore publishes its engine id as the `deployer.swarm-node-id` roster label (`SWARM_NODE_ID_LABEL`), refreshed as it
+joins or leaves a Swarm. The orchestrator's `platformLogs` reads `roster.view` once, maps each task's `NodeID` to the
+agent that published it, and opens one stream per task container. With more than one node in play each line carries the
+node's hostname. A node with no agent, or one that does not answer the bounded open window, is named in the single final
+`ended` reason while the other nodes keep streaming; without a swarm, a task, or an answering agent, the orchestrator
+keeps its original local-engine path.
 
 ### The agent brokers every request
 
@@ -227,18 +252,18 @@ The global mesh is a small framework (an Effect library, `@deployer/service-mesh
    fetch it on the caller's behalf when a redirect is not wanted (for example the caller cannot reach that replica).
    Redirect or forward is the handler's choice.
 
-Brokered calls and leased direct links are normal oRPC over RPC links; the directory only decides *where*, and the
-agent decides *how* (broker or lease). Links are created on first use and closed when idle.
+Brokered calls and leased direct links are normal oRPC over RPC links; the directory only decides _where_, and the
+agent decides _how_ (broker or lease). Links are created on first use and closed when idle.
 
 ## Contract routers and visibility
 
 A service that takes part in the mesh keeps three kinds of contract in three separate routers, never mixed:
 
-| Router | Called by | Contains |
-|---|---|---|
-| `external` | other services and the BFF (through the global mesh) | the service's ordinary mesh-facing procedures |
-| `peer` | the service's own other replicas | resource lookup, state handover, forwarded requests (`peers.ask` / `peers.forward`) |
-| `node` | the local node-agent, over the node mesh | per-node operations (containers, logs, files, usage, inventory) |
+| Router     | Called by                                            | Contains                                                                            |
+| ---------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `external` | other services and the BFF (through the global mesh) | the service's ordinary mesh-facing procedures                                       |
+| `peer`     | the service's own other replicas                     | resource lookup, state handover, forwarded requests (`peers.ask` / `peers.forward`) |
+| `node`     | the local node-agent, over the node mesh             | per-node operations (containers, logs, files, usage, inventory)                     |
 
 Mesh contracts are **not public**: they are not part of the public API contract and are never exposed to the web
 client or the generated docs. They live in a dedicated `mesh/` folder of the owning contract package, for example
@@ -264,7 +289,7 @@ calls on one node. It still must not become the data path for everything.
 
 ## Service anatomy
 
-`apps/api/services/node-agent` is a standard API service, the same shape as `health`: `main.ts` boots through
+`apps/api/tier/node-agent` is a standard API service, the same shape as `health`: `main.ts` boots through
 `bootstrapApiServer` on the port the shared catalog gives it (`apiServicePort("node-agent")`, 3106), `app.module.ts` is
 imports only, and the `mesh` domain module owns the controller and the providers. Every service is a constant
 registered under its Effect tag (`{ provide: MeshDirectory, useValue: MeshDirectory.live }`), dependencies are yielded
@@ -342,7 +367,7 @@ the names the API knows.
 - **Shutdown drains.** A stopping agent stops its loops, refuses new websocket upgrades (`503` at the upgrade, whatever
   the credential proves) and lets the calls and streams already open finish, bounded by `NODE_AGENT_DRAIN_TIMEOUT_MS`
   (default 10 s); whatever is still running then is cut and the gateways close. `/health/ready` answers `503
-  {"status":"draining"}` for the whole window instead of `ready`, and `main.ts` awaits the same stop promise as Nest's
+{"status":"draining"}` for the whole window instead of `ready`, and `main.ts` awaits the same stop promise as Nest's
   shutdown hook, so the process outlives its last in-flight call.
 - **Client links.** `@deployer/mesh-client` opens those websockets (`openWebSocketConnection`), pools them
   (`pooledLink`), follows grants (`grantFollowingLink`), relays (`relayLink`), builds Effect clients
@@ -394,7 +419,6 @@ peer's `ORPCError` is never retried elsewhere; loops are refused by `visited`. C
 announce no keys, by design: keys are per-resource affinity (a deployment, a terminal
 session), and project/fleet/identity/health hold no such resource; their `peers/info` reports an empty list rather than a
 fabricated one.
-
 
 The transport's bytes are accounted on the socket itself: `attachMeshWebSocket` counts every frame in both directions
 and the agent feeds the count into `AgentLoad.bytesMoved`, which is the lease policy's bytes-per-second input.
@@ -538,7 +562,6 @@ provider started in `onApplicationBootstrap` and stopped by `onModuleDestroy` (d
 server, so the gateways' connections are already terminated) — there is no `startMeshTransport`
 call in `main.ts`. The full model is [`node-agent-transport-module.md`](node-agent-transport-module.md).
 
-
 A service takes part in the mesh with `joinMesh` from `@deployer/mesh-service`, and the only thing it needs is the path of
 that socket:
 
@@ -594,15 +617,15 @@ The agent is the node's most privileged long-running process, so it is also the 
 Both shapes — the host container (`nodeAgentContainerSpec`) and the opt-in swarm GLOBAL task (`nodeAgentSwarmSpec`) — are
 built from the same constants and carry the same posture:
 
-| Control | Value | Why |
-|---|---|---|
-| User | `0` (`NODE_AGENT_USER`) | Not a preference: Docker's `CapAdd` only fills the BOUNDING set, and a process started with a non-zero uid gets empty permitted/effective sets, so `NET_ADMIN` is decoration and the WireGuard interface is never created (`EPERM`). The two alternatives were measured and rejected: file capabilities on `iproute2`'s `ip` are dropped by the binary at startup (the same caps on `busybox ip` work), and ambient capabilities need a root entrypoint that raises them and drops uid — a wrapper script, plus a container Docker reports as `User=0` anyway. The uid is not the boundary: `NET_ADMIN` governs the whole host network namespace and the mounted socket is host-root-equivalent. Ownership did not move: the door sockets are still handed to `1001`. |
-| Docker socket access | supplementary group = the socket inode's gid | Kept from the non-root shape and harmless: the process is root, so it opens a `root:docker 0660` socket as the inode's owner. The group is read from the inode at spec-build time (`dockerSocketGroupId`), so a deployment that overrides `user` still works. |
-| Capabilities | `CapDrop: ['ALL']`, then `CapAdd: ['NET_ADMIN','NET_BIND_SERVICE','DAC_OVERRIDE','CHOWN','FOWNER']` | `NET_ADMIN` only because WireGuard is `wg`/`ip` in the host namespace, and only when the overlay is on (`MESH_AGENT_DATAPLANE=wireguard`). `NET_BIND_SERVICE` so the mesh DNS stub can bind `:53`. `DAC_OVERRIDE` because the volumes were written by a uid-1001 agent (every node that ran `nonroot-v1`, and a fresh image path): root without it cannot read a 0600 SQLite file it does not own. `CHOWN` + `FOWNER` because the door socket is created by this process and then chowned to `NODE_AGENT_SOCKET_UID` and chmodded. |
-| Rootfs | read-only, `/tmp` a tmpfs (`noexec,nosuid,nodev,size=64m`) | The running code cannot be rewritten by the running process. `HOME=/tmp`, so `~` resolves into the writable filesystem. |
-| Seccomp | `seccomp=default` + `no-new-privileges=true` (host container) | The daemon's default profile stays on, explicitly, and no setuid binary can lift the process. |
-| Limits | 512 MiB memory (swap pinned to the same), 1 CPU, 256 pids | A relay leak or a fork storm costs the node a container, not the node. |
-| Healthcheck | `wget` on `/health` at the node's own address every 15 s, 3 retries (the peer door binds the LAN address, never loopback, so the probe walks the host's global IPv4s) | Liveness of the task, not of the mesh: a node whose peer or overlay is down must still be reported running. Readiness is the door's `node.status`, which a probe cannot gate on without a cycle. |
+| Control              | Value                                                                                                                                                                 | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User                 | `0` (`NODE_AGENT_USER`)                                                                                                                                               | Not a preference: Docker's `CapAdd` only fills the BOUNDING set, and a process started with a non-zero uid gets empty permitted/effective sets, so `NET_ADMIN` is decoration and the WireGuard interface is never created (`EPERM`). The two alternatives were measured and rejected: file capabilities on `iproute2`'s `ip` are dropped by the binary at startup (the same caps on `busybox ip` work), and ambient capabilities need a root entrypoint that raises them and drops uid — a wrapper script, plus a container Docker reports as `User=0` anyway. The uid is not the boundary: `NET_ADMIN` governs the whole host network namespace and the mounted socket is host-root-equivalent. Ownership did not move: the door sockets are still handed to `1001`. |
+| Docker socket access | supplementary group = the socket inode's gid                                                                                                                          | Kept from the non-root shape and harmless: the process is root, so it opens a `root:docker 0660` socket as the inode's owner. The group is read from the inode at spec-build time (`dockerSocketGroupId`), so a deployment that overrides `user` still works.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Capabilities         | `CapDrop: ['ALL']`, then `CapAdd: ['NET_ADMIN','NET_BIND_SERVICE','DAC_OVERRIDE','CHOWN','FOWNER']`                                                                   | `NET_ADMIN` only because WireGuard is `wg`/`ip` in the host namespace, and only when the overlay is on (`MESH_AGENT_DATAPLANE=wireguard`). `NET_BIND_SERVICE` so the mesh DNS stub can bind `:53`. `DAC_OVERRIDE` because the volumes were written by a uid-1001 agent (every node that ran `nonroot-v1`, and a fresh image path): root without it cannot read a 0600 SQLite file it does not own. `CHOWN` + `FOWNER` because the door socket is created by this process and then chowned to `NODE_AGENT_SOCKET_UID` and chmodded.                                                                                                                                                                                                                                    |
+| Rootfs               | read-only, `/tmp` a tmpfs (`noexec,nosuid,nodev,size=64m`)                                                                                                            | The running code cannot be rewritten by the running process. `HOME=/tmp`, so `~` resolves into the writable filesystem.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Seccomp              | `seccomp=default` + `no-new-privileges=true` (host container)                                                                                                         | The daemon's default profile stays on, explicitly, and no setuid binary can lift the process.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Limits               | 512 MiB memory (swap pinned to the same), 1 CPU, 256 pids                                                                                                             | A relay leak or a fork storm costs the node a container, not the node.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Healthcheck          | `wget` on `/health` at the node's own address every 15 s, 3 retries (the peer door binds the LAN address, never loopback, so the probe walks the host's global IPv4s) | Liveness of the task, not of the mesh: a node whose peer or overlay is down must still be reported running. Readiness is the door's `node.status`, which a probe cannot gate on without a cycle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Two deliberate asymmetries, stated rather than hidden:
 
@@ -618,11 +641,11 @@ Two deliberate asymmetries, stated rather than hidden:
 
 Three shapes, one owner each:
 
-| Shape | Owner | How it is created |
-|---|---|---|
-| host container | setup or the API (`ensureNodeAgentContainer`) | `nodeAgentContainerSpec` |
-| swarm GLOBAL service | the supervisor (`NODE_AGENT_SWARM_MODE=true`) | `nodeAgentSwarmSpec` |
-| compose service | **the compose file** (the managed dev stack) | the `node-agent` service in `docker-compose.services.dev.yml` |
+| Shape                | Owner                                                | How it is created                                                                                                        |
+| -------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| host container       | setup or the API (`ensureNodeAgentContainer`)        | `nodeAgentContainerSpec`                                                                                                 |
+| swarm GLOBAL service | the supervisor (`NODE_AGENT_SWARM_MODE=true`)        | `nodeAgentSwarmSpec`                                                                                                     |
+| compose service      | **the compose file** (the compose-managed dev stack) | the `node-agent` service in `common/node-agent/docker-compose.config.yml`, included by `docker-compose.services.dev.yml` |
 
 The compose shape is recognised by the container's own `com.docker.compose.project` label: `ensureNodeAgentContainer`
 adopts such a container (starts it if stopped) and never replaces it, because the compose file is the source of its image
@@ -657,52 +680,53 @@ after the old one is released, which is the drain step F-17 still owes.
 The agent talks to the engine through dockerode over `/var/run/docker.sock` (`NODE_AGENT_DOCKER_SOCKET`). The full
 surface it uses is eight endpoints, all for the **doors** (`src/network/doors/docker-engine.ts`):
 
-| Method + path | Used for |
-|---|---|
-| `GET /containers/{name}/json` | inspect a door (image, labels, networks, published ports) |
-| `GET /containers/json` | find the container holding a door's `address:port` |
-| `POST /containers/create` | create a door with the pinned image |
-| `POST /containers/{id}/start` | start it |
-| `DELETE /containers/{id}?force=1` | remove a replaced or disabled door |
-| `GET /images/{name}/json` | is the pinned door image present |
-| `POST /images/create?fromImage=…&tag=…` | pull it |
-| `GET /networks/{name}` | is the door's network there |
+| Method + path                           | Used for                                                  |
+| --------------------------------------- | --------------------------------------------------------- |
+| `GET /containers/{name}/json`           | inspect a door (image, labels, networks, published ports) |
+| `GET /containers/json`                  | find the container holding a door's `address:port`        |
+| `POST /containers/create`               | create a door with the pinned image                       |
+| `POST /containers/{id}/start`           | start it                                                  |
+| `DELETE /containers/{id}?force=1`       | remove a replaced or disabled door                        |
+| `GET /images/{name}/json`               | is the pinned door image present                          |
+| `POST /images/create?fromImage=…&tag=…` | pull it                                                   |
+| `GET /networks/{name}`                  | is the door's network there                               |
 
 Nothing else: no exec, no build, no volumes, no swarm, no system calls. That list is the whole reason a proxy is
 feasible, and it is the contract the proxy must be limited to.
 
-**The socket is still equivalent to root on the host.** The mounts and the group above narrow *who* can open it, not
-*what* an opened socket can do. The upgrade path, in order of value:
+**The socket is still equivalent to root on the host.** The mounts and the group above narrow _who_ can open it, not
+_what_ an opened socket can do. The upgrade path, in order of value:
 
 1. **A filtering Docker API proxy** (e.g. `tecnativa/docker-socket-proxy`) in front of the socket, with only
    `CONTAINERS`, `IMAGES`, `NETWORKS`, `POST` and `DELETE` enabled (read-only inspection plus create/start/remove) and
    `EXEC`, `BUILD`, `SWARM`, `SYSTEM`, `VOLUMES`, `SECRETS` off. The agent points `NODE_AGENT_DOCKER_SOCKET` at the
    proxy's socket (`/run/docker-proxy/docker.sock`, a shared volume) and its mount of the real socket disappears:
 
-   ```yaml
-   docker-proxy:
-     image: tecnativa/docker-socket-proxy
-     environment:
-       CONTAINERS: 1
-       IMAGES: 1
-       NETWORKS: 1
-       POST: 1
-       DELETE: 1
-     volumes:
-       - /var/run/docker.sock:/var/run/docker.sock:ro
-       - deployer-docker-proxy:/run/docker-proxy
-   ```
+    ```yaml
+    docker-proxy:
+        image: tecnativa/docker-socket-proxy
+        environment:
+            CONTAINERS: 1
+            IMAGES: 1
+            NETWORKS: 1
+            POST: 1
+            DELETE: 1
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+            - deployer-docker-proxy:/run/docker-proxy
+    ```
 
-   This removes the root-equivalent socket from the agent's mount namespace. It does **not** constrain parameters: a
-   `POST /containers/create` through the proxy can still ask for `Privileged: true` or a different image. The door image
-   is pinned in the agent's own settings (F-01) and the *proxy* cannot enforce it.
+    This removes the root-equivalent socket from the agent's mount namespace. It does **not** constrain parameters: a
+    `POST /containers/create` through the proxy can still ask for `Privileged: true` or a different image. The door image
+    is pinned in the agent's own settings (F-01) and the _proxy_ cannot enforce it.
+
 2. **A brokered, per-operation API** (the real fix): a small service that exposes `door.ensure(plan)` and
    `door.remove(name)`, validates the image against the pin and the HostConfig against a template, and owns the socket
    itself. The agent then holds no Docker access at all, only that API's socket, and F-05's "narrow Docker API proxy"
    ends where the parameter surface ends.
 
 Until (2), the honest statement is: non-root, `CapDrop ALL`, read-only rootfs and limits shrink the blast radius of a
-compromised *process*, and the socket remains a full-host escalation path for a compromised *agent logic*.
+compromised _process_, and the socket remains a full-host escalation path for a compromised _agent logic_.
 
 ## The dashboard's view of the mesh
 
@@ -821,16 +845,15 @@ link stays for the public surface only (browsers, third parties). Connections ar
 opened on first use and reconnect with backoff; the grant interceptor (`MESH_DIRECT`) and `createEffectClient` sit on top of that
 link unchanged.
 
-
 Every server-side oRPC client (the service-client registry, the shared `service-client`, the mesh links, the
 initialization service) is built with `createEffectClient`, so callers get Effects instead of Promises. Today these
 call `createORPCClient` directly: `packages/service-client` (registry), `apps/api/shared/src/server/service-client.ts`,
-the shared e2e harness client and `mesh-initialization.service.ts`. The browser clients (`apps/web`, `apps/setup`,
+the shared e2e harness client and `mesh-initialization.service.ts`. The browser clients (`apps/dashboard`, `apps/setup`,
 the BFF views) are covered by the open question below.
 
 ## Migration order
 
-1. **Scaffold** `apps/api/services/node-agent` from the health service anatomy; port roster, gossip and the WireGuard
+1. **Scaffold** `apps/api/tier/node-agent` from the health service anatomy; port roster, gossip and the WireGuard
    driver to Effect behind ports, with their tests.
 2. **Node mesh link** (built with `createEffectClient`) and the agent's local socket server; per-node routing for the
    small-mesh topology. Move the existing server-side clients onto `createEffectClient`.
@@ -847,7 +870,7 @@ the BFF views) are covered by the open question below.
 - Where a global-mode task keeps its identity across restarts (a bind mount on the node), and what happens on a node
   that is drained and rejoins.
 - The roster size at which cells become worthwhile (the default threshold above is a guess).
-- Whether the browser clients (`apps/web`, `apps/setup`, BFF views) should also use `createEffectClient`, or only the
+- Whether the browser clients (`apps/dashboard`, `apps/setup`, BFF views) should also use `createEffectClient`, or only the
   server-side ones and the mesh links.
 - The hop limit and `key -> replica` hint TTL for redirects (proposed: 3 hops, 5 s).
 

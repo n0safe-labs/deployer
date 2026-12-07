@@ -39,135 +39,107 @@ function fleetClient() {
 }
 
 export type IngressServiceShape = {
-        readonly kinds: () => Effect.Effect<
-            { kinds: IngressKind[] },
-            unknown,
-            IngressClientsPort
-        >
-        readonly list: () => Effect.Effect<
-            { items: IngressMiddleware[] },
-            unknown,
-            IngressClientsPort
-        >
-        readonly get: (
-            id: string
-        ) => Effect.Effect<
-            IngressMiddleware,
-            unknown,
-            IngressClientsPort
-        >
-        readonly create: (
-            input: IngressCreateMiddleware
-        ) => Effect.Effect<
-            IngressMiddleware,
-            unknown,
-            IngressClientsPort
-        >
-        readonly update: (
-            id: string,
-            input: IngressUpdateMiddleware
-        ) => Effect.Effect<
-            IngressMiddleware,
-            unknown,
-            IngressClientsPort
-        >
-        readonly remove: (
-            id: string
-        ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
-        readonly values: (
-            definitionId: string
-        ) => Effect.Effect<
-            { items: IngressValue[] },
-            unknown,
-            IngressClientsPort
-        >
-        readonly upsertValue: (
-            definitionId: string,
-            input: IngressUpsertValue
-        ) => Effect.Effect<IngressValue, unknown, IngressClientsPort>
-        readonly deleteValue: (
-            definitionId: string,
-            valueId: string
-        ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
-        readonly preview: (
-            input: PreviewInput
-        ) => Effect.Effect<IngressPreview, unknown, IngressClientsPort>
-        readonly listChains: () => Effect.Effect<
-            { items: IngressChain[] },
-            unknown,
-            IngressClientsPort
-        >
-        readonly getChain: (
-            id: string
-        ) => Effect.Effect<IngressChain, unknown, IngressClientsPort>
-        readonly createChain: (
-            input: IngressCreateChain
-        ) => Effect.Effect<IngressChain, unknown, IngressClientsPort>
-        readonly updateChain: (
-            id: string,
-            input: IngressUpdateChain
-        ) => Effect.Effect<IngressChain, unknown, IngressClientsPort>
-        readonly removeChain: (
-            id: string
-        ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
-        readonly previewChain: (
-            id: string,
-            input: {
-                envKind: string
-                groupId?: string | null | undefined
-                serviceId?: string | null | undefined
-            }
-        ) => Effect.Effect<
-            IngressChainPreview,
-            unknown,
-            IngressClientsPort
-        >
-        readonly listRoutes: () => Effect.Effect<
-            { items: IngressRoute[] },
-            unknown,
-            IngressClientsPort
-        >
-        readonly getRoute: (
-            id: string
-        ) => Effect.Effect<IngressRoute, unknown, IngressClientsPort>
-        readonly createRoute: (
-            input: IngressCreateRoute
-        ) => Effect.Effect<IngressRoute, unknown, IngressClientsPort>
-        readonly updateRoute: (
-            id: string,
-            input: IngressUpdateRoute
-        ) => Effect.Effect<IngressRoute, unknown, IngressClientsPort>
-        readonly removeRoute: (
-            id: string
-        ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
-        readonly compiled: (
+    readonly kinds: () => Effect.Effect<
+        { kinds: IngressKind[] },
+        unknown,
+        IngressClientsPort
+    >
+    readonly list: () => Effect.Effect<
+        { items: IngressMiddleware[] },
+        unknown,
+        IngressClientsPort
+    >
+    readonly get: (
+        id: string
+    ) => Effect.Effect<IngressMiddleware, unknown, IngressClientsPort>
+    readonly create: (
+        input: IngressCreateMiddleware
+    ) => Effect.Effect<IngressMiddleware, unknown, IngressClientsPort>
+    readonly update: (
+        id: string,
+        input: IngressUpdateMiddleware
+    ) => Effect.Effect<IngressMiddleware, unknown, IngressClientsPort>
+    readonly remove: (
+        id: string
+    ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
+    readonly values: (
+        definitionId: string
+    ) => Effect.Effect<{ items: IngressValue[] }, unknown, IngressClientsPort>
+    readonly upsertValue: (
+        definitionId: string,
+        input: IngressUpsertValue
+    ) => Effect.Effect<IngressValue, unknown, IngressClientsPort>
+    readonly deleteValue: (
+        definitionId: string,
+        valueId: string
+    ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
+    readonly preview: (
+        input: PreviewInput
+    ) => Effect.Effect<IngressPreview, unknown, IngressClientsPort>
+    readonly listChains: () => Effect.Effect<
+        { items: IngressChain[] },
+        unknown,
+        IngressClientsPort
+    >
+    readonly getChain: (
+        id: string
+    ) => Effect.Effect<IngressChain, unknown, IngressClientsPort>
+    readonly createChain: (
+        input: IngressCreateChain
+    ) => Effect.Effect<IngressChain, unknown, IngressClientsPort>
+    readonly updateChain: (
+        id: string,
+        input: IngressUpdateChain
+    ) => Effect.Effect<IngressChain, unknown, IngressClientsPort>
+    readonly removeChain: (
+        id: string
+    ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
+    readonly previewChain: (
+        id: string,
+        input: {
             envKind: string
-        ) => Effect.Effect<IngressCompiled, unknown, IngressClientsPort>
-        readonly publish: (input: {
-            envKind: string
-            lane?: string
-            reason: string
-        }) => Effect.Effect<
-            IngressPublishResult,
-            unknown,
-            IngressClientsPort
-        >
-        readonly snapshots: (input: {
-            envKind?: string
-            limit?: number
-        }) => Effect.Effect<
-            { items: IngressSnapshot[] },
-            unknown,
-            IngressClientsPort
-        >
-        readonly rollback: (input: {
-            snapshotId: string
-            reason: string
-        }) => Effect.Effect<
-            IngressPublishResult,
-            unknown,
-            IngressClientsPort
-        >
+            groupId?: string | null | undefined
+            serviceId?: string | null | undefined
+        }
+    ) => Effect.Effect<IngressChainPreview, unknown, IngressClientsPort>
+    readonly listRoutes: () => Effect.Effect<
+        { items: IngressRoute[] },
+        unknown,
+        IngressClientsPort
+    >
+    readonly getRoute: (
+        id: string
+    ) => Effect.Effect<IngressRoute, unknown, IngressClientsPort>
+    readonly createRoute: (
+        input: IngressCreateRoute
+    ) => Effect.Effect<IngressRoute, unknown, IngressClientsPort>
+    readonly updateRoute: (
+        id: string,
+        input: IngressUpdateRoute
+    ) => Effect.Effect<IngressRoute, unknown, IngressClientsPort>
+    readonly removeRoute: (
+        id: string
+    ) => Effect.Effect<{ success: boolean }, unknown, IngressClientsPort>
+    readonly compiled: (
+        envKind: string
+    ) => Effect.Effect<IngressCompiled, unknown, IngressClientsPort>
+    readonly publish: (input: {
+        envKind: string
+        lane?: string
+        reason: string
+    }) => Effect.Effect<IngressPublishResult, unknown, IngressClientsPort>
+    readonly snapshots: (input: {
+        envKind?: string
+        limit?: number
+    }) => Effect.Effect<
+        { items: IngressSnapshot[] },
+        unknown,
+        IngressClientsPort
+    >
+    readonly rollback: (input: {
+        snapshotId: string
+        reason: string
+    }) => Effect.Effect<IngressPublishResult, unknown, IngressClientsPort>
 }
 
 /**
@@ -182,7 +154,6 @@ export class IngressService extends Context.Service<
     IngressServiceShape
 >()('bff/IngressService') {
     static readonly live = class IngressServiceImpl {
-
         kinds(): ReturnType<IngressServiceShape['kinds']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
@@ -385,9 +356,7 @@ export class IngressService extends Context.Service<
             })
         }
 
-        compiled(
-            envKind: string
-        ): ReturnType<IngressServiceShape['compiled']> {
+        compiled(envKind: string): ReturnType<IngressServiceShape['compiled']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
                 return yield* fleet.compiled({ query: { envKind } })

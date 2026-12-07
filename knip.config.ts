@@ -26,6 +26,59 @@ const config: KnipConfig = {
       entry: ['src/main.ts', 'vitest.config.mts'],
       project: ['src/**/*.ts'],
     },
+    'apps/api/shared': {
+      entry: [
+        'src/server/index.ts',
+        'src/auth.ts',
+        'src/e2e-harness/vitest/setup.ts',
+        'vitest.config.mts',
+      ],
+      project: ['src/**/*.ts'],
+    },
+    'apps/dashboard': {
+      entry: [
+        'next.config.ts',
+        'src/app/**/*.{ts,tsx}',
+        'src/proxy.ts',
+        'vitest.config.mts',
+      ],
+      project: ['src/**/*.{ts,tsx}'],
+    },
+    'apps/setup': {
+      entry: [
+        'next.config.ts',
+        'src/app/**/*.{ts,tsx}',
+        'src/instrumentation.ts',
+        'src/proxy.ts',
+        'vitest.config.mts',
+      ],
+      project: ['src/**/*.{ts,tsx}'],
+    },
+    'apps/setup/ui': {
+      entry: ['src/main.tsx', 'vite.config.ts'],
+      project: ['src/**/*.{ts,tsx}'],
+    },
+    'apps/relay': {
+      entry: ['src/main.ts', 'vitest.config.mts'],
+      project: ['src/**/*.ts'],
+    },
+    'apps/cli': {
+      entry: ['src/main.ts', 'vitest.config.mts'],
+      project: ['src/**/*.ts'],
+    },
+    'apps/mcp': {
+      entry: ['src/main.ts', 'vitest.config.mts'],
+      project: ['src/**/*.ts'],
+    },
+    'tooling/**': {
+      entry: [
+        'src/index.ts',
+        'src/index.tsx',
+        'vitest.config.ts',
+        'vitest.config.mts',
+      ],
+      project: ['src/**/*.ts', 'src/**/*.tsx'],
+    },
     'apps/doc': {
       entry: [
         'src/app/**/*.tsx',
@@ -54,6 +107,7 @@ const config: KnipConfig = {
     '**/build/**',
     '**/coverage/**',
     '**/.turbo/**',
+    '**/public/**',
     
     // Node modules
     '**/node_modules/**',
@@ -64,6 +118,10 @@ const config: KnipConfig = {
     '**/*.test.tsx',
     '**/*.spec.ts',
     '**/*.spec.tsx',
+    '**/*.e2e-spec.ts',
+    '**/*.e2e-spec.tsx',
+    '**/*.e2e.ts',
+    '**/e2e/**',
     
     // Config files that are used but not explicitly imported
     '**/.eslintrc.js',

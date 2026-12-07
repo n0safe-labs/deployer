@@ -69,13 +69,43 @@ export const localStorageProvider: DeploymentStorageProvider = {
             parsed.data.local?.watchPath,
             rootPath
         )
+        const mountPath = resolveMountPath(storageConfig)
+
+        // A relative root is the DEFAULT and lives inside the runtime process.
+        // Docker can only bind a HOST path, so a containerized platform must
+        // turn it into a named volume; an explicit absolute path is a real host
+        // path and keeps the bind (a file share the operator set up).
+        const isHostPath =
+            rootPath.startsWith('/') ||
+            rootPath.startsWith('~') ||
+            /^[A-Za-z]:[\\/]/.test(rootPath)
+        if (!isHostPath) {
+            const environment = input.environment.replace(
+                /[^a-zA-Z0-9_.-]/g,
+                '-'
+            )
+            const volumeName = `deployer-storage-${input.serviceId.slice(0, 12)}-${environment}`
+            return Effect.sync(() =>
+                deploymentStorageBindingSchema.parse({
+                    storageType: 'volume',
+                    autoRedeployOnUpdate,
+                    updateStrategy: resolveUpdateStrategy(autoRedeployOnUpdate),
+                    mountPath,
+                    metadata: {
+                        volumeName,
+                        rootPath,
+                        watchPath,
+                    },
+                })
+            )
+        }
 
         return Effect.sync(() =>
             deploymentStorageBindingSchema.parse({
                 storageType: 'local',
                 autoRedeployOnUpdate,
                 updateStrategy: resolveUpdateStrategy(autoRedeployOnUpdate),
-                mountPath: resolveMountPath(storageConfig),
+                mountPath,
                 metadata: {
                     rootPath,
                     watchPath,

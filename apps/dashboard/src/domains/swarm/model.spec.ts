@@ -41,7 +41,9 @@ describe('parseCidr', () => {
         expect(formatIp(cidr?.broadcast ?? 0)).toBe('10.0.1.255')
     })
     it('masks a host address down to its network', () => {
-        expect(formatIp(parseCidr('192.168.5.77/16')?.network ?? 0)).toBe('192.168.0.0')
+        expect(formatIp(parseCidr('192.168.5.77/16')?.network ?? 0)).toBe(
+            '192.168.0.0'
+        )
     })
     it('rejects a missing or oversized prefix', () => {
         expect(parseCidr('10.0.0.0')).toBeNull()
@@ -49,18 +51,24 @@ describe('parseCidr', () => {
         expect(parseCidr('10.0.0.0/')).toBeNull()
     })
     it('counts usable hosts', () => {
-        expect(usableHosts(parseCidr('10.0.0.0/24') as NonNullable<ReturnType<typeof parseCidr>>)).toBe(253)
+        expect(usableHosts(parseCidr('10.0.0.0/24')!)).toBe(253)
     })
 })
 
 describe('cidrsOverlap', () => {
-    const cidr = (text: string) => parseCidr(text) as NonNullable<ReturnType<typeof parseCidr>>
+    const cidr = (text: string) => parseCidr(text)!
     it('detects containment and partial overlap', () => {
-        expect(cidrsOverlap(cidr('10.0.0.0/16'), cidr('10.0.4.0/24'))).toBe(true)
-        expect(cidrsOverlap(cidr('10.0.0.0/24'), cidr('10.0.0.128/25'))).toBe(true)
+        expect(cidrsOverlap(cidr('10.0.0.0/16'), cidr('10.0.4.0/24'))).toBe(
+            true
+        )
+        expect(cidrsOverlap(cidr('10.0.0.0/24'), cidr('10.0.0.128/25'))).toBe(
+            true
+        )
     })
     it('tells disjoint blocks apart', () => {
-        expect(cidrsOverlap(cidr('10.0.0.0/24'), cidr('10.0.1.0/24'))).toBe(false)
+        expect(cidrsOverlap(cidr('10.0.0.0/24'), cidr('10.0.1.0/24'))).toBe(
+            false
+        )
     })
 })
 
@@ -73,17 +81,23 @@ describe('validateSubnet', () => {
         expect(validateSubnet('10.30.0.0/24', existing)).toBeNull()
     })
     it('explains a malformed value', () => {
-        expect(validateSubnet('10.30.0/24', existing)).toContain('Enter a subnet')
+        expect(validateSubnet('10.30.0/24', existing)).toContain(
+            'Enter a subnet'
+        )
     })
     it('refuses a prefix that is too small or too large', () => {
         expect(validateSubnet('10.0.0.0/4', existing)).toContain('/8 and /29')
         expect(validateSubnet('10.0.0.0/30', existing)).toContain('/8 and /29')
     })
     it('asks for the network address', () => {
-        expect(validateSubnet('10.30.0.5/24', existing)).toContain('10.30.0.0/24')
+        expect(validateSubnet('10.30.0.5/24', existing)).toContain(
+            '10.30.0.0/24'
+        )
     })
     it('names the network it overlaps', () => {
-        expect(validateSubnet('10.20.0.0/25', existing)).toContain('deployer_edge')
+        expect(validateSubnet('10.20.0.0/25', existing)).toContain(
+            'deployer_edge'
+        )
     })
 })
 
@@ -93,7 +107,9 @@ describe('validateNetworkName', () => {
     })
     it('refuses spaces and duplicates', () => {
         expect(validateNetworkName('my net', [])).toContain('letters')
-        expect(validateNetworkName('edge', ['edge'])).toContain('already exists')
+        expect(validateNetworkName('edge', ['edge'])).toContain(
+            'already exists'
+        )
     })
     it('accepts a normal name', () => {
         expect(validateNetworkName('shop_backend', [])).toBeNull()
@@ -118,7 +134,11 @@ describe('replicaPercent and replicaTone', () => {
 
 describe('parseConstraint', () => {
     it('reads equality and inequality', () => {
-        expect(parseConstraint('node.role==worker')).toEqual({ key: 'node.role', operator: '==', value: 'worker' })
+        expect(parseConstraint('node.role==worker')).toEqual({
+            key: 'node.role',
+            operator: '==',
+            value: 'worker',
+        })
         expect(parseConstraint('node.labels.zone != eu')).toEqual({
             key: 'node.labels.zone',
             operator: '!=',
@@ -132,9 +152,24 @@ describe('parseConstraint', () => {
 
 describe('placementPreview', () => {
     const nodes: PlacementNode[] = [
-        { name: 'a', role: 'manager', labels: { zone: 'eu' }, schedulable: true },
-        { name: 'b', role: 'worker', labels: { zone: 'eu' }, schedulable: true },
-        { name: 'c', role: 'worker', labels: { zone: 'us' }, schedulable: true },
+        {
+            name: 'a',
+            role: 'manager',
+            labels: { zone: 'eu' },
+            schedulable: true,
+        },
+        {
+            name: 'b',
+            role: 'worker',
+            labels: { zone: 'eu' },
+            schedulable: true,
+        },
+        {
+            name: 'c',
+            role: 'worker',
+            labels: { zone: 'us' },
+            schedulable: true,
+        },
         { name: 'd', role: 'worker', labels: {}, schedulable: false },
     ]
     it('spreads replicas evenly, earlier nodes first on ties', () => {
@@ -145,20 +180,30 @@ describe('placementPreview', () => {
         ])
     })
     it('honours constraints and skips unschedulable nodes', () => {
-        const placement = placementPreview(nodes, ['node.role==worker'], 'replicated', 3)
+        const placement = placementPreview(
+            nodes,
+            ['node.role==worker'],
+            'replicated',
+            3
+        )
         expect(placement.perNode).toEqual([
             { node: 'b', tasks: 2 },
             { node: 'c', tasks: 1 },
         ])
     })
     it('reports tasks no node can take', () => {
-        expect(placementPreview(nodes, ['node.labels.zone==asia'], 'replicated', 2)).toEqual({
+        expect(
+            placementPreview(nodes, ['node.labels.zone==asia'], 'replicated', 2)
+        ).toEqual({
             perNode: [],
             unplaced: 2,
         })
     })
     it('puts one task on every eligible node for a global service', () => {
-        expect(placementPreview(nodes, ['node.labels.zone==eu'], 'global', 9).perNode).toHaveLength(2)
+        expect(
+            placementPreview(nodes, ['node.labels.zone==eu'], 'global', 9)
+                .perNode
+        ).toHaveLength(2)
     })
 })
 
@@ -177,21 +222,57 @@ describe('parseReplicas', () => {
 
 describe('filterEvents', () => {
     const events: EngineEventLike[] = [
-        { id: '1', at: '2026-11-25T10:00:00Z', node: 'alpha', type: 'container', action: 'start', actor: { id: 'c1', name: 'api-1' }, attributes: { image: 'api:1' } },
-        { id: '2', at: '2026-11-25T10:00:01Z', node: 'beta', type: 'image', action: 'pull', actor: { id: 'i1', name: 'redis' }, attributes: {} },
-        { id: '3', at: '2026-11-25T10:00:02Z', node: 'beta', type: 'container', action: 'die', actor: { id: 'c2', name: 'worker-1' }, attributes: { exitCode: '137' } },
+        {
+            id: '1',
+            at: '2026-11-25T10:00:00Z',
+            node: 'alpha',
+            type: 'container',
+            action: 'start',
+            actor: { id: 'c1', name: 'api-1' },
+            attributes: { image: 'api:1' },
+        },
+        {
+            id: '2',
+            at: '2026-11-25T10:00:01Z',
+            node: 'beta',
+            type: 'image',
+            action: 'pull',
+            actor: { id: 'i1', name: 'redis' },
+            attributes: {},
+        },
+        {
+            id: '3',
+            at: '2026-11-25T10:00:02Z',
+            node: 'beta',
+            type: 'container',
+            action: 'die',
+            actor: { id: 'c2', name: 'worker-1' },
+            attributes: { exitCode: '137' },
+        },
     ]
     it('returns everything for an empty filter', () => {
-        expect(filterEvents(events, { types: [], nodes: [], query: '' })).toHaveLength(3)
+        expect(
+            filterEvents(events, { types: [], nodes: [], query: '' })
+        ).toHaveLength(3)
     })
     it('combines type and node filters', () => {
-        const out = filterEvents(events, { types: ['container'], nodes: ['beta'], query: '' })
+        const out = filterEvents(events, {
+            types: ['container'],
+            nodes: ['beta'],
+            query: '',
+        })
         expect(out.map((e) => e.id)).toEqual(['3'])
     })
     it('searches action, actor and attribute values, ignoring case', () => {
-        expect(filterEvents(events, { types: [], nodes: [], query: 'PULL' })).toHaveLength(1)
-        expect(filterEvents(events, { types: [], nodes: [], query: '137' })).toHaveLength(1)
-        expect(filterEvents(events, { types: [], nodes: [], query: 'api' })).toHaveLength(1)
+        expect(
+            filterEvents(events, { types: [], nodes: [], query: 'PULL' })
+        ).toHaveLength(1)
+        expect(
+            filterEvents(events, { types: [], nodes: [], query: '137' })
+        ).toHaveLength(1)
+        expect(
+            filterEvents(events, { types: [], nodes: [], query: 'api' })
+        ).toHaveLength(1)
     })
 })
 
@@ -212,7 +293,15 @@ describe('eventsToJson', () => {
     it('writes the Docker event shape', () => {
         const parsed = JSON.parse(
             eventsToJson([
-                { id: '1', at: '2026-11-25T10:00:00Z', node: 'alpha', type: 'container', action: 'start', actor: { id: 'c1', name: 'api-1' }, attributes: { image: 'api:1' } },
+                {
+                    id: '1',
+                    at: '2026-11-25T10:00:00Z',
+                    node: 'alpha',
+                    type: 'container',
+                    action: 'start',
+                    actor: { id: 'c1', name: 'api-1' },
+                    attributes: { image: 'api:1' },
+                },
             ])
         ) as { Type: string; Actor: { Attributes: Record<string, string> } }[]
         expect(parsed[0]?.Type).toBe('container')
@@ -222,7 +311,13 @@ describe('eventsToJson', () => {
 
 describe('countBySeverity', () => {
     it('counts each severity, including zeros', () => {
-        expect(countBySeverity([{ severity: 'high' }, { severity: 'high' }, { severity: 'low' }])).toEqual({
+        expect(
+            countBySeverity([
+                { severity: 'high' },
+                { severity: 'high' },
+                { severity: 'low' },
+            ])
+        ).toEqual({
             critical: 0,
             high: 2,
             medium: 0,

@@ -3,9 +3,9 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { useState, type ComponentProps } from 'react'
 
-import { passwordStrength, PASSWORD_MAX } from '@/lib/password'
-
 import { IconButton, TextInput } from '@deployer/ui/dashboard'
+
+import { passwordStrength, PASSWORD_MAX } from '@/lib/password'
 
 const METER_TONE = ['bg-fault', 'bg-fault', 'bg-motion', 'bg-live'] as const
 
@@ -27,7 +27,9 @@ function StrengthGuide({ value }: { value: string }) {
                 ))}
             </div>
             <p className="text-muted-foreground text-sm">
-                <span className="text-foreground font-medium">{strength.word}.</span>{' '}
+                <span className="text-foreground font-medium">
+                    {strength.word}.
+                </span>{' '}
                 {strength.advice}
             </p>
         </div>
@@ -79,7 +81,9 @@ export function PasswordInput({
                     {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
                 </IconButton>
             </div>
-            {strength && value !== undefined && value !== '' ? <StrengthGuide value={value} /> : null}
+            {strength && value !== undefined && value !== '' ? (
+                <StrengthGuide value={value} />
+            ) : null}
         </div>
     )
 }

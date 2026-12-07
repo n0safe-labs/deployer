@@ -13,7 +13,6 @@ services:
         - turbo_api
       args:
         - NODE_ENV=production
-        - BUILDKIT_INLINE_CACHE=1
     # NO `ports:` HERE, deliberately.
     #
     # The only consumer of this file is `doc-prod`, the PRODUCER that builds the

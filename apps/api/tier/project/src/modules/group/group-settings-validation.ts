@@ -70,9 +70,7 @@ export function validateGroupSettingRows(
 // not end up on).
 
 import { validateSettings } from '@deployer/capabilities'
-
 import type { CapabilityFacts } from '@deployer/capabilities'
-
 import type {
     SettingConditionView,
     SettingControlView,
@@ -98,7 +96,8 @@ const TEXT_FORMATS: Record<
     RegExp
 > = {
     domain: /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i,
-    hostname: /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i,
+    hostname:
+        /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i,
     'url-pattern': /^(https?:\/\/|\/)[^\s]+$/i,
     cidr: /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\/(?:3[0-2]|[12]?\d))?$/,
     email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
@@ -106,8 +105,8 @@ const TEXT_FORMATS: Record<
     'env-name': /^[A-Za-z_][A-Za-z0-9_]*$/,
     'env-var': /^[A-Za-z_][A-Za-z0-9_]*$/,
     label: /^[a-z0-9](?:[-a-z0-9.]{0,61}[a-z0-9])?$/,
+    text: /^[\s\S]*$/,
 }
-
 
 /** `true`/`false` when every term is declared here; `null` when the rule needs lineage or providers. */
 function evaluateCondition(
@@ -132,7 +131,11 @@ function evaluateCondition(
         const inner = evaluateCondition(condition.not, values)
         return inner === null ? null : !inner
     }
-    if (condition.op === 'has-environment' || condition.op === 'has-provider' || condition.op === 'is-group') {
+    if (
+        condition.op === 'has-environment' ||
+        condition.op === 'has-provider' ||
+        condition.op === 'is-group'
+    ) {
         return null
     }
     if (condition.scope !== 'self') return null
@@ -165,11 +168,7 @@ function sameConditionValue(
         )
     }
     if (right !== null && typeof right === 'object') {
-        if (
-            left === null ||
-            typeof left !== 'object' ||
-            Array.isArray(left)
-        ) {
+        if (left === null || typeof left !== 'object' || Array.isArray(left)) {
             return false
         }
         const entries = Object.entries(right)
@@ -203,7 +202,9 @@ function controlProblems(
                 return [`'${spec.key}' must be a number.`]
             }
             if (control.min !== undefined && value < control.min) {
-                return [`'${spec.key}' must be at least ${String(control.min)}.`]
+                return [
+                    `'${spec.key}' must be at least ${String(control.min)}.`,
+                ]
             }
             if (control.max !== undefined && value > control.max) {
                 return [`'${spec.key}' must be at most ${String(control.max)}.`]
@@ -307,7 +308,10 @@ export function validateGroupSettingValues(
         if (groupSpec !== undefined) {
             problems.push(...controlProblems(groupSpec, value))
             const requires = groupSpec.requires
-            if (requires !== undefined && evaluateCondition(requires, values) === false) {
+            if (
+                requires !== undefined &&
+                evaluateCondition(requires, values) === false
+            ) {
                 problems.push(
                     groupSpec.requiresReason ??
                         `'${key}' is not available with the current settings.`
@@ -317,9 +321,7 @@ export function validateGroupSettingValues(
                 groupSpec.hideWhen !== undefined &&
                 evaluateCondition(groupSpec.hideWhen, values) === true
             ) {
-                problems.push(
-                    `'${key}' is not used with the current settings.`
-                )
+                problems.push(`'${key}' is not used with the current settings.`)
             }
         }
     }

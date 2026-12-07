@@ -4,8 +4,8 @@ import { DatabaseModule } from '@deployer/shared/core/modules/database/database.
 import { DatabasePort } from '@project/core/database/database.port'
 
 import { GroupController } from './controllers/group.controller'
-import { GroupStore } from './repositories/group.repository'
 import { GroupDependenciesRepository } from './repositories/group-dependencies.repository'
+import { GroupStore } from './repositories/group.repository'
 import { GroupDependenciesService } from './services/group-dependencies.service'
 import { GroupSettingsService } from './services/group-settings.service'
 

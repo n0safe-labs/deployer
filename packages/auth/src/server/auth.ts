@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
-import { multiSession, openAPI } from 'better-auth/plugins'
+import { bearer, multiSession, openAPI } from 'better-auth/plugins'
 
 import { auditEventFromRequest, type AuthAuditSink } from '../audit'
 
@@ -244,13 +244,17 @@ function buildAuthConfig<TSchema extends AnyRelations>(
                   }),
               ]
             : []),
-        ...(doors.loginAs ? [loginAsPlugin({
-                        devAuthKey,
-                        // The door decision, not `process.env` in a bundled file: the
-                        // plugin's default reads NODE_ENV at module load, which a build
-                        // can freeze.
-                        enabled: doors.loginAs,
-                    })] : []),
+        ...(doors.loginAs
+            ? [
+                  loginAsPlugin({
+                      devAuthKey,
+                      // The door decision, not `process.env` in a bundled file: the
+                      // plugin's default reads NODE_ENV at module load, which a build
+                      // can freeze.
+                      enabled: doors.loginAs,
+                  }),
+              ]
+            : []),
     ]
 
     return {
@@ -464,6 +468,9 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // CLI, scripts, CI and the devtools "act as user" flow all get
             // scoped, expiring, revocable credentials instead of one static
             // platform-wide secret.
+            // Device-flow tokens and API keys are accepted as bearer credentials.
+            // Without this, `deployer login` stores a token nothing can verify.
+            bearer(),
             useApiKey(),
             // One browser, several identities. Better Auth keeps a signed
             // `{prefix}.session_token_multi-<token>` cookie per signed-in account, and

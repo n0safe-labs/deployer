@@ -34,22 +34,23 @@ serves `out/` with the same index-document semantics as S3.
 
 Deploy with `bun --bun run deploy:doc:s3 --bucket <name>`.
 
-## Quick Context via MCP
+## Quick context
 
-- Inspect this app:
-    - `repo://app/doc/package.json`
-    - `repo://app/doc/dependencies`
+- `apps/doc/package.json` — scripts and dependencies.
+- `apps/doc/content/docs/index.mdx` — the published documentation index.
+- `docs/` — deep-dive design notes that some pages summarise.
 
 ## Workflows
 
 Development:
 
-- Prefer the compose dev service: `docker compose ... up doc` (container `doc-dev`)
 - Local: `bun --cwd apps/doc run dev` (port 3020)
+- Compose: the `doc` service in the dev stack when the whole platform is up.
 
 Content sources:
 
 - Many pages mirror files in `docs/` with short summaries; ensure link references are correct.
+- Keep `content` current; `content-archive` is historical and excluded from formatting/build checks.
 
 ## Boundaries
 

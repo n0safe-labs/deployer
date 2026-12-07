@@ -142,10 +142,7 @@ export function formIsValid(form: ScheduleForm): boolean {
     if (form.mode === 'command') return form.command.trim() !== ''
     if (form.steps.length === 0) return false
     const names = form.steps.map((step) => step.name.trim())
-    return (
-        form.steps.every(stepIsValid) &&
-        new Set(names).size === names.length
-    )
+    return form.steps.every(stepIsValid) && new Set(names).size === names.length
 }
 
 function sharedInput(form: ScheduleForm) {

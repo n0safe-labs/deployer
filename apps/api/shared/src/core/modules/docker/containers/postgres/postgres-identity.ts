@@ -1,8 +1,7 @@
 import { MANAGED_POSTGRES_IMAGE } from '@deployer/docker'
 import type { PostgresIdentity } from '@deployer/docker'
-import { splitManagedEnv } from '@deployer/env'
 
-import type { EnvService } from '../../../../../config/env/env.module'
+import type { ManagedServicesShape } from '../../../managed-services'
 
 /**
  * Resolve the Postgres identity from THE API'S environment.
@@ -21,8 +20,10 @@ import type { EnvService } from '../../../../../config/env/env.module'
  * against a healthy database. The identity must therefore match whatever the
  * existing volume was created with.
  */
-export function resolvePostgresIdentity(env: EnvService): PostgresIdentity {
-    const managed = splitManagedEnv(env).globalDb
+export function resolvePostgresIdentity(
+    managedServices: ManagedServicesShape
+): PostgresIdentity {
+    const managed = managedServices.configFor('globalDb')
     // SEC-020: never provision a database with a known password.
     if (managed.password === undefined || managed.password === '') {
         throw new Error(

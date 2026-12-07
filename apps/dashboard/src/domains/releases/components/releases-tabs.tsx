@@ -2,12 +2,16 @@
 
 import { usePathname } from 'next/navigation'
 
-import { AppLink } from '@/lib/app-link'
-
 import { SectionTabs } from '@deployer/ui/dashboard'
 
+import { AppLink } from '@/lib/app-link'
+
 /** The three views of the Releases section. Each has its own URL, so each is a tab. */
-export function ReleasesTabs({ pendingApprovals }: { pendingApprovals?: number | undefined }) {
+export function ReleasesTabs({
+    pendingApprovals,
+}: {
+    pendingApprovals?: number | undefined
+}) {
     const pathname = usePathname()
     return (
         <SectionTabs

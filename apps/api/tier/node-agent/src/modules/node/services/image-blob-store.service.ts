@@ -13,7 +13,6 @@ import { join } from 'node:path'
 import { Context, Effect } from 'effect'
 
 import { resolveDataDir } from '../../../config/node-agent.env'
-
 import {
     ImageDigestInvalid,
     ImageDigestMismatch,

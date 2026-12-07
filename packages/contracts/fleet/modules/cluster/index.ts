@@ -213,9 +213,7 @@ export const clusterPullImageInputSchema = z.object({
     /** A reference the engine can resolve: `repo:tag`, `repo@sha256:…`, or a registry-qualified name. */
     reference: z.string().min(1).max(512),
 })
-export type ClusterPullImageInput = z.infer<
-    typeof clusterPullImageInputSchema
->
+export type ClusterPullImageInput = z.infer<typeof clusterPullImageInputSchema>
 
 export const clusterPullImageResultSchema = z.object({
     reference: z.string(),
@@ -248,7 +246,10 @@ export type ClusterRemoveVolumeInput = z.infer<
  * application-level "in use" rule duplicates what the engine already enforces.
  */
 export const clusterRemoveVolumeContract = standard
-    .zod(z.object({ name: z.string(), removed: z.literal(true) }), 'clusterRemoveVolume')
+    .zod(
+        z.object({ name: z.string(), removed: z.literal(true) }),
+        'clusterRemoveVolume'
+    )
     .create()
     .path('/volumes/remove')
     .input((b) => b.body(clusterRemoveVolumeInputSchema))

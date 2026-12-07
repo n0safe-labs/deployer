@@ -20,6 +20,7 @@ import {
     type CoreEventStreamPoolServiceShape,
 } from '../events/base/index'
 import { AppLifecycleModule } from '../lifecycle'
+import { ManagedServicesModule } from '../managed-services'
 import { MeshInitializationModule } from '../mesh/initialization/mesh-initialization.module'
 import {
     MeshInitializationService,
@@ -63,6 +64,7 @@ export class CoreInitializationModule extends createModuleContext({
     // Previously this import closed a cycle via MeshCoreModule → SetupModule.
     imports: [
         MeshInitializationModule,
+        ManagedServicesModule,
         LocalDatabaseModule,
         CoreDockerModule,
         CoreReachabilityModule,

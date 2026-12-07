@@ -17,6 +17,7 @@ import { ProviderSchemaController } from '@/modules/provider-schema/controllers/
 import { GitHubAppsController } from '@/modules/providers/code/github/controllers/github-account.controller'
 import { GithubWebhooksController } from '@/modules/providers/code/github/controllers/github.webhooks.controller'
 import { GitlabAppsController } from '@/modules/providers/code/gitlab/controllers/gitlab-account.controller'
+import { GitlabWebhooksController } from '@/modules/providers/code/gitlab/controllers/gitlab.webhooks.controller'
 import { CloudflareController } from '@/modules/providers/dns/cloudflare/controllers/cloudflare.controller'
 import { DnsProvidersController } from '@/modules/providers/dns/shared/controllers/dns-providers.controller'
 import { ReachabilityController } from '@/modules/reachability/controllers/reachability.controller'
@@ -44,6 +45,7 @@ const CONTROLLERS: readonly [object, string][] = [
     [new GitHubAppsController(), 'github'],
     [new GithubWebhooksController(), 'githubWebhooks'],
     [new GitlabAppsController(), 'gitlab'],
+    [new GitlabWebhooksController(), 'gitlabWebhooks'],
     [new CloudflareController(), 'cloudflare'],
     [new DnsProvidersController(), 'dnsProviders'],
     [new ReachabilityController(), 'reachability'],

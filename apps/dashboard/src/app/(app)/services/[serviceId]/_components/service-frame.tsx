@@ -1,13 +1,19 @@
 'use client'
 
-import { useServiceRoute } from './params'
+import {
+    Breadcrumbs,
+    Missing,
+    PageFrame,
+    PageHeader,
+    ReadError,
+    StatusMark,
+} from '@deployer/ui/dashboard'
+
 import { useService } from '@/domains/services/hooks'
+import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
 
-import { Breadcrumbs, Missing, PageFrame, PageHeader, ReadError, StatusMark } from '@deployer/ui/dashboard'
-
-import { AppLink } from '@/lib/app-link'
-
+import { useServiceRoute } from './params'
 import { ServiceCrumbs } from './service-crumbs'
 import { ServiceSkeleton } from './service-skeleton'
 import { ServiceTabs } from './service-tabs'
@@ -28,7 +34,7 @@ export function ServiceFrame({
         projectId: string
     }) => ReactNode
 }) {
-    const { projectId, serviceId, groupPath } = useServiceRoute()
+    const { serviceId, groupPath } = useServiceRoute()
     const query = useService(serviceId)
     const data = query.data
 
@@ -38,39 +44,64 @@ export function ServiceFrame({
             <PageFrame>
                 <PageHeader
                     title="Service"
-                    breadcrumbs={<Breadcrumbs link={AppLink} items={[{ label: 'Groups', href: '/groups' }, { label: 'Service' }]} />}
+                    breadcrumbs={
+                        <Breadcrumbs
+                            link={AppLink}
+                            items={[
+                                { label: 'Groups', href: '/groups' },
+                                { label: 'Service' },
+                            ]}
+                        />
+                    }
                 />
                 {isNotFound(query.error) ? (
                     <Missing
                         what="service with this id"
                         hint="It was deleted, or the link is from before it existed. Open its group to see what is there."
                         action={{
-                            label: groupPath === '' ? 'Open groups' : 'Open the group',
-                            href: groupPath === '' ? '/groups' : `/groups/${groupPath}`,
+                            label:
+                                groupPath === ''
+                                    ? 'Open groups'
+                                    : 'Open the group',
+                            href:
+                                groupPath === ''
+                                    ? '/groups'
+                                    : `/groups/${groupPath}`,
                         }}
                     />
                 ) : (
-                    <ReadError what="this service" onRetry={() => void query.refetch()} />
+                    <ReadError
+                        what="this service"
+                        onRetry={() => void query.refetch()}
+                    />
                 )}
             </PageFrame>
         )
     }
 
-    const { service } = data
+    const { project, service } = data
     return (
         <PageFrame>
             <PageHeader
                 title={service.name}
                 description={service.description ?? undefined}
-                meta={service.active ? <StatusMark tone="live" word="Active" /> : <StatusMark tone="idle" word="Paused" />}
-                breadcrumbs={<ServiceCrumbs serviceId={serviceId} name={service.name} />}
+                meta={
+                    service.active ? (
+                        <StatusMark tone="live" word="Active" />
+                    ) : (
+                        <StatusMark tone="idle" word="Paused" />
+                    )
+                }
+                breadcrumbs={
+                    <ServiceCrumbs serviceId={serviceId} name={service.name} />
+                }
             />
             <ServiceTabs serviceId={serviceId} />
             {children({
                 id: service.id,
                 name: service.name,
                 active: service.active,
-                projectId,
+                projectId: project.id,
             })}
         </PageFrame>
     )

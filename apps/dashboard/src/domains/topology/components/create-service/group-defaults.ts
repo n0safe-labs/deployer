@@ -1,10 +1,22 @@
-import { BUILDER_KINDS, needsBuild, triggersFor, type BuilderKind, type Trigger } from '@/domains/source/model'
-import { RUNNER_ENGINES, runnerSupports, type RestartPolicy, type RunnerEngine } from '@/domains/source/runner'
+import {
+    BUILDER_KINDS,
+    needsBuild,
+    triggersFor,
+    type BuilderKind,
+    type Trigger,
+} from '@/domains/source/model'
+import {
+    RUNNER_ENGINES,
+    runnerSupports,
+    type RestartPolicy,
+    type RunnerEngine,
+} from '@/domains/source/runner'
 import { resolveSetting } from '@/domains/tree/settings'
 import type { SettingValue, TreeState } from '@/domains/tree/types'
 
-import type { ComponentDraft } from '../../create-draft'
 import { primitiveInfo, type RolloutStrategy } from '../../types'
+
+import type { ComponentDraft } from '../../create-draft'
 
 /**
  * What a new service starts with: the settings of the group it is created in, resolved down the
@@ -24,11 +36,25 @@ export interface GroupDefaults {
     rollout: RolloutStrategy | null
 }
 
-const TRIGGERS: readonly Trigger[] = ['push', 'tag', 'new-image', 'upstream', 'manual']
+const TRIGGERS: readonly Trigger[] = [
+    'push',
+    'tag',
+    'new-image',
+    'upstream',
+    'manual',
+]
 const RESTARTS: readonly RestartPolicy[] = ['on-failure', 'always', 'never']
-const ROLLOUTS: readonly RolloutStrategy[] = ['rolling', 'recreate', 'blue-green', 'canary']
+const ROLLOUTS: readonly RolloutStrategy[] = [
+    'rolling',
+    'recreate',
+    'blue-green',
+    'canary',
+]
 
-function choice<T extends string>(value: SettingValue | undefined, options: readonly T[]): T | null {
+function choice<T extends string>(
+    value: SettingValue | undefined,
+    options: readonly T[]
+): T | null {
     return options.find((entry) => entry === value) ?? null
 }
 
@@ -37,7 +63,10 @@ function flag(value: SettingValue | undefined): boolean | null {
 }
 
 /** The inherited values for a group. A null means no group above sets it, so the built-in value stays. */
-export function groupDefaults(state: TreeState, groupId: string): GroupDefaults {
+export function groupDefaults(
+    state: TreeState,
+    groupId: string
+): GroupDefaults {
     const read = (key: string) => resolveSetting(state, groupId, key)?.value
     return {
         builder: choice(
@@ -67,7 +96,15 @@ export interface DraftFields {
     rollout: RolloutStrategy
 }
 
-const FIELD_KEYS = ['builder', 'trigger', 'engine', 'restart', 'nonRoot', 'readOnlyRoot', 'rollout'] as const
+const FIELD_KEYS = [
+    'builder',
+    'trigger',
+    'engine',
+    'restart',
+    'nonRoot',
+    'readOnlyRoot',
+    'rollout',
+] as const
 
 export function fieldsOf(draft: ComponentDraft): DraftFields {
     return {
@@ -81,12 +118,21 @@ export function fieldsOf(draft: ComponentDraft): DraftFields {
     }
 }
 
-function withFields(draft: ComponentDraft, fields: DraftFields): ComponentDraft {
+function withFields(
+    draft: ComponentDraft,
+    fields: DraftFields
+): ComponentDraft {
     return {
         ...draft,
         build: { ...draft.build, builder: fields.builder },
         source: { ...draft.source, trigger: fields.trigger },
-        runner: { ...draft.runner, engine: fields.engine, restart: fields.restart, nonRoot: fields.nonRoot, readOnlyRoot: fields.readOnlyRoot },
+        runner: {
+            ...draft.runner,
+            engine: fields.engine,
+            restart: fields.restart,
+            nonRoot: fields.nonRoot,
+            readOnlyRoot: fields.readOnlyRoot,
+        },
         rollout: fields.rollout,
     }
 }
@@ -96,17 +142,41 @@ function withFields(draft: ComponentDraft, fields: DraftFields): ComponentDraft 
  * does not apply: no builder for an image, no restart policy for a job, no hardening that would
  * break a database.
  */
-function targetFields(draft: ComponentDraft, defaults: GroupDefaults, builtin: DraftFields): DraftFields {
+function targetFields(
+    draft: ComponentDraft,
+    defaults: GroupDefaults,
+    builtin: DraftFields
+): DraftFields {
     const info = primitiveInfo(draft.primitive)
     const builds = needsBuild(draft.source) && draft.primitive !== 'static-site'
     return {
-        builder: builds && defaults.builder !== null ? defaults.builder : builtin.builder,
-        trigger: defaults.trigger !== null && triggersFor(draft.source.provider).includes(defaults.trigger) ? defaults.trigger : builtin.trigger,
+        builder:
+            builds && defaults.builder !== null
+                ? defaults.builder
+                : builtin.builder,
+        trigger:
+            defaults.trigger !== null &&
+            triggersFor(draft.source.provider).includes(defaults.trigger)
+                ? defaults.trigger
+                : builtin.trigger,
         engine: defaults.engine ?? builtin.engine,
-        restart: defaults.restart !== null && runnerSupports(draft.runner.kind).restart ? defaults.restart : builtin.restart,
-        nonRoot: defaults.nonRoot !== null && !info.stateful ? defaults.nonRoot : builtin.nonRoot,
-        readOnlyRoot: defaults.readOnlyRoot !== null && !info.stateful ? defaults.readOnlyRoot : builtin.readOnlyRoot,
-        rollout: defaults.rollout !== null && !info.stateful ? defaults.rollout : builtin.rollout,
+        restart:
+            defaults.restart !== null &&
+            runnerSupports(draft.runner.kind).restart
+                ? defaults.restart
+                : builtin.restart,
+        nonRoot:
+            defaults.nonRoot !== null && !info.stateful
+                ? defaults.nonRoot
+                : builtin.nonRoot,
+        readOnlyRoot:
+            defaults.readOnlyRoot !== null && !info.stateful
+                ? defaults.readOnlyRoot
+                : builtin.readOnlyRoot,
+        rollout:
+            defaults.rollout !== null && !info.stateful
+                ? defaults.rollout
+                : builtin.rollout,
     }
 }
 
@@ -117,7 +187,10 @@ export interface Tracked {
 }
 
 /** A fresh draft, given the group's defaults. */
-export function startDraft(draft: ComponentDraft, defaults: GroupDefaults): { draft: ComponentDraft; tracked: Tracked } {
+export function startDraft(
+    draft: ComponentDraft,
+    defaults: GroupDefaults
+): { draft: ComponentDraft; tracked: Tracked } {
     const builtin = fieldsOf(draft)
     const applied = targetFields(draft, defaults, builtin)
     return { draft: withFields(draft, applied), tracked: { builtin, applied } }
@@ -127,7 +200,11 @@ export function startDraft(draft: ComponentDraft, defaults: GroupDefaults): { dr
  * The group changed: give the draft the new group's defaults, field by field, but only where the
  * person has not changed the field since the last defaults were applied.
  */
-export function retargetDraft(draft: ComponentDraft, tracked: Tracked, defaults: GroupDefaults): { draft: ComponentDraft; tracked: Tracked } {
+export function retargetDraft(
+    draft: ComponentDraft,
+    tracked: Tracked,
+    defaults: GroupDefaults
+): { draft: ComponentDraft; tracked: Tracked } {
     const current = fieldsOf(draft)
     const target = targetFields(draft, defaults, tracked.builtin)
     const next: Record<string, unknown> = { ...current }
@@ -137,5 +214,11 @@ export function retargetDraft(draft: ComponentDraft, tracked: Tracked, defaults:
         next[key] = target[key]
         applied[key] = target[key]
     }
-    return { draft: withFields(draft, next as unknown as DraftFields), tracked: { builtin: tracked.builtin, applied: applied as unknown as DraftFields } }
+    return {
+        draft: withFields(draft, next as unknown as DraftFields),
+        tracked: {
+            builtin: tracked.builtin,
+            applied: applied as unknown as DraftFields,
+        },
+    }
 }

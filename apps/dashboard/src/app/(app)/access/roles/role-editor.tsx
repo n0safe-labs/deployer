@@ -2,17 +2,11 @@
 
 import { useState } from 'react'
 
-import {
-    RISK_WORD,
-    ROLE_NAME_PATTERN,
-    roleSlug,
-} from '@/domains/access/format'
-import {
-    useAccessCapabilities,
-    useCreateRole,
-    useUpdateRole,
-} from '@/domains/access/hooks'
-
+import type {
+    AccessPermission,
+    AccessPermissionGroup,
+    AccessRole,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -28,20 +22,25 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
+import { RISK_WORD, ROLE_NAME_PATTERN, roleSlug } from '@/domains/access/format'
+import {
+    useAccessCapabilities,
+    useCreateRole,
+    useUpdateRole,
+} from '@/domains/access/hooks'
 
-import type {
-    AccessPermission,
-    AccessPermissionGroup,
-    AccessRole,
-} from '@deployer/bff-contracts'
+import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
 /** Destructive and secret-revealing capabilities are the ones to stop and read. */
 const LOUD_RISK = new Set(['destructive', 'reveal'])
 
 function RiskBadge({ risk }: { risk: string }) {
     return (
-        <Badge className={LOUD_RISK.has(risk) ? 'border-fault text-fault' : undefined}>
+        <Badge
+            className={
+                LOUD_RISK.has(risk) ? 'border-fault text-fault' : undefined
+            }
+        >
             {RISK_WORD[risk] ?? risk}
         </Badge>
     )
@@ -50,8 +49,8 @@ function RiskBadge({ risk }: { risk: string }) {
 function matches(entry: AccessPermission, query: string): boolean {
     if (query === '') return true
     const needle = query.toLowerCase()
-    return [entry.label, entry.key, entry.description, entry.risk].some((text) =>
-        text.toLowerCase().includes(needle)
+    return [entry.label, entry.key, entry.description, entry.risk].some(
+        (text) => text.toLowerCase().includes(needle)
     )
 }
 
@@ -278,8 +277,9 @@ export function RoleEditor({
                         <div>
                             <p className="font-medium">Capabilities</p>
                             <p className="text-muted-foreground text-sm">
-                                {String(selected.size)} selected. A greyed capability is one
-                                you do not hold, or that only the system may grant.
+                                {String(selected.size)} selected. A greyed
+                                capability is one you do not hold, or that only
+                                the system may grant.
                             </p>
                         </div>
                         <SearchInput
@@ -291,7 +291,8 @@ export function RoleEditor({
                             debounceMs={150}
                             // Enter here filters; it must not submit the role form around it.
                             onKeyDown={(event) => {
-                                if (event.key === 'Enter') event.preventDefault()
+                                if (event.key === 'Enter')
+                                    event.preventDefault()
                             }}
                         />
                     </div>
@@ -323,11 +324,9 @@ export function RoleEditor({
                                     <div className="flex flex-wrap gap-2">
                                         <Button
                                             size="sm"
-                                            disabled={
-                                                grantable.every((key) =>
-                                                    selected.has(key)
-                                                )
-                                            }
+                                            disabled={grantable.every((key) =>
+                                                selected.has(key)
+                                            )}
                                             onClick={() => {
                                                 setMany(grantable, true)
                                             }}
@@ -351,14 +350,18 @@ export function RoleEditor({
                                             <Checkbox
                                                 key={entry.key}
                                                 checked={checked}
-                                                disabled={!entry.grantable && !checked}
+                                                disabled={
+                                                    !entry.grantable && !checked
+                                                }
                                                 onCheckedChange={(next) => {
                                                     setMany([entry.key], next)
                                                 }}
                                                 label={
                                                     <span className="flex flex-wrap items-center gap-2">
                                                         {entry.label}
-                                                        <RiskBadge risk={entry.risk} />
+                                                        <RiskBadge
+                                                            risk={entry.risk}
+                                                        />
                                                     </span>
                                                 }
                                                 description={

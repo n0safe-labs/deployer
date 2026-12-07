@@ -435,14 +435,13 @@ for (const e of diEdges) {
 // Roots are derived, not hardcoded: anchor file + class name, resolved through the anchor's own
 // import bindings (alias or relative both work), or declared in the anchor itself.
 //
-// One root per app, anchored at the file that DECLARES its root module: the BFF, each service,
-// and the BFF's CLI. A root whose anchor goes missing reports zero reachability, which would
-// keep the gate SAYING "no cycles" while checking nothing for it, so a missing anchor is
-// printed as `anchor-missing` rather than skipped.
+// One root per app, anchored at the file that DECLARES its root module: the BFF and each service.
+// A root whose anchor goes missing reports zero reachability, which would keep the gate SAYING
+// "no cycles" while checking nothing for it, so a missing anchor is printed as `anchor-missing`
+// rather than skipped.
 type RootDef = { anchorRel: string; cls: string; site: string }
 const ROOT_DEFS: RootDef[] = [
 	{ anchorRel: `${DEPLOYER}/apps/api/tier/bff/src/bff.module.ts`, cls: "BffModule", site: "NestFactory.create(BffModule)" },
-	{ anchorRel: `${DEPLOYER}/apps/api/tier/bff/src/cli/cli.module.ts`, cls: "CLIModule", site: "CommandFactory.run(CLIModule)" },
 	...SERVICE_SRCS.map((dir): RootDef => {
 		const anchor = resolve(dir, "app.module.ts")
 		// A service's root class is named after the service (`RuntimeServiceModule`); read it from

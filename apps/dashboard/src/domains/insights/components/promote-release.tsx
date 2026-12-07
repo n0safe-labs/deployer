@@ -2,10 +2,7 @@
 
 import { useState } from 'react'
 
-import { useServiceEnvironments } from '@/domains/services/hooks'
-
-import { usePromoteRelease } from '../hooks'
-
+import type { ReleaseDetail } from '@deployer/bff-contracts'
 import {
     ConfirmDialog,
     Field,
@@ -15,7 +12,9 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import type { ReleaseDetail } from '@deployer/bff-contracts'
+import { useServiceEnvironments } from '@/domains/services/hooks'
+
+import { usePromoteRelease } from '../hooks'
 
 /**
  * "Promote to…": choose another environment of the same project, then confirm. The promotion
@@ -36,7 +35,10 @@ export function PromoteRelease({
     onStarted?: (releaseId: string) => void
 }) {
     const envs = useServiceEnvironments(release.serviceId)
-    const project = { items: (envs.data?.environments ?? []).filter((entry) => entry.active), pending: envs.isPending }
+    const project = {
+        items: (envs.data?.environments ?? []).filter((entry) => entry.active),
+        pending: envs.isPending,
+    }
     const [target, setTarget] = useState('')
     const [note, setNote] = useState('')
     const [confirming, setConfirming] = useState(false)
@@ -45,7 +47,8 @@ export function PromoteRelease({
     const targets = project.items.filter(
         (environment) =>
             environment.active &&
-            environment.name.toLowerCase() !== release.environment.toLowerCase() &&
+            environment.name.toLowerCase() !==
+                release.environment.toLowerCase() &&
             environment.slug.toLowerCase() !== release.environment.toLowerCase()
     )
     const chosen = targets.find((environment) => environment.id === target)
@@ -85,13 +88,15 @@ export function PromoteRelease({
                 }}
             >
                 <InlineAlert tone="info" title="No rebuild">
-                    The target environment receives the same image and digest that is live in{' '}
-                    {release.environment}; nothing is built again.
+                    The target environment receives the same image and digest
+                    that is live in {release.environment}; nothing is built
+                    again.
                 </InlineAlert>
                 <Field label="Promote to" required error={problem}>
                     {targets.length === 0 && !project.pending ? (
                         <p className="text-muted-foreground text-sm">
-                            This project has no other active environment to promote to.
+                            This project has no other active environment to
+                            promote to.
                         </p>
                     ) : (
                         <Select
@@ -105,14 +110,27 @@ export function PromoteRelease({
                                 value: environment.id,
                                 label: environment.name,
                                 ...(environment.requireApproval
-                                    ? { description: 'Needs an approval before it deploys' }
+                                    ? {
+                                          description:
+                                              'Needs an approval before it deploys',
+                                      }
                                     : {}),
                             }))}
                         />
                     )}
                 </Field>
-                <Field label="Note" optional hint="Kept with the promotion so the record says why.">
-                    <Textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} />
+                <Field
+                    label="Note"
+                    optional
+                    hint="Kept with the promotion so the record says why."
+                >
+                    <Textarea
+                        rows={3}
+                        value={note}
+                        onChange={(event) => {
+                            setNote(event.target.value)
+                        }}
+                    />
                 </Field>
             </FormSheet>
 
@@ -120,7 +138,6 @@ export function PromoteRelease({
                 chosen={chosen}
                 release={release}
                 title={title}
-                note={note}
                 confirming={confirming}
                 pending={promote.pending}
                 onOpenChange={(next) => {
@@ -134,7 +151,9 @@ export function PromoteRelease({
                               params: { id: release.id },
                               body: {
                                   environmentId: chosen.id,
-                                  ...(note.trim() === '' ? {} : { note: note.trim() }),
+                                  ...(note.trim() === ''
+                                      ? {}
+                                      : { note: note.trim() }),
                               },
                           })
                 }
@@ -147,7 +166,6 @@ function ConfirmDialogSlot({
     chosen,
     release,
     title,
-    note,
     confirming,
     pending,
     onOpenChange,
@@ -156,13 +174,11 @@ function ConfirmDialogSlot({
     chosen: { id: string; name: string; requireApproval?: boolean } | undefined
     release: ReleaseDetail
     title: string
-    note: string
     confirming: boolean
     pending: boolean
     onOpenChange: (open: boolean) => void
     onConfirm: () => Promise<unknown> | undefined
 }) {
-    void note
     const name = chosen?.name ?? 'the chosen environment'
     return (
         <ConfirmDialog
@@ -170,7 +186,9 @@ function ConfirmDialogSlot({
             onOpenChange={onOpenChange}
             title={`Promote ${title} to ${name}?`}
             consequence={`The build live in ${release.environment} is released into ${name}${
-                chosen?.requireApproval === true ? ', where it waits for an approval' : ''
+                chosen?.requireApproval === true
+                    ? ', where it waits for an approval'
+                    : ''
             }. ${release.environment} keeps running it.`}
             confirmLabel={`Promote to ${name}`}
             destructive={false}

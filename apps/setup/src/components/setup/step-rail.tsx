@@ -26,7 +26,8 @@ export function StepRail({
     return (
         <div className="space-y-2 lg:hidden">
             <p>
-                Step {current + 1} of {steps.length}: <span className="font-medium">{label}</span>
+                Step {current + 1} of {steps.length}:{' '}
+                <span className="font-medium">{label}</span>
             </p>
             <ProgressBar
                 value={((current + 1) / steps.length) * 100}

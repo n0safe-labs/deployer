@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { toServiceBuildRun, toServiceBuildSettings } from './service-build.mappers'
+import {
+    toServiceBuildRun,
+    toServiceBuildSettings,
+} from './service-build.mappers'
 
 import type { ServiceBuildDeploymentRow } from './service-build.mappers'
 
@@ -42,12 +45,12 @@ describe('toServiceBuildRun', () => {
     })
 
     it('maps the deployment state onto the screen vocabulary', () => {
-        expect(toServiceBuildRun(deployment({ status: 'building' })).status).toBe(
-            'running'
-        )
-        expect(toServiceBuildRun(deployment({ status: 'cancelled' })).status).toBe(
-            'canceled'
-        )
+        expect(
+            toServiceBuildRun(deployment({ status: 'building' })).status
+        ).toBe('running')
+        expect(
+            toServiceBuildRun(deployment({ status: 'cancelled' })).status
+        ).toBe('canceled')
     })
 
     it('keeps a missing end as null, never zero', () => {

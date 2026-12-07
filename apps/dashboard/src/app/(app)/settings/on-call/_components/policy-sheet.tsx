@@ -3,8 +3,6 @@
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 
-import { useCreatePolicy, useUpdatePolicy } from '@/domains/on-call/hooks'
-
 import type {
     OnCallChannel,
     OnCallPolicy,
@@ -23,7 +21,9 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-type DraftStep = {
+import { useCreatePolicy, useUpdatePolicy } from '@/domains/on-call/hooks'
+
+interface DraftStep {
     afterMinutes: string
     channelIds: string[]
     userIds: string[]
@@ -85,7 +85,7 @@ export function PolicySheet({
         )
     }
 
-    const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
         event.preventDefault()
         const body: OnCallPolicyCreate = {
             name: name.trim(),
@@ -129,7 +129,9 @@ export function PolicySheet({
                 <Field label="Name" required>
                     <TextInput
                         value={name}
-                        onChange={(event) => setName(event.target.value)}
+                        onChange={(event) => {
+                            setName(event.target.value)
+                        }}
                         placeholder="Primary escalation"
                         autoComplete="off"
                     />
@@ -178,7 +180,9 @@ export function PolicySheet({
                         min={0}
                         max={10}
                         value={repeatCount}
-                        onChange={(event) => setRepeatCount(event.target.value)}
+                        onChange={(event) => {
+                            setRepeatCount(event.target.value)
+                        }}
                     />
                 </Field>
                 <Field
@@ -190,9 +194,9 @@ export function PolicySheet({
                         min={0}
                         max={1440}
                         value={repeatAfterMinutes}
-                        onChange={(event) =>
+                        onChange={(event) => {
                             setRepeatAfterMinutes(event.target.value)
-                        }
+                        }}
                     />
                 </Field>
             </div>
@@ -203,7 +207,9 @@ export function PolicySheet({
                 <Textarea
                     rows={2}
                     value={description}
-                    onChange={(event) => setDescription(event.target.value)}
+                    onChange={(event) => {
+                        setDescription(event.target.value)
+                    }}
                     placeholder="Page the primary, then the backup after 10 minutes"
                 />
             </Field>
@@ -221,7 +227,7 @@ export function PolicySheet({
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() =>
+                        onClick={() => {
                             setSteps((current) => [
                                 ...current,
                                 {
@@ -230,7 +236,7 @@ export function PolicySheet({
                                     userIds: [],
                                 },
                             ])
-                        }
+                        }}
                     >
                         <Plus aria-hidden />
                         Add step
@@ -260,12 +266,12 @@ export function PolicySheet({
                                             type="number"
                                             min={0}
                                             value={step.afterMinutes}
-                                            onChange={(event) =>
+                                            onChange={(event) => {
                                                 setStep(index, {
                                                     afterMinutes:
                                                         event.target.value,
                                                 })
-                                            }
+                                            }}
                                         />
                                     </Field>
                                 </div>
@@ -276,14 +282,14 @@ export function PolicySheet({
                                     className="ml-auto px-2"
                                     aria-label={`Remove step ${String(index + 1)}`}
                                     disabled={steps.length === 1}
-                                    onClick={() =>
+                                    onClick={() => {
                                         setSteps((current) =>
                                             current.filter(
                                                 (_, position) =>
                                                     position !== index
                                             )
                                         )
-                                    }
+                                    }}
                                 >
                                     <X aria-hidden />
                                 </Button>
@@ -296,14 +302,14 @@ export function PolicySheet({
                                     </p>
                                     <Select
                                         value=""
-                                        onValueChange={(channelId) =>
+                                        onValueChange={(channelId) => {
                                             setStep(index, {
                                                 channelIds: [
                                                     ...step.channelIds,
                                                     channelId,
                                                 ],
                                             })
-                                        }
+                                        }}
                                         placeholder="Add a channel"
                                         options={availableChannels.map(
                                             (channel) => ({
@@ -328,7 +334,7 @@ export function PolicySheet({
                                                     <button
                                                         type="button"
                                                         aria-label={`Remove ${channel?.name ?? channelId}`}
-                                                        onClick={() =>
+                                                        onClick={() => {
                                                             setStep(index, {
                                                                 channelIds:
                                                                     step.channelIds.filter(
@@ -337,7 +343,7 @@ export function PolicySheet({
                                                                             channelId
                                                                     ),
                                                             })
-                                                        }
+                                                        }}
                                                     >
                                                         <X
                                                             aria-hidden
@@ -356,14 +362,14 @@ export function PolicySheet({
                                     </p>
                                     <Select
                                         value=""
-                                        onValueChange={(userId) =>
+                                        onValueChange={(userId) => {
                                             setStep(index, {
                                                 userIds: [
                                                     ...step.userIds,
                                                     userId,
                                                 ],
                                             })
-                                        }
+                                        }}
                                         placeholder="Add a person"
                                         options={availableUsers.map((user) => ({
                                             value: user.id,
@@ -385,7 +391,7 @@ export function PolicySheet({
                                                     <button
                                                         type="button"
                                                         aria-label={`Remove ${user?.name ?? userId}`}
-                                                        onClick={() =>
+                                                        onClick={() => {
                                                             setStep(index, {
                                                                 userIds:
                                                                     step.userIds.filter(
@@ -394,7 +400,7 @@ export function PolicySheet({
                                                                             userId
                                                                     ),
                                                             })
-                                                        }
+                                                        }}
                                                     >
                                                         <X
                                                             aria-hidden

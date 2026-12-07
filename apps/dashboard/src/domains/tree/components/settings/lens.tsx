@@ -1,6 +1,12 @@
 'use client'
 
-import { Code, FlaskConical, Rocket, Shapes, type LucideIcon } from 'lucide-react'
+import {
+    Code,
+    FlaskConical,
+    Rocket,
+    Shapes,
+    type LucideIcon,
+} from 'lucide-react'
 
 import { visibleEnvironments } from '../../environments'
 import { ENV_KINDS, type EnvKind, type TreeState } from '../../types'
@@ -31,11 +37,19 @@ export function kindLabel(kind: EnvKind): string {
 /** The kinds of environment this node can see (declared on it or on a group above). */
 export function lensKinds(state: TreeState, nodeId: string): EnvKind[] {
     const visible = visibleEnvironments(state, nodeId)
-    return ENV_KINDS.filter((kind) => visible.some((entry) => entry.kind === kind))
+    return ENV_KINDS.filter((kind) =>
+        visible.some((entry) => entry.kind === kind)
+    )
 }
 
 /** A small icon for a kind, with its name for screen readers. */
-export function KindGlyph({ kind, className }: { kind: EnvKind; className?: string }) {
+export function KindGlyph({
+    kind,
+    className,
+}: {
+    kind: EnvKind
+    className?: string
+}) {
     const Icon = KIND_ICON[kind]
     return <Icon aria-hidden className={className ?? 'size-3.5 shrink-0'} />
 }

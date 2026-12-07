@@ -20,6 +20,9 @@ coverage
 .next/
 out/
 build
+# The Build settings route is application code, not a build output.
+!apps/dashboard/src/app/**/build/
+!apps/dashboard/src/app/**/build/**
 .swc/
 
 # misc
@@ -55,6 +58,8 @@ yarn-error.log*
 dist/
 # pkg-build assembles a build here next to `dist`, then swaps it in; a killed build leaves it behind
 dist.staging-*
+# a previous build kept for rollback by the same tool
+dist.previous-*
 
 _experiment
 
@@ -100,3 +105,6 @@ vendor/
 
 # e2e harness runtime state (playwright/boot-stack.sh writes the admin password)
 playwright/.env.e2e
+
+# Generated Vite setup artifact copied into the local Next host
+apps/setup/public/setup-ui/

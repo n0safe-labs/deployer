@@ -32,7 +32,11 @@ export function sparklineGeometry(
 
     const coords = points.map((value, index) => ({
         x: round(pad + (points.length > 1 ? index * stepX : innerW / 2)),
-        y: round(span === 0 ? height / 2 : pad + innerH - ((value - min) / span) * innerH),
+        y: round(
+            span === 0
+                ? height / 2
+                : pad + innerH - ((value - min) / span) * innerH
+        ),
     }))
 
     const single = coords.length === 1

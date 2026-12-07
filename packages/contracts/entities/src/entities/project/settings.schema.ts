@@ -157,12 +157,7 @@ export const projectResourceSettingsSchema = z
          * project is already over it. Null/absent means "not enforced"; it is
          * never read as zero.
          */
-        maxStorageBytes: z
-            .number()
-            .int()
-            .nonnegative()
-            .nullable()
-            .optional(),
+        maxStorageBytes: z.number().int().nonnegative().nullable().optional(),
     })
     .strict()
 

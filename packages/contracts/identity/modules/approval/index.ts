@@ -98,14 +98,12 @@ export const approvalDecideContract = approvalOps
     .create()
     .path('/approvals/{id}/decide')
     .input((b) =>
-        b
-            .params(z.object({ id: z.uuid() }))
-            .body(
-                z.object({
-                    decision: z.enum(['approve', 'deny']),
-                    reason: z.string().min(1).max(500).optional(),
-                })
-            )
+        b.params(z.object({ id: z.uuid() })).body(
+            z.object({
+                decision: z.enum(['approve', 'deny']),
+                reason: z.string().min(1).max(500).optional(),
+            })
+        )
     )
     .output(accessRequestSchema)
     .tags('Approvals')

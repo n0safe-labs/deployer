@@ -3,15 +3,7 @@
 import { ChevronRight, File as FileIcon, Folder } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 
-import {
-    useContainerFile,
-    useContainerFiles,
-    useCreateContainerFolder,
-    useDeleteContainerEntry,
-    useUploadContainerFiles,
-} from '@/domains/containers/hooks'
-import { containerPathCrumbs, joinContainerPath } from '@/domains/containers/paths'
-
+import type { ContainerFileEntry } from '@deployer/bff-contracts'
 import {
     Button,
     CodeBlock,
@@ -30,14 +22,29 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
-import type { ContainerFileEntry } from '@deployer/bff-contracts'
+import {
+    useContainerFile,
+    useContainerFiles,
+    useCreateContainerFolder,
+    useDeleteContainerEntry,
+    useUploadContainerFiles,
+} from '@/domains/containers/hooks'
+import {
+    containerPathCrumbs,
+    joinContainerPath,
+} from '@/domains/containers/paths'
 
-function sortNodes(nodes: readonly ContainerFileEntry[], sort: SortState | null): ContainerFileEntry[] {
+function sortNodes(
+    nodes: readonly ContainerFileEntry[],
+    sort: SortState | null
+): ContainerFileEntry[] {
     if (sort === null) return [...nodes]
     const factor = sort.direction === 'asc' ? 1 : -1
     return [...nodes].sort((a, b) => {
-        if (sort.id === 'size') return (Number(a.size) - Number(b.size)) * factor
-        if (sort.id === 'modified') return a.updatedAt.localeCompare(b.updatedAt) * factor
+        if (sort.id === 'size')
+            return (Number(a.size) - Number(b.size)) * factor
+        if (sort.id === 'modified')
+            return a.updatedAt.localeCompare(b.updatedAt) * factor
         return a.path.localeCompare(b.path) * factor
     })
 }
@@ -60,11 +67,16 @@ function NewFolderSheet({
         rules: {
             name: [
                 rules.required('Enter a folder name'),
-                rules.matches(/^[^/]+$/, 'A folder name cannot contain a slash'),
+                rules.matches(
+                    /^[^/]+$/,
+                    'A folder name cannot contain a slash'
+                ),
             ],
         },
         validate: (values) =>
-            taken.has(values.name.trim()) ? { name: 'Something with this name is already here' } : {},
+            taken.has(values.name.trim())
+                ? { name: 'Something with this name is already here' }
+                : {},
     })
     const create = useCreateContainerFolder(containerId)
     return (
@@ -124,11 +136,14 @@ export function FilesTab({
         [listing.data, sort]
     )
     const taken = useMemo(
-        () => new Set(entries.map((entry) => entry.path.split('/').pop() ?? '')),
+        () =>
+            new Set(entries.map((entry) => entry.path.split('/').pop() ?? '')),
         [entries]
     )
     const denied = (listing.data?.denied ?? []).includes('files')
-    const unread = (listing.isError && !listing.data) || listing.data?.notChecked.includes('files')
+    const unread =
+        (listing.isError && !listing.data) ||
+        listing.data?.notChecked.includes('files')
     const file = openPath === '' ? undefined : fileQuery.data
 
     const crumbs = containerPathCrumbs(dir)
@@ -144,25 +159,41 @@ export function FilesTab({
                 title="Files"
                 meta={`${String(entries.length)} ${entries.length === 1 ? 'item' : 'items'}`}
                 actions={
-                    <Button size="sm" variant="secondary" onClick={() => setFolderOpen(true)} disabled={unread}>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                            setFolderOpen(true)
+                        }}
+                        disabled={unread}
+                    >
                         New folder
                     </Button>
                 }
             >
-                <nav aria-label="Folder path" className="border-border border-b px-4 py-2">
+                <nav
+                    aria-label="Folder path"
+                    className="border-border border-b px-4 py-2"
+                >
                     <ol className="flex flex-wrap items-center gap-1 text-sm">
                         {crumbs.map((crumb, index) => {
                             const last = index === crumbs.length - 1
                             return (
                                 <Fragment key={crumb.path}>
                                     {index > 0 ? (
-                                        <li aria-hidden className="text-muted-foreground">
+                                        <li
+                                            aria-hidden
+                                            className="text-muted-foreground"
+                                        >
                                             <ChevronRight className="size-3.5" />
                                         </li>
                                     ) : null}
                                     <li>
                                         {last ? (
-                                            <span aria-current="page" className="font-mono text-xs font-medium">
+                                            <span
+                                                aria-current="page"
+                                                className="font-mono text-xs font-medium"
+                                            >
                                                 {crumb.label}
                                             </span>
                                         ) : (
@@ -197,15 +228,29 @@ export function FilesTab({
                                 <button
                                     type="button"
                                     className="flex items-center gap-2 text-left hover:underline"
-                                    onClick={() => activate(node)}
+                                    onClick={() => {
+                                        activate(node)
+                                    }}
                                 >
                                     {node.type === 'dir' ? (
-                                        <Folder aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                                        <Folder
+                                            aria-hidden
+                                            className="text-muted-foreground size-4 shrink-0"
+                                        />
                                     ) : (
-                                        <FileIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                                        <FileIcon
+                                            aria-hidden
+                                            className="text-muted-foreground size-4 shrink-0"
+                                        />
                                     )}
-                                    <span className="font-mono text-xs break-all">{node.path.split('/').pop()}</span>
-                                    <span className="sr-only">{node.type === 'dir' ? ', folder' : ', file'}</span>
+                                    <span className="font-mono text-xs break-all">
+                                        {node.path.split('/').pop()}
+                                    </span>
+                                    <span className="sr-only">
+                                        {node.type === 'dir'
+                                            ? ', folder'
+                                            : ', file'}
+                                    </span>
                                 </button>
                             ),
                         },
@@ -214,7 +259,8 @@ export function FilesTab({
                             header: 'Size',
                             align: 'end',
                             sortable: true,
-                            cell: (node) => (node.type === 'dir' ? '—' : node.size),
+                            cell: (node) =>
+                                node.type === 'dir' ? '—' : node.size,
                         },
                         {
                             id: 'modified',
@@ -228,7 +274,11 @@ export function FilesTab({
                             id: 'mode',
                             header: 'Mode',
                             hideBelow: 'md',
-                            cell: (node) => <span className="font-mono text-xs">{node.permissions}</span>,
+                            cell: (node) => (
+                                <span className="font-mono text-xs">
+                                    {node.permissions}
+                                </span>
+                            ),
                         },
                     ]}
                     sort={sort}
@@ -246,10 +296,20 @@ export function FilesTab({
                                 hint="It was deleted, or the path in the address is wrong."
                                 action={
                                     <div className="flex gap-2">
-                                        <Button variant="secondary" onClick={() => void listing.refetch()}>
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() =>
+                                                void listing.refetch()
+                                            }
+                                        >
                                             Try again
                                         </Button>
-                                        <Button variant="secondary" onClick={() => onDirChange('/')}>
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                onDirChange('/')
+                                            }}
+                                        >
                                             Go to the root folder
                                         </Button>
                                     </div>
@@ -267,11 +327,23 @@ export function FilesTab({
                     }
                     rowActions={(node) => [
                         node.type === 'dir'
-                            ? { label: 'Open folder', onSelect: () => activate(node) }
-                            : { label: 'View file', onSelect: () => activate(node) },
+                            ? {
+                                  label: 'Open folder',
+                                  onSelect: () => {
+                                      activate(node)
+                                  },
+                              }
+                            : {
+                                  label: 'View file',
+                                  onSelect: () => {
+                                      activate(node)
+                                  },
+                              },
                         {
                             label: 'Delete',
-                            onSelect: () => setDoomed(node),
+                            onSelect: () => {
+                                setDoomed(node)
+                            },
                             tone: 'danger',
                             separatorBefore: true,
                         },
@@ -285,7 +357,13 @@ export function FilesTab({
                     title={file.path.split('/').pop() ?? file.path}
                     meta={file.path}
                     actions={
-                        <Button size="sm" variant="secondary" onClick={() => onOpenChange('')}>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                                onOpenChange('')
+                            }}
+                        >
                             Close file
                         </Button>
                     }
@@ -300,22 +378,37 @@ export function FilesTab({
             ) : openPath !== '' ? (
                 fileQuery.isError ? (
                     <InlineAlert tone="warn" title="Could not read this file">
-                        <p>{openPath} could not be read. It may be binary, or it may have been removed.</p>
+                        <p>
+                            {openPath} could not be read. It may be binary, or
+                            it may have been removed.
+                        </p>
                     </InlineAlert>
                 ) : (
-                    <Panel title={openPath.split('/').pop() ?? openPath} meta={openPath} padded>
-                        <p className="text-muted-foreground text-sm">Reading the file…</p>
+                    <Panel
+                        title={openPath.split('/').pop() ?? openPath}
+                        meta={openPath}
+                        padded
+                    >
+                        <p className="text-muted-foreground text-sm">
+                            Reading the file…
+                        </p>
                     </Panel>
                 )
             ) : null}
 
-            <Panel title="Upload" description={`Writes text files into ${dir}.`} padded>
+            <Panel
+                title="Upload"
+                description={`Writes text files into ${dir}.`}
+                padded
+            >
                 <FileDrop
                     multiple
                     label="Choose files or drop them here"
                     hint="Text files are written to the container. Binary files are not supported yet."
-                    disabled={unread || upload.pending}
-                    onFiles={(files) => upload.mutate({ dir, files })}
+                    disabled={unread ?? upload.pending}
+                    onFiles={(files) => {
+                        upload.mutate({ dir, files })
+                    }}
                 />
             </Panel>
 
@@ -338,12 +431,18 @@ export function FilesTab({
                         ? 'The folder and everything in it are removed from the container. This cannot be undone.'
                         : 'The file is removed from the container. This cannot be undone.'
                 }
-                confirmLabel={doomed?.type === 'dir' ? 'Delete folder' : 'Delete file'}
+                confirmLabel={
+                    doomed?.type === 'dir' ? 'Delete folder' : 'Delete file'
+                }
                 destructive
                 pending={remove.pending}
                 onConfirm={() => {
                     if (!doomed) return undefined
-                    if (openPath === doomed.path || openPath.startsWith(`${doomed.path}/`)) onOpenChange('')
+                    if (
+                        openPath === doomed.path ||
+                        openPath.startsWith(`${doomed.path}/`)
+                    )
+                        onOpenChange('')
                     return remove.mutateAsync(doomed.path)
                 }}
             />

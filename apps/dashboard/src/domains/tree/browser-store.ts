@@ -19,7 +19,11 @@ export interface BrowserStore<T> {
     readonly empty: T
 }
 
-export function createBrowserStore<T>(storageKey: string, empty: T, parse: (raw: unknown) => T): BrowserStore<T> {
+export function createBrowserStore<T>(
+    storageKey: string,
+    empty: T,
+    parse: (raw: unknown) => T
+): BrowserStore<T> {
     let cache: T | undefined
     const listeners = new Set<() => void>()
 

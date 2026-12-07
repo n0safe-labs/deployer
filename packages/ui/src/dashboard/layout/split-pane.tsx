@@ -1,7 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react'
-
 import { Button } from '../input/button'
 import { cn } from '../lib/cn'
+
+import type { CSSProperties, ReactNode } from 'react'
 
 /**
  * A list on the left and the selected item's detail on the right (from `lg`). Below `lg` only one
@@ -37,15 +37,35 @@ export function SplitPane({
 }) {
     return (
         <div
-            className={cn('grid items-start gap-6 lg:grid-cols-[var(--list-width)_minmax(0,1fr)]', className)}
-            style={{ '--list-width': `${String(listWidth)}px` } as CSSProperties}
+            className={cn(
+                'grid items-start gap-6 lg:grid-cols-[var(--list-width)_minmax(0,1fr)]',
+                className
+            )}
+            style={
+                { '--list-width': `${String(listWidth)}px` } as CSSProperties
+            }
         >
-            <div className={cn('min-w-0', detailOpen ? 'max-lg:hidden' : undefined)}>
+            <div
+                className={cn(
+                    'min-w-0',
+                    detailOpen ? 'max-lg:hidden' : undefined
+                )}
+            >
                 {list}
             </div>
-            <div className={cn('min-w-0 space-y-3', detailOpen ? undefined : 'max-lg:hidden')}>
+            <div
+                className={cn(
+                    'min-w-0 space-y-3',
+                    detailOpen ? undefined : 'max-lg:hidden'
+                )}
+            >
                 {onBack ? (
-                    <Button variant="quiet" size="sm" onClick={onBack} className="lg:hidden">
+                    <Button
+                        variant="quiet"
+                        size="sm"
+                        onClick={onBack}
+                        className="lg:hidden"
+                    >
                         {backLabel}
                     </Button>
                 ) : null}

@@ -157,16 +157,18 @@ export class MeshViewController {
 
     @Implement(meshContract.describeAdmission)
     describeAdmission() {
-        return procedure(meshContract.describeAdmission)
-            // A laptop that holds only a join token has no session yet; the token is the key it presents.
-            .use(
-                accessPublic(
-                    'redeeming a join token: the caller is not a member and has no session'
+        return (
+            procedure(meshContract.describeAdmission)
+                // A laptop that holds only a join token has no session yet; the token is the key it presents.
+                .use(
+                    accessPublic(
+                        'redeeming a join token: the caller is not a member and has no session'
+                    )
                 )
-            )
-            .effect(function* ({ input }) {
-                const view = yield* MeshView
-                return yield* view.describeAdmission(input)
-            })
+                .effect(function* ({ input }) {
+                    const view = yield* MeshView
+                    return yield* view.describeAdmission(input)
+                })
+        )
     }
 }

@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import { dockerImageSecurityScanHistoryContract } from '../../../security/scanning/images/history'
 import { dockerImageSecurityScanStreamContract } from '../../../security/scanning/images/stream'
 
 export const dockerImageSecurityScanningContract = oc
@@ -12,6 +13,10 @@ export const dockerImageSecurityScanningContract = oc
     )
     .router({
         stream: dockerImageSecurityScanStreamContract,
+        history: dockerImageSecurityScanHistoryContract,
     })
 
-export { dockerImageSecurityScanStreamContract }
+export {
+    dockerImageSecurityScanStreamContract,
+    dockerImageSecurityScanHistoryContract,
+}

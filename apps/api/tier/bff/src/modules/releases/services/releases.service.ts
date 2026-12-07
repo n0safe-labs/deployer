@@ -393,7 +393,7 @@ class ReleasesServiceImpl {
             )
 
             const project =
-                service === null || service === undefined
+                service === null
                     ? null
                     : yield* optional(
                           sections,
@@ -431,7 +431,7 @@ class ReleasesServiceImpl {
                 ...toReleaseRow(run, names),
                 ...toDetailFields(run),
                 approval:
-                    approval === null || approval === undefined
+                    approval === null
                         ? null
                         : {
                               id: approval.id,
@@ -726,7 +726,7 @@ class ReleasesServiceImpl {
             const deployments = clients.effectFor('runtime', deploymentContract)
 
             const service = yield* reads.findService(input.serviceId)
-            if (service === null || service === undefined) {
+            if (service === null) {
                 return yield* new ReleaseServiceNotFoundError({
                     serviceId: input.serviceId,
                 })
@@ -1071,8 +1071,7 @@ class ReleasesServiceImpl {
             // Availability has no server-side count: only a COMPLETE queued page can tell how
             // many wait out a backoff. A cut-short page leaves both figures unknown, never a
             // window count presented as a platform fact.
-            const queuedComplete =
-                queuedPage !== null && queuedPage.hasMore === false
+            const queuedComplete = queuedPage !== null && !queuedPage.hasMore
             const blocked = queuedComplete
                 ? jobs.filter((job) => isBlockedJob(job, now)).length
                 : null
@@ -1081,9 +1080,9 @@ class ReleasesServiceImpl {
             const queueComplete =
                 queuedComplete &&
                 claimedPage !== null &&
-                claimedPage.hasMore === false &&
+                !claimedPage.hasMore &&
                 runningPage !== null &&
-                runningPage.hasMore === false
+                !runningPage.hasMore
 
             const snapshot: ReleaseQueueSnapshot = {
                 jobs: jobs

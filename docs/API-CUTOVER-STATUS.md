@@ -361,7 +361,7 @@ resolved during the cutover.
 - `scripts/verify-mesh-master-decision.ts:12` — a real **code import** of `../apps/api/src/core/modules/swarm/services/swarm-join-grant.service`.
 - `tooling/vitest/src/service.ts` borrows `apps/api/vitest.{global-setup,setup}.e2e.ts` as the e2e hooks for every service.
 - `tooling/dependency-builder`, `scripts/check-di-graph.ts:21`, `analyze-cycle-cost.py`, `scripts/sync-api-vitest-aliases.py:37`, `knip.config.ts`, `.github/dependabot.yml:47`, `.github/workflows/deploy.yml:57`.
-- Compose: `docker-compose.dev.yml`, `mesh-6.dev.yml` (×7 includes), `*.prod.yml`, `*.dev-supervised.yml`, `builder/api/*`.
+- Compose: `docker-compose.dev.yml`, `mesh-6.dev.yml` (×7 includes), `*.prod.yml`, `builder/api/*`.
 
 ### 3.3 Monolith size (what deletion actually removes)
 

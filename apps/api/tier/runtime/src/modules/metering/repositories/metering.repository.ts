@@ -1,15 +1,9 @@
-import {
-    and,
-    asc,
-    desc,
-    eq,
-    gte,
-    isNotNull,
-    lte,
-    sql,
-} from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm'
 
-import { projects, services } from '@deployer/nest-schema/global/project/deployment'
+import {
+    projects,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
 import {
     meteringRollups,
     meteringSamples,
@@ -78,9 +72,7 @@ function rollupRow(rollup: MeteringRollup): RollupRow {
 export class MeteringRepository implements MeteringRepositoryShape {
     constructor(private readonly databaseService: GlobalDatabaseServiceShape) {}
 
-    async recordSamples(
-        samples: readonly MeteringSample[]
-    ): Promise<number> {
+    async recordSamples(samples: readonly MeteringSample[]): Promise<number> {
         if (samples.length === 0) return 0
         const rows = await this.databaseService.db
             .insert(meteringSamples)
@@ -132,9 +124,7 @@ export class MeteringRepository implements MeteringRepositoryShape {
         }))
     }
 
-    async upsertRollups(
-        rollups: readonly MeteringRollup[]
-    ): Promise<number> {
+    async upsertRollups(rollups: readonly MeteringRollup[]): Promise<number> {
         if (rollups.length === 0) return 0
         const rows = await this.databaseService.db
             .insert(meteringRollups)

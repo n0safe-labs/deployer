@@ -1,4 +1,9 @@
-import { PageFrame, Skeleton, SkeletonCard, SkeletonRows } from '@deployer/ui/dashboard'
+import {
+    PageFrame,
+    Skeleton,
+    SkeletonCard,
+    SkeletonRows,
+} from '@deployer/ui/dashboard'
 
 /**
  * What a service page looks like while it loads: a path, a title with its actions, the tab strip,

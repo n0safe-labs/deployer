@@ -86,17 +86,19 @@ export const groupSettingsPatchContract = settingsOps
     .patch({ idFieldName: 'groupId', idSchema: z.uuid() })
     .path('/groups/{groupId}/settings')
     .input((b) =>
-        b.params((p) => p`/groups/${p('groupId', z.uuid())}/settings`).body(
-            z.object({
-                set: z.record(z.string(), jsonSchema).default({}),
-                unset: z.array(z.string()).default([]),
-                /** Lock these values below this group. */
-                enforced: z.boolean().default(false),
-                /** Set an environment-specific value; absent/null = every environment. */
-                envKind: z.string().min(1).nullable().optional(),
-                expectedEtag: z.string().optional(),
-            })
-        )
+        b
+            .params((p) => p`/groups/${p('groupId', z.uuid())}/settings`)
+            .body(
+                z.object({
+                    set: z.record(z.string(), jsonSchema).default({}),
+                    unset: z.array(z.string()).default([]),
+                    /** Lock these values below this group. */
+                    enforced: z.boolean().default(false),
+                    /** Set an environment-specific value; absent/null = every environment. */
+                    envKind: z.string().min(1).nullable().optional(),
+                    expectedEtag: z.string().optional(),
+                })
+            )
     )
     .output(groupSettingsViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -108,7 +110,9 @@ export const groupSettingsExplainContract = standard
     .path('/groups/{groupId}/settings/explain')
     .input((b) =>
         b
-            .params((p) => p`/groups/${p('groupId', z.uuid())}/settings/explain`)
+            .params(
+                (p) => p`/groups/${p('groupId', z.uuid())}/settings/explain`
+            )
             .query(z.object({ key: z.string().min(1) }))
     )
     .output(groupSettingsExplainSchema)

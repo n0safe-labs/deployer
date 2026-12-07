@@ -37,6 +37,7 @@ import {
     dockerImagesContract,
     dockerImageInspectContract,
     dockerImageSecurityScanStreamContract,
+    dockerImageSecurityScanHistoryContract,
     dockerImageInspectStreamContract,
     dockerListImagesContract,
 } from './images'
@@ -90,6 +91,7 @@ export {
     dockerImagesContract,
     dockerImageInspectContract,
     dockerImageSecurityScanStreamContract,
+    dockerImageSecurityScanHistoryContract,
     dockerImageInspectStreamContract,
     dockerListImagesContract,
     dockerNetworksContract,

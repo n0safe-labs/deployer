@@ -1,19 +1,19 @@
 import { Context, Duration, Effect } from 'effect'
 
+import type { RequirementsOf } from '@n0safe-labs/effect-core'
+
+import type { ServiceProcess } from '@deployer/contracts-entities'
 import {
     DockerEngine,
     type DockerEngineShape,
     imageDigestOf,
     platformOverlayForPrefix,
 } from '@deployer/docker'
-import type { ServiceProcess } from '@deployer/contracts-entities'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import {
     TraefikService,
     type TraefikServiceShape,
 } from '@deployer/shared/core/modules/traefik/services/traefik.service'
-
-import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
@@ -27,7 +27,6 @@ import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
-
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -246,7 +245,7 @@ function buildProcessContainerPlans(
     if (processes.length === 1) {
         const process = processes[0]
         if (process === undefined) return []
-        const replicas = Math.max(1, Math.trunc(process.replicas ?? 1))
+        const replicas = Math.max(1, Math.trunc(process.replicas))
         guard(replicas)
         return Array.from({ length: replicas }, (_, index) => ({
             name:
@@ -265,7 +264,7 @@ function buildProcessContainerPlans(
     const plans: ProcessContainerPlan[] = []
     let total = 0
     for (const process of processes) {
-        const replicas = Math.max(1, Math.trunc(process.replicas ?? 1))
+        const replicas = Math.max(1, Math.trunc(process.replicas))
         total += replicas
         guard(total)
         for (let index = 0; index < replicas; index++) {
@@ -478,7 +477,7 @@ export class DockerRuntimeRunner extends Context.Service<
                 const match = rows.find(
                     (row) =>
                         row.Image === containerImage &&
-                        (row.Names ?? []).some(
+                        row.Names.some(
                             (name) =>
                                 name === containerName ||
                                 name === `/${containerName}`
@@ -575,11 +574,12 @@ export class DockerRuntimeRunner extends Context.Service<
                 const docker = yield* DockerEngine
                 const env = yield* RunnerEnvPort
                 yield* Effect.try({
-                    try: () =>
+                    try: () => {
                         assertSingleContainerRunnerSupportsPod(
                             input,
                             RUNNER_TYPE
-                        ),
+                        )
+                    },
                     catch: (cause) => cause,
                 })
                 const {
@@ -735,7 +735,9 @@ export class DockerRuntimeRunner extends Context.Service<
                     'deployer.runtime_runner': RUNNER_TYPE,
                     'deployer.image_ref': containerImage,
                 }
-                const storageMaterialization = yield* Effect.try({
+                const storageMaterialization: ReturnType<
+                    typeof materializeStorageBinding
+                > = yield* Effect.try({
                     try: () => materializeStorageBinding(storageBinding),
                     catch: (cause) => cause,
                 })
@@ -848,7 +850,7 @@ export class DockerRuntimeRunner extends Context.Service<
                             })
                             for (const previous of occupied) {
                                 if (
-                                    previous.Labels?.['deployer.managed'] !==
+                                    previous.Labels['deployer.managed'] !==
                                     'true'
                                 ) {
                                     continue
@@ -1127,10 +1129,7 @@ export class DockerRuntimeRunner extends Context.Service<
                         const oldContainerName =
                             canaryOld === undefined
                                 ? null
-                                : (canaryOld.Names?.[0] ?? '').replace(
-                                      /^\//,
-                                      ''
-                                  )
+                                : (canaryOld.Names[0] ?? '').replace(/^\//, '')
                         const canaryActive =
                             oldContainerName !== null &&
                             oldContainerName !== '' &&

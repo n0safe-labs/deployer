@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1-labs
+# =====================================================================
+# The hosted setup relay (`apps/relay`) — a STANDALONE release artifact.
+#
+# WHAT THIS IMAGE IS
+#   An oRPC HTTP + WebSocket service that routes opaque setup envelopes between
+#   a browser and a CLI tunnel. It does not decrypt setup payloads and has no
+#   route to any node.
+#
+# IT IS NOT IN THE PROD COMPOSE STACK
+#   `docker-compose.prod.yml` deliberately has no relay service: the relay runs
+#   on hosted infrastructure, outside the node, and is upgraded independently of
+#   the platform. `scripts/release-manifest.ts` builds it as a separate
+#   `relay` entry in `release-artifacts.json` (not in the signed platform image
+#   map) and the release workflow publishes it alongside the platform images.
+#
+# LOCAL EXERCISE ONLY
+#   `docker compose -f infra/docker/compose/docker-compose.relay.yml up` starts
+#   it on 127.0.0.1:3021 for the hosted-flow smoke test. That file is optional
+#   and profile-gated; it is not included by the dev or prod stack.
+#
+# BUILD
+#   docker build -f infra/docker/builder/relay/Dockerfile.relay \
+#     --build-arg DEPLOYER_BUILD_VERSION=1.4.2 \
+#     --build-arg DEPLOYER_BUILD_SHA=$(git rev-parse HEAD) \
+#     -t ghcr.io/<owner>/<repo>/relay:1.4.2 .
+# =====================================================================
+ARG BUN_VERSION=1.4.4
+
+FROM oven/bun:${BUN_VERSION}-alpine AS build
+WORKDIR /app
+RUN apk add --no-cache libc6-compat
+COPY . .
+RUN bun install --frozen-lockfile
+RUN cd apps/relay && bun build src/main.ts --target=bun --outdir=dist --packages=external
+
+FROM oven/bun:${BUN_VERSION}-alpine AS runner
+ARG DEPLOYER_BUILD_VERSION=dev
+ARG DEPLOYER_BUILD_SHA=unknown
+LABEL org.opencontainers.image.title="deployer-relay" \
+      org.opencontainers.image.description="Hosted setup relay for Deployer; routes opaque setup envelopes, never decrypts them." \
+      org.opencontainers.image.version="${DEPLOYER_BUILD_VERSION}" \
+      org.opencontainers.image.revision="${DEPLOYER_BUILD_SHA}"
+WORKDIR /app
+ENV NODE_ENV=production
+RUN apk add --no-cache libc6-compat wget
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/relay/dist ./apps/relay/dist
+COPY --from=build /app/apps/relay/package.json ./apps/relay/package.json
+EXPOSE 3021
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+    CMD wget -qO- http://127.0.0.1:3021/healthz >/dev/null || exit 1
+CMD ["bun", "--bun", "apps/relay/dist/main.js"]

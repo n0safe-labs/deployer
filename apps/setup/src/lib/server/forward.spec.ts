@@ -7,9 +7,9 @@ const TOKEN = 'test-claim-token-0123456789'
 
 describe('buildUpstreamUrl', () => {
     it('joins the base and the original path and query without doubling slashes', () => {
-        expect(buildUpstreamUrl('http://orch:3100/', '/setup/state', '?a=1').href).toBe(
-            'http://orch:3100/setup/state?a=1'
-        )
+        expect(
+            buildUpstreamUrl('http://orch:3100/', '/setup/state', '?a=1').href
+        ).toBe('http://orch:3100/setup/state?a=1')
     })
 })
 
@@ -85,7 +85,9 @@ describe('downstreamHeaders', () => {
     })
 
     it('marks an event stream as unbufferable', () => {
-        const headers = downstreamHeaders(new Headers({ 'content-type': 'text/event-stream' }))
+        const headers = downstreamHeaders(
+            new Headers({ 'content-type': 'text/event-stream' })
+        )
         expect(headers.get('cache-control')).toBe('no-cache, no-transform')
         expect(headers.get('x-accel-buffering')).toBe('no')
     })

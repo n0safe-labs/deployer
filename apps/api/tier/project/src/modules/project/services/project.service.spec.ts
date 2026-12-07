@@ -705,7 +705,7 @@ describe('ProjectService', () => {
             ).toHaveLength(1)
             const loser = results.find(
                 (result) => result.status === 'rejected'
-            ) as PromiseRejectedResult
+            )!
             expect(loser.reason).toBeInstanceOf(ProjectConflict)
             expect(events.emitEffect).toHaveBeenCalledTimes(1)
         })

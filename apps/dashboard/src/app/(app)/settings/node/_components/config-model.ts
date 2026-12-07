@@ -1,11 +1,12 @@
-import { splitList } from '@/domains/settings/format'
-
 import type {
     SettingNodeConfig,
     SettingNodeConfigInput,
 } from '@deployer/bff-contracts'
 
+import { splitList } from '@/domains/settings/format'
+
 /** The form's values: every field a string or list, so the inputs stay controlled. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
 export type ConfigFormValues = {
     strategy: 'local' | 'remote'
     meshUrls: string
@@ -22,7 +23,12 @@ export type ConfigFormValues = {
 export const UNSET = 'unset'
 
 export const ROLES = ['edge', 'relay', 'partition-owner', 'observer'] as const
-export const ROUTING_MODES = ['latency', 'balanced', 'throughput', 'resilience'] as const
+export const ROUTING_MODES = [
+    'latency',
+    'balanced',
+    'throughput',
+    'resilience',
+] as const
 export const CONSISTENCY_MODES = ['ap', 'cp', 'hybrid'] as const
 
 export function seedConfigForm(config: SettingNodeConfig): ConfigFormValues {
@@ -56,7 +62,9 @@ function pick<T extends string>(
  * The procedure's input from the form. The database URL is left out when blank, which keeps
  * the stored one: the form never shows it, so it can never silently overwrite it with nothing.
  */
-export function toConfigInput(values: ConfigFormValues): SettingNodeConfigInput {
+export function toConfigInput(
+    values: ConfigFormValues
+): SettingNodeConfigInput {
     const roles = ROLES.filter((role) => values.roles.includes(role))
     const databaseUrl = values.databaseUrl.trim()
     return {

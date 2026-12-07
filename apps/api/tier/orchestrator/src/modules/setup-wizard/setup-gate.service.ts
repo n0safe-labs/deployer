@@ -1,17 +1,32 @@
-import { Logger } from '@nestjs/common'
 import { createHash } from 'node:crypto'
+
+import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
-import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
+import { resolveManagedGlobalDbUrl } from '@deployer/env'
+import type { NodeConfigRow } from '@deployer/node-state'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
+import type { ManagedServicesShape } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import type { ClusterEntryMode } from '@/modules/setup-cluster/cluster.types'
 import type { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
+
+/** `postSetupFlags` key holding the operator's dashboard choice. */
+const MANAGED_WEB_FLAG = 'setup.managedWeb'
+
+type SetupChoices = {
+    readonly databaseUrl: string | null
+    readonly databaseProvisioning?: 'local' | 'external'
+    readonly strategy?: 'local' | 'remote'
+    readonly swarmConfig?: NodeConfigRow['swarmConfig']
+    readonly managedWeb?: 'managed' | 'api-only' | null
+    readonly setupState?: NodeConfigRow['setupState']
+}
 
 /**
  * The gate that decides when the API may start.
@@ -58,6 +73,7 @@ class SetupGateServiceImpl {
         private readonly phases: SetupPhase['Service'],
         private readonly nodeConfig: LocalNodeConfig['Service'],
         private readonly env: EnvService,
+        private readonly managed: ManagedServicesShape,
         private readonly cluster: ClusterOrchestratorService['Service'],
         private readonly orchestration: OrchestrationStreamService['Service']
     ) {}
@@ -103,10 +119,19 @@ class SetupGateServiceImpl {
      */
     managedWebEnabled(): boolean | null {
         const payload = this.pendingTrigger
-        if (typeof payload !== 'object' || payload === null) return null
-        const selection = (payload as { managedWeb?: unknown }).managedWeb
-        if (selection === 'managed') return true
-        if (selection === 'api-only') return false
+        if (typeof payload === 'object' && payload !== null) {
+            const selection = (payload as { managedWeb?: unknown }).managedWeb
+            if (selection === 'managed') return true
+            if (selection === 'api-only') return false
+        }
+        // A restart loses the in-memory payload. The gate persisted the choice
+        // in the node row (see `writeChoices`), so the answer survives it — and
+        // `null` still means "never asked", not a silent "off".
+        const persisted = runSyncUnwrapped(
+            this.nodeConfig.find()
+        )?.postSetupFlags
+        if (persisted?.[MANAGED_WEB_FLAG] === 'managed') return true
+        if (persisted?.[MANAGED_WEB_FLAG] === 'api-only') return false
         return null
     }
 
@@ -237,7 +262,7 @@ class SetupGateServiceImpl {
         // state), for a profile that never uses it.
         //
         // So the gate opens DIRECTLY in dev. That is the whole difference between
-        // the profiles: `dev` is compose end to end, and `prod` / `dev-supervised`
+        // the profiles: `dev` is compose end to end, and `prod`
         // go through the swarm because that is what schedules the API.
         //
         // ── WHY `prod` CONVERGES FIRST ───────────────────────────────────────────
@@ -362,13 +387,23 @@ class SetupGateServiceImpl {
      * true.
      */
     private persist(input: unknown): void {
+        const existing = runSyncUnwrapped(this.nodeConfig.find())
+        const strategy = this.strategyFrom(input, existing)
         // The operator's explicit URL wins; otherwise fall back to a database the
         // compose profile PROVIDED (`MANAGED_GLOBAL_DB_*`) or to one this setup
         // already PROVISIONED (adopted below). All three mean "use this database";
         // only the source differs.
-        this.writeChoices(
-            this.databaseUrlFrom(input) ?? this.managedDatabaseUrl()
-        )
+        this.writeChoices({
+            databaseUrl:
+                this.databaseUrlFrom(input) ?? this.managedDatabaseUrl(),
+            strategy,
+            swarmConfig: this.swarmConfigFrom(input, existing, strategy),
+            managedWeb: this.managedWebFrom(input, existing),
+            // The gate opening is the point the choices become an install. The
+            // node row says so from here on; `setup_done` is still written only
+            // after provisioning succeeds.
+            setupState: 'setup_in_progress',
+        })
     }
 
     /**
@@ -416,19 +451,37 @@ class SetupGateServiceImpl {
     }
 
     adoptProvisionedDatabase(databaseUrl: string): void {
-        this.writeChoices(databaseUrl)
+        this.writeChoices({
+            databaseUrl,
+            // Platform-created Postgres: the global-db supervisor owns it.
+            databaseProvisioning: 'local',
+            setupState: 'setup_in_progress',
+        })
         this.logger.log(
             'Database provisioned by setup — the install job will migrate it'
         )
     }
 
-    private writeChoices(databaseUrl: string | null): void {
+    private writeChoices(choices: SetupChoices): void {
         const existing = runSyncUnwrapped(this.nodeConfig.find())
+        const setupState =
+            existing?.setupState === 'setup_done'
+                ? 'setup_done'
+                : (choices.setupState ?? existing?.setupState ?? 'not_started')
+        const managedWeb = choices.managedWeb
+        const flags =
+            managedWeb === undefined || managedWeb === null
+                ? existing?.postSetupFlags
+                : {
+                      ...(existing?.postSetupFlags ?? {}),
+                      [MANAGED_WEB_FLAG]: managedWeb,
+                  }
+
         runSyncUnwrapped(
             this.nodeConfig.upsert({
                 nodeId: existing?.nodeId ?? crypto.randomUUID(),
-                strategy: existing?.strategy ?? 'local',
-                setupState: existing?.setupState ?? 'not_started',
+                strategy: choices.strategy ?? existing?.strategy ?? 'local',
+                setupState,
                 // Cosmetic version stamp: it records which build wrote the row. Left
                 // undefined rather than invented — this app does not ship the version
                 // resolver (that lives with the API's build metadata), and a made-up
@@ -436,24 +489,136 @@ class SetupGateServiceImpl {
                 deployerVersion: existing?.deployerVersion,
                 // The operator's chosen database. `null` means "provision one for me",
                 // which is a legitimate answer — the API's provisioner handles it.
-                databaseUrl,
+                databaseUrl: choices.databaseUrl,
                 // An operator-supplied URL is externally managed; a URL we will provision
                 // is not. Recording the distinction here is what stops the API's global-db
                 // supervisor from trying to supervise a database it does not own.
                 databaseProvisioning:
-                    databaseUrl === null ? 'local' : 'external',
+                    choices.databaseProvisioning ??
+                    (choices.databaseUrl === null ? 'local' : 'external'),
                 configuredAt: existing?.configuredAt ?? null,
                 meshUrlsSnapshot: existing?.meshUrlsSnapshot ?? [],
                 peerServiceToken: existing?.peerServiceToken,
                 peerServiceTokenExpiresAt: existing?.peerServiceTokenExpiresAt,
                 upgradedAtVersion: existing?.upgradedAtVersion,
-                postSetupFlags: existing?.postSetupFlags,
+                // The participation the engine converges from. Persisting it here is
+                // what makes a restart reuse the operator's choice instead of
+                // inventing a new one from an empty payload.
+                swarmConfig:
+                    choices.swarmConfig !== undefined
+                        ? choices.swarmConfig
+                        : (existing?.swarmConfig ?? null),
+                postSetupFlags: flags ?? null,
                 updatedAt: new Date().toISOString(),
             })
         )
 
         this.logger.log(
-            `Choices persisted (databaseUrl=${databaseUrl === null ? 'provision' : 'provided'})`
+            `Choices persisted (databaseUrl=${choices.databaseUrl === null ? 'provision' : 'provided'}, strategy=${choices.strategy ?? existing?.strategy ?? 'local'})`
+        )
+    }
+
+    /** The operator's strategy, or the persisted one, or the only default. */
+    private strategyFrom(
+        input: unknown,
+        existing: NodeConfigRow | null
+    ): 'local' | 'remote' {
+        const strategy = this.record(input)?.strategy
+        if (strategy === 'local' || strategy === 'remote') return strategy
+        return existing?.strategy ?? 'local'
+    }
+
+    /**
+     * Persist the FULL swarm participation before the engine is converged.
+     *
+     * A restart has no trigger to read from, so reading the persisted row is
+     * the only way a retry can join the same cluster instead of founding a new
+     * one. `dev` still keeps no swarm config: compose owns the API and the
+     * engine is deliberately untouched.
+     */
+    private swarmConfigFrom(
+        input: unknown,
+        existing: NodeConfigRow | null,
+        strategy: 'local' | 'remote'
+    ): NodeConfigRow['swarmConfig'] {
+        const payload = this.record(input)
+        const swarm =
+            this.record(payload?.swarm) ?? this.record(payload?.swarmConfig)
+        const existingConfig = existing?.swarmConfig ?? null
+        const rawPolicy = swarm?.policy
+        const policy: 'auto' | 'manager' | 'worker' =
+            rawPolicy === 'manager' || rawPolicy === 'worker'
+                ? rawPolicy
+                : (existingConfig?.policy ?? 'auto')
+        const advertiseAddr =
+            this.stringValue(swarm?.advertiseAddr) ??
+            existingConfig?.advertiseAddr ??
+            null
+
+        if (strategy === 'remote') {
+            return {
+                mode: 'join',
+                policy,
+                advertiseAddr,
+                joinToken:
+                    this.stringValue(swarm?.joinToken) ??
+                    this.stringValue(payload?.joinToken) ??
+                    existingConfig?.joinToken ??
+                    null,
+                joinAddrs: this.stringList(swarm?.joinAddrs).length
+                    ? this.stringList(swarm?.joinAddrs)
+                    : this.stringList(payload?.joinAddrs).length
+                      ? this.stringList(payload?.joinAddrs)
+                      : (existingConfig?.joinAddrs ?? []),
+            }
+        }
+
+        if (!this.startsCluster()) {
+            return existingConfig
+        }
+
+        return {
+            mode: 'create',
+            policy,
+            advertiseAddr,
+            joinToken: null,
+            joinAddrs: [],
+        }
+    }
+
+    /** The dashboard choice in the payload, or the one a previous run persisted. */
+    private managedWebFrom(
+        input: unknown,
+        existing: NodeConfigRow | null
+    ): 'managed' | 'api-only' | null {
+        const selection = this.record(input)?.managedWeb
+        if (selection === 'managed' || selection === 'api-only')
+            return selection
+        const persisted = existing?.postSetupFlags?.[MANAGED_WEB_FLAG]
+        return persisted === 'managed' || persisted === 'api-only'
+            ? persisted
+            : null
+    }
+
+    private record(value: unknown): Record<string, unknown> | null {
+        return typeof value === 'object' &&
+            value !== null &&
+            !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : null
+    }
+
+    private stringValue(value: unknown): string | null {
+        if (typeof value !== 'string') return null
+        const trimmed = value.trim()
+        return trimmed.length === 0 ? null : trimmed
+    }
+
+    private stringList(value: unknown): string[] {
+        if (!Array.isArray(value)) return []
+        return value.filter(
+            (entry): entry is string =>
+                typeof entry === 'string' && entry.trim().length > 0
         )
     }
 
@@ -492,7 +657,7 @@ class SetupGateServiceImpl {
      * API then provisions its own.
      */
     managedDatabaseUrl(): string | null {
-        const managed = splitManagedEnv(this.env).globalDb
+        const managed = this.managed.configFor('globalDb')
         if (managed.enabled) return resolveManagedGlobalDbUrl(managed)
 
         const url = this.env.get('MANAGED_GLOBAL_DB_URL')

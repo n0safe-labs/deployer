@@ -2,15 +2,6 @@
 
 import { useState } from 'react'
 
-import { AddProviderSheet } from '@/domains/network/dns-providers'
-import { useNetworkDnsProviders, useNetworkTunnels } from '@/domains/network/hooks'
-import { addableKinds } from '@/domains/network/provider-model'
-import { ProviderCard } from '@/domains/network/provider/provider-card'
-import { attentionOf, attentionRank, providersSummary } from '@/domains/network/provider/provider-findings'
-import { carriesPublicEdge } from '@/domains/network/provider/provider-usage'
-import { toSource } from '@/domains/network/provider/use-provider-health'
-import { useProviderUsages } from '@/domains/network/provider/use-provider-usage'
-
 import {
     Button,
     EmptyState,
@@ -23,6 +14,22 @@ import {
     SkeletonCard,
     Stack,
 } from '@deployer/ui/dashboard'
+
+import { AddProviderSheet } from '@/domains/network/dns-providers'
+import {
+    useNetworkDnsProviders,
+    useNetworkTunnels,
+} from '@/domains/network/hooks'
+import { ProviderCard } from '@/domains/network/provider/provider-card'
+import {
+    attentionOf,
+    attentionRank,
+    providersSummary,
+} from '@/domains/network/provider/provider-findings'
+import { carriesPublicEdge } from '@/domains/network/provider/provider-usage'
+import { toSource } from '@/domains/network/provider/use-provider-health'
+import { useProviderUsages } from '@/domains/network/provider/use-provider-usage'
+import { addableKinds } from '@/domains/network/provider-model'
 
 type Filter = 'all' | 'attention'
 
@@ -37,18 +44,38 @@ export default function ProvidersPage() {
     const [adding, setAdding] = useState(false)
     const [filter, setFilter] = useState<Filter>('all')
     const data = providers.data
-    const usages = useProviderUsages(data?.providers.map((provider) => provider.id) ?? [])
+    const usages = useProviderUsages(
+        data?.providers.map((provider) => provider.id) ?? []
+    )
 
-    const tunnelsState = tunnels.data !== undefined ? 'read' : tunnels.isError ? 'unread' : 'loading'
+    const tunnelsState =
+        tunnels.data !== undefined
+            ? 'read'
+            : tunnels.isError
+              ? 'unread'
+              : 'loading'
     const tunnelsSource = toSource(tunnels)
-    const intro = addableKinds()[0]?.blurb ?? 'An account gives the platform DNS and tunnels.'
-    const empty = data !== undefined && data.providers.length === 0 && data.notChecked.length === 0
+    const intro =
+        addableKinds()[0]?.blurb ??
+        'An account gives the platform DNS and tunnels.'
+    const empty = data?.providers.length === 0 && data.notChecked.length === 0
 
     const rows = (data?.providers ?? [])
-        .map((provider) => ({ provider, attention: attentionOf(provider, tunnelsSource) }))
-        .sort((a, b) => attentionRank(a.attention.level) - attentionRank(b.attention.level) || a.provider.name.localeCompare(b.provider.name))
+        .map((provider) => ({
+            provider,
+            attention: attentionOf(provider, tunnelsSource),
+        }))
+        .sort(
+            (a, b) =>
+                attentionRank(a.attention.level) -
+                    attentionRank(b.attention.level) ||
+                a.provider.name.localeCompare(b.provider.name)
+        )
     const needing = rows.filter((row) => row.attention.needsAttention).length
-    const visible = filter === 'attention' ? rows.filter((row) => row.attention.needsAttention) : rows
+    const visible =
+        filter === 'attention'
+            ? rows.filter((row) => row.attention.needsAttention)
+            : rows
 
     const addButton = (
         <Button
@@ -71,7 +98,10 @@ export default function ProvidersPage() {
 
             {data === undefined ? (
                 providers.isError ? (
-                    <ReadError what="the provider accounts" onRetry={() => void providers.refetch()} />
+                    <ReadError
+                        what="the provider accounts"
+                        onRetry={() => void providers.refetch()}
+                    />
                 ) : (
                     <Stack gap={4}>
                         <SkeletonCard lines={3} />
@@ -81,14 +111,22 @@ export default function ProvidersPage() {
             ) : (
                 <>
                     {data.notChecked.includes('dnsProviders') ? (
-                        <NotChecked sources={['the provider accounts']} onRetry={() => void providers.refetch()}>
-                            The provider accounts could not be read, so none is listed. This is not a statement that
-                            none is connected.
+                        <NotChecked
+                            sources={['the provider accounts']}
+                            onRetry={() => void providers.refetch()}
+                        >
+                            The provider accounts could not be read, so none is
+                            listed. This is not a statement that none is
+                            connected.
                         </NotChecked>
                     ) : null}
                     {providers.isError ? (
-                        <NotChecked sources={['the latest accounts']} onRetry={() => void providers.refetch()}>
-                            The last refresh failed. What is shown may be out of date.
+                        <NotChecked
+                            sources={['the latest accounts']}
+                            onRetry={() => void providers.refetch()}
+                        >
+                            The last refresh failed. What is shown may be out of
+                            date.
                         </NotChecked>
                     ) : null}
 
@@ -103,18 +141,25 @@ export default function ProvidersPage() {
                     ) : rows.length === 0 ? null : (
                         <>
                             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                                <p className="text-muted-foreground text-sm" role="status">
+                                <p className="text-muted-foreground text-sm">
                                     {providersSummary(rows.length, needing)}
                                 </p>
                                 <SegmentedControl
                                     aria-label="Show accounts"
                                     value={filter}
                                     onValueChange={(next) => {
-                                        setFilter(next === 'attention' ? 'attention' : 'all')
+                                        setFilter(
+                                            next === 'attention'
+                                                ? 'attention'
+                                                : 'all'
+                                        )
                                     }}
                                     options={[
                                         { value: 'all', label: 'All' },
-                                        { value: 'attention', label: 'Needs attention' },
+                                        {
+                                            value: 'attention',
+                                            label: 'Needs attention',
+                                        },
                                     ]}
                                 />
                             </div>
@@ -137,13 +182,30 @@ export default function ProvidersPage() {
                             ) : (
                                 <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                     {visible.map(({ provider, attention }) => (
-                                        <li key={provider.id} className="min-w-0">
+                                        <li
+                                            key={provider.id}
+                                            className="min-w-0"
+                                        >
                                             <ProviderCard
                                                 provider={provider}
-                                                tunnels={tunnels.data?.accounts.find((account) => account.providerId === provider.id)}
+                                                tunnels={tunnels.data?.accounts.find(
+                                                    (account) =>
+                                                        account.providerId ===
+                                                        provider.id
+                                                )}
                                                 tunnelsState={tunnelsState}
-                                                carriesEdge={tunnels.data === undefined ? null : carriesPublicEdge(tunnels.data, provider.id)}
-                                                usage={usages?.get(provider.id) ?? null}
+                                                carriesEdge={
+                                                    tunnels.data === undefined
+                                                        ? null
+                                                        : carriesPublicEdge(
+                                                              tunnels.data,
+                                                              provider.id
+                                                          )
+                                                }
+                                                usage={
+                                                    usages?.get(provider.id) ??
+                                                    null
+                                                }
                                                 attention={attention.reasons}
                                             />
                                         </li>

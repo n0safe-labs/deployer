@@ -4,7 +4,12 @@ The dashboard design system. Every screen of `apps/dashboard` is built from thes
 the seven sections look and behave like one product. Read this once, then copy from the recipes.
 
 ```tsx
-import { PageFrame, PageHeader, Button, DataTable /* … */ } from '@deployer/ui/dashboard'
+import {
+    PageFrame,
+    PageHeader,
+    Button,
+    DataTable /* … */,
+} from '@deployer/ui/dashboard'
 ```
 
 - **Shipped as source.** `package.json` maps `./dashboard` to `src/dashboard/index.ts`; there is no
@@ -29,23 +34,23 @@ import { PageFrame, PageHeader, Button, DataTable /* … */ } from '@deployer/ui
 
 ## Choosing the right piece
 
-| You need to… | Use |
-|---|---|
-| Title a page | `PageHeader` inside `PageFrame` (exactly one `h1` per page) |
-| Group content | `Panel` (bordered) or `Section` (no border) |
-| Show a list of things | `DataTable` + `Pagination` (never hand-rolled `<table>`) |
-| Show facts about one thing | `KeyValueList` in a `padded` `Panel` |
-| Show a state | `StatusMark` (word + shape); counts: `CountBadge` |
-| Show an id / hash | `MonoId` (monospace + copy). Monospace is for machine text only |
-| Show a time / size / duration | `Time` / `Bytes` / `Duration` / `Num` |
-| Create or edit something | `FormSheet` (forms live in sheets, not modals) |
-| Confirm something destructive | `ConfirmDialog` |
-| Give information that needs a decision | `Dialog` |
-| Switch a view without changing the URL | `SegmentedControl` |
-| Switch a view that has its own URL | `SectionTabs` |
-| Tell the user a read failed | `ReadError` (whole thing) or `NotChecked` (one source) |
-| Tell the user a list is empty | `EmptyState` (what it would hold + the next action) |
-| Tell the user an action worked or failed | `useMutationToast` (app) or `notify` |
+| You need to…                             | Use                                                             |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| Title a page                             | `PageHeader` inside `PageFrame` (exactly one `h1` per page)     |
+| Group content                            | `Panel` (bordered) or `Section` (no border)                     |
+| Show a list of things                    | `DataTable` + `Pagination` (never hand-rolled `<table>`)        |
+| Show facts about one thing               | `KeyValueList` in a `padded` `Panel`                            |
+| Show a state                             | `StatusMark` (word + shape); counts: `CountBadge`               |
+| Show an id / hash                        | `MonoId` (monospace + copy). Monospace is for machine text only |
+| Show a time / size / duration            | `Time` / `Bytes` / `Duration` / `Num`                           |
+| Create or edit something                 | `FormSheet` (forms live in sheets, not modals)                  |
+| Confirm something destructive            | `ConfirmDialog`                                                 |
+| Give information that needs a decision   | `Dialog`                                                        |
+| Switch a view without changing the URL   | `SegmentedControl`                                              |
+| Switch a view that has its own URL       | `SectionTabs`                                                   |
+| Tell the user a read failed              | `ReadError` (whole thing) or `NotChecked` (one source)          |
+| Tell the user a list is empty            | `EmptyState` (what it would hold + the next action)             |
+| Tell the user an action worked or failed | `useMutationToast` (app) or `notify`                            |
 
 ## Layout
 
@@ -55,10 +60,22 @@ width and gutters.
 
 **`PageHeader({ title, description?, actions?, breadcrumbs?, meta?, className })`** The page's only
 `h1` (Barlow 28/32). `actions`: the primary action first. `meta`: status or id under the title.
+
 ```tsx
-<PageHeader title="api-gateway" meta={<StatusMark tone="live" word="Live" />}
-  breadcrumbs={<Breadcrumbs link={AppLink} items={[{ label: 'Projects', href: '/projects' }, { label: 'api-gateway' }]} />}
-  actions={<Button variant="primary">New release</Button>} />
+<PageHeader
+    title="api-gateway"
+    meta={<StatusMark tone="live" word="Live" />}
+    breadcrumbs={
+        <Breadcrumbs
+            link={AppLink}
+            items={[
+                { label: 'Projects', href: '/projects' },
+                { label: 'api-gateway' },
+            ]}
+        />
+    }
+    actions={<Button variant="primary">New release</Button>}
+/>
 ```
 
 **`Breadcrumbs({ items: Crumb[], link? })`** `Crumb = { label, href? }`; the last crumb is the current
@@ -86,7 +103,10 @@ children. Scrolls sideways on a phone. Helpers: `pickCurrentTab(items, current)`
 
 ## Data
 
-**`DataTable<Row>`** The one table. Props (see `DataTableProps`):
+**`DataTable<Row>`** The one table. Rows and cells run through **TanStack Table v9** (core row model; sorting
+and paging stay server-owned). Each table registers with TanStack Devtools under its caption in development.
+Props (see `DataTableProps`):
+
 - `columns: DataTableColumn<Row>[]`: `{ id, header, cell(row, index), align?: 'start'|'end', primary?, sortable?, width?, hideBelow?: 'sm'|'md'|'lg', className? }`. Mark exactly one `primary` column (left, bold, stays visible when the table scrolls sideways, holds the row's main link). Right-align numbers with `align: 'end'`.
 - `rows`, `getRowId`, `caption` (required accessible name).
 - `sort?: SortState | null`, `onSortChange?` Controlled; the table never sorts. Header click cycles ascending, descending, none.
@@ -125,11 +145,12 @@ in the tooltip; unreadable input is an em dash, never `0`/`NaN`. Pure functions:
 **`CopyButton({ value, label? })`** Copies (falls back to `execCommand` on plain http), shows a check, announces "Copied".
 **`MonoId({ value, short?, copy?, label?, className })`** Monospace id with a copy button; `short` shows 8 characters (or `short` characters), title and copy keep the full value.
 
-**`CodeBlock({ code, label, wrap?, copy?, maxHeight?, className })`** A command, config or certificate; scrolls inside itself.
+**`CodeBlock({ code, label, lang?, wrap?, copy?, maxHeight?, className })`** A command, config or certificate; scrolls inside itself. Syntax colouring is **TanStack Highlight** (`@tanstack/highlight`), class-based and themed by the app's CSS tokens; `lang` defaults to `plaintext` so unknown payloads are never mis-coloured.
 
 **`LogViewer({ lines: LogLine[], label, lineNumbers?, query?, maxLines?, height?, defaultFollow?, defaultWrap?, emptyLabel?, className })`**
 `LogLine = { id?, text, at?, level?: 'debug'|'info'|'warn'|'error' }`. Follow-tail switch (turns itself off when you scroll up),
-wrap switch, case-insensitive literal highlight for `query`, caps at `maxLines` (5,000) keeping the newest.
+wrap switch, case-insensitive literal highlight for `query`, caps at `maxLines` (5,000) keeping the newest. Rows are
+virtualized with **TanStack Virtual**, so a long build log keeps a flat DOM.
 Helpers: `parseLogText(text)`, `detectLevel`, `splitHighlight(text, query)`.
 
 ## Input
@@ -152,10 +173,10 @@ segmented controls. Errors say what to do ("Enter a name").
 **`Checkbox({ checked: boolean|'indeterminate', onCheckedChange, label?, description?, … })`** a form value; also row selection.
 **`RadioGroup({ value, onValueChange, options: RadioOption[], … })`** all options visible; put it in `<Field group>`.
 **`SegmentedControl({ value, onValueChange, options, size?, 'aria-label' })`** two to five views/filters; always one selected.
-**`SearchInput({ value, onValueChange, debounceMs?, placeholder?, … })`** clear button, Escape clears; with `debounceMs` it commits after a pause and never snaps back while typing.
+**`SearchInput({ value, onValueChange, debounceMs?, placeholder?, … })`** clear button, Escape clears; with `debounceMs` it commits after a pause (TanStack Pacer debouncer, cancelled on clear/unmount) and never snaps back while typing.
 **`FileDrop({ onFiles, accept?, multiple?, label?, hint?, disabled? })`** pick or drop files; uploading is yours.
 
-**Forms without a library.** `useFormState({ initial, rules?, validate?, spec? })` returns `values, set, setValues, bind(key), error(key),
+**Forms use TanStack Form.** `useFormState({ initial, rules?, validate?, spec? })` wraps `useForm` and returns `values, set, setValues, bind(key), error(key),
 errors, isValid, dirty, submitting, submit(onValid), setServerErrors, reset, visible(key), required(key), note(key), payload()`.
 Errors show after a field is left or after the first submit attempt; submit focuses the first invalid field.
 `rules.required(msg)`, `minLength`, `maxLength`, `matches`, `email` plus the strict ones (`slug`, `domain`, `repository`,
@@ -232,73 +253,162 @@ import { param } from '@/lib/url-state'
 import { AppLink } from '@/lib/app-link'
 import { useReleases } from '@/domains/releases/hooks'
 import {
-  Bytes, Button, DataTable, DeploymentStatusMark, EmptyState, NotChecked, PageFrame, PageHeader,
-  Pagination, ReadError, SearchInput, SegmentedControl, Time,
+    Bytes,
+    Button,
+    DataTable,
+    DeploymentStatusMark,
+    EmptyState,
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    Pagination,
+    ReadError,
+    SearchInput,
+    SegmentedControl,
+    Time,
 } from '@deployer/ui/dashboard'
 
 const STATUSES = ['all', 'live', 'failed'] as const
 const LIST = {
-  q: param.string(),
-  status: param.oneOf(STATUSES, 'all'),
-  sort: param.sort({ id: 'createdAt', direction: 'desc' }),
-  offset: param.int(0, { min: 0 }),
-  limit: param.int(20, { min: 1, max: 100 }),
+    q: param.string(),
+    status: param.oneOf(STATUSES, 'all'),
+    sort: param.sort({ id: 'createdAt', direction: 'desc' }),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(20, { min: 1, max: 100 }),
 }
 
 export default function ReleasesPage() {
-  const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] }) // a filter change returns to page 1
-  const query = useReleases(state) // the domain hook maps url state to the procedure input
-  const data = query.data
+    const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] }) // a filter change returns to page 1
+    const query = useReleases(state) // the domain hook maps url state to the procedure input
+    const data = query.data
 
-  return (
-    <PageFrame>
-      <PageHeader title="Releases" actions={<Button variant="primary">New release</Button>} />
-      <DataTable
-        caption="Releases"
-        rows={data?.items ?? []}
-        getRowId={(r) => r.id}
-        columns={[
-          { id: 'name', header: 'Name', primary: true, sortable: true,
-            cell: (r) => <AppLink href={`/releases/${r.id}`} className="hover:underline">{r.name}</AppLink> },
-          { id: 'status', header: 'Status', cell: (r) => <DeploymentStatusMark status={r.status} /> },
-          { id: 'size', header: 'Image size', align: 'end', hideBelow: 'md', cell: (r) => <Bytes value={r.imageBytes} /> },
-          { id: 'createdAt', header: 'Started', align: 'end', sortable: true, cell: (r) => <Time value={r.createdAt} /> },
-        ]}
-        sort={state.sort}
-        onSortChange={(sort) => set({ sort })}
-        toolbar={
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchInput className="max-w-xs" aria-label="Search releases" value={state.q}
-              onValueChange={(q) => set({ q })} debounceMs={250} />
-            <SegmentedControl aria-label="Status" value={state.status}
-              onValueChange={(status) => set({ status: status as (typeof STATUSES)[number] })}
-              options={STATUSES.map((s) => ({ value: s, label: s === 'all' ? 'All' : s === 'live' ? 'Live' : 'Failed' }))} />
-          </div>
-        }
-        loading={query.isPending}
-        error={query.isError && !data ? <ReadError what="releases" onRetry={() => void query.refetch()} /> : undefined}
-        notChecked={data?.notChecked.includes('releases') ? <NotChecked sources={['releases']} onRetry={() => void query.refetch()} /> : undefined}
-        empty={
-          <EmptyState title="No releases match" hint="Change the filters, or ship a service to see its release here."
-            action={<Button onClick={reset}>Clear filters</Button>} />
-        }
-        rowActions={(r) => [
-          { label: 'View logs', href: `/releases/${r.id}/logs` },
-          { label: 'Roll back', onSelect: () => askRollback(r), separatorBefore: true, tone: 'danger' },
-        ]}
-        rowActionsLabel={(r) => `Actions for ${r.name}`}
-        link={AppLink}
-        footer={
-          <Pagination offset={state.offset} limit={state.limit} total={data?.total}
-            disabled={query.isFetching}
-            onOffsetChange={(offset) => set({ offset })}
-            onLimitChange={(limit) => set({ limit, offset: 0 })} />
-        }
-      />
-    </PageFrame>
-  )
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Releases"
+                actions={<Button variant="primary">New release</Button>}
+            />
+            <DataTable
+                caption="Releases"
+                rows={data?.items ?? []}
+                getRowId={(r) => r.id}
+                columns={[
+                    {
+                        id: 'name',
+                        header: 'Name',
+                        primary: true,
+                        sortable: true,
+                        cell: (r) => (
+                            <AppLink
+                                href={`/releases/${r.id}`}
+                                className="hover:underline"
+                            >
+                                {r.name}
+                            </AppLink>
+                        ),
+                    },
+                    {
+                        id: 'status',
+                        header: 'Status',
+                        cell: (r) => <DeploymentStatusMark status={r.status} />,
+                    },
+                    {
+                        id: 'size',
+                        header: 'Image size',
+                        align: 'end',
+                        hideBelow: 'md',
+                        cell: (r) => <Bytes value={r.imageBytes} />,
+                    },
+                    {
+                        id: 'createdAt',
+                        header: 'Started',
+                        align: 'end',
+                        sortable: true,
+                        cell: (r) => <Time value={r.createdAt} />,
+                    },
+                ]}
+                sort={state.sort}
+                onSortChange={(sort) => set({ sort })}
+                toolbar={
+                    <div className="flex flex-wrap items-center gap-3">
+                        <SearchInput
+                            className="max-w-xs"
+                            aria-label="Search releases"
+                            value={state.q}
+                            onValueChange={(q) => set({ q })}
+                            debounceMs={250}
+                        />
+                        <SegmentedControl
+                            aria-label="Status"
+                            value={state.status}
+                            onValueChange={(status) =>
+                                set({
+                                    status: status as (typeof STATUSES)[number],
+                                })
+                            }
+                            options={STATUSES.map((s) => ({
+                                value: s,
+                                label:
+                                    s === 'all'
+                                        ? 'All'
+                                        : s === 'live'
+                                          ? 'Live'
+                                          : 'Failed',
+                            }))}
+                        />
+                    </div>
+                }
+                loading={query.isPending}
+                error={
+                    query.isError && !data ? (
+                        <ReadError
+                            what="releases"
+                            onRetry={() => void query.refetch()}
+                        />
+                    ) : undefined
+                }
+                notChecked={
+                    data?.notChecked.includes('releases') ? (
+                        <NotChecked
+                            sources={['releases']}
+                            onRetry={() => void query.refetch()}
+                        />
+                    ) : undefined
+                }
+                empty={
+                    <EmptyState
+                        title="No releases match"
+                        hint="Change the filters, or ship a service to see its release here."
+                        action={<Button onClick={reset}>Clear filters</Button>}
+                    />
+                }
+                rowActions={(r) => [
+                    { label: 'View logs', href: `/releases/${r.id}/logs` },
+                    {
+                        label: 'Roll back',
+                        onSelect: () => askRollback(r),
+                        separatorBefore: true,
+                        tone: 'danger',
+                    },
+                ]}
+                rowActionsLabel={(r) => `Actions for ${r.name}`}
+                link={AppLink}
+                footer={
+                    <Pagination
+                        offset={state.offset}
+                        limit={state.limit}
+                        total={data?.total}
+                        disabled={query.isFetching}
+                        onOffsetChange={(offset) => set({ offset })}
+                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                    />
+                }
+            />
+        </PageFrame>
+    )
 }
 ```
+
 Notes: keep previous rows on screen while refetching (`placeholderData: keepPreviousData` in the hook) and use `loading` only for the first load.
 Clamp the page when the list shrinks: `clampOffset(state.offset, state.limit, data?.total)`.
 
@@ -309,29 +419,55 @@ Clamp the page when the list shrinks: `clampOffset(state.offset, state.limit, da
 'use client'
 import { usePathname } from 'next/navigation'
 import { AppLink } from '@/lib/app-link'
-import { Breadcrumbs, PageFrame, PageHeader, SectionTabs, StatusMark } from '@deployer/ui/dashboard'
+import {
+    Breadcrumbs,
+    PageFrame,
+    PageHeader,
+    SectionTabs,
+    StatusMark,
+} from '@deployer/ui/dashboard'
 
-export default function ProjectLayout({ children, params }: { children: React.ReactNode; params: { id: string } }) {
-  const pathname = usePathname()
-  const base = `/projects/${params.id}`
-  return (
-    <PageFrame>
-      <PageHeader
-        title="api-gateway"
-        meta={<StatusMark tone="live" word="Live" />}
-        breadcrumbs={<Breadcrumbs link={AppLink} items={[{ label: 'Projects', href: '/projects' }, { label: 'api-gateway' }]} />}
-      />
-      <SectionTabs label="Project" current={pathname} link={AppLink} items={[
-        { href: base, label: 'Overview', exact: true },
-        { href: `${base}/releases`, label: 'Releases', count: 12 },
-        { href: `${base}/logs`, label: 'Logs' },
-        { href: `${base}/config`, label: 'Config' },
-      ]} />
-      {children}
-    </PageFrame>
-  )
+export default function ProjectLayout({
+    children,
+    params,
+}: {
+    children: React.ReactNode
+    params: { id: string }
+}) {
+    const pathname = usePathname()
+    const base = `/projects/${params.id}`
+    return (
+        <PageFrame>
+            <PageHeader
+                title="api-gateway"
+                meta={<StatusMark tone="live" word="Live" />}
+                breadcrumbs={
+                    <Breadcrumbs
+                        link={AppLink}
+                        items={[
+                            { label: 'Projects', href: '/projects' },
+                            { label: 'api-gateway' },
+                        ]}
+                    />
+                }
+            />
+            <SectionTabs
+                label="Project"
+                current={pathname}
+                link={AppLink}
+                items={[
+                    { href: base, label: 'Overview', exact: true },
+                    { href: `${base}/releases`, label: 'Releases', count: 12 },
+                    { href: `${base}/logs`, label: 'Logs' },
+                    { href: `${base}/config`, label: 'Config' },
+                ]}
+            />
+            {children}
+        </PageFrame>
+    )
 }
 ```
+
 (In Next 16 `params` is a Promise in server layouts; use `useParams()` in a client layout as above, or `use(params)`.)
 
 ### 3. A form in a sheet, with validation and a mutation toast
@@ -340,45 +476,79 @@ export default function ProjectLayout({ children, params }: { children: React.Re
 'use client'
 import { orpc } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
-import { errorMessage, Field, FormSheet, rules, TextInput, useFormState } from '@deployer/ui/dashboard'
+import {
+    errorMessage,
+    Field,
+    FormSheet,
+    rules,
+    TextInput,
+    useFormState,
+} from '@deployer/ui/dashboard'
 
-export function NewProjectSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const form = useFormState({
-    initial: { name: '', repo: '' },
-    rules: {
-      name: [rules.required('Enter a project name'), rules.matches(/^[a-z0-9-]+$/, 'Use lowercase letters, numbers and dashes')],
-      repo: [rules.required('Enter the repository URL')],
-    },
-  })
-  const create = useMutationToast({
-    label: 'Create project',            // the button's label; the failure toast reuses the verb
-    success: 'Project created',
-    mutationFn: (values: { name: string; repo: string }) => client.projects.create(values),
-    invalidate: [orpc.projects.key()],
-    onSuccess: () => { form.reset(); onOpenChange(false) },
-  })
+export function NewProjectSheet({
+    open,
+    onOpenChange,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const form = useFormState({
+        initial: { name: '', repo: '' },
+        rules: {
+            name: [
+                rules.required('Enter a project name'),
+                rules.matches(
+                    /^[a-z0-9-]+$/,
+                    'Use lowercase letters, numbers and dashes'
+                ),
+            ],
+            repo: [rules.required('Enter the repository URL')],
+        },
+    })
+    const create = useMutationToast({
+        label: 'Create project', // the button's label; the failure toast reuses the verb
+        success: 'Project created',
+        mutationFn: (values: { name: string; repo: string }) =>
+            client.projects.create(values),
+        invalidate: [orpc.projects.key()],
+        onSuccess: () => {
+            form.reset()
+            onOpenChange(false)
+        },
+    })
 
-  return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => { if (!next) form.reset(); onOpenChange(next) }}
-      title="New project"
-      description="A project groups the services you ship together."
-      submitLabel="Create project"
-      pending={create.pending}
-      onSubmit={form.submit((values) => { create.mutate(values) })}
-      error={create.error ? errorMessage(create.error) : undefined}
-    >
-      <Field label="Name" hint="Lowercase, no spaces." error={form.error('name')} required>
-        <TextInput {...form.bind('name')} autoComplete="off" />
-      </Field>
-      <Field label="Repository URL" error={form.error('repo')} required>
-        <TextInput {...form.bind('repo')} mono inputMode="url" />
-      </Field>
-    </FormSheet>
-  )
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) form.reset()
+                onOpenChange(next)
+            }}
+            title="New project"
+            description="A project groups the services you ship together."
+            submitLabel="Create project"
+            pending={create.pending}
+            onSubmit={form.submit((values) => {
+                create.mutate(values)
+            })}
+            error={create.error ? errorMessage(create.error) : undefined}
+        >
+            <Field
+                label="Name"
+                hint="Lowercase, no spaces."
+                error={form.error('name')}
+                required
+            >
+                <TextInput {...form.bind('name')} autoComplete="off" />
+            </Field>
+            <Field label="Repository URL" error={form.error('repo')} required>
+                <TextInput {...form.bind('repo')} mono inputMode="url" />
+            </Field>
+        </FormSheet>
+    )
 }
 ```
+
 Field-level server errors: `form.setServerErrors({ name: 'That name is taken' })` (cleared as the field is edited).
 
 ### 4. A destructive confirm
@@ -402,6 +572,7 @@ const remove = useMutationToast({
   pending={remove.pending}
 />
 ```
+
 Here `mutateAsync` is right: the dialog awaits it and swallows the rejection (the toast already told the user).
 
 ### 5. A live log view
@@ -418,6 +589,33 @@ const lines = useMemo(() => parseLogText(logs.data?.text ?? ''), [logs.data?.tex
     : <LogViewer label="Service logs" lines={lines} query={q} lineNumbers className="border-0 rounded-none" />}
 </Panel>
 ```
+
+## TanStack integrations
+
+The dashboard's interactive primitives are TanStack libraries, with the same public API the pages
+already use:
+
+| Concern                  | Library                    | Where                                                                            |
+| ------------------------ | -------------------------- | -------------------------------------------------------------------------------- |
+| Table model (rows/cells) | `@tanstack/react-table` v9 | `data/data-table.tsx`                                                            |
+| Forms                    | `@tanstack/react-form`     | `input/use-form-state.ts`                                                        |
+| Debouncing (search)      | `@tanstack/react-pacer`    | `input/search-input.tsx`                                                         |
+| Log row windowing        | `@tanstack/react-virtual`  | `data/log-viewer.tsx`                                                            |
+| Syntax highlighting      | `@tanstack/highlight`      | `data/code-block.tsx`                                                            |
+| Charts                   | `@tanstack/charts`         | `apps/dashboard/src/components/charts/metric-chart.tsx`                          |
+| Keyboard shortcuts       | `@tanstack/react-hotkeys`  | `apps/dashboard/src/components/shell/use-go-to-keys.ts`, `domains/tree/store.ts` |
+
+Development builds mount one `<TanStackDevtools>` host in `apps/dashboard/src/components/devtools.tsx`
+with the **Table, Form, Pacer, Hotkeys** and **Query** panels. Charts, Virtual
+and Highlight have no official devtools packages, so their components publish a record to
+`lib/devtools-registry.ts` and the dashboard renders **Charts**, **Virtual** and **Highlight**
+panels in the same shell (`devtools-custom.tsx`). The host and its plugins are absent from
+production builds.
+
+`DataTable` calls `useTanStackTableDevtools` for every instance (keyed by caption); forms register
+through `useForm`; the Pacer panel observes the search debouncers; the Hotkeys panel lists the
+registered `g`-sequences, `?`, and `Mod+Z`. `Sparkline` stays a plain SVG: it has no axes, no
+interaction and no scale, so a chart engine would only add weight.
 
 ## Tests
 

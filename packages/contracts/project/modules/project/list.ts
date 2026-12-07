@@ -65,7 +65,10 @@ export const projectListContract = projectOps
     // Every row carries its own server-computed `_count` and `latestDeployment`:
     // the list page must not derive either from a second client-side window.
     .output(
-        z.object({ data: z.array(projectWithStatsSchema), meta: listMetaSchema })
+        z.object({
+            data: z.array(projectWithStatsSchema),
+            meta: listMetaSchema,
+        })
     )
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

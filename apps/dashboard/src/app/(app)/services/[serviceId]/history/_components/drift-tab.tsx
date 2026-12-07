@@ -1,8 +1,5 @@
 'use client'
 
-import { useDrift } from '@/domains/service-config/hooks'
-import type { DriftItem } from '@/domains/service-config/model'
-
 import {
     DataTable,
     EmptyState,
@@ -12,6 +9,9 @@ import {
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
+
+import { useDrift } from '@/domains/service-config/hooks'
+import type { DriftItem } from '@/domains/service-config/model'
 
 export function DriftTab({ serviceId }: { serviceId: string }) {
     const drift = useDrift(serviceId)
@@ -26,25 +26,35 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
             cell: (item) => (
                 <div className="min-w-0">
                     <span>{item.setting}</span>
-                    <p className="text-muted-foreground max-w-[40ch] text-sm md:hidden">{item.note}</p>
+                    <p className="text-muted-foreground max-w-[40ch] text-sm md:hidden">
+                        {item.note}
+                    </p>
                 </div>
             ),
         },
         {
             id: 'declared',
             header: 'Declared',
-            cell: (item) => <span className="font-mono text-sm">{item.declared}</span>,
+            cell: (item) => (
+                <span className="font-mono text-sm">{item.declared}</span>
+            ),
         },
         {
             id: 'running',
             header: 'Running',
-            cell: (item) => <span className="font-mono text-sm">{item.running}</span>,
+            cell: (item) => (
+                <span className="font-mono text-sm">{item.running}</span>
+            ),
         },
         {
             id: 'note',
             header: 'Why it differs',
             hideBelow: 'md',
-            cell: (item) => <span className="text-muted-foreground text-sm">{item.note}</span>,
+            cell: (item) => (
+                <span className="text-muted-foreground text-sm">
+                    {item.note}
+                </span>
+            ),
         },
         {
             id: 'detected',
@@ -67,7 +77,8 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
                         sources={drift.data.notChecked}
                         onRetry={() => void drift.refetch()}
                     >
-                        The repository plan could not be read, so drift is unknown — not empty.
+                        The repository plan could not be read, so drift is
+                        unknown — not empty.
                     </NotChecked>
                 </div>
             ) : null}
@@ -80,7 +91,10 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
                 loading={drift.isPending}
                 error={
                     drift.isError && !drift.data ? (
-                        <ReadError what="the running state" onRetry={() => void drift.refetch()} />
+                        <ReadError
+                            what="the running state"
+                            onRetry={() => void drift.refetch()}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -89,7 +103,8 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
                             title="You may not read drift"
                             hint="This caller was refused the running state. Ask an administrator for access."
                         />
-                    ) : drift.data && drift.data.notChecked.length > 0 ? undefined : (
+                    ) : drift.data &&
+                      drift.data.notChecked.length > 0 ? undefined : (
                         <EmptyState
                             title="No drift"
                             hint="The running service matches the configuration declared for it."

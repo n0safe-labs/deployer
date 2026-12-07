@@ -1,7 +1,11 @@
 'use client'
 
-import { useServiceComponents } from '@/domains/service-config/service-health-hooks'
-
+import type {
+    ServiceComponentContainer,
+    ServiceComponentPortMapping,
+    ServiceComponentProcess,
+    ServiceComponentsView,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     DataTable,
@@ -17,30 +21,24 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { ServiceFrame } from '../_components/service-frame'
+import { useServiceComponents } from '@/domains/service-config/service-health-hooks'
 
-import type {
-    ServiceComponentContainer,
-    ServiceComponentPortMapping,
-    ServiceComponentProcess,
-    ServiceComponentsView,
-} from '@deployer/bff-contracts'
+import { ServiceFrame } from '../_components/service-frame'
 
 const NOT_SET = <span className="text-muted-foreground">Not set</span>
 
 function limits(process: ServiceComponentProcess) {
     if (process.resourceLimits === null) {
-        return (
-            <span className="text-muted-foreground">Service limits</span>
-        )
+        return <span className="text-muted-foreground">Service limits</span>
     }
     const { memory, cpu } = process.resourceLimits
     if (memory === null && cpu === null) {
-        return (
-            <span className="text-muted-foreground">Service limits</span>
-        )
+        return <span className="text-muted-foreground">Service limits</span>
     }
-    return [memory === null ? null : `${memory} memory`, cpu === null ? null : `${cpu} CPU`]
+    return [
+        memory === null ? null : `${memory} memory`,
+        cpu === null ? null : `${cpu} CPU`,
+    ]
         .filter((part): part is string => part !== null)
         .join(' · ')
 }
@@ -108,10 +106,8 @@ const portColumns: DataTableColumn<ServiceComponentPortMapping>[] = [
         align: 'end',
         hideBelow: 'md',
         cell: (mapping) =>
-            mapping.hostPort === null ? (
+            mapping.hostPort ?? (
                 <span className="text-muted-foreground">—</span>
-            ) : (
-                mapping.hostPort
             ),
     },
     {
@@ -294,7 +290,7 @@ function ComponentsView({ serviceId }: { serviceId: string }) {
     const query = useServiceComponents(serviceId)
 
     if (query.isPending) return <SkeletonCard lines={5} />
-    if (query.isError || query.data === undefined) {
+    if (query.isError) {
         return (
             <ReadError
                 what="the components of this service"
@@ -304,10 +300,7 @@ function ComponentsView({ serviceId }: { serviceId: string }) {
     }
 
     return (
-        <ComponentsBody
-            view={query.data}
-            retry={() => void query.refetch()}
-        />
+        <ComponentsBody view={query.data} retry={() => void query.refetch()} />
     )
 }
 

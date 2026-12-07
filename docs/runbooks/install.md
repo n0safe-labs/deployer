@@ -1,8 +1,9 @@
 # Runbook — install, first run and remote wizard access (OPS-006, SETUP-004)
 
-`scripts/install.sh` is the entry point on a host that has nothing but Docker.
-It validates the host, generates the deployment's own secrets, pulls (or
-builds) the images, starts the stack, and prints how to reach the wizard.
+`scripts/install.sh` is the entry point on a host that has nothing but Docker
+(plus Bun when a signed release manifest is used). It validates the host,
+generates the deployment's own secrets, pulls (or builds) the images, starts the
+stack, and prints how to reach the wizard.
 
 ## Prerequisites
 
@@ -10,9 +11,11 @@ builds) the images, starts the stack, and prints how to reach the wizard.
   `docker compose` v2 plugin.
 - 2 GB RAM, 10 GB free disk, kernel WireGuard available.
 - The repository checkout (or a release archive) that contains
-  `infra/docker/compose/docker-compose.prod.yml`. The image tags come from
-  `.env`; a release host sets the `DEPLOYER_*_IMAGE` variables from
-  `release-manifest.json` instead of building.
+  `infra/docker/compose/docker-compose.prod.yml`.
+- For a signed release: `bun` on the host with the workspace dependencies
+  installed (`bun install --frozen-lockfile`), the manifest/channel-index URL
+  and the Ed25519 public key. Without a manifest the installer reads the
+  `DEPLOYER_*_IMAGE` variables from `.env` exactly as before.
 - If a firewall is active: UDP 51820 (mesh) and, only when the `direct` edge
   serves the public lane, TCP 80/443. `scripts/install.sh --firewall-check`
   reports the missing rules and the exact command for each.
@@ -43,16 +46,100 @@ What it does, in order:
    overwriting state.
 4. **Compose validation** — `docker compose config -q` on the prod file. A
    broken compose change fails here, not halfway through a boot.
-5. **Images** — all nine `DEPLOYER_*_IMAGE` / `NODE_AGENT_IMAGE` variables set →
-   pulls them in parallel (by tag or `@sha256:` digest) and starts with
-   `--no-build`. Otherwise builds from the checkout, which is the only mode
-   that works without a registry.
+5. **Images** — when a manifest is configured, the resolver's signed image map
+   replaces the `.env` tags; otherwise the installer reads the `.env` tags
+   unchanged. When every image variable is set it pulls them in parallel (by
+   tag or `@sha256:` digest) and starts with `--no-build`. Otherwise it builds
+   from the checkout, which is the only mode that works without a registry.
+   The set includes the orchestrator and setup images; setup has no `image:`
+   key in the tracked Compose file, so the installer retags
+   `DEPLOYER_SETUP_IMAGE` to `<project>-setup-prod:latest` before `up`.
 
 Re-running the installer is the convergence action: it re-validates, re-pulls
 and re-runs `up`. It never runs `down -v` and never deletes a volume. Secrets
 are generated once: a second run keeps `.env` byte-identical (a changed
 `AUTH_SECRET` makes every sealed value unreadable). `--env-file` points the
 installer at another file when you are rehearsing on a disposable project.
+
+## Signed release (manifest mode)
+
+When `DEPLOYER_RELEASE_MANIFEST_URL` is set — in the process environment or in
+the deployment env file — `scripts/install.sh` runs
+`scripts/resolve-release.ts` before it reads any image variable. The resolver:
+
+1. fetches the manifest (or a channel index and then the selected manifest);
+2. verifies the Ed25519 signature with the pinned public key;
+3. refuses a registry image that is not pinned by digest;
+4. maps all twelve platform images onto the existing `DEPLOYER_*_IMAGE`,
+   `MANAGED_WEB_APP_IMAGE`, `NODE_AGENT_IMAGE`, `DEPLOYER_SCANNER_RUNNER_IMAGE`
+   and `DEPLOYER_INSTALL_IMAGE` variables.
+
+Only then does the installer pull, retag setup and run Compose. A verified
+manifest wins over stale image tags already present in `.env`.
+
+The deploy workflow publishes the manifest at
+`<DEPLOYER_RELEASE_CDN_URL>/releases/<version>/release-manifest.json` and the
+setup UI at `<DEPLOYER_RELEASE_CDN_URL>/setup-ui/<ui-version>/`. Point
+`DEPLOYER_RELEASE_MANIFEST_URL` at that file, or at a channel index you maintain
+that references it.
+
+```bash
+# Minimum: a direct manifest and its public key.
+DEPLOYER_RELEASE_MANIFEST_URL=https://releases.example/deployer/stable.json \
+DEPLOYER_RELEASE_PUBLIC_KEY_FILE=/etc/deployer/release.pub \
+  scripts/install.sh
+
+# Pin an exact release selected from a channel index.
+DEPLOYER_RELEASE_MANIFEST_URL=https://releases.example/deployer/stable.json \
+DEPLOYER_RELEASE_CHANNEL=stable \
+DEPLOYER_RELEASE_VERSION=1.4.2 \
+DEPLOYER_RELEASE_PUBLIC_KEY_FILE=/etc/deployer/release.pub \
+  scripts/install.sh
+```
+
+| Variable                           | Purpose                                                                 |
+| ---------------------------------- | ----------------------------------------------------------------------- |
+| `DEPLOYER_ENV`                     | `production` (default) or `local`.                                      |
+| `DEPLOYER_IMAGE_SOURCE`            | `registry` or `local-build`; derived from `DEPLOYER_ENV` when unset.    |
+| `DEPLOYER_RELEASE_MANIFEST_URL`    | Manifest or channel-index path/URL. Setting it enables manifest mode.   |
+| `DEPLOYER_RELEASE_PUBLIC_KEY`      | Ed25519 public key (PEM or base64) for signature verification.          |
+| `DEPLOYER_RELEASE_PUBLIC_KEY_FILE` | File containing the public key; the inline variable wins when both set. |
+| `DEPLOYER_RELEASE_VERSION`         | Exact release to select/assert.                                         |
+| `DEPLOYER_RELEASE_CHANNEL`         | `stable`, `next`, `nightly` or `dev`; asserted against the document.    |
+| `DEPLOYER_ALLOW_LOCAL_BUILD`       | `1` permits `local-build` in production (air-gapped install).           |
+| `DEPLOYER_ALLOW_TAG_DEPLOY`        | `1` permits tag-only image overrides (debug only).                      |
+
+Inspect the resolution without touching the host:
+
+```bash
+scripts/resolve-release.ts --check            # human summary
+scripts/resolve-release.ts --json             # full image map/warnings
+```
+
+The default output is shell `KEY='VALUE'` lines, which is what the installer
+evaluates. `--dry-run` prints the resolved image references it would pull.
+
+**Fallback.** With no `DEPLOYER_RELEASE_MANIFEST_URL`, the installer keeps the
+original `.env` behavior: every `DEPLOYER_*_IMAGE` is read from the env file in
+the order it always was, and a missing image falls back to a local build. The
+fallback exists for existing installs and air-gapped rehearsals; production
+registry installs should use a signed manifest.
+
+**Local build.** `local-build` is a deliberate source, never an automatic
+fallback from a broken registry manifest:
+
+```bash
+DEPLOYER_ENV=local DEPLOYER_IMAGE_SOURCE=local-build scripts/install.sh --build
+
+# Air-gapped production build (explicit opt-in):
+DEPLOYER_ENV=production DEPLOYER_IMAGE_SOURCE=local-build \
+DEPLOYER_ALLOW_LOCAL_BUILD=1 scripts/install.sh --build
+```
+
+A production run fails before pulling or starting anything when the manifest,
+verification key, signature or a digest is missing. The error names the missing
+variable and the resolver never retries with an unsigned manifest or a local
+build.
 
 ## Release bootstrap (`curl … | sh`)
 
@@ -166,10 +253,14 @@ iptables equivalents, and the Docker-bypasses-ufw caveat:
 
 ## Troubleshooting
 
-| Symptom | Cause / action |
-| --- | --- |
-| `cannot talk to the docker daemon` | Start Docker; add the user to the `docker` group and re-login. |
-| `port is already allocated` during `up` | Another service holds 80/443/2377; `ss -ltnp` names it. |
-| Wizard unreachable after the tunnel | The tunnel forwards to `127.0.0.1:80` on the VPS; check `docker ps` for `deployer-traefik` and the hostname's prefix. |
-| `AUTH_SECRET … placeholder` | Edit `.env`, set `openssl rand -base64 48`, re-run. |
-| Install aborted at the backup step | The platform is running but Postgres was not found; start it or pass `--no-backup` deliberately. |
+| Symptom                                 | Cause / action                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `cannot talk to the docker daemon`      | Start Docker; add the user to the `docker` group and re-login.                                                           |
+| `port is already allocated` during `up` | Another service holds 80/443/2377; `ss -ltnp` names it.                                                                  |
+| Wizard unreachable after the tunnel     | The tunnel forwards to `127.0.0.1:80` on the VPS; check `docker ps` for `deployer-traefik` and the hostname's prefix.    |
+| `AUTH_SECRET … placeholder`             | Edit `.env`, set `openssl rand -base64 48`, re-run.                                                                      |
+| Install aborted at the backup step      | The platform is running but Postgres was not found; start it or pass `--no-backup` deliberately.                         |
+| `No release manifest is configured`     | Set `DEPLOYER_RELEASE_MANIFEST_URL`, or unset it to use the `.env` image variables.                                      |
+| `require a verification key`            | Set `DEPLOYER_RELEASE_PUBLIC_KEY` or `DEPLOYER_RELEASE_PUBLIC_KEY_FILE`; production never trusts an unverified manifest. |
+| `Manifest signature does not verify`    | The manifest was signed by another key or changed after signing. Fetch the release again; do not disable verification.   |
+| `must be pinned by digest`              | The manifest served a mutable tag. Publish a digest-pinned manifest with `scripts/release-manifest.ts`.                  |

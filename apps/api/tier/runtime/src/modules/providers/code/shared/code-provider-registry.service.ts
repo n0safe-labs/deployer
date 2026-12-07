@@ -4,17 +4,17 @@ import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entiti
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import type { RuntimeInvalid } from '../../../../core/runtime.errors'
-import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
-import { GithubSourceProvider } from '../github/services/github-source-provider.service'
 import { BitbucketSourceProvider } from '../bitbucket/services/bitbucket-source-provider.service'
+import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
 import { GiteaSourceProvider } from '../gitea/services/gitea-source-provider.service'
+import { GithubSourceProvider } from '../github/services/github-source-provider.service'
 import { GitlabSourceProvider } from '../gitlab/services/gitlab-source-provider.service'
 import { UploadSourceProvider } from '../upload/services/upload-source-provider.service'
 
 import type { CodeProviderRequirements } from './code-provider.interface'
+import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-/** The four provider TAGS, in dispatch order. A provider is yielded when its method runs. */
+/** The provider TAGS, in dispatch order. A provider is yielded when its method runs. */
 const REGISTERED_PROVIDERS = [
     { sourceType: 'github', provider: GithubSourceProvider },
     { sourceType: 'gitlab', provider: GitlabSourceProvider },
@@ -35,7 +35,7 @@ export type CodeProviderRegistryRequirements =
     | CustomSourceProvider
 
 export type CodeProviderRegistryShape = ServiceLifecycleShape & {
-    /** Registered provider types (e.g. ["github", "gitlab", "upload", "custom"]). */
+    /** Registered provider types (e.g. ["github", "gitlab", "gitea", "upload", "custom"]). */
     readonly listProviderTypes: () => Effect.Effect<string[]>
     /** Shared dispatch: null when no provider handles the source type. */
     readonly resolveSourceCheckout: (

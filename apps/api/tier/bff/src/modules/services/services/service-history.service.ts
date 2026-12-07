@@ -4,11 +4,10 @@ import { deployerManifestSchema } from '@deployer/project-contracts'
 
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { isoOrNull } from '../../projects/projects.mappers'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-
+import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
     ServiceManifestInvalidError,
     ServiceRevisionMissingError,
@@ -20,12 +19,12 @@ function text(value: unknown): string {
     if (value === null) return 'null'
     if (typeof value === 'string') return value
     if (typeof value === 'number' || typeof value === 'boolean') {
-        return String(value)
+        return '[unserializable value]'
     }
     try {
-        return JSON.stringify(value) ?? ''
+        return JSON.stringify(value)
     } catch {
-        return String(value)
+        return '[unserializable value]'
     }
 }
 

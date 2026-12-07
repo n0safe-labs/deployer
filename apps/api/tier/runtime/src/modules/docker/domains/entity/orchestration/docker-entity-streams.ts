@@ -1,11 +1,10 @@
 import { Effect, Option, Stream } from 'effect'
 
-import type { DockerError } from '@deployer/docker'
-
 import type {
     DockerEntityStreamChunk,
     DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
+import type { DockerError } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { DockerEntityStreamInput } from '@deployer/runtime-contracts/modules/docker/entity/shared'
 import type { CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modules/events/base/index'

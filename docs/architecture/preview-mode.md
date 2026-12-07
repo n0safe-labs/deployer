@@ -9,7 +9,7 @@ Each service answers two questions, and only two:
 
 A preview deployment's wiring is the meeting point: for each dependency of the service, the policy of the *consumer* proposes, and what the *dependency* provides disposes. Every wiring carries the reason it exists, so the screen can always explain "why does this preview talk to that database?".
 
-Front-end implementation: `apps/dashboard/src/domains/preview-mode/` (pure logic, specs in `preview-mode.spec.ts`; nothing there touches the network). Everything shown from it is labelled Preview until a backend exists (see "Backend requirements").
+The policy model below is persisted as `previews.*` settings on a group (`previews.enabled`, `previews.baseline`, `previews.ttl`, `previews.urlPattern`, `previews.maxConcurrent`, `previews.protection`, `previews.approval`, `previews.dependencies`, `previews.secrets`, `previews.triggers`, `previews.provides`). It resolves down the tree like every other setting: a company sets the default on the root group, a team tightens it, and a group below overrides only what it needs. The two document settings (`previews.triggers`, `previews.provides`) are JSON text so a rule list and a provides document do not need a new table per field. The group Previews tab edits the policy, the trigger rules and the provides document; the service Previews tab shows the effective inherited values, lists the real previews and runs a dry-run simulator against the real service/port/binding graph and the saved settings, so it never invents a sample service.
 
 ## 1. Vocabulary
 
@@ -104,13 +104,15 @@ Every pull request · Only when asked (label or `/preview`) · Only what the cha
 
 ## 9. Screens (front end)
 
-- Service → Previews: the policy editor (triggers, exclusions, baseline rules, per-dependency rules with the condition builder, traffic, lifecycle, limits) and "what I allow" (provides), plus a **simulator**: "what would this pull request do?" using the real planner, listing create/update/skip/blocked per service with reasons.
-- Group (today's project) → Previews: groups (one row per change), the wiring diagram per group, violations, and the repoint / unpin / re-evaluate / bulk / move-baseline actions.
+- Service → Previews: lists the real preview deployments of that service (address, branch, release, state, expiry) with extend and destroy, and shows the effective policy inherited from the groups above, with the source of each value. The **simulator** takes a branch, PR number, labels and event (plus optional title, author and changed files), runs the pure planner against the real service/port/binding graph and the saved settings, and reports create/update/skip/denied per service with the trigger, lifecycle or limit rule that decided it. Nothing is created and no sample services are used.
+- Group (today's project) → Previews: edits the group's policy (enabled, baseline, lifetime, address pattern, limit, protection, approval, shared access, secrets), the trigger rules (`previews.triggers`) and what other previews may use (`previews.provides`). Every control shows the effective value and whether it is set here or inherited from a group above; writes go through the tree's `setSetting`/`validateWrite`. The same tab lists the running previews and keeps the extend/destroy actions.
 - Infrastructure graph: previews appear as **deployment nodes attached to their service instance**; edges show wiring to baseline instances, peer previews, own copies and stubs (red when they cross into production).
 
-## 10. Backend requirements (not built)
+## 10. Backend requirements (still planned)
 
-Entities: `preview_policy` (per service), `preview_provides` (per service), `preview_deployment`, `preview_group`, `preview_wiring` (with chosenBy/pinned), `preview_slot`, audit events for every repoint. Events from the Git provider (webhook → `PreviewEvent`), plus a planner that runs the same algorithm as `plan.ts`, a reconciler that applies deployments through the existing runtime, TTL cleanup (the existing `PreviewTtlCleanup` has a null `db` defect, see `docs/dashboard-backend-gaps.md`), namespaced consumer/scheduler support in the runtime, data-clone/anonymise jobs, header routing in the edge, and oRPC procedures: `previews.policy.get/set`, `previews.simulate`, `previews.list`, `previews.repoint`, `previews.unpin`, `previews.reevaluate`, `previews.repointWhere` (with `dryRun`), `previews.moveBaseline`, `previews.extend`, `previews.destroy`.
+Entities: `preview_deployment`, `preview_group`, `preview_wiring` (with chosenBy/pinned), `preview_slot`, audit events for every repoint. Events from the Git provider (webhook → `PreviewEvent`), plus a planner that runs the same algorithm as `plan.ts`, a reconciler that applies deployments through the existing runtime, TTL cleanup (the existing `PreviewTtlCleanup` has a null `db` defect, see `docs/dashboard-backend-gaps.md`), namespaced consumer/scheduler support in the runtime, data-clone/anonymise jobs, header routing in the edge, and oRPC procedures: `previews.simulate`, `previews.list`, `previews.repoint`, `previews.unpin`, `previews.reevaluate`, `previews.repointWhere` (with `dryRun`), `previews.moveBaseline`, `previews.extend`, `previews.destroy`.
+
+Policy and provides storage are no longer a backend gap: they are `previews.*` group settings, resolved down the tree. A service-level `PreviewPolicy` document is assembled from those settings by `apps/dashboard/src/domains/previews/from-tree.ts`; the planner and condition language are pure and live beside it.
 
 ## 11. Decisions worth knowing
 

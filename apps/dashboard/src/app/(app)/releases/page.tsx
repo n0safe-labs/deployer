@@ -3,29 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
-import { ApprovalsPanel } from '@/domains/releases/components/approvals-panel'
-import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
-import {
-    useCancelRelease,
-    useReleases,
-    useRetryRelease,
-} from '@/domains/releases/hooks'
-import {
-    ENVIRONMENT_OPTIONS,
-    ledgerInput,
-    releaseFailure,
-    releaseSourceFacts,
-    releaseTitle,
-    releaseWhere,
-    STATUS_OPTIONS,
-    STATUS_VALUES,
-} from '@/domains/releases/models'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import { NewReleaseSheet } from './_components/new-release-sheet'
-
+import type { ReleaseRow } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -49,7 +27,28 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import type { ReleaseRow } from '@deployer/bff-contracts'
+import { ApprovalsPanel } from '@/domains/releases/components/approvals-panel'
+import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import {
+    useCancelRelease,
+    useReleases,
+    useRetryRelease,
+} from '@/domains/releases/hooks'
+import {
+    ENVIRONMENT_OPTIONS,
+    ledgerInput,
+    releaseFailure,
+    releaseSourceFacts,
+    releaseTitle,
+    releaseWhere,
+    STATUS_OPTIONS,
+    STATUS_VALUES,
+} from '@/domains/releases/models'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import { NewReleaseSheet } from './_components/new-release-sheet'
 
 const LIST = {
     q: param.string(),
@@ -86,12 +85,7 @@ export default function ReleasesPage() {
 
     // A page past the end (rows were removed) goes back to the last page that exists.
     useEffect(() => {
-        if (
-            data &&
-            data.items.length === 0 &&
-            data.total > 0 &&
-            state.offset > 0
-        ) {
+        if (data?.items.length === 0 && data.total > 0 && state.offset > 0) {
             set({ offset: clampOffset(state.offset, state.limit, data.total) })
         }
     }, [data, state.offset, state.limit, set])
@@ -105,7 +99,9 @@ export default function ReleasesPage() {
         },
     })
     const retryRelease = useRetryRelease({
-        onStarted: (id) => router.push(`/releases/${id}`),
+        onStarted: (id) => {
+            router.push(`/releases/${id}`)
+        },
     })
 
     const filtered =
@@ -196,7 +192,10 @@ export default function ReleasesPage() {
                 const facts = releaseSourceFacts(row)
                 return (
                     <div className="min-w-0">
-                        <p className="truncate font-mono text-xs" title={facts.primary}>
+                        <p
+                            className="truncate font-mono text-xs"
+                            title={facts.primary}
+                        >
                             {facts.primary}
                         </p>
                         {facts.secondary === null ? null : (
@@ -214,7 +213,8 @@ export default function ReleasesPage() {
             hideBelow: 'lg',
             cell: (row) => {
                 const host = releaseWhere(row)
-                if (host === null) return <span className="text-muted-foreground">—</span>
+                if (host === null)
+                    return <span className="text-muted-foreground">—</span>
                 return (
                     <a
                         href={row.domainUrl ?? '#'}
@@ -256,7 +256,9 @@ export default function ReleasesPage() {
             ? [
                   {
                       label: 'Retry release',
-                      onSelect: () => retryRelease.mutate({ id: row.id }),
+                      onSelect: () => {
+                          retryRelease.mutate({ id: row.id })
+                      },
                   },
               ]
             : []),
@@ -266,7 +268,9 @@ export default function ReleasesPage() {
                       label: 'Cancel release',
                       tone: 'danger' as const,
                       separatorBefore: true,
-                      onSelect: () => setCancelTarget(row),
+                      onSelect: () => {
+                          setCancelTarget(row)
+                      },
                   },
               ]
             : []),
@@ -301,7 +305,9 @@ export default function ReleasesPage() {
                 getRowId={(row) => row.id}
                 columns={columns}
                 sort={state.sort}
-                onSortChange={(sort) => set({ sort })}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -309,25 +315,29 @@ export default function ReleasesPage() {
                             aria-label="Search releases by service name"
                             placeholder="Search by service name"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <Select
                             aria-label="Status"
                             className="w-48"
                             value={state.status}
-                            onValueChange={(status) =>
+                            onValueChange={(status) => {
                                 set({
                                     status: status as (typeof STATUS_VALUES)[number],
                                 })
-                            }
+                            }}
                             options={STATUS_OPTIONS}
                         />
                         <Select
                             aria-label="Environment"
                             className="w-48"
                             value={state.env}
-                            onValueChange={(env) => set({ env })}
+                            onValueChange={(env) => {
+                                set({ env })
+                            }}
                             options={
                                 ENVIRONMENT_OPTIONS.some(
                                     (o) => o.value === state.env
@@ -346,7 +356,9 @@ export default function ReleasesPage() {
                             <Button
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => set({ service: '' })}
+                                onClick={() => {
+                                    set({ service: '' })
+                                }}
                             >
                                 {`Service ${data?.service?.name ?? state.service.slice(0, 8)}, show all`}
                             </Button>
@@ -406,8 +418,12 @@ export default function ReleasesPage() {
                             : { total: data.total })}
                         count={data?.items.length ?? 0}
                         disabled={query.isFetching}
-                        onOffsetChange={(offset) => set({ offset })}
-                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
                     />
                 }
             />
@@ -447,7 +463,9 @@ export default function ReleasesPage() {
                     <Textarea
                         rows={3}
                         value={reason}
-                        onChange={(event) => setReason(event.target.value)}
+                        onChange={(event) => {
+                            setReason(event.target.value)
+                        }}
                     />
                 </Field>
             </ConfirmDialog>

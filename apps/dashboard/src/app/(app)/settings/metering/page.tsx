@@ -3,11 +3,6 @@
 import { Pencil } from 'lucide-react'
 import { useState } from 'react'
 
-import {
-    useMetering,
-    useUpdateMeteringQuota,
-} from '@/domains/metering/hooks'
-
 import type {
     MeteringGroupRow,
     MeteringQuotaRow,
@@ -29,6 +24,8 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { useMetering, useUpdateMeteringQuota } from '@/domains/metering/hooks'
+
 const RANGES: readonly { value: UsageRange; label: string }[] = [
     { value: '7d', label: '7 days' },
     { value: '30d', label: '30 days' },
@@ -41,14 +38,10 @@ function figure(value: number | null, format: 'num' | 'bytes' = 'num') {
     if (value === null) {
         return <span className="text-muted-foreground">Not reported</span>
     }
-    return format === 'bytes' ? (
-        <Bytes value={value} />
-    ) : (
-        <Num value={value} />
-    )
+    return format === 'bytes' ? <Bytes value={value} /> : <Num value={value} />
 }
 
-type Draft = {
+interface Draft {
     projectId: string
     projectName: string
     maxCpuLimit: string
@@ -72,11 +65,7 @@ function toDraft(row: MeteringQuotaRow): Draft {
         maxStorageGib:
             row.maxStorageBytes === null
                 ? ''
-                : String(
-                      Math.round(
-                          (row.maxStorageBytes / GIB) * 100
-                      ) / 100
-                  ),
+                : String(Math.round((row.maxStorageBytes / GIB) * 100) / 100),
     }
 }
 
@@ -111,8 +100,7 @@ export default function MeteringPage() {
                         {row.serviceName ?? row.serviceId}
                     </span>
                     <span className="text-muted-foreground text-xs">
-                        {row.projectName ?? row.projectId} ·{' '}
-                        {row.environment}
+                        {row.projectName ?? row.projectId} · {row.environment}
                     </span>
                 </span>
             ),
@@ -228,7 +216,9 @@ export default function MeteringPage() {
                 <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setDraft(toDraft(row))}
+                    onClick={() => {
+                        setDraft(toDraft(row))
+                    }}
                 >
                     <Pencil aria-hidden />
                     Edit
@@ -357,29 +347,28 @@ export default function MeteringPage() {
                     if (
                         !Number.isInteger(services) ||
                         (maxReplicas !== null &&
-                            (!Number.isInteger(maxReplicas) ||
-                                maxReplicas < 1))
+                            (!Number.isInteger(maxReplicas) || maxReplicas < 1))
                     ) {
                         return
                     }
                     const maxStorageBytes =
                         draft.maxStorageGib.trim() === ''
                             ? null
-                            : Math.round(
-                                  Number(draft.maxStorageGib) * GIB
-                              )
+                            : Math.round(Number(draft.maxStorageGib) * GIB)
                     update.mutate(
                         {
                             projectId: draft.projectId,
                             maxCpuLimit: optionalText(draft.maxCpuLimit),
-                            maxMemoryLimit: optionalText(
-                                draft.maxMemoryLimit
-                            ),
+                            maxMemoryLimit: optionalText(draft.maxMemoryLimit),
                             maxReplicasPerService: maxReplicas,
                             maxServicesPerProject: services,
                             maxStorageBytes,
                         },
-                        { onSuccess: () => setDraft(null) }
+                        {
+                            onSuccess: () => {
+                                setDraft(null)
+                            },
+                        }
                     )
                 }}
             >
@@ -393,12 +382,12 @@ export default function MeteringPage() {
                                 <TextInput
                                     mono
                                     value={draft.maxCpuLimit}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setDraft({
                                             ...draft,
                                             maxCpuLimit: event.target.value,
                                         })
-                                    }
+                                    }}
                                 />
                             </Field>
                             <Field
@@ -408,13 +397,12 @@ export default function MeteringPage() {
                                 <TextInput
                                     mono
                                     value={draft.maxMemoryLimit}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setDraft({
                                             ...draft,
-                                            maxMemoryLimit:
-                                                event.target.value,
+                                            maxMemoryLimit: event.target.value,
                                         })
-                                    }
+                                    }}
                                 />
                             </Field>
                         </div>
@@ -426,13 +414,13 @@ export default function MeteringPage() {
                                 <TextInput
                                     mono
                                     value={draft.maxReplicasPerService}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setDraft({
                                             ...draft,
                                             maxReplicasPerService:
                                                 event.target.value,
                                         })
-                                    }
+                                    }}
                                 />
                             </Field>
                             <Field
@@ -442,13 +430,13 @@ export default function MeteringPage() {
                                 <TextInput
                                     mono
                                     value={draft.maxServicesPerProject}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setDraft({
                                             ...draft,
                                             maxServicesPerProject:
                                                 event.target.value,
                                         })
-                                    }
+                                    }}
                                 />
                             </Field>
                         </div>
@@ -459,12 +447,12 @@ export default function MeteringPage() {
                             <TextInput
                                 mono
                                 value={draft.maxStorageGib}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setDraft({
                                         ...draft,
                                         maxStorageGib: event.target.value,
                                     })
-                                }
+                                }}
                             />
                         </Field>
                     </>

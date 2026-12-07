@@ -47,10 +47,7 @@ const row = (overrides: Partial<Row> = {}): Row => ({
 })
 
 /** The probe calls exactly these two methods, so the fake IS the port, typed. */
-const repository = (
-    deployment: Row | null,
-    stored: unknown[]
-): ProbePort => ({
+const repository = (deployment: Row | null, stored: unknown[]): ProbePort => ({
     findById: () => Promise.resolve(deployment),
     recordHealthProbe: (_id, probe) => {
         stored.push(probe)
@@ -76,25 +73,21 @@ const probe = (
         stored?: unknown[]
     } = {}
 ) =>
-    new DeploymentProbeService.live()
-        .probe(DEPLOYMENT_ID)
-        .pipe(
-            Effect.provideService(
-                DeploymentProbePort,
-                repository(deployment, options.stored ?? [])
-            ),
-            Effect.provideService(
-                EgressService,
-                new EgressService.live(
-                    options.env ?? { NODE_ENV: 'production' },
-                    // No fake transport: the real `SafeHttp` applies the egress policy,
-                    // which is what the private-address case must exercise.
-                    options.status === undefined
-                        ? undefined
-                        : http(options.status)
-                )
+    new DeploymentProbeService.live().probe(DEPLOYMENT_ID).pipe(
+        Effect.provideService(
+            DeploymentProbePort,
+            repository(deployment, options.stored ?? [])
+        ),
+        Effect.provideService(
+            EgressService,
+            new EgressService.live(
+                options.env ?? { NODE_ENV: 'production' },
+                // No fake transport: the real `SafeHttp` applies the egress policy,
+                // which is what the private-address case must exercise.
+                options.status === undefined ? undefined : http(options.status)
             )
         )
+    )
 
 const run = (
     deployment: Row | null,
@@ -160,9 +153,7 @@ describe('DeploymentProbeService', () => {
     })
 
     it('refuses an unknown deployment', async () => {
-        const error = await Effect.runPromise(
-            Effect.flip(probe(null))
-        )
+        const error = await Effect.runPromise(Effect.flip(probe(null)))
         expect(error).toMatchObject({ _tag: 'RuntimeNotFound' })
     })
 })

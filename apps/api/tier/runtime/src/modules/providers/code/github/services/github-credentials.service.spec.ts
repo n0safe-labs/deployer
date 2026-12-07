@@ -2,16 +2,17 @@ import { Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { DbShape } from '@deployer/effect-infra'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 import {
     GitHubService,
     type GitHubServiceShape,
 } from '@deployer/shared/core/modules/git/github/services/github.service'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../../core/database/runtime-db'
+
 import { GithubCredentials } from './github-credentials.service'
 
 /**
@@ -40,6 +41,7 @@ const service = (
 
 const githubService = () => ({
     registerInstallation: vi.fn(() => Effect.void),
+    listInstallations: vi.fn(() => Effect.succeed([])),
     getInstallationAccessToken: vi.fn(() => Effect.succeed('ghs_minted')),
 })
 
@@ -164,13 +166,16 @@ describe('GithubCredentials', () => {
     it('is anonymous when the App has no installation yet', async () => {
         await expect(
             Effect.runPromise(
-                service([
-                    serviceRow('github', {
-                        providerAppId: 'app-1',
-                        sourceUrl: 'https://github.com/acme/repo',
-                    }),
-                    appRow({ installationId: null }),
-                ]).forService('svc-1')
+                service(
+                    [
+                        serviceRow('github', {
+                            providerAppId: 'app-1',
+                            sourceUrl: 'https://github.com/acme/repo',
+                        }),
+                        appRow({ installationId: null }),
+                    ],
+                    githubService()
+                ).forService('svc-1')
             )
         ).resolves.toBeNull()
     })
@@ -178,6 +183,7 @@ describe('GithubCredentials', () => {
     it('fails without echoing the GitHub payload when the token cannot be minted', async () => {
         const github = {
             registerInstallation: vi.fn(() => Effect.void),
+            listInstallations: vi.fn(() => Effect.succeed([])),
             getInstallationAccessToken: vi.fn(() =>
                 Effect.fail({
                     _tag: 'GitHubApiFailure',

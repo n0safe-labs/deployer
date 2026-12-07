@@ -1,8 +1,8 @@
-import { Database } from 'bun:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { Database } from 'bun:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { seedNodeConfigPlugin } from './node-config-seed'

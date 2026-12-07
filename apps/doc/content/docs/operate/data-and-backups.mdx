@@ -6,8 +6,8 @@ order: 4
 
 Databases, caches, queues, object storage and search indexes are data components. They keep data on volumes, and they are treated more carefully than the parts of a stack that can be replaced freely.
 
-<DocCallout tone="danger" title="Backups and restore are the largest gap today">
-    Deployer does not yet back up or restore data components, volumes or the platform itself. Every platform it is compared with leads with this. Until it exists, keep your own backups of anything you cannot lose. The model puts backups and restore first in the order of work, because no company should move production data onto a platform that cannot restore it.
+<DocCallout tone="warning" title="Platform backups are manual today">
+    The platform can snapshot its own global Postgres and the service volumes it owns from the console (Backups and the service Runtime tab). Those snapshots are encrypted at rest when a backup key is configured, and a manual restore drill verifies one without touching live data. Per-engine schedules, group-level backup policy, point-in-time recovery and multi-destination replication are still planned. Until those exist, keep your own backups of anything you cannot lose.
 </DocCallout>
 
 ## How data is kept today
@@ -38,8 +38,8 @@ A tool such as a database console can be attached to a data component and releas
 
 ## What backups will do
 
-<DocCallout tone="warning" title="Planned">
-    Everything below describes what Deployer will do. None of it is available yet.
+<DocCallout tone="warning" title="Planned for managed data components">
+    Everything below describes the planned per-data-component protection model. Platform database and named service-volume backups are available today; the schedules, destinations, alerts and point-in-time recovery below are not.
 </DocCallout>
 
 Every data component will declare its own protection. Backup schedules, retention and destinations will also be a section of a group, inherited by the data components below it: "back up every database daily and keep 30 days" is set once on the company group, and a service can tighten it. Backup destinations are providers connected on a group.

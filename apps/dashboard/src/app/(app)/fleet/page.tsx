@@ -2,27 +2,7 @@
 
 import { useState } from 'react'
 
-import { useFleetOverview } from '@/domains/fleet/hooks'
-import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
-import {
-    formatCpu,
-    NODE_ACTION_COPY,
-    presenceMark,
-    schedulingMark,
-    toPercent,
-} from '@/domains/fleet/labels'
-import {
-    committedShare,
-    PRESENCE_FILTER_LABEL,
-    PRESENCE_FILTERS,
-    presenceCounts,
-    viewNodes,
-    type PresenceFilter,
-} from '@/domains/fleet/nodes-model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -41,11 +21,30 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
+import { useFleetOverview } from '@/domains/fleet/hooks'
+import {
+    formatCpu,
+    NODE_ACTION_COPY,
+    presenceMark,
+    schedulingMark,
+    toPercent,
+} from '@/domains/fleet/labels'
+import {
+    committedShare,
+    PRESENCE_FILTER_LABEL,
+    PRESENCE_FILTERS,
+    presenceCounts,
+    viewNodes,
+    type PresenceFilter,
+} from '@/domains/fleet/nodes-model'
+import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from './_components/fleet-tabs'
 import { IssueTokenButton } from './_components/issue-token-button'
 import { NodeActionDialog } from './_components/node-action-dialog'
-
-import type { FleetNode, FleetNodeAction } from '@deployer/bff-contracts'
 
 const LIST = {
     q: param.string(),
@@ -86,7 +85,9 @@ export default function FleetPage() {
             .filter((entry) => entry.allowed)
             .map((entry) => ({
                 label: NODE_ACTION_COPY[entry.action].button,
-                onSelect: () => setPending({ node, action: entry.action }),
+                onSelect: () => {
+                    setPending({ node, action: entry.action })
+                },
                 tone: NODE_ACTION_COPY[entry.action].destructive
                     ? ('danger' as const)
                     : ('default' as const),
@@ -105,7 +106,9 @@ export default function FleetPage() {
 
             {data?.cluster && data.cluster.state !== 'writable' ? (
                 <InlineAlert
-                    tone={data.cluster.state === 'read-only' ? 'danger' : 'warn'}
+                    tone={
+                        data.cluster.state === 'read-only' ? 'danger' : 'warn'
+                    }
                     title={
                         data.cluster.state === 'read-only'
                             ? 'The cluster cannot accept changes'
@@ -135,17 +138,12 @@ export default function FleetPage() {
 
             {partial.length > 0 && !registryAndEngineUnread ? (
                 <NotChecked
-                    sources={partial.map((source) => SOURCE_WORDS[source] ?? source)}
+                    sources={partial.map(
+                        (source) => SOURCE_WORDS[source] ?? source
+                    )}
                     onRetry={retry}
                 />
             ) : null}
-
-            <ResourcesPanel
-                nodes={nodes}
-                loading={query.isPending}
-                unread={(query.isError && !data) || registryAndEngineUnread}
-                onRetry={retry}
-            />
 
             <DataTable
                 caption="Nodes"
@@ -165,7 +163,9 @@ export default function FleetPage() {
                                 >
                                     {node.name}
                                 </AppLink>
-                                {node.role === 'manager' ? <Badge>Manager</Badge> : null}
+                                {node.role === 'manager' ? (
+                                    <Badge>Manager</Badge>
+                                ) : null}
                                 {node.isMaster ? <Badge>Master</Badge> : null}
                                 {node.isIngress ? <Badge>Ingress</Badge> : null}
                             </span>
@@ -174,13 +174,17 @@ export default function FleetPage() {
                     {
                         id: 'presence',
                         header: 'Presence',
-                        cell: (node) => <StatusMark {...presenceMark(node.presence)} />,
+                        cell: (node) => (
+                            <StatusMark {...presenceMark(node.presence)} />
+                        ),
                     },
                     {
                         id: 'scheduling',
                         header: 'Scheduling',
                         hideBelow: 'sm',
-                        cell: (node) => <StatusMark {...schedulingMark(node.scheduling)} />,
+                        cell: (node) => (
+                            <StatusMark {...schedulingMark(node.scheduling)} />
+                        ),
                     },
                     {
                         id: 'usage',
@@ -190,7 +194,9 @@ export default function FleetPage() {
                         cell: (node) => {
                             const cpu = toPercent(node.cpuUsage)
                             return cpu === null ? (
-                                <span className="text-muted-foreground">No sample</span>
+                                <span className="text-muted-foreground">
+                                    No sample
+                                </span>
                             ) : (
                                 <span>{String(cpu)}%</span>
                             )
@@ -235,7 +241,9 @@ export default function FleetPage() {
                     },
                 ]}
                 sort={state.sort}
-                onSortChange={(sort) => set({ sort })}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -243,15 +251,17 @@ export default function FleetPage() {
                             aria-label="Search nodes"
                             placeholder="Search nodes"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <SegmentedControl
                             aria-label="Presence"
                             value={state.presence}
-                            onValueChange={(presence) =>
+                            onValueChange={(presence) => {
                                 set({ presence: presence as PresenceFilter })
-                            }
+                            }}
                             options={PRESENCE_FILTERS.map((filter) => ({
                                 value: filter,
                                 label: `${PRESENCE_FILTER_LABEL[filter]} ${String(counts[filter])}`,
@@ -273,7 +283,10 @@ export default function FleetPage() {
                 notChecked={
                     registryAndEngineUnread ? (
                         <NotChecked
-                            sources={['the node registry', 'the engine inventory']}
+                            sources={[
+                                'the node registry',
+                                'the engine inventory',
+                            ]}
                             onRetry={retry}
                         />
                     ) : undefined
@@ -283,7 +296,12 @@ export default function FleetPage() {
                         <EmptyState
                             title="No node has joined yet"
                             hint="Issue a join token, run the join command on a new machine, and it appears here."
-                            action={<IssueTokenButton kind="node" variant="primary" />}
+                            action={
+                                <IssueTokenButton
+                                    kind="node"
+                                    variant="primary"
+                                />
+                            }
                         />
                     ) : (
                         <EmptyState
@@ -302,13 +320,22 @@ export default function FleetPage() {
                 link={AppLink}
             />
 
+            <ResourcesPanel
+                nodes={nodes}
+                loading={query.isPending}
+                unread={(query.isError && !data) || registryAndEngineUnread}
+                onRetry={retry}
+            />
+
             {pending ? (
                 <NodeActionDialog
                     key={`${pending.node.id}:${pending.action}`}
                     node={pending.node}
                     action={pending.action}
                     movingTasks={null}
-                    onClose={() => setPending(null)}
+                    onClose={() => {
+                        setPending(null)
+                    }}
                 />
             ) : null}
         </PageFrame>

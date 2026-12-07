@@ -2,11 +2,6 @@
 
 import { useState } from 'react'
 
-import { useFleetImages, usePruneImages } from '@/domains/fleet/hooks'
-import { ImageScanPanel } from '@/domains/swarm/components/image-scan-panel'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
 import {
     Bytes,
     Button,
@@ -24,6 +19,11 @@ import {
     SheetContent,
     Time,
 } from '@deployer/ui/dashboard'
+
+import { useFleetImages, usePruneImages } from '@/domains/fleet/hooks'
+import { ImageScanPanel } from '@/domains/swarm/components/image-scan-panel'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
@@ -44,7 +44,10 @@ export default function FleetImagesPage() {
     const [pruning, setPruning] = useState(false)
     const [pulling, setPulling] = useState(false)
     const [all, setAll] = useState(false)
-    const [scanning, setScanning] = useState<{ id: string; name: string } | null>(null)
+    const [scanning, setScanning] = useState<{
+        id: string
+        name: string
+    } | null>(null)
 
     return (
         <PageFrame>
@@ -53,8 +56,19 @@ export default function FleetImagesPage() {
                 description="The images on this node’s Docker engine."
                 actions={
                     <div className="flex flex-wrap gap-2">
-                        <Button onClick={() => setPulling(true)}>Pull image</Button>
-                        <Button variant="secondary" onClick={() => setPruning(true)}>
+                        <Button
+                            onClick={() => {
+                                setPulling(true)
+                            }}
+                        >
+                            Pull image
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setPruning(true)
+                            }}
+                        >
                             Remove unused images
                         </Button>
                     </div>
@@ -76,7 +90,9 @@ export default function FleetImagesPage() {
                         id: 'tag',
                         header: 'Tag',
                         cell: (image) => (
-                            <span className="font-mono text-xs">{image.tag ?? 'untagged'}</span>
+                            <span className="font-mono text-xs">
+                                {image.tag ?? 'untagged'}
+                            </span>
                         ),
                     },
                     {
@@ -91,7 +107,9 @@ export default function FleetImagesPage() {
                         hideBelow: 'lg',
                         cell: (image) => (
                             <span className="font-mono text-xs">
-                                {image.digest === null ? '—' : image.digest.slice(0, 19)}
+                                {image.digest === null
+                                    ? '—'
+                                    : image.digest.slice(0, 19)}
                             </span>
                         ),
                     },
@@ -121,7 +139,9 @@ export default function FleetImagesPage() {
                         aria-label="Search images"
                         placeholder="Search by repository"
                         value={state.q}
-                        onValueChange={(q) => set({ q })}
+                        onValueChange={(q) => {
+                            set({ q })
+                        }}
                         debounceMs={250}
                     />
                 }
@@ -133,7 +153,10 @@ export default function FleetImagesPage() {
                 }
                 notChecked={
                     data?.notChecked.includes('images') ? (
-                        <NotChecked sources={['the images on this node']} onRetry={retry} />
+                        <NotChecked
+                            sources={['the images on this node']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -151,10 +174,16 @@ export default function FleetImagesPage() {
                     <Pagination
                         offset={state.offset}
                         limit={state.limit}
-                        {...(data?.total == null ? { count: data?.items.length ?? 0 } : { total: data.total })}
+                        {...(data?.total == null
+                            ? { count: data?.items.length ?? 0 }
+                            : { total: data.total })}
                         disabled={query.isFetching}
-                        onOffsetChange={(offset) => set({ offset })}
-                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
                     />
                 }
             />
@@ -166,11 +195,16 @@ export default function FleetImagesPage() {
             >
                 <SheetContent
                     title="Security scan"
-                    {...(scanning === null ? {} : { description: scanning.name })}
+                    {...(scanning === null
+                        ? {}
+                        : { description: scanning.name })}
                     size="xl"
                 >
                     {scanning === null ? null : (
-                        <ImageScanPanel imageId={scanning.id} imageName={scanning.name} />
+                        <ImageScanPanel
+                            imageId={scanning.id}
+                            imageName={scanning.name}
+                        />
                     )}
                 </SheetContent>
             </Sheet>
@@ -190,7 +224,9 @@ export default function FleetImagesPage() {
             >
                 <Checkbox
                     checked={all}
-                    onCheckedChange={(next) => setAll(next === true)}
+                    onCheckedChange={(next) => {
+                        setAll(next)
+                    }}
                     label="Also remove tagged images that no container uses"
                     description="Without this, only dangling images are removed."
                 />

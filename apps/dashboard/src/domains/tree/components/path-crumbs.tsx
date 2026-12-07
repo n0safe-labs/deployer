@@ -1,10 +1,17 @@
 import { ChevronRight, MoreHorizontal } from 'lucide-react'
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, type Crumb } from '@deployer/ui/dashboard'
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+    type Crumb,
+} from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
 
 import { ancestorChain, pathOfGroup } from '../path'
+
 import type { GroupNode, ServiceNode, TreeState } from '../types'
 
 export function groupHref(path: string): string {
@@ -12,8 +19,13 @@ export function groupHref(path: string): string {
 }
 
 /** The top-level group (a real project) nearest above a group, when there is one. */
-export function realProjectOf(state: TreeState, groupId: string): GroupNode | undefined {
-    return [...ancestorChain(state, groupId)].reverse().find((entry) => entry.projectId !== null)
+export function realProjectOf(
+    state: TreeState,
+    groupId: string
+): GroupNode | undefined {
+    return [...ancestorChain(state, groupId)]
+        .reverse()
+        .find((entry) => entry.projectId !== null)
 }
 
 /** The service page when the service sits under a real project, otherwise its preview page. */
@@ -28,12 +40,27 @@ const MAX_SHOWN = 4
  * `Groups / northwind / storefront`, each part a link except the current one. Past four levels the
  * middle ones fold into an "N more levels" menu, keeping the first and the last two in view.
  */
-export function PathCrumbs({ state, groupId, leaf }: { state: TreeState; groupId: string; leaf?: string }) {
+export function PathCrumbs({
+    state,
+    groupId,
+    leaf,
+}: {
+    state: TreeState
+    groupId: string
+    leaf?: string
+}) {
     const chain = ancestorChain(state, groupId)
     const items: Crumb[] = [{ label: 'Groups', href: '/groups' }]
     chain.forEach((group, index) => {
         const isLast = index === chain.length - 1 && leaf === undefined
-        items.push(isLast ? { label: group.name } : { label: group.name, href: groupHref(pathOfGroup(state, group.id)) })
+        items.push(
+            isLast
+                ? { label: group.name }
+                : {
+                      label: group.name,
+                      href: groupHref(pathOfGroup(state, group.id)),
+                  }
+        )
     })
     if (leaf !== undefined) items.push({ label: leaf })
 
@@ -44,11 +71,17 @@ export function PathCrumbs({ state, groupId, leaf }: { state: TreeState; groupId
 
     const render = (item: Crumb, last: boolean) =>
         item.href !== undefined && !last ? (
-            <AppLink href={item.href} className="hover:text-foreground rounded-md underline-offset-2 hover:underline">
+            <AppLink
+                href={item.href}
+                className="hover:text-foreground rounded-md underline-offset-2 hover:underline"
+            >
                 {item.label}
             </AppLink>
         ) : (
-            <span aria-current={last ? 'page' : undefined} className={last ? 'text-foreground' : undefined}>
+            <span
+                aria-current={last ? 'page' : undefined}
+                className={last ? 'text-foreground' : undefined}
+            >
                 {item.label}
             </span>
         )
@@ -58,7 +91,10 @@ export function PathCrumbs({ state, groupId, leaf }: { state: TreeState; groupId
         <nav aria-label="Breadcrumb">
             <ol className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-sm">
                 {head.map((item, index) => (
-                    <li key={`h-${String(index)}`} className="flex items-center gap-1.5">
+                    <li
+                        key={`h-${String(index)}`}
+                        className="flex items-center gap-1.5"
+                    >
                         {render(item, !folded && index === items.length - 1)}
                         {folded || index < items.length - 1 ? sep : null}
                     </li>
@@ -70,12 +106,20 @@ export function PathCrumbs({ state, groupId, leaf }: { state: TreeState; groupId
                                 aria-label={`Show ${String(hidden.length)} more ${hidden.length === 1 ? 'level' : 'levels'}`}
                                 className="hover:bg-muted hover:text-foreground grid size-7 place-items-center rounded-md"
                             >
-                                <MoreHorizontal aria-hidden className="size-4" />
+                                <MoreHorizontal
+                                    aria-hidden
+                                    className="size-4"
+                                />
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="start">
                                 {hidden.map((item) => (
-                                    <DropdownMenuItem key={item.label + (item.href ?? '')} asChild>
-                                        <AppLink href={item.href ?? '#'}>{item.label}</AppLink>
+                                    <DropdownMenuItem
+                                        key={item.label + (item.href ?? '')}
+                                        asChild
+                                    >
+                                        <AppLink href={item.href ?? '#'}>
+                                            {item.label}
+                                        </AppLink>
                                     </DropdownMenuItem>
                                 ))}
                             </DropdownMenuContent>
@@ -84,7 +128,10 @@ export function PathCrumbs({ state, groupId, leaf }: { state: TreeState; groupId
                     </li>
                 ) : null}
                 {tail.map((item, index) => (
-                    <li key={`t-${String(index)}`} className="flex items-center gap-1.5">
+                    <li
+                        key={`t-${String(index)}`}
+                        className="flex items-center gap-1.5"
+                    >
                         {render(item, index === tail.length - 1)}
                         {index < tail.length - 1 ? sep : null}
                     </li>

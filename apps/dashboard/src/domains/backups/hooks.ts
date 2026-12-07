@@ -1,15 +1,12 @@
 'use client'
 
-import {
-    keepPreviousData,
-    useQuery,
-    useQueryClient,
-} from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { BackupsDownload } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * The `/backups` screen's data.

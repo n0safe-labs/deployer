@@ -157,7 +157,19 @@ export const requirementFlow: Rule.RuleModule = {
                     seen.add(name)
                 }
                 // An export names a provider, or re-exports a module listed in THIS module's `imports` (not any imported symbol).
-                if (providedNames !== null && importedNames !== null) {
+                // An Effect layer is expanded by `expandMetadata` into one provider per service it builds, so its
+                // services are provided even though the layer definition is the only name in the raw `providers` list.
+                // The runtime expansion already rejects exporting a layer the module does not provide, so skip the
+                // syntactic check for those modules instead of reporting every layer-provided service as unknown.
+                const hasEffectLayerProvider = providers.some((entry) => {
+                    const name = entryName(entry)
+                    return name !== undefined && name.endsWith('Layer')
+                })
+                if (
+                    providedNames !== null &&
+                    importedNames !== null &&
+                    !hasEffectLayerProvider
+                ) {
                     for (const entry of arrayProperty(metadata, 'exports')) {
                         const name = entryName(entry)
                         if (

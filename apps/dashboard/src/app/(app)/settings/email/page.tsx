@@ -4,12 +4,6 @@ import { Mail, Send } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import {
-    useEmailSettings,
-    useTestEmail,
-    useUpdateEmailSettings,
-} from '@/domains/email/hooks'
-
-import {
     Button,
     Field,
     InlineAlert,
@@ -25,6 +19,12 @@ import {
     Textarea,
     Time,
 } from '@deployer/ui/dashboard'
+
+import {
+    useEmailSettings,
+    useTestEmail,
+    useUpdateEmailSettings,
+} from '@/domains/email/hooks'
 
 /**
  * Email delivery settings.
@@ -44,6 +44,7 @@ export default function EmailSettingsPage() {
 
     useEffect(() => {
         if (data === undefined) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the form adopts the server read once it arrives
         setRecipients(data.recipients.join('\n'))
         setEnabled(data.enabled)
     }, [data])
@@ -146,9 +147,9 @@ export default function EmailSettingsPage() {
                                 <Textarea
                                     rows={5}
                                     value={recipients}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setRecipients(event.target.value)
-                                    }
+                                    }}
                                     placeholder="ops@example.com"
                                 />
                             </Field>
@@ -186,22 +187,22 @@ export default function EmailSettingsPage() {
                                 <div className="flex gap-2">
                                     <TextInput
                                         value={to}
-                                        onChange={(event) =>
+                                        onChange={(event) => {
                                             setTo(event.target.value)
-                                        }
+                                        }}
                                         placeholder="you@example.com"
                                         inputMode="email"
                                     />
                                     <Button
                                         variant="secondary"
                                         loading={test.isPending}
-                                        onClick={() =>
+                                        onClick={() => {
                                             test.mutate(
                                                 to.trim() === ''
                                                     ? {}
                                                     : { to: to.trim() }
                                             )
-                                        }
+                                        }}
                                     >
                                         <Send aria-hidden />
                                         Send
@@ -211,9 +212,7 @@ export default function EmailSettingsPage() {
                             {test.data ? (
                                 <InlineAlert
                                     tone={
-                                        test.data.delivered
-                                            ? 'info'
-                                            : 'danger'
+                                        test.data.delivered ? 'info' : 'danger'
                                     }
                                     title={
                                         test.data.delivered
@@ -263,8 +262,7 @@ export default function EmailSettingsPage() {
                                     },
                                     {
                                         label: 'Last error',
-                                        value:
-                                            data.lastDelivery?.error ?? '—',
+                                        value: data.lastDelivery?.error ?? '—',
                                     },
                                 ]}
                             />

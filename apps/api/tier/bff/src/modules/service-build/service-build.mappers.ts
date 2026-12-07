@@ -119,9 +119,7 @@ export function toServiceBuildSettings(
         autoDeploy: booleanOrNull(provider.autoSyncEnabled),
         buildArgs: stringRecord(runner.buildArgs),
         startCommand: text(runner.startCommand),
-        gracefulShutdownSeconds: numberOrNull(
-            runner.gracefulShutdownSeconds
-        ),
+        gracefulShutdownSeconds: numberOrNull(runner.gracefulShutdownSeconds),
         // The service and runtime schemas have no field for these. A null is the
         // honest answer; the screen renders it as "Not reported".
         timeoutMinutes: null,
@@ -182,10 +180,7 @@ function runSource(value: string | null): ServiceBuildRun['source'] {
     }
 }
 
-function elapsed(
-    start: string | null,
-    end: string | null
-): number | null {
+function elapsed(start: string | null, end: string | null): number | null {
     if (start === null || end === null) return null
     const from = Date.parse(start)
     const to = Date.parse(end)
@@ -211,11 +206,9 @@ export function toServiceBuildRun(
         status: runStatus(row.status),
         commit: text(row.sourceConfig?.commitSha),
         branch: text(row.sourceConfig?.branch),
-        startedAt:
-            row.buildStartedAt ?? row.deployStartedAt ?? row.createdAt,
+        startedAt: row.buildStartedAt ?? row.deployStartedAt ?? row.createdAt,
         finishedAt: row.buildCompletedAt ?? row.deployCompletedAt,
-        durationMs:
-            buildMs ?? elapsed(deployStart, row.deployCompletedAt),
+        durationMs: buildMs ?? elapsed(deployStart, row.deployCompletedAt),
         source: runSource(row.sourceType),
         triggeredBy: row.triggeredBy,
     }

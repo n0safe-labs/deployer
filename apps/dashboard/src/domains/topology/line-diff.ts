@@ -31,7 +31,8 @@ export function diffLines(before: string, after: string): DiffLine[] {
 
     // Trim what both sides share at the ends: most edits touch a small middle.
     let start = 0
-    while (start < a.length && start < b.length && a[start] === b[start]) start += 1
+    while (start < a.length && start < b.length && a[start] === b[start])
+        start += 1
     let endA = a.length
     let endB = b.length
     while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
@@ -39,21 +40,30 @@ export function diffLines(before: string, after: string): DiffLine[] {
         endB -= 1
     }
 
-    const head: DiffLine[] = a.slice(0, start).map((text) => ({ kind: 'same', text }))
-    const tail: DiffLine[] = a.slice(endA).map((text) => ({ kind: 'same', text }))
+    const head: DiffLine[] = a
+        .slice(0, start)
+        .map((text) => ({ kind: 'same', text }))
+    const tail: DiffLine[] = a
+        .slice(endA)
+        .map((text) => ({ kind: 'same', text }))
     const midA = a.slice(start, endA)
     const midB = b.slice(start, endB)
 
     const rows = midA.length
     const cols = midB.length
     // lcs[i][j] = length of the LCS of midA[i..] and midB[j..].
-    const lcs: number[][] = Array.from({ length: rows + 1 }, () => new Array<number>(cols + 1).fill(0))
+    const lcs: number[][] = Array.from({ length: rows + 1 }, () =>
+        new Array<number>(cols + 1).fill(0)
+    )
     const cell = (i: number, j: number): number => lcs[i]?.[j] ?? 0
     for (let i = rows - 1; i >= 0; i -= 1) {
         const row = lcs[i]
         if (!row) continue
         for (let j = cols - 1; j >= 0; j -= 1) {
-            row[j] = midA[i] === midB[j] ? cell(i + 1, j + 1) + 1 : Math.max(cell(i + 1, j), cell(i, j + 1))
+            row[j] =
+                midA[i] === midB[j]
+                    ? cell(i + 1, j + 1) + 1
+                    : Math.max(cell(i + 1, j), cell(i, j + 1))
         }
     }
 

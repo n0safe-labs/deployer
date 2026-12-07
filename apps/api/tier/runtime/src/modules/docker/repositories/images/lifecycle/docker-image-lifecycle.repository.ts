@@ -41,7 +41,7 @@ export class DockerImageLifecycleRepository extends Context.Service<
     DockerImageLifecycleRepositoryShape
 >()('runtime/DockerImageLifecycleRepository') {
     static readonly live = class DockerImageLifecycleRepositoryImpl implements DockerImageLifecycleRepositoryShape {
-        ensureAlive = (identifier) =>
+        ensureAlive = (identifier: string) =>
             Effect.gen(function* () {
                 const database = yield* RuntimeDb
                 const now = new Date()
@@ -132,7 +132,7 @@ export class DockerImageLifecycleRepository extends Context.Service<
                 })
             ).pipe(tolerateMissingScanTable([] as string[]))
 
-        markDeleted = (identifiers) =>
+        markDeleted = (identifiers: readonly string[]) =>
             identifiers.length === 0
                 ? Effect.void
                 : Effect.flatMap(RuntimeDb, (database) =>

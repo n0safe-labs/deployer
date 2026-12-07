@@ -90,10 +90,9 @@ describe('DockerImageScannerService scanner container cleanup', () => {
     it('returns when container is already gone after standard remove', async () => {
         const harness = createCleanupHarness({
             inspectImpl: () => {
-                throw {
+                throw Object.assign(new Error('No such container'), {
                     statusCode: 404,
-                    message: 'No such container',
-                }
+                })
             },
         })
 

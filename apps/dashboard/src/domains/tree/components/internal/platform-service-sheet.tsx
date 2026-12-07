@@ -1,12 +1,28 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import {
+    Button,
+    KeyValueList,
+    Sheet,
+    SheetClose,
+    SheetContent,
+    StatusMark,
+    Time,
+} from '@deployer/ui/dashboard'
 
-import { Button, KeyValueList, Sheet, SheetClose, SheetContent, StatusMark, Time } from '@deployer/ui/dashboard'
-
-import { describeInternal, INTERNAL_ROLE_LABEL } from '@/domains/topology/internal'
-import type { InternalLink, InternalProcess, InternalService } from '@/domains/topology/internal'
-import { useServiceSamples, type ServiceSample } from '@/domains/topology/internal-hooks'
+import {
+    describeInternal,
+    INTERNAL_ROLE_LABEL,
+} from '@/domains/topology/internal'
+import type {
+    InternalLink,
+    InternalProcess,
+    InternalService,
+} from '@/domains/topology/internal'
+import {
+    useServiceSamples,
+    type ServiceSample,
+} from '@/domains/topology/internal-hooks'
 
 import {
     blastRadius,
@@ -23,6 +39,8 @@ import {
     replicasLabel,
     usageOf,
 } from './platform-model'
+
+import type { ReactNode } from 'react'
 
 /**
  * Everything the platform knows about one of its own services. Read only: there is no action here
@@ -60,7 +78,13 @@ export function PlatformServiceSheet({
                         </SheetClose>
                     }
                 >
-                    <ServiceBody key={service.name} service={service} links={links} updatedAt={updatedAt} onSelect={onSelect} />
+                    <ServiceBody
+                        key={service.name}
+                        service={service}
+                        links={links}
+                        updatedAt={updatedAt}
+                        onSelect={onSelect}
+                    />
                 </SheetContent>
             ) : null}
         </Sheet>
@@ -87,27 +111,41 @@ function ServiceBody({
     return (
         <div className="space-y-6">
             <p className="text-muted-foreground bg-muted rounded-lg px-4 py-3 text-sm">
-                Read only. The platform runs these itself; they cannot be changed or redeployed from here.
+                Read only. The platform runs these itself; they cannot be
+                changed or redeployed from here.
             </p>
 
             <KeyValueList
                 items={[
                     {
                         label: 'Health',
-                        value: <StatusMark tone={HEALTH_TONE[health]} word={healthWord(service)} />,
+                        value: (
+                            <StatusMark
+                                tone={HEALTH_TONE[health]}
+                                word={healthWord(service)}
+                            />
+                        ),
                     },
                     { label: 'Role', value: INTERNAL_ROLE_LABEL[service.role] },
-                    { label: 'Running', value: `${replicasLabel(service)} of its containers` },
+                    {
+                        label: 'Running',
+                        value: `${replicasLabel(service)} of its containers`,
+                    },
                     { label: 'CPU now', value: percentLabel(usage.cpu) },
                     { label: 'Memory now', value: percentLabel(usage.memory) },
-                    { label: 'Connected to', value: `${String(connectionCount(service, links))} services` },
+                    {
+                        label: 'Connected to',
+                        value: `${String(connectionCount(service, links))} services`,
+                    },
                 ]}
             />
 
             <Trend samples={samples} />
 
             <Block title="If this goes down">
-                <p className="text-sm font-medium">{blastSentence(affected.length)}</p>
+                <p className="text-sm font-medium">
+                    {blastSentence(affected.length)}
+                </p>
                 {affected.length > 0 ? (
                     <ul className="mt-2 flex flex-wrap gap-2">
                         {affected.map((name) => (
@@ -127,20 +165,39 @@ function ServiceBody({
                 ) : null}
             </Block>
 
-            <Block title="Uses" hint="From the platform’s deployment definition; the engine does not report connections.">
-                <LinkList rows={own.out} side="to" onSelect={onSelect} none="It does not call another platform service." />
+            <Block
+                title="Uses"
+                hint="From the platform’s deployment definition; the engine does not report connections."
+            >
+                <LinkList
+                    rows={own.out}
+                    side="to"
+                    onSelect={onSelect}
+                    none="It does not call another platform service."
+                />
             </Block>
             <Block title="Used by">
-                <LinkList rows={own.in} side="from" onSelect={onSelect} none="No other platform service calls it." />
+                <LinkList
+                    rows={own.in}
+                    side="from"
+                    onSelect={onSelect}
+                    none="No other platform service calls it."
+                />
             </Block>
 
             <Block title="Published ports">
                 {service.ports.length === 0 ? (
-                    <p className="text-muted-foreground text-sm">It exposes no port.</p>
+                    <p className="text-muted-foreground text-sm">
+                        It exposes no port.
+                    </p>
                 ) : (
                     <ul className="space-y-1 text-sm">
                         {service.ports.map((port) => (
-                            <li key={`${String(port.container)}/${port.protocol}`}>{portLabel(port)}</li>
+                            <li
+                                key={`${String(port.container)}/${port.protocol}`}
+                            >
+                                {portLabel(port)}
+                            </li>
                         ))}
                     </ul>
                 )}
@@ -148,7 +205,9 @@ function ServiceBody({
 
             <Block title={`Containers (${String(service.processes.length)})`}>
                 {service.processes.length === 0 ? (
-                    <p className="text-muted-foreground text-sm">The engine reported no container for it.</p>
+                    <p className="text-muted-foreground text-sm">
+                        The engine reported no container for it.
+                    </p>
                 ) : (
                     <ul className="space-y-3">
                         {service.processes.map((process) => (
@@ -163,11 +222,21 @@ function ServiceBody({
     )
 }
 
-function Block({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Block({
+    title,
+    hint,
+    children,
+}: {
+    title: string
+    hint?: string
+    children: ReactNode
+}) {
     return (
         <section className="space-y-2">
             <h3 className="text-base font-semibold">{title}</h3>
-            {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
+            {hint ? (
+                <p className="text-muted-foreground text-xs">{hint}</p>
+            ) : null}
             {children}
         </section>
     )
@@ -185,13 +254,16 @@ function LinkList({
     none: string
     onSelect: (name: string) => void
 }) {
-    if (rows.length === 0) return <p className="text-muted-foreground text-sm">{none}</p>
+    if (rows.length === 0)
+        return <p className="text-muted-foreground text-sm">{none}</p>
     return (
         <ul className="divide-border border-border divide-y rounded-lg border">
             {rows.map((link) => {
                 const other = link[side]
                 return (
-                    <li key={`${link.from}>${link.to}:${link.kind}:${link.label}`}>
+                    <li
+                        key={`${link.from}>${link.to}:${link.kind}:${link.label}`}
+                    >
                         <button
                             type="button"
                             onClick={() => {
@@ -216,23 +288,49 @@ function ProcessCard({ process }: { process: InternalProcess }) {
     return (
         <div className="border-border space-y-2 rounded-lg border p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="min-w-0 truncate text-sm font-semibold">{process.containerName}</p>
+                <p className="min-w-0 truncate text-sm font-semibold">
+                    {process.containerName}
+                </p>
                 <StatusMark tone={state.tone} word={state.word} />
             </div>
             <KeyValueList
                 items={[
-                    { label: 'Health check', value: process.health === '' ? undefined : process.health },
-                    { label: 'Image', value: process.image ?? undefined, mono: true },
-                    { label: 'Restarts', value: process.restartCount === null ? 'unknown' : String(process.restartCount) },
+                    {
+                        label: 'Health check',
+                        value:
+                            process.health === '' ? undefined : process.health,
+                    },
+                    {
+                        label: 'Image',
+                        value: process.image ?? undefined,
+                        mono: true,
+                    },
+                    {
+                        label: 'Restarts',
+                        value:
+                            process.restartCount === null
+                                ? 'unknown'
+                                : String(process.restartCount),
+                    },
                     { label: 'CPU', value: percentLabel(process.cpuPercent) },
-                    { label: 'Memory', value: percentLabel(process.memoryPercent) },
+                    {
+                        label: 'Memory',
+                        value: percentLabel(process.memoryPercent),
+                    },
                     {
                         label: 'Started',
-                        value: process.startedAt ? <Time value={process.startedAt} /> : undefined,
+                        value: process.startedAt ? (
+                            <Time value={process.startedAt} />
+                        ) : undefined,
                     },
                     {
                         label: 'Ports',
-                        value: process.ports.length === 0 ? undefined : process.ports.map((port) => portLabel(port)).join('; '),
+                        value:
+                            process.ports.length === 0
+                                ? undefined
+                                : process.ports
+                                      .map((port) => portLabel(port))
+                                      .join('; '),
                     },
                 ]}
             />
@@ -248,20 +346,31 @@ function range(values: number[]): string {
 }
 
 function Trend({ samples }: { samples: ServiceSample[] }) {
-    const cpu = samples.flatMap((sample) => (sample.cpu === null ? [] : [sample.cpu]))
-    const memory = samples.flatMap((sample) => (sample.memory === null ? [] : [sample.memory]))
+    const cpu = samples.flatMap((sample) =>
+        sample.cpu === null ? [] : [sample.cpu]
+    )
+    const memory = samples.flatMap((sample) =>
+        sample.memory === null ? [] : [sample.memory]
+    )
     return (
         <Block
             title="Since you opened this page"
             hint="The engine gives the current value only, so this is what this page has seen, one read every 10 seconds."
         >
             {samples.length < 2 ? (
-                <p className="text-muted-foreground text-sm">Collecting. Figures appear after a few reads.</p>
+                <p className="text-muted-foreground text-sm">
+                    Collecting. Figures appear after a few reads.
+                </p>
             ) : (
                 <ul className="space-y-1 text-sm">
                     <li>CPU: {cpu.length < 2 ? 'not reported' : range(cpu)}</li>
-                    <li>Memory: {memory.length < 2 ? 'not reported' : range(memory)}</li>
-                    <li className="text-muted-foreground text-xs">{String(samples.length)} reads</li>
+                    <li>
+                        Memory:{' '}
+                        {memory.length < 2 ? 'not reported' : range(memory)}
+                    </li>
+                    <li className="text-muted-foreground text-xs">
+                        {String(samples.length)} reads
+                    </li>
                 </ul>
             )}
         </Block>

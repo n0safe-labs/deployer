@@ -3,17 +3,6 @@
 import { useMemo, useState } from 'react'
 
 import {
-    useFleetPlacementNodes,
-    useFleetSwarmServices,
-    type FleetSwarmService,
-} from '@/domains/fleet/swarm-hooks'
-import { ServiceActionHost, serviceMenu, type ServiceActionTarget } from '@/domains/swarm/components/service-actions'
-import { replicaPercent, replicaTone, updateMark } from '@/domains/swarm/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Badge,
     Button,
     DataTable,
@@ -31,6 +20,21 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
+import {
+    useFleetPlacementNodes,
+    useFleetSwarmServices,
+    type FleetSwarmService,
+} from '@/domains/fleet/swarm-hooks'
+import {
+    ServiceActionHost,
+    serviceMenu,
+    type ServiceActionTarget,
+} from '@/domains/swarm/components/service-actions'
+import { replicaPercent, replicaTone, updateMark } from '@/domains/swarm/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../_components/fleet-tabs'
 
 const MODES = ['all', 'replicated', 'global'] as const
@@ -40,7 +44,10 @@ const LIST = {
     sort: param.sort({ id: 'name', direction: 'asc' }),
 }
 
-function sortServices(rows: FleetSwarmService[], sort: SortState | null): FleetSwarmService[] {
+function sortServices(
+    rows: FleetSwarmService[],
+    sort: SortState | null
+): FleetSwarmService[] {
     if (!sort) return rows
     const sign = sort.direction === 'asc' ? 1 : -1
     return [...rows].sort((a, b) => {
@@ -111,13 +118,18 @@ export default function FleetServicesPage() {
                         id: 'image',
                         header: 'Image',
                         hideBelow: 'lg',
-                        cell: (service) => <span className="font-mono text-xs">{service.image}</span>,
+                        cell: (service) => (
+                            <span className="font-mono text-xs">
+                                {service.image}
+                            </span>
+                        ),
                     },
                     {
                         id: 'mode',
                         header: 'Mode',
                         hideBelow: 'md',
-                        cell: (service) => (service.mode === 'global' ? 'Global' : 'Replicated'),
+                        cell: (service) =>
+                            service.mode === 'global' ? 'Global' : 'Replicated',
                     },
                     {
                         id: 'replicas',
@@ -126,12 +138,16 @@ export default function FleetServicesPage() {
                         cell: (service) => (
                             <div className="flex min-w-40 items-center gap-3">
                                 <span className="w-10 shrink-0 text-right tabular-nums">
-                                    {service.runningTasks}/{service.desiredTasks}
+                                    {service.runningTasks}/
+                                    {service.desiredTasks}
                                 </span>
                                 <ProgressBar
                                     className="flex-1"
                                     label={`${service.name}: ${String(service.runningTasks)} of ${String(service.desiredTasks)} replicas running`}
-                                    value={replicaPercent(service.runningTasks, service.desiredTasks)}
+                                    value={replicaPercent(
+                                        service.runningTasks,
+                                        service.desiredTasks
+                                    )}
                                     tone={replicaTone(
                                         service.runningTasks,
                                         service.desiredTasks,
@@ -147,8 +163,13 @@ export default function FleetServicesPage() {
                         cell: (service) => {
                             const mark = updateMark(service.updateState)
                             return (
-                                <Tooltip content={service.updateMessage ?? mark.word}>
-                                    <span tabIndex={0} className="inline-block rounded-md">
+                                <Tooltip
+                                    content={service.updateMessage ?? mark.word}
+                                >
+                                    <span
+                                        tabIndex={0}
+                                        className="inline-block rounded-md"
+                                    >
                                         <StatusMark {...mark} />
                                     </span>
                                 </Tooltip>
@@ -163,7 +184,9 @@ export default function FleetServicesPage() {
                             service.nodes.length > 0 ? (
                                 service.nodes.join(', ')
                             ) : (
-                                <Badge>{tasksUnread ? 'Unknown' : 'None eligible'}</Badge>
+                                <Badge>
+                                    {tasksUnread ? 'Unknown' : 'None eligible'}
+                                </Badge>
                             ),
                     },
                     {
@@ -176,7 +199,9 @@ export default function FleetServicesPage() {
                     },
                 ]}
                 sort={state.sort}
-                onSortChange={(sort) => set({ sort })}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
@@ -184,13 +209,17 @@ export default function FleetServicesPage() {
                             aria-label="Search services"
                             placeholder="Search by name or image"
                             value={state.q}
-                            onValueChange={(q) => set({ q })}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
                             debounceMs={250}
                         />
                         <SegmentedControl
                             aria-label="Service mode"
                             value={state.mode}
-                            onValueChange={(mode) => set({ mode: mode as (typeof MODES)[number] })}
+                            onValueChange={(mode) => {
+                                set({ mode: mode as (typeof MODES)[number] })
+                            }}
                             options={[
                                 { value: 'all', label: 'All' },
                                 { value: 'replicated', label: 'Replicated' },
@@ -207,7 +236,10 @@ export default function FleetServicesPage() {
                 }
                 error={
                     query.isError && !data ? (
-                        <ReadError what="the services" onRetry={() => void query.refetch()} />
+                        <ReadError
+                            what="the services"
+                            onRetry={() => void query.refetch()}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -224,7 +256,8 @@ export default function FleetServicesPage() {
                 footer={
                     tasksUnread ? (
                         <p className="text-muted-foreground px-4 py-3 text-sm">
-                            The tasks could not be read, so failed counts and the node lists are unknown.
+                            The tasks could not be read, so failed counts and
+                            the node lists are unknown.
                         </p>
                     ) : undefined
                 }
@@ -235,7 +268,9 @@ export default function FleetServicesPage() {
             <ServiceActionHost
                 target={target}
                 nodes={nodes}
-                onClose={() => setTarget(null)}
+                onClose={() => {
+                    setTarget(null)
+                }}
             />
         </PageFrame>
     )

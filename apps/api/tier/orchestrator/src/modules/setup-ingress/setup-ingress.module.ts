@@ -1,6 +1,8 @@
 import { DockerEngine } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { ManagedServicesModule } from '@deployer/shared/core/modules/managed-services/managed-services.module'
+import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 
 import { BootstrapIngressService } from './services/bootstrap-ingress.service'
 
@@ -28,7 +30,7 @@ import { BootstrapIngressService } from './services/bootstrap-ingress.service'
  * would put it on the wrong side of the boundary it exists to bridge.
  */
 export class SetupIngressModule extends createModuleContext({
-    imports: [EnvModule],
+    imports: [EnvModule, ManagedServicesModule],
     providers: [
         {
             provide: BootstrapIngressService,
@@ -37,7 +39,7 @@ export class SetupIngressModule extends createModuleContext({
                     typeof BootstrapIngressService.live
                 >
             ) => new BootstrapIngressService.live(...deps),
-            inject: [DockerEngine, EnvService],
+            inject: [DockerEngine, EnvService, ManagedServices],
         },
     ],
     // The handover releases the entry port, so it needs this service. Exporting

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -87,7 +87,7 @@ describe('local-db supervisor', () => {
             const probe = await run(
                 makeLocalDbSupervisor({ sqlite: over(database) }).spec.probe
             )
-            expect(probe.payload.dbPath).toBe(path)
+            expect(probe.payload.dbPath).toBe(realpathSync(path))
             expect(probe.payload.fileSizeBytes).toBeGreaterThan(0)
             database.close()
         } finally {

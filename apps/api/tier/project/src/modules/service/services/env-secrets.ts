@@ -1,5 +1,4 @@
 import type { EnvVariableScope } from '@deployer/contracts-entities'
-
 import { MASKED_ENV_VALUE } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 
 /**

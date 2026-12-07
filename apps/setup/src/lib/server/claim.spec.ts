@@ -34,7 +34,9 @@ const context = (over: Partial<ClaimContext> = {}): ClaimContext => ({
     ...over,
 })
 
-const request = (over: Partial<ClaimRequest> & { query?: string } = {}): ClaimRequest => {
+const request = (
+    over: Partial<ClaimRequest> & { query?: string } = {}
+): ClaimRequest => {
     const { query, ...rest } = over
     return {
         pathname: '/',
@@ -48,19 +50,40 @@ const request = (over: Partial<ClaimRequest> & { query?: string } = {}): ClaimRe
 
 describe('decideClaim: what stays anonymous', () => {
     it('lets reads and the page through without a claim', () => {
-        for (const pathname of ['/', '/setup/state', '/setup/health', '/setup/stream', '/setup/preflight', '/api/auth/get-session']) {
-            expect(decideClaim(request({ pathname }), context()), pathname).toEqual({ action: 'pass' })
+        for (const pathname of [
+            '/',
+            '/setup/state',
+            '/setup/health',
+            '/setup/stream',
+            '/setup/preflight',
+            '/api/auth/get-session',
+        ]) {
+            expect(
+                decideClaim(request({ pathname }), context()),
+                pathname
+            ).toEqual({ action: 'pass' })
         }
     })
 })
 
 describe('decideClaim: what needs the claim', () => {
-    const guarded = ['/setup/trigger', '/setup/trigger/', '/setup/probe/database', '/setup/mesh/join', '/setup/mesh/token', '/setup/mesh/status', '/setup/post-setup/hints/dismiss']
+    const guarded = [
+        '/setup/trigger',
+        '/setup/trigger/',
+        '/setup/probe/database',
+        '/setup/mesh/join',
+        '/setup/mesh/token',
+        '/setup/mesh/status',
+        '/setup/post-setup/hints/dismiss',
+    ]
 
     it('refuses each guarded path without a claim', () => {
         for (const pathname of guarded) {
             const decision = decideClaim(request({ pathname }), context())
-            expect(decision, pathname).toMatchObject({ action: 'refuse', status: 401 })
+            expect(decision, pathname).toMatchObject({
+                action: 'refuse',
+                status: 401,
+            })
         }
     })
 
@@ -72,11 +95,17 @@ describe('decideClaim: what needs the claim', () => {
 
     it('accepts the claim header and the exchanged cookie', () => {
         expect(
-            decideClaim(request({ pathname: '/setup/trigger', headerClaim: TOKEN }), context())
+            decideClaim(
+                request({ pathname: '/setup/trigger', headerClaim: TOKEN }),
+                context()
+            )
         ).toEqual({ action: 'pass' })
         expect(
             decideClaim(
-                request({ pathname: '/setup/trigger', cookieHeader: `other=1; ${SETUP_CLAIM_COOKIE}=${TOKEN}` }),
+                request({
+                    pathname: '/setup/trigger',
+                    cookieHeader: `other=1; ${SETUP_CLAIM_COOKIE}=${TOKEN}`,
+                }),
                 context()
             )
         ).toEqual({ action: 'pass' })
@@ -84,16 +113,32 @@ describe('decideClaim: what needs the claim', () => {
 
     it('refuses a wrong claim instead of downgrading to anonymous', () => {
         expect(
-            decideClaim(request({ pathname: '/setup/trigger', headerClaim: 'not-the-token-000000' }), context())
+            decideClaim(
+                request({
+                    pathname: '/setup/trigger',
+                    headerClaim: 'not-the-token-000000',
+                }),
+                context()
+            )
         ).toMatchObject({ action: 'refuse', status: 401 })
         expect(
-            decideClaim(request({ pathname: '/setup/trigger', cookieHeader: `${SETUP_CLAIM_COOKIE}=nope` }), context())
+            decideClaim(
+                request({
+                    pathname: '/setup/trigger',
+                    cookieHeader: `${SETUP_CLAIM_COOKIE}=nope`,
+                }),
+                context()
+            )
         ).toMatchObject({ action: 'refuse', status: 401 })
     })
 
     it('prefers the header over the cookie', () => {
-        expect(presentedClaim('from-header', `${SETUP_CLAIM_COOKIE}=from-cookie`)).toBe('from-header')
-        expect(presentedClaim('', `${SETUP_CLAIM_COOKIE}=from-cookie`)).toBe('from-cookie')
+        expect(
+            presentedClaim('from-header', `${SETUP_CLAIM_COOKIE}=from-cookie`)
+        ).toBe('from-header')
+        expect(presentedClaim('', `${SETUP_CLAIM_COOKIE}=from-cookie`)).toBe(
+            'from-cookie'
+        )
         expect(presentedClaim(undefined, undefined)).toBeUndefined()
     })
 })
@@ -112,7 +157,11 @@ describe('decideClaim: the claim link', () => {
 
     it('keeps the other query parameters and marks the cookie secure over https', () => {
         const decision = decideClaim(
-            request({ pathname: '/', query: `redirectTo=%2Fprojects&claim=${TOKEN}`, secure: true }),
+            request({
+                pathname: '/',
+                query: `redirectTo=%2Fprojects&claim=${TOKEN}`,
+                secure: true,
+            }),
             context()
         )
         expect(decision).toMatchObject({
@@ -124,16 +173,28 @@ describe('decideClaim: the claim link', () => {
 
     it('redeems the link ONCE: a replay is refused, the cookie stays valid', () => {
         const ctx = context()
-        expect(decideClaim(request({ query: `claim=${TOKEN}` }), ctx).action).toBe('exchange')
-        expect(decideClaim(request({ query: `claim=${TOKEN}` }), ctx)).toMatchObject({ action: 'refuse', status: 410 })
         expect(
-            decideClaim(request({ pathname: '/setup/trigger', cookieHeader: `${SETUP_CLAIM_COOKIE}=${TOKEN}` }), ctx)
+            decideClaim(request({ query: `claim=${TOKEN}` }), ctx).action
+        ).toBe('exchange')
+        expect(
+            decideClaim(request({ query: `claim=${TOKEN}` }), ctx)
+        ).toMatchObject({ action: 'refuse', status: 410 })
+        expect(
+            decideClaim(
+                request({
+                    pathname: '/setup/trigger',
+                    cookieHeader: `${SETUP_CLAIM_COOKIE}=${TOKEN}`,
+                }),
+                ctx
+            )
         ).toEqual({ action: 'pass' })
     })
 
     it('refuses a wrong link', () => {
         const ctx = context()
-        expect(decideClaim(request({ query: 'claim=not-the-token-000000' }), ctx)).toMatchObject({
+        expect(
+            decideClaim(request({ query: 'claim=not-the-token-000000' }), ctx)
+        ).toMatchObject({
             action: 'refuse',
             status: 401,
         })
@@ -141,15 +202,23 @@ describe('decideClaim: the claim link', () => {
     })
 
     it('never lets the cookie outlive the claim', () => {
-        const short = decideClaim(request({ query: `claim=${TOKEN}` }), context({ expiresAt: NOW + 5_000 }))
+        const short = decideClaim(
+            request({ query: `claim=${TOKEN}` }),
+            context({ expiresAt: NOW + 5_000 })
+        )
         expect(short).toMatchObject({ cookie: { maxAgeSeconds: 5 } })
-        const long = decideClaim(request({ query: `claim=${TOKEN}` }), context())
+        const long = decideClaim(
+            request({ query: `claim=${TOKEN}` }),
+            context()
+        )
         expect(long).toMatchObject({ cookie: { maxAgeSeconds: 60 * 60 } })
         const huge = decideClaim(
             request({ query: `claim=${TOKEN}` }),
             context({ expiresAt: NOW + 72 * 60 * 60 * 1000 })
         )
-        expect(huge).toMatchObject({ cookie: { maxAgeSeconds: CLAIM_COOKIE_MAX_AGE_SECONDS } })
+        expect(huge).toMatchObject({
+            cookie: { maxAgeSeconds: CLAIM_COOKIE_MAX_AGE_SECONDS },
+        })
     })
 })
 
@@ -160,9 +229,17 @@ describe('decideClaim: a finished or expired claim', () => {
         expect(state.completed).toBe(true)
 
         const ctx = context({ state })
-        expect(decideClaim(request({ query: `claim=${TOKEN}` }), ctx)).toMatchObject({ action: 'refuse', status: 410 })
         expect(
-            decideClaim(request({ pathname: '/setup/trigger', cookieHeader: `${SETUP_CLAIM_COOKIE}=${TOKEN}` }), ctx)
+            decideClaim(request({ query: `claim=${TOKEN}` }), ctx)
+        ).toMatchObject({ action: 'refuse', status: 410 })
+        expect(
+            decideClaim(
+                request({
+                    pathname: '/setup/trigger',
+                    cookieHeader: `${SETUP_CLAIM_COOKIE}=${TOKEN}`,
+                }),
+                ctx
+            )
         ).toEqual({ action: 'pass' })
     })
 
@@ -175,12 +252,19 @@ describe('decideClaim: a finished or expired claim', () => {
 
     it('refuses an EXPIRED claim on the link and on guarded paths, but not on reads', () => {
         const expired = context({ expiresAt: NOW - 1 })
-        expect(decideClaim(request({ query: `claim=${TOKEN}` }), expired)).toMatchObject({ action: 'refuse', status: 410 })
         expect(
-            decideClaim(request({ pathname: '/setup/trigger', headerClaim: TOKEN }), expired)
+            decideClaim(request({ query: `claim=${TOKEN}` }), expired)
+        ).toMatchObject({ action: 'refuse', status: 410 })
+        expect(
+            decideClaim(
+                request({ pathname: '/setup/trigger', headerClaim: TOKEN }),
+                expired
+            )
         ).toMatchObject({ action: 'refuse', status: 410 })
         // The page still renders: the operator must be able to see why it is over.
-        expect(decideClaim(request({ pathname: '/setup/state' }), expired)).toEqual({ action: 'pass' })
+        expect(
+            decideClaim(request({ pathname: '/setup/state' }), expired)
+        ).toEqual({ action: 'pass' })
     })
 })
 

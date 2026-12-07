@@ -34,7 +34,9 @@ const build: BuildConfig = {
     installCommand: '',
     buildCommand: '',
     outputDirectory: '',
-    buildArgs: [{ id: 'a', key: 'NODE_ENV', value: 'production', secret: false }],
+    buildArgs: [
+        { id: 'a', key: 'NODE_ENV', value: 'production', secret: false },
+    ],
     cache: true,
     watchPaths: ['apps/api/**'],
     autoDeploy: true,
@@ -45,7 +47,13 @@ const build: BuildConfig = {
 
 const runtime: RuntimeConfig = {
     replicas: 2,
-    autoscale: { enabled: false, min: 1, max: 4, targetCpu: 70, scaleDownDelayMin: 5 },
+    autoscale: {
+        enabled: false,
+        min: 1,
+        max: 4,
+        targetCpu: 70,
+        scaleDownDelayMin: 5,
+    },
     cpuLimit: 1,
     cpuReservation: 0.25,
     memoryLimitMiB: 512,
@@ -54,7 +62,12 @@ const runtime: RuntimeConfig = {
     maxRetries: 5,
     startCommand: 'node dist/main.js',
     gracefulShutdownSeconds: 30,
-    update: { strategy: 'rolling', maxSurge: 1, maxUnavailable: 0, rollbackOnFailedHealth: true },
+    update: {
+        strategy: 'rolling',
+        maxSurge: 1,
+        maxUnavailable: 0,
+        rollbackOnFailedHealth: true,
+    },
     constraints: [],
     volumes: [{ id: 'v', mountPath: '/data', sizeGiB: 10, node: null }],
 }
@@ -86,13 +99,21 @@ describe('lineDiff', () => {
     })
 
     it('treats identical text as all unchanged and empty text as no lines', () => {
-        expect(lineDiff('x\ny', 'x\ny').every((line) => line.kind === 'same')).toBe(true)
+        expect(
+            lineDiff('x\ny', 'x\ny').every((line) => line.kind === 'same')
+        ).toBe(true)
         expect(lineDiff('', '')).toEqual([])
-        expect(diffStats(lineDiff('', 'a\nb'))).toEqual({ added: 2, removed: 0 })
+        expect(diffStats(lineDiff('', 'a\nb'))).toEqual({
+            added: 2,
+            removed: 0,
+        })
     })
 
     it('folds long unchanged runs into a gap', () => {
-        const before = Array.from({ length: 20 }, (_, i) => `line ${String(i)}`).join('\n')
+        const before = Array.from(
+            { length: 20 },
+            (_, i) => `line ${String(i)}`
+        ).join('\n')
         const after = before.replace('line 10', 'changed')
         const folded = collapseDiff(lineDiff(before, after), 2)
         const gaps = folded.filter((entry) => entry.kind === 'gap')
@@ -103,14 +124,32 @@ describe('lineDiff', () => {
 
 describe('toYaml and toManifest', () => {
     it('quotes strings that need it and writes nested lists', () => {
-        const text = toYaml({ name: 'api', cmd: 'node a.js', flag: true, items: [{ a: 1, b: 'x' }], none: [] })
-        expect(text).toBe('name: api\ncmd: "node a.js"\nflag: true\nitems:\n  - a: 1\n    b: x\nnone: []\n')
+        const text = toYaml({
+            name: 'api',
+            cmd: 'node a.js',
+            flag: true,
+            items: [{ a: 1, b: 'x' }],
+            none: [],
+        })
+        expect(text).toBe(
+            'name: api\ncmd: "node a.js"\nflag: true\nitems:\n  - a: 1\n    b: x\nnone: []\n'
+        )
     })
 
     it('never writes the value of a secret build argument', () => {
         const withSecret: ServiceConfig = {
             ...config,
-            build: { ...build, buildArgs: [{ id: 's', key: 'NPM_TOKEN', value: 'hunter2', secret: true }] },
+            build: {
+                ...build,
+                buildArgs: [
+                    {
+                        id: 's',
+                        key: 'NPM_TOKEN',
+                        value: 'hunter2',
+                        secret: true,
+                    },
+                ],
+            },
         }
         const text = toManifest(identity, withSecret)
         expect(text).toContain('NPM_TOKEN')
@@ -122,7 +161,10 @@ describe('toYaml and toManifest', () => {
         expect(toManifest(identity, config)).toContain('port: 3000')
         const scaled: ServiceConfig = {
             ...config,
-            runtime: { ...runtime, autoscale: { ...runtime.autoscale, enabled: true } },
+            runtime: {
+                ...runtime,
+                autoscale: { ...runtime.autoscale, enabled: true },
+            },
         }
         expect(toManifest(identity, scaled)).toContain('targetCpu: "70%"')
     })
@@ -130,18 +172,44 @@ describe('toYaml and toManifest', () => {
 
 describe('validateLimits', () => {
     it('accepts a limit at or above its reservation, or no limit', () => {
-        expect(validateLimits({ cpuLimit: 1, cpuReservation: 1, memoryLimitMiB: 512, memoryReservationMiB: 256 })).toEqual({})
-        expect(validateLimits({ cpuLimit: null, cpuReservation: 2, memoryLimitMiB: null, memoryReservationMiB: 1024 })).toEqual({})
+        expect(
+            validateLimits({
+                cpuLimit: 1,
+                cpuReservation: 1,
+                memoryLimitMiB: 512,
+                memoryReservationMiB: 256,
+            })
+        ).toEqual({})
+        expect(
+            validateLimits({
+                cpuLimit: null,
+                cpuReservation: 2,
+                memoryLimitMiB: null,
+                memoryReservationMiB: 1024,
+            })
+        ).toEqual({})
     })
 
     it('rejects a limit below its reservation and says what to do', () => {
-        const errors = validateLimits({ cpuLimit: 0.5, cpuReservation: 1, memoryLimitMiB: 256, memoryReservationMiB: 512 })
+        const errors = validateLimits({
+            cpuLimit: 0.5,
+            cpuReservation: 1,
+            memoryLimitMiB: 256,
+            memoryReservationMiB: 512,
+        })
         expect(errors.cpu).toContain('at least the reservation')
         expect(errors.memory).toContain('512 MiB')
     })
 
     it('rejects a limit of zero', () => {
-        expect(validateLimits({ cpuLimit: 0, cpuReservation: null, memoryLimitMiB: 0, memoryReservationMiB: null })).toMatchObject({
+        expect(
+            validateLimits({
+                cpuLimit: 0,
+                cpuReservation: null,
+                memoryLimitMiB: 0,
+                memoryReservationMiB: null,
+            })
+        ).toMatchObject({
             cpu: expect.any(String) as string,
             memory: expect.any(String) as string,
         })
@@ -178,7 +246,14 @@ describe('validateRuntime', () => {
 })
 
 describe('simulateScaling', () => {
-    const policy = { enabled: true, min: 1, max: 5, targetCpu: 50, scaleDownDelayMin: 3, replicas: 2 }
+    const policy = {
+        enabled: true,
+        min: 1,
+        max: 5,
+        targetCpu: 50,
+        scaleDownDelayMin: 3,
+        replicas: 2,
+    }
 
     it('scales up at once and stays within the bounds', () => {
         const { replicas } = simulateScaling([40, 40, 400, 400], policy)
@@ -191,14 +266,21 @@ describe('simulateScaling', () => {
     })
 
     it('keeps a fixed count when autoscaling is off and reports cpu per replica', () => {
-        const { replicas, cpu } = simulateScaling([100, 300], { ...policy, enabled: false })
+        const { replicas, cpu } = simulateScaling([100, 300], {
+            ...policy,
+            enabled: false,
+        })
         expect(replicas).toEqual([2, 2])
         expect(cpu).toEqual([50, 100])
     })
 })
 
 describe('build plan and fields', () => {
-    const source = { repository: 'https://git.example.com/a.git', branch: 'main', image: null }
+    const source = {
+        repository: 'https://git.example.com/a.git',
+        branch: 'main',
+        image: null,
+    }
 
     it('lists clone, build and push for a Dockerfile build', () => {
         const steps = buildPlan(build, source)
@@ -208,7 +290,13 @@ describe('build plan and fields', () => {
 
     it('hides secret build args and honours the cache switch', () => {
         const steps = buildPlan(
-            { ...build, cache: false, buildArgs: [{ id: 's', key: 'TOKEN', value: 'x', secret: true }] },
+            {
+                ...build,
+                cache: false,
+                buildArgs: [
+                    { id: 's', key: 'TOKEN', value: 'x', secret: true },
+                ],
+            },
             source
         )
         expect(steps[1]?.detail).toContain('--no-cache')
@@ -218,14 +306,30 @@ describe('build plan and fields', () => {
 
     it('plans install, build and package for a static site', () => {
         const steps = buildPlan(
-            { ...build, builder: 'static', installCommand: 'npm ci', buildCommand: 'npm run build', outputDirectory: 'out' },
+            {
+                ...build,
+                builder: 'static',
+                installCommand: 'npm ci',
+                buildCommand: 'npm run build',
+                outputDirectory: 'out',
+            },
             source
         )
-        expect(steps.map((step) => step.id)).toEqual(['clone', 'install', 'build', 'package', 'push'])
+        expect(steps.map((step) => step.id)).toEqual([
+            'clone',
+            'install',
+            'build',
+            'package',
+            'push',
+        ])
     })
 
     it('only pulls for an image service', () => {
-        const steps = buildPlan(build, { repository: null, branch: null, image: 'nginx:1.27' })
+        const steps = buildPlan(build, {
+            repository: null,
+            branch: null,
+            image: 'nginx:1.27',
+        })
         expect(steps.map((step) => step.id)).toEqual(['pull', 'deploy'])
     })
 
@@ -273,14 +377,21 @@ describe('placement', () => {
             { id: '1', key: 'zone', op: 'equals' as const, value: 'eu' },
             { id: '2', key: 'disk', op: 'equals' as const, value: 'ssd' },
         ]
-        expect(matchNodes(constraints, nodes).map((node) => node.name)).toEqual(['n1'])
+        expect(matchNodes(constraints, nodes).map((node) => node.name)).toEqual(
+            ['n1']
+        )
         expect(
-            matchNodes([{ id: '3', key: 'disk', op: 'not-equals', value: 'ssd' }], nodes).map((node) => node.name)
+            matchNodes(
+                [{ id: '3', key: 'disk', op: 'not-equals', value: 'ssd' }],
+                nodes
+            ).map((node) => node.name)
         ).toEqual(['n3'])
     })
 
     it('ignores constraints without a label name', () => {
-        expect(matchNodes([{ id: '1', key: ' ', op: 'equals', value: 'x' }], nodes)).toHaveLength(3)
+        expect(
+            matchNodes([{ id: '1', key: ' ', op: 'equals', value: 'x' }], nodes)
+        ).toHaveLength(3)
     })
 })
 
@@ -291,7 +402,9 @@ describe('checkManifest', () => {
 
     it('says what is wrong with an empty, tabbed or versionless manifest', () => {
         expect(checkManifest('  \n')).toContain('empty')
-        expect(checkManifest('version: 1\nbuild:\n\tcache: true\n')).toContain('Line 3')
+        expect(checkManifest('version: 1\nbuild:\n\tcache: true\n')).toContain(
+            'Line 3'
+        )
         expect(checkManifest('service:\n  name: api\n')).toContain('version')
     })
 })
@@ -299,9 +412,27 @@ describe('checkManifest', () => {
 describe('revision diffs', () => {
     it('turns field changes into del/add lines and withholds secrets', () => {
         const lines = revisionDiffLines([
-            { path: 'runtime.replicas', kind: 'changed', redacted: false, before: 2, after: 3 },
-            { path: 'env.TOKEN', kind: 'changed', redacted: true, before: 'x', after: 'y' },
-            { path: 'domains', kind: 'added', redacted: false, before: null, after: ['a'] },
+            {
+                path: 'runtime.replicas',
+                kind: 'changed',
+                redacted: false,
+                before: 2,
+                after: 3,
+            },
+            {
+                path: 'env.TOKEN',
+                kind: 'changed',
+                redacted: true,
+                before: 'x',
+                after: 'y',
+            },
+            {
+                path: 'domains',
+                kind: 'added',
+                redacted: false,
+                before: null,
+                after: ['a'],
+            },
         ])
         expect(lines.map((line) => `${line.kind} ${line.text}`)).toEqual([
             'del runtime.replicas: 2',
@@ -315,9 +446,17 @@ describe('revision diffs', () => {
 
 describe('summaries and numbers', () => {
     it('lists the settings that changed', () => {
-        const next: ServiceConfig = { ...config, runtime: { ...runtime, replicas: 3, cpuLimit: 2 } }
-        expect(changedSettings(config, next)).toEqual(['runtime.cpuLimit', 'runtime.replicas'])
-        expect(summarizeChange(config, next)).toBe('Changed CPU limit and replicas')
+        const next: ServiceConfig = {
+            ...config,
+            runtime: { ...runtime, replicas: 3, cpuLimit: 2 },
+        }
+        expect(changedSettings(config, next)).toEqual([
+            'runtime.cpuLimit',
+            'runtime.replicas',
+        ])
+        expect(summarizeChange(config, next)).toBe(
+            'Changed CPU limit and replicas'
+        )
         expect(summarizeChange(config, config)).toBe('No setting changed')
     })
 

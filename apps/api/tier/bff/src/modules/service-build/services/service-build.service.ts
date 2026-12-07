@@ -83,10 +83,7 @@ class ServiceBuildServiceImpl {
     runs(serviceId: string, limit: number, cursor?: string) {
         return Effect.gen(function* () {
             const clients = yield* ServiceBuildClientsPort
-            const deployments = clients.effectFor(
-                'runtime',
-                deploymentContract
-            )
+            const deployments = clients.effectFor('runtime', deploymentContract)
             const page = yield* deployments.list({
                 query: {
                     limit,

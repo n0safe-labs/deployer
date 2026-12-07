@@ -308,7 +308,8 @@ const builder = createAuthzBuilder()
                 risk: 'write',
                 // Not `settings:manage`: that is the PLATFORM settings resource, and a project
                 // bundle must never grant a platform capability by sharing its name.
-                description: 'Change protected service settings (secrets, enforced values).',
+                description:
+                    'Change protected service settings (secrets, enforced values).',
             },
         }),
         /** Routes and middleware: a write can change who reaches a service. */

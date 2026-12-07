@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
+
 import {
     type MeshNodeConfig,
     type MeshNodeConfigureInput,
@@ -14,8 +15,8 @@ import {
 
 import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
-import { SecretRotationRefused } from '../secret-rotation.errors'
 import { secretInventoryOf } from '../secret-inventory'
+import { SecretRotationRefused } from '../secret-rotation.errors'
 
 /** The stored node config is not a config this agent wrote: refuse it rather than serve a half-understood node. */
 export class NodeConfigUnreadable extends domainError(

@@ -1,11 +1,11 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
-
-import { orpcClient } from '@/lib/orpc'
-import { useTree } from '@/domains/tree/store'
-
+import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import { errorMessage } from '@deployer/ui/dashboard'
+
+import { useTree } from '@/domains/tree/store'
+import { orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 import {
     useNetworkDnsProviders,
@@ -15,8 +15,6 @@ import {
 import { kindOf } from '../provider-model'
 
 import { groupsUsingZone, type ZoneUse } from './zone-model'
-
-import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 
 /**
  * What the zone screens read besides the zone and its records: the account (for its words), the
@@ -34,7 +32,9 @@ export function useZone(providerId: string, zoneId: string) {
 /** The account itself and the name of its kind, `Cloudflare`. */
 export function useZoneProvider(providerId: string) {
     const query = useNetworkDnsProviders()
-    const provider = query.data?.providers.find((entry) => entry.id === providerId)
+    const provider = query.data?.providers.find(
+        (entry) => entry.id === providerId
+    )
     return {
         provider,
         label: provider === undefined ? 'the provider' : kindOf(provider).label,
@@ -88,7 +88,11 @@ export interface AllZoneRecords {
  * and the import's duplicate check all need the whole zone, not one page. A read that stops short
  * keeps what it has and says so; it never passes a partial list off as the whole zone.
  */
-export function useAllZoneRecords(providerId: string, zoneId: string, enabled = true) {
+export function useAllZoneRecords(
+    providerId: string,
+    zoneId: string,
+    enabled = true
+) {
     return useQuery({
         queryKey: ['network', 'dnsRecordsAll', providerId, zoneId],
         enabled: enabled && providerId !== '' && zoneId !== '',
@@ -123,7 +127,12 @@ export function useAllZoneRecords(providerId: string, zoneId: string, enabled = 
                 }
             } catch (error) {
                 if (records.length === 0) throw error
-                return { records, total, complete: false, failure: errorMessage(error) }
+                return {
+                    records,
+                    total,
+                    complete: false,
+                    failure: errorMessage(error),
+                }
             }
         },
     })

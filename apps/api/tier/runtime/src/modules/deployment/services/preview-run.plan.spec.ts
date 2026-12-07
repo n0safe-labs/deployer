@@ -59,7 +59,7 @@ describe('preview run plan (PROJ-164 consumption)', () => {
     })
 
     it('never seeds or clones a SHARED database', () => {
-        expect(() =>
+        expect(() => {
             assertPreviewRunSafe(
                 parsePreviewRunPlan(
                     plan({
@@ -73,7 +73,7 @@ describe('preview run plan (PROJ-164 consumption)', () => {
                     })
                 )
             )
-        ).toThrow(/never cloned or seeded/)
+        }).toThrow(/never cloned or seeded/)
     })
 
     it('allows seeding a resource the run creates', () => {
@@ -85,7 +85,9 @@ describe('preview run plan (PROJ-164 consumption)', () => {
                 ],
             })
         )
-        expect(() => assertPreviewRunSafe(parsed)).not.toThrow()
+        expect(() => {
+            assertPreviewRunSafe(parsed)
+        }).not.toThrow()
     })
 
     it('refuses an owned mode with no service to deploy', () => {
@@ -97,7 +99,9 @@ describe('preview run plan (PROJ-164 consumption)', () => {
                 ],
             })
         )
-        expect(() => assertPreviewRunSafe(parsed)).toThrow(/names no serviceId/)
+        expect(() => {
+            assertPreviewRunSafe(parsed)
+        }).toThrow(/names no serviceId/)
     })
 
     it('refuses a dependency on a key the plan does not name', () => {
@@ -106,12 +110,16 @@ describe('preview run plan (PROJ-164 consumption)', () => {
                 dependencies: [dependency('web', { dependsOn: ['ghost'] })],
             })
         )
-        expect(() => assertPreviewRunSafe(parsed)).toThrow(/unknown 'ghost'/)
+        expect(() => {
+            assertPreviewRunSafe(parsed)
+        }).toThrow(/unknown 'ghost'/)
     })
 
     it('refuses a link for a key the plan does not name', () => {
         const parsed = parsePreviewRunPlan(plan({ links: { ghost: {} } }))
-        expect(() => assertPreviewRunSafe(parsed)).toThrow(/unknown dependency/)
+        expect(() => {
+            assertPreviewRunSafe(parsed)
+        }).toThrow(/unknown dependency/)
     })
 
     it('derives run-scoped resource names, so two previews cannot collide', () => {

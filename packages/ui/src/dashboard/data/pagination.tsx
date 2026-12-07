@@ -44,7 +44,8 @@ export function Pagination({
     // NOTHING TO PAGINATE. The table above already explains why it is empty; under an
     // empty state this bar added "No results", a rows-per-page picker and two disabled
     // buttons — three pieces of furniture for zero rows.
-    if (range.total === 0 || (range.total === undefined && count === 0)) return null
+    if (range.total === 0 || (range.total === undefined && count === 0))
+        return null
     return (
         <nav
             aria-label="Pagination"

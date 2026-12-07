@@ -9,25 +9,22 @@ import {
 
 const NOW = new Date('2026-11-18T10:00:00.000Z')
 
-const member = (
-    overrides: Partial<MeshLinkMember> = {}
-): MeshLinkMember =>
-    ({
-        memberId: 'member-b',
-        name: 'member-b',
-        kind: 'node',
-        address: '10.0.0.2',
-        state: 'active',
-        self: false,
-        labels: { 'deployer.node-id': 'node-b' },
-        endpoints: [],
-        link: {
-            path: 'direct',
-            endpoint: '1.2.3.4:51820',
-            latestHandshakeAt: new Date(NOW.getTime() - 30_000).toISOString(),
-        },
-        ...overrides,
-    }) as MeshLinkMember
+const member = (overrides: Partial<MeshLinkMember> = {}): MeshLinkMember => ({
+    memberId: 'member-b',
+    name: 'member-b',
+    kind: 'node',
+    address: '10.0.0.2',
+    state: 'active',
+    self: false,
+    labels: { 'deployer.node-id': 'node-b' },
+    endpoints: [],
+    link: {
+        path: 'direct',
+        endpoint: '1.2.3.4:51820',
+        latestHandshakeAt: new Date(NOW.getTime() - 30_000).toISOString(),
+    },
+    ...overrides,
+})
 
 const plan = (
     previous: ReadonlyMap<string, MeshLinkHealth>,
@@ -161,7 +158,9 @@ describe('planMeshHealth', () => {
     })
 
     it('does not fake link failures while the local overlay is down', () => {
-        const previous = new Map<string, MeshLinkHealth>([['member-b', 'fresh']])
+        const previous = new Map<string, MeshLinkHealth>([
+            ['member-b', 'fresh'],
+        ])
         const result = plan(
             previous,
             [

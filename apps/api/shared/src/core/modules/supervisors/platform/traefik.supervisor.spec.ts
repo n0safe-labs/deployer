@@ -30,6 +30,7 @@ import {
     TEST_TUNNEL_ID,
     testEdgeRegistry,
 } from '../../edge/testing/edge-registry.fixture'
+import { ManagedServices } from '../../managed-services'
 import { EnvHostnameService } from '../../platform-ingress/services/hostname.service'
 import { deriveIngressProviderToken } from '../../platform-ingress/services/ingress-provider-token'
 import { harness, testBus } from '../supervisor-test-harness'
@@ -236,6 +237,7 @@ function makeSupervisor(
             engine: mocks.dockerService,
             hostnameService: new EnvHostnameService(env),
             env,
+            managed: new ManagedServices.live(env),
             lanes,
             settings,
             webTarget,

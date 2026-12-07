@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import type { NetworkLaneRecord } from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
@@ -30,8 +31,6 @@ import {
 import { planAdoption } from './records'
 import { recordMark } from './words'
 
-import type { NetworkLaneRecord } from '@deployer/bff-contracts'
-
 /**
  * The record sets the lanes need, read only: the reconciler writes them through the account that
  * owns each zone. A record no account could write is listed with exactly what to create, and can
@@ -50,7 +49,9 @@ export function LaneRecordsPanel() {
             <DataTable<NetworkLaneRecord>
                 caption="DNS records the enabled lanes need"
                 rows={data?.laneRecords ?? []}
-                getRowId={(record) => `${record.lane}:${record.name}:${record.type}`}
+                getRowId={(record) =>
+                    `${record.lane}:${record.name}:${record.type}`
+                }
                 maxHeight="none"
                 minWidth={680}
                 columns={[
@@ -58,20 +59,29 @@ export function LaneRecordsPanel() {
                         id: 'name',
                         header: 'Name',
                         primary: true,
-                        cell: (record) => <MonoId value={record.name} label="record name" />,
+                        cell: (record) => (
+                            <MonoId value={record.name} label="record name" />
+                        ),
                     },
                     {
                         id: 'lane',
                         header: 'Lane',
                         hideBelow: 'sm',
-                        cell: (record) => (record.lane === 'public' ? 'Public' : 'Private'),
+                        cell: (record) =>
+                            record.lane === 'public' ? 'Public' : 'Private',
                     },
-                    { id: 'type', header: 'Type', cell: (record) => record.type },
+                    {
+                        id: 'type',
+                        header: 'Type',
+                        cell: (record) => record.type,
+                    },
                     {
                         id: 'contents',
                         header: 'Value',
                         cell: (record) => (
-                            <span className="break-all">{record.contents.join(', ')}</span>
+                            <span className="break-all">
+                                {record.contents.join(', ')}
+                            </span>
                         ),
                     },
                     {
@@ -81,7 +91,10 @@ export function LaneRecordsPanel() {
                             const mark = recordMark(record.status)
                             return (
                                 <span className="space-y-0.5">
-                                    <StatusMark tone={mark.tone} word={mark.word} />
+                                    <StatusMark
+                                        tone={mark.tone}
+                                        word={mark.word}
+                                    />
                                     {record.detail === null ? null : (
                                         <span className="text-muted-foreground block text-sm">
                                             {record.detail}
@@ -128,7 +141,9 @@ export function LaneRecordsPanel() {
                         hint="Only the local lane answers, and *.localhost resolves to loopback without a record. A private or public lane adds the records it needs."
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/network">Configure a lane</AppLink>
+                                <AppLink href="/network">
+                                    Configure a lane
+                                </AppLink>
                             </Button>
                         }
                     />
@@ -158,7 +173,12 @@ function AdoptSheet({
     const [zoneId, setZoneId] = useState('')
     const zones = useNetworkDnsZones(providerId)
     const check = useNetworkDnsRecordCheck(
-        { providerId, zoneId, recordName: planned.name, recordType: planned.type },
+        {
+            providerId,
+            zoneId,
+            recordName: planned.name,
+            recordType: planned.type,
+        },
         providerId !== '' && zoneId !== ''
     )
     const adopt = useAdoptLaneRecord()
@@ -169,10 +189,11 @@ function AdoptSheet({
     const zone = zones.data?.zones.find((entry) => entry.id === zoneId)
     const checked = check.data
     const plan =
-        checked !== undefined && checked.notChecked.length === 0
+        checked?.notChecked.length === 0
             ? planAdoption(planned, checked.records)
             : null
-    const creates = plan?.steps.filter((step) => step.kind === 'create').length ?? 0
+    const creates =
+        plan?.steps.filter((step) => step.kind === 'create').length ?? 0
     const updates = (plan?.steps.length ?? 0) - creates
 
     return (
@@ -184,9 +205,13 @@ function AdoptSheet({
             title={`Adopt ${planned.name}`}
             description="Read what the zone answers for this name first, then write the planned value."
             submitLabel={
-                plan?.mode === 'conflict' ? 'Replace with the planned value' : 'Create the record'
+                plan?.mode === 'conflict'
+                    ? 'Replace with the planned value'
+                    : 'Create the record'
             }
-            submitDisabled={plan === null || plan.mode === 'match' || zone === undefined}
+            submitDisabled={
+                plan === null || plan.mode === 'match' || zone === undefined
+            }
             pending={adopt.pending}
             onSubmit={(event) => {
                 event.preventDefault()
@@ -199,7 +224,8 @@ function AdoptSheet({
             error={adopt.error ? errorMessage(adopt.error) : undefined}
         >
             <p className="text-sm">
-                Planned: {planned.type} <MonoId value={planned.name} label="record name" /> pointing at{' '}
+                Planned: {planned.type}{' '}
+                <MonoId value={planned.name} label="record name" /> pointing at{' '}
                 <span className="break-all">{planned.contents.join(', ')}</span>
             </p>
             <Field label="DNS account" required>
@@ -209,8 +235,15 @@ function AdoptSheet({
                         setProviderId(next)
                         setZoneId('')
                     }}
-                    options={browsable.map((account) => ({ value: account.id, label: account.name }))}
-                    placeholder={browsable.length === 0 ? 'No account has a zone browser' : 'Choose an account'}
+                    options={browsable.map((account) => ({
+                        value: account.id,
+                        label: account.name,
+                    }))}
+                    placeholder={
+                        browsable.length === 0
+                            ? 'No account has a zone browser'
+                            : 'Choose an account'
+                    }
                     disabled={browsable.length === 0}
                 />
             </Field>
@@ -218,8 +251,15 @@ function AdoptSheet({
                 <Select
                     value={zoneId}
                     onValueChange={setZoneId}
-                    options={(zones.data?.zones ?? []).map((entry) => ({ value: entry.id, label: entry.name }))}
-                    placeholder={providerId === '' ? 'Choose an account first' : 'Choose a zone'}
+                    options={(zones.data?.zones ?? []).map((entry) => ({
+                        value: entry.id,
+                        label: entry.name,
+                    }))}
+                    placeholder={
+                        providerId === ''
+                            ? 'Choose an account first'
+                            : 'Choose a zone'
+                    }
                     disabled={providerId === '' || zones.isPending}
                 />
             </Field>
@@ -233,21 +273,29 @@ function AdoptSheet({
                         tone="warn"
                         title="Not checked"
                         action={
-                            <Button size="sm" onClick={() => void check.refetch()}>
+                            <Button
+                                size="sm"
+                                onClick={() => void check.refetch()}
+                            >
                                 Check again
                             </Button>
                         }
                     >
-                        {checked?.detail ?? 'The zone could not be read, so nothing will be written.'}
+                        {checked?.detail ??
+                            'The zone could not be read, so nothing will be written.'}
                     </InlineAlert>
                 ) : plan === null ? null : plan.mode === 'match' ? (
                     <InlineAlert tone="info" title="Already adopted">
-                        The zone already answers this name with the planned value. Nothing to write.
+                        The zone already answers this name with the planned
+                        value. Nothing to write.
                     </InlineAlert>
                 ) : (
                     <div className="space-y-2 text-sm">
                         {plan.mode === 'conflict' ? (
-                            <InlineAlert tone="warn" title="The name answers something else">
+                            <InlineAlert
+                                tone="warn"
+                                title="The name answers something else"
+                            >
                                 {plan.kept.length === 0
                                     ? 'Replacing edits the existing record in place.'
                                     : `Left as they are: ${plan.kept.map((record) => `${record.type} ${record.content}`).join(', ')}.`}{' '}
@@ -255,8 +303,10 @@ function AdoptSheet({
                             </InlineAlert>
                         ) : null}
                         <p>
-                            This writes {String(creates)} new {creates === 1 ? 'record' : 'records'} and edits{' '}
-                            {String(updates)} in place, in {zone?.name ?? 'the zone'}.
+                            This writes {String(creates)} new{' '}
+                            {creates === 1 ? 'record' : 'records'} and edits{' '}
+                            {String(updates)} in place, in{' '}
+                            {zone?.name ?? 'the zone'}.
                         </p>
                     </div>
                 )

@@ -256,10 +256,9 @@ export const PROVIDER_FAMILY_LABEL: Record<ProviderFamily, string> = {
 }
 
 export function providerKind(value: ProviderValue): ProviderKind {
-    return (
-        PROVIDERS.find((entry) => entry.value === value) ??
-        (PROVIDERS[0] as ProviderKind)
-    )
+    const fallback = PROVIDERS[0]
+    if (fallback === undefined) throw new Error('No providers are defined')
+    return PROVIDERS.find((entry) => entry.value === value) ?? fallback
 }
 
 export function providersOf(family: ProviderFamily): ProviderKind[] {
@@ -291,10 +290,10 @@ export function connectionsFor(
         if (!(kind.registryTypes ?? []).includes(entry.registryType ?? ''))
             return false
         // A custom registry is one account for several providers; its host tells them apart.
-        if (provider === 'ecr') return /\.dkr\.ecr\./.test(entry.detail)
+        if (provider === 'ecr') return entry.detail.includes('.dkr.ecr.')
         if (provider === 'gar')
             return /(^|\.)(gcr\.io|pkg\.dev)$/.test(entry.detail)
-        if (provider === 'acr') return /\.azurecr\.io$/.test(entry.detail)
+        if (provider === 'acr') return entry.detail.endsWith('.azurecr.io')
         if (provider === 'registry-url')
             return !/\.dkr\.ecr\.|gcr\.io|pkg\.dev|\.azurecr\.io/.test(
                 entry.detail
@@ -530,9 +529,9 @@ export function providerFromHost(host: string): ProviderValue {
     if (host === 'ghcr.io') return 'ghcr'
     if (host === 'quay.io') return 'quay'
     if (host === 'registry.gitlab.com') return 'gitlab-registry'
-    if (/\.dkr\.ecr\./.test(host)) return 'ecr'
+    if (host.includes('.dkr.ecr.')) return 'ecr'
     if (/(^|\.)(gcr\.io|pkg\.dev)$/.test(host)) return 'gar'
-    if (/\.azurecr\.io$/.test(host)) return 'acr'
+    if (host.endsWith('.azurecr.io')) return 'acr'
     return 'registry-url'
 }
 
@@ -754,9 +753,9 @@ export function normalizeBuild(
     const merged = { ...defaultBuild(staticSite), ...(build ?? {}) }
     return {
         ...merged,
-        args: merged.args ?? [],
-        secrets: merged.secrets ?? [],
-        cacheFrom: merged.cacheFrom ?? [],
+        args: merged.args,
+        secrets: merged.secrets,
+        cacheFrom: merged.cacheFrom,
     }
 }
 
@@ -1029,20 +1028,6 @@ export function buildProblems(
         problems.push(
             `${who}: a cache image is a lowercase image reference without spaces.`
         )
-    if (
-        build.platform !== 'auto' &&
-        build.platform !== 'linux/amd64' &&
-        build.platform !== 'linux/arm64'
-    )
-        problems.push(
-            `${who}: the build platform is auto, linux/amd64 or linux/arm64.`
-        )
-    if (
-        build.network !== 'default' &&
-        build.network !== 'host' &&
-        build.network !== 'none'
-    )
-        problems.push(`${who}: the build network is default, host or none.`)
     return problems
 }
 

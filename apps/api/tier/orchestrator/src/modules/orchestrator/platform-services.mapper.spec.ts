@@ -95,7 +95,10 @@ describe('belongsTo', () => {
             )
         ).toBe(true)
         expect(
-            belongsTo(container({ Labels: {}, Names: ['/svc-fleet.2.zz'] }), 'svc-fleet')
+            belongsTo(
+                container({ Labels: {}, Names: ['/svc-fleet.2.zz'] }),
+                'svc-fleet'
+            )
         ).toBe(true)
     })
 
@@ -113,7 +116,9 @@ describe('healthFromStatus', () => {
     it('reads the engine status text', () => {
         expect(healthFromStatus('Up 2 hours (healthy)')).toBe('healthy')
         expect(healthFromStatus('Up 2 hours (unhealthy)')).toBe('unhealthy')
-        expect(healthFromStatus('Up 3 seconds (health: starting)')).toBe('starting')
+        expect(healthFromStatus('Up 3 seconds (health: starting)')).toBe(
+            'starting'
+        )
         expect(healthFromStatus('Up 2 hours')).toBe('none')
     })
 })
@@ -137,7 +142,12 @@ describe('readInspect', () => {
         })
         expect(
             readInspect({ State: { StartedAt: '0001-01-01T00:00:00Z' } })
-        ).toEqual({ restartCount: null, startedAt: null, state: null, health: null })
+        ).toEqual({
+            restartCount: null,
+            startedAt: null,
+            state: null,
+            health: null,
+        })
         expect(readInspect(null).restartCount).toBeNull()
     })
 })
@@ -187,13 +197,31 @@ describe('replicaCounts', () => {
     it('counts running tasks that are meant to run, per engine name', () => {
         const counts = replicaCounts(
             [
-                { ID: 's1', Spec: { Name: 'svc-fleet', Mode: { Replicated: { Replicas: 2 } } } },
+                {
+                    ID: 's1',
+                    Spec: {
+                        Name: 'svc-fleet',
+                        Mode: { Replicated: { Replicas: 2 } },
+                    },
+                },
                 { ID: 's2', Spec: { Name: 'svc-agent', Mode: {} } },
             ],
             [
-                { ServiceID: 's1', DesiredState: 'running', Status: { State: 'running' } },
-                { ServiceID: 's1', DesiredState: 'running', Status: { State: 'starting' } },
-                { ServiceID: 's1', DesiredState: 'shutdown', Status: { State: 'running' } },
+                {
+                    ServiceID: 's1',
+                    DesiredState: 'running',
+                    Status: { State: 'running' },
+                },
+                {
+                    ServiceID: 's1',
+                    DesiredState: 'running',
+                    Status: { State: 'starting' },
+                },
+                {
+                    ServiceID: 's1',
+                    DesiredState: 'shutdown',
+                    Status: { State: 'running' },
+                },
             ]
         )
         expect(counts.get('svc-fleet')).toEqual({ desired: 2, running: 1 })
@@ -214,8 +242,12 @@ describe('buildPlatformServices', () => {
         const fleet = services.find((s) => s.name === 'fleet')
         expect(fleet?.processes).toHaveLength(1)
         expect(fleet?.desiredReplicas).toBe(1)
-        expect(services.find((s) => s.name === 'runtime')?.processes).toEqual([])
-        expect(services.find((s) => s.name === 'runtime')?.desiredReplicas).toBeNull()
+        expect(services.find((s) => s.name === 'runtime')?.processes).toEqual(
+            []
+        )
+        expect(
+            services.find((s) => s.name === 'runtime')?.desiredReplicas
+        ).toBeNull()
     })
 
     it('keeps every service, with no processes, when the engine was not read', () => {

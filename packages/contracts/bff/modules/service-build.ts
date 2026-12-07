@@ -113,9 +113,7 @@ export const serviceBuildRunStatusSchema = z.enum([
     'failed',
     'canceled',
 ])
-export type ServiceBuildRunStatus = z.output<
-    typeof serviceBuildRunStatusSchema
->
+export type ServiceBuildRunStatus = z.output<typeof serviceBuildRunStatusSchema>
 
 export const serviceBuildRunSourceSchema = z.enum([
     'github',
@@ -126,9 +124,7 @@ export const serviceBuildRunSourceSchema = z.enum([
     'upload',
     'custom',
 ])
-export type ServiceBuildRunSource = z.output<
-    typeof serviceBuildRunSourceSchema
->
+export type ServiceBuildRunSource = z.output<typeof serviceBuildRunSourceSchema>
 
 export const serviceBuildRunSchema = z.object({
     /** The deployment row id: the run the runtime actually recorded. */
@@ -170,9 +166,7 @@ export const serviceBuildSaveInputSchema = z.object({
     autoDeploy: z.boolean().optional(),
     buildArgs: z.record(z.string(), z.string()).optional(),
 })
-export type ServiceBuildSaveInput = z.input<
-    typeof serviceBuildSaveInputSchema
->
+export type ServiceBuildSaveInput = z.input<typeof serviceBuildSaveInputSchema>
 
 export const serviceBuildSavedSchema = z.object({
     saved: z.boolean(),

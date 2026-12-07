@@ -47,7 +47,8 @@ export function applyPreferences(preferences: Preferences): void {
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-    const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES)
+    const [preferences, setPreferences] =
+        useState<Preferences>(DEFAULT_PREFERENCES)
     const [booted, setBooted] = useState(false)
     const [saved, setSaved] = useState(true)
 
@@ -55,7 +56,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     // browser disagree about the first paint.
     useEffect(() => {
         const stored = readStorage(PREFERENCES_STORAGE_KEY)
-        const parsed = stored === null ? DEFAULT_PREFERENCES : parsePreferences(stored)
+        const parsed =
+            stored === null ? DEFAULT_PREFERENCES : parsePreferences(stored)
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- preferences are read from localStorage after mount
         setPreferences(parsed)
         applyPreferences(parsed)
         setBooted(true)
@@ -65,7 +68,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         setPreferences((current) => {
             const next = { ...current, ...patch }
             applyPreferences(next)
-            setSaved(writeStorage(PREFERENCES_STORAGE_KEY, serializePreferences(next)))
+            setSaved(
+                writeStorage(
+                    PREFERENCES_STORAGE_KEY,
+                    serializePreferences(next)
+                )
+            )
             return next
         })
     }, [])
@@ -79,13 +87,19 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         [preferences, booted, saved, update, reset]
     )
 
-    return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
+    return (
+        <PreferencesContext.Provider value={value}>
+            {children}
+        </PreferencesContext.Provider>
+    )
 }
 
 export function usePreferences(): PreferencesValue {
     const value = useContext(PreferencesContext)
     if (value === null) {
-        throw new Error('usePreferences must be used inside <PreferencesProvider>')
+        throw new Error(
+            'usePreferences must be used inside <PreferencesProvider>'
+        )
     }
     return value
 }

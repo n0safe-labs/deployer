@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
-import { oc } from '@orpc/contract'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 
+import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import { templateContract } from '@deployer/bff-contracts'

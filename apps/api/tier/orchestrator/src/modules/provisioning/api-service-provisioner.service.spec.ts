@@ -39,8 +39,8 @@ function makeProvisioner(
     // service name only resolves on a swarm-scoped network.
     const ensureOverlayNetwork = vi.fn((_request: unknown) => Effect.void)
     // The boot authority attaches ITSELF to the overlay so `svc-bff` resolves.
-    const attachContainer = vi.fn((_network: string, _container: string) =>
-        Effect.void
+    const attachContainer = vi.fn(
+        (_network: string, _container: string) => Effect.void
     )
     const createSwarmService = vi.fn()
     const service = {

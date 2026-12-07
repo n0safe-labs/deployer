@@ -48,6 +48,9 @@ FORCE_BUILD=0
 SKIP_BACKUP=0
 CHECK_ONLY=0
 FIREWALL_CHECK=0
+# Never inherit a previous resolver run from the calling shell; only the
+# resolve_release call below may turn manifest mode on.
+DEPLOYER_RESOLVED_RELEASE=0
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m warn\033[0m %s\n' "$*" >&2; }
@@ -67,16 +70,28 @@ Options:
   --build          build images from this checkout instead of pulling registry images
   --no-backup      do not snapshot an existing install before `up`
   --dry-run        print the commands without executing them
-  --check          preflight + .env + compose validation only, then exit
+  --check          preflight + release/.env + compose validation only, then exit
   --firewall-check report missing ufw rules for the mesh (UDP 51820, TCP 3106 on
                    the mesh interface) and the direct edge (TCP 80/443); exits
                    non-zero if one is missing, never changes the firewall
   --env-file PATH  deployment env file (default: <product>/.env)
   -h, --help       this text
 
-Images: set DEPLOYER_BFF_IMAGE, DEPLOYER_SVC_{HEALTH,IDENTITY,PROJECT,FLEET,RUNTIME}_IMAGE,
+Images: set DEPLOYER_SVC_ORCHESTRATOR_IMAGE, DEPLOYER_SETUP_IMAGE,
+DEPLOYER_BFF_IMAGE, DEPLOYER_SVC_{HEALTH,IDENTITY,PROJECT,FLEET,RUNTIME}_IMAGE,
 DEPLOYER_WEB_IMAGE, DEPLOYER_DOC_IMAGE and NODE_AGENT_IMAGE to pull a release.
 With any of them unset the installer builds from the checkout (`--build`).
+
+A signed release is resolved before the .env image tags are read when
+DEPLOYER_RELEASE_MANIFEST_URL is set (in the environment or the env file).
+scripts/resolve-release.ts verifies the manifest/channel index with
+@deployer/release and the image variables below come from its output. Without a
+manifest, the installer keeps the .env behavior unchanged. Production fails
+closed when the manifest, verification key, signature or a digest is missing.
+Setup has no `image:` key in the tracked Compose file: when
+DEPLOYER_SETUP_IMAGE is set the installer pulls it and retags it to
+<project>-setup-prod:latest, which is the tag Compose uses. That keeps
+`docker compose up -d --no-build` working without editing Compose.
 
 The bootstrap ingress binds 127.0.0.1:80 on purpose: reach the wizard through an
 SSH tunnel until the platform owns the ingress. See docs/runbooks/install.md.
@@ -269,8 +284,71 @@ ensure_env() {
     fi
 }
 
+# ── signed release resolution ──────────────────────────────────────────────
+# The manifest is the source of truth when one is configured. The resolver
+# returns the same DEPLOYER_*_IMAGE names the Compose stack already reads, so
+# the rest of this installer is unchanged. With no manifest the .env behavior
+# below is preserved byte for byte.
+RELEASE_ENV_VARS=(
+    DEPLOYER_ENV
+    DEPLOYER_IMAGE_SOURCE
+    DEPLOYER_RELEASE_MANIFEST_URL
+    DEPLOYER_RELEASE_PUBLIC_KEY
+    DEPLOYER_RELEASE_PUBLIC_KEY_FILE
+    DEPLOYER_RELEASE_VERSION
+    DEPLOYER_RELEASE_CHANNEL
+    DEPLOYER_ALLOW_LOCAL_BUILD
+    DEPLOYER_ALLOW_TAG_DEPLOY
+)
+
+# Process environment wins; the deployment env file supplies the value when
+# the variable is unset. (Image variables are handled by image_ref, because a
+# resolved release must override stale tags already written to .env.)
+release_env_value() {
+    local value=${!1:-}
+    [ -n "$value" ] || value=$(env_get "$1")
+    printf '%s' "$value"
+}
+
+manifest_configured() {
+    [ -n "$(release_env_value DEPLOYER_RELEASE_MANIFEST_URL)" ]
+}
+
+export_release_env() {
+    local var value
+    for var in "${RELEASE_ENV_VARS[@]}"; do
+        value=$(release_env_value "$var")
+        [ -z "$value" ] || export "${var}=${value}"
+    done
+}
+
+resolve_release() {
+    command -v bun >/dev/null 2>&1 ||
+        die "a manifest-driven install needs bun on PATH to verify the signed release; unset DEPLOYER_RELEASE_MANIFEST_URL to keep using .env image tags"
+    export_release_env
+    log "Resolving release from $(release_env_value DEPLOYER_RELEASE_MANIFEST_URL)"
+    local output
+    output=$(bun --bun "${SCRIPT_DIR}/resolve-release.ts") ||
+        die "release resolution failed; no image was pulled and nothing was started"
+    # `set -a` exports the assignments so `docker compose --env-file` sees the
+    # resolved values (shell environment wins over the env file in Compose).
+    set -a
+    eval "$output"
+    set +a
+    [ "${DEPLOYER_RESOLVED_RELEASE:-0}" = "1" ] ||
+        die "the resolver returned no release marker; refusing to fall back to .env silently"
+    log "Release ${DEPLOYER_RELEASE_VERSION} resolved (${DEPLOYER_IMAGE_SOURCE})"
+}
+
+release_requires_build() {
+    [ "${DEPLOYER_RESOLVED_RELEASE:-0}" = "1" ] &&
+        [ "${DEPLOYER_IMAGE_SOURCE:-}" = "local-build" ]
+}
+
 # ── image pull ─────────────────────────────────────────────────────────────
 IMAGE_VARS=(
+    DEPLOYER_SVC_ORCHESTRATOR_IMAGE
+    DEPLOYER_SETUP_IMAGE
     DEPLOYER_BFF_IMAGE
     DEPLOYER_SVC_HEALTH_IMAGE
     DEPLOYER_SVC_IDENTITY_IMAGE
@@ -282,10 +360,35 @@ IMAGE_VARS=(
     NODE_AGENT_IMAGE
 )
 
+# The tracked setup Compose file has only a `build:` block, so Compose names its
+# image `<project>-setup-prod:latest`. A registry release is pulled and retagged
+# to that name; this is the only Compose-compatibility step the installer adds.
+setup_compose_image() {
+    printf '%s-setup-prod:latest' "$PROJECT_NAME"
+}
+
 image_ref() {
     local value
-    value=$(env_get "$1")
-    printf '%s' "${value:-${!1:-}}"
+    if [ "${DEPLOYER_RESOLVED_RELEASE:-0}" = "1" ]; then
+        # A verified release wins over any stale image tag in .env.
+        value=${!1:-}
+        [ -n "$value" ] || value=$(env_get "$1")
+    else
+        value=$(env_get "$1")
+        [ -n "$value" ] || value=${!1:-}
+    fi
+    printf '%s' "$value"
+}
+
+print_resolved_images() {
+    [ "${DEPLOYER_RESOLVED_RELEASE:-0}" = "1" ] || return 0
+    log "Resolved release images (${DEPLOYER_IMAGE_SOURCE}, ${DEPLOYER_RELEASE_VERSION})"
+    local var
+    for var in "${IMAGE_VARS[@]}"; do
+        printf '  %-34s %s\n' "$var" "$(image_ref "$var")"
+    done
+    printf '  %-34s %s\n' "DEPLOYER_SCANNER_RUNNER_IMAGE" \
+        "$(image_ref DEPLOYER_SCANNER_RUNNER_IMAGE)"
 }
 
 all_images_set() {
@@ -293,6 +396,15 @@ all_images_set() {
     for var in "${IMAGE_VARS[@]}"; do
         [ -n "$(image_ref "$var")" ] || return 1
     done
+}
+
+retag_setup_image() {
+    local ref
+    ref=$(image_ref DEPLOYER_SETUP_IMAGE)
+    [ -n "$ref" ] || return 0
+    log "Tagging ${ref} as $(setup_compose_image) (setup has no image: in Compose)"
+    run docker tag "$ref" "$(setup_compose_image)" ||
+        die "could not retag the setup image; refusing to start with a missing setup image"
 }
 
 pull_images() {
@@ -314,13 +426,28 @@ pull_images() {
             wait "$pid" || die "an image pull failed (see the output above)"
         done
     fi
+    retag_setup_image
 }
 
 compose() {
     # No `--project-directory`: the compose file's `extends` paths and build
     # contexts are relative to its own directory, and overriding the project
     # directory re-resolves them against the repo root (it breaks `extends`).
-    docker compose \
+    #
+    # The prod stack consumes the console image as `MANAGED_WEB_APP_IMAGE`
+    # (producer + orchestrator env), while the release variable is
+    # `DEPLOYER_WEB_IMAGE`. The install job similarly defaults to a local
+    # identity tag; a registry release must use the pulled identity digest.
+    # Bridge both here so `--no-build` cannot fall back to a local tag that no
+    # release pulled.
+    local web_image install_image
+    web_image=$(image_ref MANAGED_WEB_APP_IMAGE)
+    [ -n "$web_image" ] || web_image=$(image_ref DEPLOYER_WEB_IMAGE)
+    install_image=$(image_ref DEPLOYER_INSTALL_IMAGE)
+    [ -n "$install_image" ] || install_image=$(image_ref DEPLOYER_SVC_IDENTITY_IMAGE)
+    MANAGED_WEB_APP_IMAGE="$web_image" \
+        DEPLOYER_INSTALL_IMAGE="$install_image" \
+        docker compose \
         --project-name "$PROJECT_NAME" \
         --env-file "$ENV_FILE" \
         -f "$COMPOSE_FILE" \
@@ -356,6 +483,16 @@ preflight
 ensure_env
 [ -n "$PROJECT_NAME" ] || PROJECT_NAME=nextjs-nestjs
 
+if [ "$FORCE_BUILD" -eq 1 ]; then
+    log "Skipping release resolution (--build)"
+elif manifest_configured; then
+    resolve_release
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    print_resolved_images
+fi
+
 log "Validating ${COMPOSE_FILE}"
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '+ docker compose --project-name %s --env-file %s -f %s --profile all config -q\n' \
@@ -365,15 +502,18 @@ else
 fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    log "Check complete — host preflight, .env and compose are valid (nothing was started)"
+    log "Check complete — host preflight, release resolution, env and compose are valid (nothing was started)"
     exit 0
 fi
 
 backup_existing
 
-if [ "$FORCE_BUILD" -eq 1 ] || ! all_images_set; then
-    if [ "$FORCE_BUILD" -eq 0 ]; then
+if [ "$FORCE_BUILD" -eq 1 ] || release_requires_build || ! all_images_set; then
+    if [ "$FORCE_BUILD" -eq 0 ] && ! release_requires_build; then
         warn "not every DEPLOYER_*_IMAGE is set; building from ${PRODUCT_DIR}"
+    fi
+    if release_requires_build; then
+        log "Release source is local-build; building from ${PRODUCT_DIR}"
     fi
     log "Building and starting the platform"
     if [ "$DRY_RUN" -eq 1 ]; then

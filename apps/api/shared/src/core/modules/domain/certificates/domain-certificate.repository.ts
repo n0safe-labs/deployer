@@ -23,7 +23,11 @@ export type DomainCertificateRepositoryShape = {
     readonly find: (
         projectDomainId: string,
         host: string
-    ) => Effect.Effect<DomainCertificateRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        DomainCertificateRow | null,
+        StorageFailure,
+        DatabasePort
+    >
     readonly findByDomainId: (
         projectDomainId: string
     ) => Effect.Effect<DomainCertificateRow[], StorageFailure, DatabasePort>

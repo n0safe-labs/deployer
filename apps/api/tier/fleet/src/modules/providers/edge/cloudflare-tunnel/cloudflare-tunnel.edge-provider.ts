@@ -104,19 +104,19 @@ const ingressPlan = (): EdgeIngressPlan => ({ publishedPorts: [], tls: 'edge' })
 const joinPathOf = (ctx: EdgeContext, status: EdgeStatus): PublicJoinPath => {
     const host = ctx.surfaces?.api.host ?? `api.${ctx.lane.domain}`
     return {
-    via: DESCRIPTOR.label,
-    available: status.provisioned,
-    target: `https://${host}${ctx.surfaces?.api.path ?? ''}`,
-    hostHeader: null,
-    sources: status.provisioned
-        ? Number(
-              status.facts.find((fact) => fact.label === 'Connections')
-                  ?.value ?? 0
-          )
-        : 0,
-    detail: status.provisioned
-        ? 'A node anywhere dials the public domain; a connector carries it in. No node opens a port and the joiner needs no public address.'
-        : (status.detail ?? 'The tunnel is not created yet.'),
+        via: DESCRIPTOR.label,
+        available: status.provisioned,
+        target: `https://${host}${ctx.surfaces?.api.path ?? ''}`,
+        hostHeader: null,
+        sources: status.provisioned
+            ? Number(
+                  status.facts.find((fact) => fact.label === 'Connections')
+                      ?.value ?? 0
+              )
+            : 0,
+        detail: status.provisioned
+            ? 'A node anywhere dials the public domain; a connector carries it in. No node opens a port and the joiner needs no public address.'
+            : (status.detail ?? 'The tunnel is not created yet.'),
     }
 }
 
@@ -228,7 +228,7 @@ export class CloudflareTunnelEdge extends Context.Service<
                 // GUARD: a new lane domain (or a new tunnel) needs a zone this account owns.
                 // A second-level name inside one of its zones is allowed: the tunnel serves it
                 // over HTTP, and the lane says what TLS would need (see `inspect`).
-                if (current === null || current.wildcard !== wildcard) {
+                if (current?.wildcard !== wildcard) {
                     const domains = yield* CloudflareDomainService
                     const state = yield* domains.inspect(
                         accountId,
@@ -298,7 +298,13 @@ export class CloudflareTunnelEdge extends Context.Service<
                     env: [`TUNNEL_TOKEN=${current.token}`],
                     command: ['cloudflared'],
                     // HTTP/2 is the reliable transport when the host cannot enlarge the QUIC receive buffer.
-                    args: ['tunnel', '--protocol', 'http2', '--no-autoupdate', 'run'],
+                    args: [
+                        'tunnel',
+                        '--protocol',
+                        'http2',
+                        '--no-autoupdate',
+                        'run',
+                    ],
                     replicas: settings.replicas(),
                 } satisfies EdgeConnectorSpec
             })

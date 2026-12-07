@@ -3,12 +3,10 @@
 import { useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
-import { useAttachServiceDomain, useDetachServiceDomain, useRemoveServiceById, useService, useUpdateServiceById } from '@/domains/services/hooks'
-import { AppLink } from '@/lib/app-link'
-import { isNotFound } from '@/lib/orpc'
-import { GraphLink } from '@/components/graph-link'
-import { nodeIds } from '@/domains/infra/types'
-
+import type {
+    ProjectServiceDomain,
+    ProjectServiceView,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -42,41 +40,46 @@ import {
     type Tone,
 } from '@deployer/ui/dashboard'
 
-import { ServiceComponentsPanel } from '@/domains/topology/components/service-components-panel'
+import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
+import { GraphLink } from '@/components/graph-link'
+import { nodeIds } from '@/domains/infra/types'
+import {
+    useAttachServiceDomain,
+    useDetachServiceDomain,
+    useRemoveServiceById,
+    useService,
+    useUpdateServiceById,
+} from '@/domains/services/hooks'
 import { ComposeSourcePanel } from '@/domains/topology/components/compose-review'
+import { ServiceComponentsPanel } from '@/domains/topology/components/service-components-panel'
 import { composeNeedsReview } from '@/domains/topology/compose-source'
-import { DraftNotice } from '@/domains/tree/components/setup/draft-notice'
-import { MoveSheet } from '@/domains/tree/components/move-sheet'
 import { useProjectTopology } from '@/domains/topology/store'
+import { MoveSheet } from '@/domains/tree/components/move-sheet'
 import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
+import { DraftNotice } from '@/domains/tree/components/setup/draft-notice'
 import { instancesOf, visibleEnvironments } from '@/domains/tree/environments'
 import { groupById, internalName, pathOfNode } from '@/domains/tree/path'
 import { resolveSetting } from '@/domains/tree/settings'
 import { useTree } from '@/domains/tree/store'
+import { AppLink } from '@/lib/app-link'
+import { isNotFound } from '@/lib/orpc'
+import { addressOf, serviceTypeLabel } from '@/lib/service-labels'
+import { textValue } from '@/lib/text'
 
 import { InstanceScope } from './_components/instance-scope'
+import { useServiceRoute } from './_components/params'
 import { ServiceCrumbs } from './_components/service-crumbs'
 import { ServiceSkeleton } from './_components/service-skeleton'
 import { ServiceTabs } from './_components/service-tabs'
-import { useServiceRoute } from './_components/params'
-import { addressOf, serviceTypeLabel } from '@/lib/service-labels'
-import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
-
-import type {
-    ProjectServiceDomain,
-    ProjectServiceView,
-} from '@deployer/bff-contracts'
 
 type ServiceData = ProjectServiceView['service']
 type Release = ProjectServiceView['releases'][number]
 
 function EditServiceSheet({
-    projectId,
     service,
     open,
     onOpenChange,
 }: {
-    projectId: string
     service: ServiceData
     open: boolean
     onOpenChange: (open: boolean) => void
@@ -89,7 +92,10 @@ function EditServiceSheet({
             healthCheckPath: service.healthCheckPath ?? '',
         },
         rules: {
-            name: [rules.required('Enter a service name'), rules.maxLength(100)],
+            name: [
+                rules.required('Enter a service name'),
+                rules.maxLength(100),
+            ],
             description: [rules.maxLength(500)],
             healthCheckPath: [rules.maxLength(300)],
             port: [
@@ -127,7 +133,8 @@ function EditServiceSheet({
                 save.mutate({
                     name: values.name.trim(),
                     description: values.description.trim() || null,
-                    port: values.port.trim() === '' ? null : Number(values.port),
+                    port:
+                        values.port.trim() === '' ? null : Number(values.port),
                     healthCheckPath: values.healthCheckPath.trim() || null,
                 })
             })}
@@ -137,7 +144,11 @@ function EditServiceSheet({
                 <Field label="Name" error={form.error('name')} required>
                     <TextInput {...form.bind('name')} autoComplete="off" />
                 </Field>
-                <Field label="Description" error={form.error('description')} optional>
+                <Field
+                    label="Description"
+                    error={form.error('description')}
+                    optional
+                >
                     <Textarea {...form.bind('description')} rows={2} />
                 </Field>
                 {service.type === 'worker' ? null : (
@@ -147,7 +158,11 @@ function EditServiceSheet({
                         error={form.error('port')}
                         optional
                     >
-                        <TextInput {...form.bind('port')} inputMode="numeric" autoComplete="off" />
+                        <TextInput
+                            {...form.bind('port')}
+                            inputMode="numeric"
+                            autoComplete="off"
+                        />
                     </Field>
                 )}
                 {service.type === 'application' ? (
@@ -157,7 +172,11 @@ function EditServiceSheet({
                         error={form.error('healthCheckPath')}
                         optional
                     >
-                        <TextInput {...form.bind('healthCheckPath')} mono autoComplete="off" />
+                        <TextInput
+                            {...form.bind('healthCheckPath')}
+                            mono
+                            autoComplete="off"
+                        />
                     </Field>
                 ) : null}
             </div>
@@ -232,7 +251,11 @@ function AddAddressSheet({
             error={attach.error ? errorMessage(attach.error) : undefined}
         >
             <div className="space-y-4">
-                <Field label="Domain" hint="Only verified domains of the group are listed." required>
+                <Field
+                    label="Domain"
+                    hint="Only verified domains of the group are listed."
+                    required
+                >
                     <Select
                         value={domainId}
                         onValueChange={setDomainId}
@@ -257,7 +280,11 @@ function AddAddressSheet({
                     error={form.error('basePath')}
                     optional
                 >
-                    <TextInput {...form.bind('basePath')} mono autoComplete="off" />
+                    <TextInput
+                        {...form.bind('basePath')}
+                        mono
+                        autoComplete="off"
+                    />
                 </Field>
                 <Switch
                     checked={primary}
@@ -274,7 +301,10 @@ function AddAddressSheet({
 
 /** A release belongs to an instance when it went to that environment. A shared instance has no filter. */
 function inScope(release: Release, environment: string | null): boolean {
-    return environment === null || release.environment.toLowerCase() === environment.toLowerCase()
+    return (
+        environment === null ||
+        release.environment.toLowerCase() === environment.toLowerCase()
+    )
 }
 
 interface Need {
@@ -285,22 +315,43 @@ interface Need {
     action?: ReactNode
 }
 
-function NeedsPanel({ needs, unreadReleases, retry }: { needs: Need[]; unreadReleases: boolean; retry: () => void }) {
+function NeedsPanel({
+    needs,
+    unreadReleases,
+    retry,
+}: {
+    needs: Need[]
+    unreadReleases: boolean
+    retry: () => void
+}) {
     return (
-        <section id="needs-doing" aria-label="What needs doing" className="scroll-mt-4">
+        <section
+            id="needs-doing"
+            aria-label="What needs doing"
+            className="scroll-mt-4"
+        >
             <Panel title="What needs doing" meta={String(needs.length)}>
                 {needs.length === 0 ? (
                     unreadReleases ? (
                         <NotChecked sources={['releases']} onRetry={retry} />
                     ) : (
-                        <p className="px-4 py-4 text-sm">Nothing needs doing. Every check this page can make passed.</p>
+                        <p className="px-4 py-4 text-sm">
+                            Nothing needs doing. Every check this page can make
+                            passed.
+                        </p>
                     )
                 ) : (
                     <ul className="divide-border divide-y">
                         {needs.map((need) => (
-                            <li key={need.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+                            <li
+                                key={need.id}
+                                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+                            >
                                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                                    <StatusMark tone={need.tone} word={need.word} />
+                                    <StatusMark
+                                        tone={need.tone}
+                                        word={need.word}
+                                    />
                                     <span className="text-sm">{need.text}</span>
                                 </div>
                                 {need.action}
@@ -342,7 +393,10 @@ export default function ServicePage() {
     const router = useRouter()
     const query = useService(serviceId)
     const topology = useProjectTopology(projectId)
-    const toggle = useUpdateServiceById(serviceId, { label: 'Update service', success: 'Service updated' })
+    const toggle = useUpdateServiceById(serviceId, {
+        label: 'Update service',
+        success: 'Service updated',
+    })
     const detach = useDetachServiceDomain(serviceId)
     const remove = useRemoveServiceById(serviceId, {
         onSuccess: () => {
@@ -354,7 +408,9 @@ export default function ServicePage() {
     const [moving, setMoving] = useState(false)
     const [addingAddress, setAddingAddress] = useState(false)
     const [deleting, setDeleting] = useState(false)
-    const [detaching, setDetaching] = useState<ProjectServiceDomain | null>(null)
+    const [detaching, setDetaching] = useState<ProjectServiceDomain | null>(
+        null
+    )
     /** The chosen instance id; null shows all of them. */
     const [instanceId, setInstanceId] = useState<string | null>(null)
 
@@ -365,14 +421,25 @@ export default function ServicePage() {
     if (!data) {
         return (
             <PageFrame>
-                <PageHeader title="Service" breadcrumbs={<ServiceCrumbs serviceId={serviceId} name="Service" />} />
+                <PageHeader
+                    title="Service"
+                    breadcrumbs={
+                        <ServiceCrumbs serviceId={serviceId} name="Service" />
+                    }
+                />
                 {isNotFound(query.error) ? (
                     <Missing
                         what="service with this id"
                         hint="It was deleted, or the link is from before it existed. Open its group to see what is there."
                         action={{
-                            label: groupPath === '' ? 'Open groups' : 'Open the group',
-                            href: groupPath === '' ? '/groups' : `/groups/${groupPath}`,
+                            label:
+                                groupPath === ''
+                                    ? 'Open groups'
+                                    : 'Open the group',
+                            href:
+                                groupPath === ''
+                                    ? '/groups'
+                                    : `/groups/${groupPath}`,
                         }}
                     />
                 ) : (
@@ -394,27 +461,52 @@ export default function ServicePage() {
     const chosen = instances.find((instance) => instance.id === instanceId)
     const scopeEnvironment = chosen?.environment ?? null
     const shared = instances.length === 1 && instances[0]?.environment === null
-    const scopeWords = shared ? 'the shared instance' : chosen === undefined ? 'all instances' : (chosen.environment ?? 'the shared instance')
+    const scopeWords = shared
+        ? 'the shared instance'
+        : chosen === undefined
+          ? 'all instances'
+          : (chosen.environment ?? 'the shared instance')
 
     // ── is it healthy right now: the newest release in scope, since checks themselves are sample data ──
-    const releases = unread('releases') ? [] : data.releases.filter((release) => inScope(release, scopeEnvironment))
+    const releases = unread('releases')
+        ? []
+        : data.releases.filter((release) => inScope(release, scopeEnvironment))
     const latest = releases[0]
     const earlier = releases.slice(1)
     const health: { tone: Tone; word: string; note: string } = !service.active
-        ? { tone: 'idle', word: 'Paused', note: 'Nothing runs until you resume the service.' }
+        ? {
+              tone: 'idle',
+              word: 'Paused',
+              note: 'Nothing runs until you resume the service.',
+          }
         : unread('releases')
-          ? { tone: 'idle', word: 'Not checked', note: 'The releases could not be read, so the state is unknown.' }
+          ? {
+                tone: 'idle',
+                word: 'Not checked',
+                note: 'The releases could not be read, so the state is unknown.',
+            }
           : latest === undefined
-            ? { tone: 'idle', word: 'Not released yet', note: `No release went to ${scopeWords} yet.` }
-            : { ...deploymentStatus(latest.status), note: 'From the latest release.' }
+            ? {
+                  tone: 'idle',
+                  word: 'Not released yet',
+                  note: `No release went to ${scopeWords} yet.`,
+              }
+            : {
+                  ...deploymentStatus(latest.status),
+                  note: 'From the latest release.',
+              }
 
     // ── what needs doing ──
     const needs: Need[] = []
-    const topologyService = topology.state.services.find((entry) => entry.serviceId === serviceId)
+    const topologyService = topology.state.services.find(
+        (entry) => entry.serviceId === serviceId
+    )
     const composeSource = topologyService?.compose
     const composeBlocked = composeNeedsReview(composeSource)
     const unfinished =
-        topologyService?.components.filter((component) => component.source !== undefined && component.source.location.trim() === '') ?? []
+        topologyService?.components.filter(
+            (component) => component.source?.location.trim() === ''
+        ) ?? []
     if (!service.active) {
         needs.push({
             id: 'paused',
@@ -422,7 +514,13 @@ export default function ServicePage() {
             word: 'Paused',
             text: 'The service is paused, so it serves nothing.',
             action: (
-                <Button size="sm" loading={toggle.pending} onClick={() => { toggle.mutate({ active: true }) }}>
+                <Button
+                    size="sm"
+                    loading={toggle.pending}
+                    onClick={() => {
+                        toggle.mutate({ active: true })
+                    }}
+                >
                     Resume service
                 </Button>
             ),
@@ -436,7 +534,9 @@ export default function ServicePage() {
             text: `The latest release (${latest.name}) failed.`,
             action: (
                 <Button asChild size="sm">
-                    <AppLink href={`/releases?run=${latest.id}`}>See why it failed</AppLink>
+                    <AppLink href={`/releases?run=${latest.id}`}>
+                        See why it failed
+                    </AppLink>
                 </Button>
             ),
         })
@@ -449,14 +549,25 @@ export default function ServicePage() {
             text: `The release ${latest.name} is waiting for someone to approve it.`,
             action: (
                 <Button asChild size="sm">
-                    <AppLink href={`/releases?run=${latest.id}`}>Open the release</AppLink>
+                    <AppLink href={`/releases?run=${latest.id}`}>
+                        Open the release
+                    </AppLink>
                 </Button>
             ),
         })
     }
     const approvals = resolveSetting(state, serviceId, 'releases.approvals')
-    const approvalsOn = approvals !== null && approvals.value !== false && !['none', 'off', 'no', 'never', '0', ''].includes(String(approvals.value).toLowerCase())
-    if (approvals?.locked === true && approvals.enforcedBy !== null && approvalsOn) {
+    const approvalsOn =
+        approvals !== null &&
+        approvals.value !== false &&
+        !['none', 'off', 'no', 'never', '0', ''].includes(
+            textValue(approvals.value).toLowerCase()
+        )
+    if (
+        approvals?.locked === true &&
+        approvals.enforcedBy !== null &&
+        approvalsOn
+    ) {
         needs.push({
             id: 'policy',
             tone: 'idle',
@@ -516,7 +627,11 @@ export default function ServicePage() {
             cell: (domain) => (
                 <span className="flex items-center gap-2">
                     <span className="font-mono">
-                        {addressOf(domain.domain, domain.subdomain, domain.basePath)}
+                        {addressOf(
+                            domain.domain,
+                            domain.subdomain,
+                            domain.basePath
+                        )}
                     </span>
                     {domain.primary ? <Badge>Primary</Badge> : null}
                 </span>
@@ -543,18 +658,30 @@ export default function ServicePage() {
                 meta={
                     path === '' ? undefined : (
                         <span className="flex flex-wrap items-center gap-1 text-sm">
-                            Internal name <span className="text-foreground font-mono break-all">{internalName(path)}</span>
-                            <CopyButton value={internalName(path)} label="internal name" />
+                            Internal name{' '}
+                            <span className="text-foreground font-mono break-all">
+                                {internalName(path)}
+                            </span>
+                            <CopyButton
+                                value={internalName(path)}
+                                label="internal name"
+                            />
                         </span>
                     )
                 }
-                breadcrumbs={<ServiceCrumbs serviceId={serviceId} name={service.name} />}
+                breadcrumbs={
+                    <ServiceCrumbs serviceId={serviceId} name={service.name} />
+                }
                 actions={
                     <>
                         <Button
                             variant="primary"
                             disabled={composeBlocked}
-                            title={composeBlocked ? 'Review the compose change before releasing' : undefined}
+                            title={
+                                composeBlocked
+                                    ? 'Review the compose change before releasing'
+                                    : undefined
+                            }
                             onClick={() => {
                                 setDeploying(true)
                             }}
@@ -594,7 +721,10 @@ export default function ServicePage() {
                                 Resume service
                             </Button>
                         )}
-                        <GraphLink nodeId={nodeIds.treeGroup(groupPath)} label="Show group in graph" />
+                        <GraphLink
+                            nodeId={nodeIds.treeGroup(groupPath)}
+                            label="Show group in graph"
+                        />
                     </>
                 }
             />
@@ -604,9 +734,15 @@ export default function ServicePage() {
                 <InlineAlert
                     tone="warn"
                     title="This page may be out of date"
-                    action={<Button size="sm" onClick={retry}>Try again</Button>}
+                    action={
+                        <Button size="sm" onClick={retry}>
+                            Try again
+                        </Button>
+                    }
                 >
-                    The last refresh failed, so you are seeing what was read before. Try again, and check that the API is reachable if it keeps failing.
+                    The last refresh failed, so you are seeing what was read
+                    before. Try again, and check that the API is reachable if it
+                    keeps failing.
                 </InlineAlert>
             ) : null}
 
@@ -614,18 +750,30 @@ export default function ServicePage() {
                 <InlineAlert
                     tone="warn"
                     title="Couldn’t update the service"
-                    action={<Button size="sm" onClick={retry}>Reload</Button>}
+                    action={
+                        <Button size="sm" onClick={retry}>
+                            Reload
+                        </Button>
+                    }
                 >
                     {errorMessage(toggle.error)}
                 </InlineAlert>
             ) : null}
 
-            <section aria-label="Status" className="border-border bg-card space-y-3 rounded-lg border p-4">
+            <section
+                aria-label="Status"
+                className="border-border bg-card space-y-3 rounded-lg border p-4"
+            >
                 <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
                     <div className="min-w-0 space-y-1">
                         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span className="text-muted-foreground text-sm">Right now in {scopeWords}</span>
-                            <StatusBadge tone={health.tone} word={health.word} />
+                            <span className="text-muted-foreground text-sm">
+                                Right now in {scopeWords}
+                            </span>
+                            <StatusBadge
+                                tone={health.tone}
+                                word={health.word}
+                            />
                         </p>
                         <p className="text-muted-foreground text-sm">
                             {health.note}
@@ -641,42 +789,73 @@ export default function ServicePage() {
                         {needs.length === 0 ? (
                             'Nothing needs doing.'
                         ) : (
-                            <a href="#needs-doing" className="text-primary font-medium hover:underline">
-                                {needs.length === 1 ? '1 thing needs doing' : `${String(needs.length)} things need doing`}
+                            <a
+                                href="#needs-doing"
+                                className="text-primary font-medium hover:underline"
+                            >
+                                {needs.length === 1
+                                    ? '1 thing needs doing'
+                                    : `${String(needs.length)} things need doing`}
                             </a>
                         )}
                     </p>
                 </div>
-                <InstanceScope instances={instances} value={chosen?.id ?? null} onChange={setInstanceId} />
+                <InstanceScope
+                    instances={instances}
+                    value={chosen?.id ?? null}
+                    onChange={setInstanceId}
+                />
             </section>
 
             <DraftNotice serviceId={serviceId} />
 
             {composeSource === undefined ? null : (
                 <div id="compose-source" className="scroll-mt-4">
-                    <ComposeSourcePanel projectId={projectId} serviceId={serviceId} source={composeSource} />
+                    <ComposeSourcePanel
+                        projectId={projectId}
+                        serviceId={serviceId}
+                        source={composeSource}
+                    />
                 </div>
             )}
 
             <div id="components" className="scroll-mt-4 space-y-6">
-                <ServiceComponentsPanel projectId={projectId} serviceId={serviceId} />
+                <ServiceComponentsPanel
+                    projectId={projectId}
+                    serviceId={serviceId}
+                />
             </div>
 
             <div id="placement" className="scroll-mt-4">
-                <ServicePlacementPanel serviceId={serviceId} onMove={() => { setMoving(true) }} />
+                <ServicePlacementPanel
+                    serviceId={serviceId}
+                    onMove={() => {
+                        setMoving(true)
+                    }}
+                />
             </div>
 
-            <Panel title={`Latest release${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}>
+            <Panel
+                title={`Latest release${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}
+            >
                 {unread('releases') ? (
                     <NotChecked sources={['releases']} onRetry={retry} />
                 ) : latest === undefined ? (
                     <EmptyState
-                        title={shared || chosen === undefined ? 'No release for this service yet' : `No release in ${scopeWords} yet`}
+                        title={
+                            shared || chosen === undefined
+                                ? 'No release for this service yet'
+                                : `No release in ${scopeWords} yet`
+                        }
                         hint="A release starts when you push to the tracked branch or start one with Deploy."
                         action={
                             <Button
                                 disabled={composeBlocked}
-                                title={composeBlocked ? 'Review the compose change before releasing' : undefined}
+                                title={
+                                    composeBlocked
+                                        ? 'Review the compose change before releasing'
+                                        : undefined
+                                }
                                 onClick={() => {
                                     setDeploying(true)
                                 }}
@@ -690,27 +869,67 @@ export default function ServicePage() {
                 )}
             </Panel>
 
-            <NeedsPanel needs={needs} unreadReleases={unread('releases')} retry={retry} />
+            <NeedsPanel
+                needs={needs}
+                unreadReleases={unread('releases')}
+                retry={retry}
+            />
 
             <Panel title="Details" padded>
                 <KeyValueList
                     items={[
-                        { label: 'Kind', value: serviceTypeLabel(service.type) },
-                        { label: 'Repository', value: service.sourceUrl, mono: true, hidden: service.providerId === 'container-registry' },
-                        { label: 'Branch', value: service.branch, mono: true, hidden: service.providerId === 'container-registry' },
-                        { label: 'Image', value: service.image, mono: true, hidden: service.image === null },
-                        { label: 'Port', value: service.port === null ? null : String(service.port) },
-                        { label: 'Health check path', value: service.healthCheckPath, mono: true },
+                        {
+                            label: 'Kind',
+                            value: serviceTypeLabel(service.type),
+                        },
+                        {
+                            label: 'Repository',
+                            value: service.sourceUrl,
+                            mono: true,
+                            hidden: service.providerId === 'container-registry',
+                        },
+                        {
+                            label: 'Branch',
+                            value: service.branch,
+                            mono: true,
+                            hidden: service.providerId === 'container-registry',
+                        },
+                        {
+                            label: 'Image',
+                            value: service.image,
+                            mono: true,
+                            hidden: service.image === null,
+                        },
+                        {
+                            label: 'Port',
+                            value:
+                                service.port === null
+                                    ? null
+                                    : String(service.port),
+                        },
+                        {
+                            label: 'Health check path',
+                            value: service.healthCheckPath,
+                            mono: true,
+                        },
                         { label: 'Service id', value: service.id, mono: true },
-                        { label: 'Created', value: <Time value={service.createdAt} /> },
-                        { label: 'Updated', value: <Time value={service.updatedAt} /> },
+                        {
+                            label: 'Created',
+                            value: <Time value={service.createdAt} />,
+                        },
+                        {
+                            label: 'Updated',
+                            value: <Time value={service.updatedAt} />,
+                        },
                     ]}
                 />
             </Panel>
 
             <Panel
                 title="Addresses"
-                meta={unread('domains') ? undefined : String(data.domains.length)}
+                meta={
+                    unread('domains') ? undefined : String(data.domains.length)
+                }
                 actions={
                     <Button
                         disabled={data.attachableDomains.length === 0}
@@ -722,7 +941,8 @@ export default function ServicePage() {
                     </Button>
                 }
                 description={
-                    !unread('projectDomains') && data.attachableDomains.length === 0
+                    !unread('projectDomains') &&
+                    data.attachableDomains.length === 0
                         ? 'Verify a domain in the group first, then add addresses under it.'
                         : undefined
                 }
@@ -735,7 +955,10 @@ export default function ServicePage() {
                     maxHeight="none"
                     notChecked={
                         unread('domains') ? (
-                            <NotChecked sources={['addresses']} onRetry={retry} />
+                            <NotChecked
+                                sources={['addresses']}
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     empty={
@@ -794,10 +1017,18 @@ export default function ServicePage() {
                 description="Deleting removes the service, its sub-services and their release records."
             >
                 {unread('impact') ? (
-                    <NotChecked sources={['what depends on this service']} onRetry={retry} />
+                    <NotChecked
+                        sources={['what depends on this service']}
+                        onRetry={retry}
+                    />
                 ) : requiredDependents.length > 0 ? (
-                    <InlineAlert tone="warn" title="Other services need this one">
-                        Remove the dependency from {requiredDependents.map((d) => d.name).join(', ')} before deleting.
+                    <InlineAlert
+                        tone="warn"
+                        title="Other services need this one"
+                    >
+                        Remove the dependency from{' '}
+                        {requiredDependents.map((d) => d.name).join(', ')}{' '}
+                        before deleting.
                     </InlineAlert>
                 ) : null}
                 <div className="mt-3">
@@ -815,12 +1046,15 @@ export default function ServicePage() {
 
             <EditServiceSheet
                 key={service.updatedAt}
-                projectId={projectId}
                 service={service}
                 open={editing}
                 onOpenChange={setEditing}
             />
-            <MoveSheet open={moving} onOpenChange={setMoving} nodeId={serviceId} />
+            <MoveSheet
+                open={moving}
+                onOpenChange={setMoving}
+                nodeId={serviceId}
+            />
             <AddAddressSheet
                 serviceId={serviceId}
                 domains={data.attachableDomains}

@@ -14,11 +14,11 @@
 import { useState } from 'react'
 
 import type { SwarmPolicyDocument } from '@deployer/contracts-entities'
+import { StepHeader } from '@deployer/ui/components/setup/step-layout'
 import {
     SwarmParticipationForm,
     type SwarmParticipationDraft,
 } from '@deployer/ui/components/setup/swarm-participation-form'
-import { StepHeader } from '@deployer/ui/components/setup/step-layout'
 import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 
 /**

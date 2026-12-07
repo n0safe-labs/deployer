@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    UsageGroupRow,
     UsageRange,
     UsageReport,
     UsageReportKind,
@@ -9,6 +10,11 @@ import type {
     UsageSource,
 } from '@deployer/bff-contracts'
 import { analyticsContract } from '@deployer/identity-contracts'
+import { projectContract } from '@deployer/project-contracts'
+import {
+    meteringContract as runtimeMeteringContract,
+    type MeteringBucket,
+} from '@deployer/runtime-contracts'
 
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import { UsageClientsPort } from '../usage.ports'
@@ -97,6 +103,84 @@ function daysOf(range: UsageRange): number {
     return range === '7d' ? 7 : range === '90d' ? 90 : 30
 }
 
+function round(value: number, places = 6): number {
+    if (!Number.isFinite(value)) return 0
+    const factor = 10 ** places
+    return Math.round(value * factor) / factor
+}
+
+function toCpuHours(coreSeconds: number): number {
+    return coreSeconds / 3600
+}
+
+function toMemoryGibHours(byteSeconds: number): number {
+    return byteSeconds / (1024 ** 3 * 3600)
+}
+
+/** One series from metering buckets, selecting the value each bucket contributes. */
+function meteringSeries(
+    buckets: readonly MeteringBucket[],
+    select: (bucket: MeteringBucket) => number
+): { times: string[]; values: number[] } | null {
+    if (buckets.length === 0) return null
+    const byTime = new Map<number, number>()
+    for (const bucket of buckets) {
+        const at = new Date(bucket.bucketStart).getTime()
+        byTime.set(at, (byTime.get(at) ?? 0) + select(bucket))
+    }
+    const times = [...byTime.keys()].sort((a, b) => a - b)
+    return {
+        times: times.map((time) => new Date(time).toISOString()),
+        values: times.map((time) => byTime.get(time) ?? 0),
+    }
+}
+
+type MeteringGroupUsage = {
+    name: string
+    cpuCoreSeconds: number
+    memoryByteSeconds: number
+    egressBytes: number
+    storageBytes: number | null
+    runningReplicas: number | null
+}
+
+/** Fold metering buckets into project-level rows, matching identity's group key. */
+function meteringByProject(
+    buckets: readonly MeteringBucket[],
+    projectNames: ReadonlyMap<string, string>
+): Map<string, MeteringGroupUsage> {
+    const byProject = new Map<string, MeteringGroupUsage>()
+    for (const bucket of buckets) {
+        const name =
+            projectNames.get(bucket.projectId) ??
+            bucket.projectName ??
+            bucket.projectId
+        const row = byProject.get(bucket.projectId) ?? {
+            name,
+            cpuCoreSeconds: 0,
+            memoryByteSeconds: 0,
+            egressBytes: 0,
+            storageBytes: null,
+            runningReplicas: null,
+        }
+        row.cpuCoreSeconds += bucket.cpuCoreSeconds
+        row.memoryByteSeconds += bucket.memoryByteSeconds
+        row.egressBytes += bucket.networkTxBytes
+        if (bucket.storageBytesMax !== null) {
+            row.storageBytes =
+                row.storageBytes === null
+                    ? bucket.storageBytesMax
+                    : Math.max(row.storageBytes, bucket.storageBytesMax)
+        }
+        row.runningReplicas =
+            row.runningReplicas === null
+                ? bucket.runningReplicasMax
+                : Math.max(row.runningReplicas, bucket.runningReplicasMax)
+        byProject.set(bucket.projectId, row)
+    }
+    return byProject
+}
+
 /** Which screen kind a stored configuration's metric selection answers. */
 function kindOf(metrics: readonly string[]): UsageReportKind | null {
     if (metrics.includes('resourceUsage')) return 'usage'
@@ -112,8 +196,7 @@ function toReport(row: ReportRow): UsageReport {
         status: row.status,
         format: row.format,
         sizeBytes: row.size ?? null,
-        createdAt:
-            row.generatedAt === undefined ? null : iso(row.generatedAt),
+        createdAt: row.generatedAt === undefined ? null : iso(row.generatedAt),
         periodStart: iso(row.period.start),
         periodEnd: iso(row.period.end),
     }
@@ -142,10 +225,11 @@ function toSchedule(config: ConfigRow): UsageSchedule {
  * read schedules must still see the figures. A leg that fails is `notChecked`, a leg that
  * is refused is `denied`; both leave their block empty, never healthy.
  *
- * ── WHY THE FIGURES ARE MOSTLY NULL ────────────────────────────────────────
- * Identity records deployment history and a live host reading. It records no CPU-hour,
- * memory-hour, egress or per-project storage history. Those stay `null` so the screen
- * says "Not reported" instead of plotting an invented zero.
+ * ── WHY SOME FIGURES ARE STILL NULL ────────────────────────────────────────
+ * Runtime metering now records CPU-hours, memory GiB-hours, egress and per-service
+ * storage, so those replace the old nulls — but only when a sample exists. A runtime
+ * with `sampleCount: 0` (no collector yet, or the read failed) leaves the figure null,
+ * never zero. The deployment analytics leg is unchanged and still supplies releases.
  *
  * ── WHY A MUTATION ANSWERS THE NEW STATE ───────────────────────────────────
  * Identity owns the rules (what a configuration stores, what generation includes). The
@@ -156,38 +240,54 @@ class UsageServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* UsageClientsPort
             const analytics = clients.effectFor('identity', analyticsContract)
+            const runtime = clients.effectFor(
+                'runtime',
+                runtimeMeteringContract
+            )
+            const projects = clients.effectFor('project', projectContract)
             const outcomes = newOutcomes<UsageSource>()
 
-            const [metrics, reportsPage, configsPage] = yield* Effect.all(
-                [
-                    attempt(
-                        outcomes,
-                        'deployments',
-                        analytics.getDeploymentMetrics({
-                            query: {
-                                timeRange: range,
-                                granularity: 'day',
-                                groupBy: 'project',
-                            },
-                        })
-                    ),
-                    attempt(
-                        outcomes,
-                        'reports',
-                        analytics.listReports({
-                            query: { limit: 100, offset: 0 },
-                        })
-                    ),
-                    attempt(
-                        outcomes,
-                        'schedules',
-                        analytics.listReportConfigs({
-                            query: { limit: 100, offset: 0 },
-                        })
-                    ),
-                ] as const,
-                { concurrency: 'unbounded' }
-            )
+            const [metrics, reportsPage, configsPage, metering, projectPage] =
+                yield* Effect.all(
+                    [
+                        attempt(
+                            outcomes,
+                            'deployments',
+                            analytics.getDeploymentMetrics({
+                                query: {
+                                    timeRange: range,
+                                    granularity: 'day',
+                                    groupBy: 'project',
+                                },
+                            })
+                        ),
+                        attempt(
+                            outcomes,
+                            'reports',
+                            analytics.listReports({
+                                query: { limit: 100, offset: 0 },
+                            })
+                        ),
+                        attempt(
+                            outcomes,
+                            'schedules',
+                            analytics.listReportConfigs({
+                                query: { limit: 100, offset: 0 },
+                            })
+                        ),
+                        // Metering is a separate source; its failure leaves the
+                        // measured figures null, exactly as they were before it
+                        // existed. It is not folded into `notChecked` because the
+                        // usage source enum predates this leg.
+                        runtime
+                            .get({ query: { range } })
+                            .pipe(Effect.catch(() => Effect.succeed(null))),
+                        projects
+                            .list({ query: { limit: 100, offset: 0 } })
+                            .pipe(Effect.catch(() => Effect.succeed(null))),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
 
             const points: readonly DeploymentPoint[] =
                 metrics === null ? [] : metrics.data
@@ -201,18 +301,94 @@ class UsageServiceImpl {
                           0
                       )
 
+            // Without the project list we cannot tell which metering rows this
+            // caller may see, so we leave the measured figures null rather than
+            // expose every project's consumption.
+            const projectNames = new Map<string, string>(
+                (projectPage?.data ?? []).map((project) => [
+                    project.id,
+                    project.name,
+                ])
+            )
+            const buckets: readonly MeteringBucket[] =
+                metering === null || projectPage === null
+                    ? []
+                    : metering.buckets.filter((bucket) =>
+                          projectNames.has(bucket.projectId)
+                      )
+            const measured = buckets.length > 0
+            const cpuCoreSeconds = buckets.reduce(
+                (sum, bucket) => sum + bucket.cpuCoreSeconds,
+                0
+            )
+            const memoryByteSeconds = buckets.reduce(
+                (sum, bucket) => sum + bucket.memoryByteSeconds,
+                0
+            )
+            const egressBytes = buckets.reduce(
+                (sum, bucket) => sum + bucket.networkTxBytes,
+                0
+            )
+            const meteringGroups = meteringByProject(buckets, projectNames)
+            const byGroup = new Map<string, UsageGroupRow>()
+            for (const entry of breakdown) {
+                byGroup.set(entry.key, {
+                    key: entry.key,
+                    name: entry.key,
+                    cpuHours: null,
+                    memoryGibHours: null,
+                    storageBytes: null,
+                    egressBytes: null,
+                    releases: entry.deploymentsCount,
+                    rollbacks: entry.rollbackCount,
+                })
+            }
+            for (const usage of meteringGroups.values()) {
+                const existing = byGroup.get(usage.name)
+                byGroup.set(usage.name, {
+                    key: usage.name,
+                    name: usage.name,
+                    cpuHours: round(toCpuHours(usage.cpuCoreSeconds)),
+                    memoryGibHours: round(
+                        toMemoryGibHours(usage.memoryByteSeconds)
+                    ),
+                    storageBytes: usage.storageBytes,
+                    egressBytes: round(usage.egressBytes, 0),
+                    releases: existing?.releases ?? null,
+                    rollbacks: existing?.rollbacks ?? 0,
+                })
+            }
+
             const screen: UsageScreen = {
                 range,
                 figures: {
-                    cpuHours: null,
-                    memoryGibHours: null,
-                    egressBytes: null,
+                    cpuHours: measured
+                        ? round(toCpuHours(cpuCoreSeconds))
+                        : null,
+                    memoryGibHours: measured
+                        ? round(toMemoryGibHours(memoryByteSeconds))
+                        : null,
+                    egressBytes: measured ? round(egressBytes, 0) : null,
                     releases,
                 },
                 series: {
-                    cpu: null,
-                    memory: null,
-                    egress: null,
+                    cpu: measured
+                        ? meteringSeries(
+                              buckets,
+                              (bucket) => bucket.cpuCoreSeconds / 3600
+                          )
+                        : null,
+                    memory: measured
+                        ? meteringSeries(buckets, (bucket) =>
+                              toMemoryGibHours(bucket.memoryByteSeconds)
+                          )
+                        : null,
+                    egress: measured
+                        ? meteringSeries(
+                              buckets,
+                              (bucket) => bucket.networkTxBytes
+                          )
+                        : null,
                     releases:
                         metrics === null
                             ? null
@@ -225,20 +401,9 @@ class UsageServiceImpl {
                                   ),
                               },
                 },
-                groups: breakdown.map((entry) => ({
-                    key: entry.key,
-                    name: entry.key,
-                    cpuHours: null,
-                    memoryGibHours: null,
-                    storageBytes: null,
-                    egressBytes: null,
-                    releases: entry.deploymentsCount,
-                    rollbacks: entry.rollbackCount,
-                })),
+                groups: [...byGroup.values()],
                 reports:
-                    reportsPage === null
-                        ? []
-                        : reportsPage.data.map(toReport),
+                    reportsPage === null ? [] : reportsPage.data.map(toReport),
                 schedules:
                     configsPage === null
                         ? []

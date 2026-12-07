@@ -404,7 +404,7 @@ export const ingressChainPreviewContract = chainPreviewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const ingressChainContract = {
+export const bffIngressChainContract = {
     list: ingressChainListContract,
     get: ingressChainGetContract,
     create: ingressChainCreateContract,
@@ -413,7 +413,7 @@ export const ingressChainContract = {
     preview: ingressChainPreviewContract,
 }
 
-export type IngressChainContract = typeof ingressChainContract
+export type IngressChainContract = typeof bffIngressChainContract
 
 // ─── routes, publish, snapshots ─────────────────────────────────────────────
 
@@ -695,7 +695,7 @@ export type IngressRoutesContract = typeof ingressRoutesContract
 export type IngressPublishContract = typeof ingressPublishContract
 
 // router object (moved here because it references the blocks above)
-export const ingressContract = {
+export const bffIngressContract = {
     kinds: ingressKindsContract,
     list: ingressListContract,
     get: ingressGetContract,
@@ -706,9 +706,9 @@ export const ingressContract = {
     upsertValue: ingressUpsertValueContract,
     deleteValue: ingressDeleteValueContract,
     preview: ingressPreviewContract,
-    chains: ingressChainContract,
+    chains: bffIngressChainContract,
     routes: ingressRoutesContract,
     ...ingressPublishContract,
 }
 
-export type IngressContract = typeof ingressContract
+export type IngressContract = typeof bffIngressContract

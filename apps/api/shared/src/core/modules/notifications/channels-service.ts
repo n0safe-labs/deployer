@@ -304,9 +304,7 @@ export class NotificationChannelsService extends Context.Service<
                             'email channels need at least one recipient'
                         )
                     if (url !== null)
-                        return yield* fail(
-                            'email channels do not take a URL'
-                        )
+                        return yield* fail('email channels do not take a URL')
                 }
 
                 const row = yield* repository.createChannel({

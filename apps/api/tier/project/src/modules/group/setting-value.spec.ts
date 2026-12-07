@@ -25,7 +25,9 @@ describe('containsSettingValue', () => {
         const inherited = [{ name: 'PORT', value: '3000' }]
 
         expect(containsSettingValue(inherited, [])).toBe(false)
-        expect(containsSettingValue(inherited, [{ name: 'PORT', value: '4000' }])).toBe(false)
+        expect(
+            containsSettingValue(inherited, [{ name: 'PORT', value: '4000' }])
+        ).toBe(false)
     })
 
     it('compares nested objects structurally', () => {
@@ -35,7 +37,9 @@ describe('containsSettingValue', () => {
                 { limit: { memory: 512, cpu: 1 }, other: true }
             )
         ).toBe(true)
-        expect(containsSettingValue({ limit: { cpu: 1 } }, { limit: { cpu: 2 } })).toBe(false)
+        expect(
+            containsSettingValue({ limit: { cpu: 1 } }, { limit: { cpu: 2 } })
+        ).toBe(false)
     })
 })
 

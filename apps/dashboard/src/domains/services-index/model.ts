@@ -47,7 +47,9 @@ export function serviceKey(projectId: string, serviceId: string): string {
 }
 
 /** Split a row key back into its ids; `null` for anything that is not a key. */
-export function parseServiceKey(key: string): { projectId: string; serviceId: string } | null {
+export function parseServiceKey(
+    key: string
+): { projectId: string; serviceId: string } | null {
     const at = key.indexOf('/')
     if (at <= 0 || at === key.length - 1) return null
     return { projectId: key.slice(0, at), serviceId: key.slice(at + 1) }
@@ -59,7 +61,9 @@ export interface ProjectServices {
 }
 
 /** One entry per service of every project, in project then service order of the input. */
-export function flattenServices(projects: readonly ProjectServices[]): ServiceEntry[] {
+export function flattenServices(
+    projects: readonly ProjectServices[]
+): ServiceEntry[] {
     const out: ServiceEntry[] = []
     for (const { project, services } of projects) {
         for (const service of services) {
@@ -102,8 +106,12 @@ export function isInFlight(status: string | undefined): boolean {
     return status !== undefined && IN_FLIGHT.has(status)
 }
 
-export function matchesFilter(entry: ServiceEntry, filter: ServiceFilter): boolean {
-    if (filter.project !== '' && entry.projectId !== filter.project) return false
+export function matchesFilter(
+    entry: ServiceEntry,
+    filter: ServiceFilter
+): boolean {
+    if (filter.project !== '' && entry.projectId !== filter.project)
+        return false
     if (filter.kind !== '' && entry.type !== filter.kind) return false
     switch (filter.status) {
         case 'active':
@@ -120,7 +128,8 @@ export function matchesFilter(entry: ServiceEntry, filter: ServiceFilter): boole
     }
     const needle = filter.q.trim().toLowerCase()
     if (needle !== '') {
-        const hay = `${entry.name} ${entry.projectName} ${entry.type}`.toLowerCase()
+        const hay =
+            `${entry.name} ${entry.projectName} ${entry.type}`.toLowerCase()
         if (!hay.includes(needle)) return false
     }
     return true
@@ -135,13 +144,23 @@ export function filterServices(
 
 /** The distinct service types present, sorted, for the kind filter. */
 export function distinctKinds(entries: readonly ServiceEntry[]): string[] {
-    return [...new Set(entries.map((entry) => entry.type))].sort((a, b) => a.localeCompare(b))
+    return [...new Set(entries.map((entry) => entry.type))].sort((a, b) =>
+        a.localeCompare(b)
+    )
 }
 
 // ── sort ─────────────────────────────────────────────────────────────────────
 
 /** `project` is the old id of the Where column (it sorted by project name); it is still read, as `where`. */
-export const SORT_COLUMNS = ['name', 'where', 'project', 'kind', 'status', 'release', 'deployed'] as const
+export const SORT_COLUMNS = [
+    'name',
+    'where',
+    'project',
+    'kind',
+    'status',
+    'release',
+    'deployed',
+] as const
 export type SortColumn = (typeof SORT_COLUMNS)[number]
 
 export interface ServiceSort {
@@ -178,7 +197,9 @@ function deployedAt(entry: ServiceEntry): number {
 
 /** Maps the old `project` sort id to `where`, so saved views and links made before keep their order. */
 export function normalizeSort(sort: ServiceSort | null): ServiceSort | null {
-    return sort !== null && sort.id === 'project' ? { ...sort, id: 'where' } : sort
+    return sort !== null && sort.id === 'project'
+        ? { ...sort, id: 'where' }
+        : sort
 }
 
 /** The group path of a service, or '' when it is not known. */
@@ -189,7 +210,12 @@ function whereKey(entry: ServiceEntry, whereOf: WhereOf | undefined): string {
     return path === '' ? entry.projectName : path
 }
 
-function compareBy(id: string, a: ServiceEntry, b: ServiceEntry, whereOf: WhereOf | undefined): number {
+function compareBy(
+    id: string,
+    a: ServiceEntry,
+    b: ServiceEntry,
+    whereOf: WhereOf | undefined
+): number {
     switch (id) {
         case 'where':
         case 'project':
@@ -242,7 +268,9 @@ export interface ServiceGroup {
 }
 
 /** Entries grouped by project; groups ordered by project name, entries keep their order. */
-export function groupByProject(entries: readonly ServiceEntry[]): ServiceGroup[] {
+export function groupByProject(
+    entries: readonly ServiceEntry[]
+): ServiceGroup[] {
     const groups = new Map<string, ServiceGroup>()
     for (const entry of entries) {
         const group = groups.get(entry.projectId)
@@ -256,13 +284,22 @@ export function groupByProject(entries: readonly ServiceEntry[]): ServiceGroup[]
             })
         }
     }
-    return [...groups.values()].sort((a, b) => text(a.projectName, b.projectName))
+    return [...groups.values()].sort((a, b) =>
+        text(a.projectName, b.projectName)
+    )
 }
 
 // ── pages ────────────────────────────────────────────────────────────────────
 
-export function pageOf<T>(items: readonly T[], offset: number, limit: number): T[] {
-    return items.slice(Math.max(0, offset), Math.max(0, offset) + Math.max(0, limit))
+export function pageOf<T>(
+    items: readonly T[],
+    offset: number,
+    limit: number
+): T[] {
+    return items.slice(
+        Math.max(0, offset),
+        Math.max(0, offset) + Math.max(0, limit)
+    )
 }
 
 // ── bulk ─────────────────────────────────────────────────────────────────────
@@ -294,7 +331,8 @@ export function bulkTargets(
     }
     const targets: ServiceEntry[] = []
     const skipped: ServiceEntry[] = []
-    for (const entry of selected) (applies(entry) ? targets : skipped).push(entry)
+    for (const entry of selected)
+        (applies(entry) ? targets : skipped).push(entry)
     return { targets, skipped }
 }
 
@@ -311,7 +349,10 @@ export interface SavedView {
 }
 
 function isStatus(value: unknown): value is StatusFilter {
-    return typeof value === 'string' && (STATUS_FILTERS as readonly string[]).includes(value)
+    return (
+        typeof value === 'string' &&
+        (STATUS_FILTERS as readonly string[]).includes(value)
+    )
 }
 
 /** Parse what localStorage holds; anything malformed is dropped rather than thrown. */
@@ -350,8 +391,13 @@ export function parseSavedViews(raw: string | null): SavedView[] {
 }
 
 /** Add a view, replacing one with the same name (case-insensitive). */
-export function upsertView(views: readonly SavedView[], view: SavedView): SavedView[] {
+export function upsertView(
+    views: readonly SavedView[],
+    view: SavedView
+): SavedView[] {
     const name = view.name.trim()
-    const rest = views.filter((entry) => entry.name.toLowerCase() !== name.toLowerCase())
+    const rest = views.filter(
+        (entry) => entry.name.toLowerCase() !== name.toLowerCase()
+    )
     return [...rest, { ...view, name }]
 }

@@ -1,7 +1,8 @@
 import { cn } from '../lib/cn'
-import type { Tone } from '../lib/types'
 
 import { sparklineGeometry } from './sparkline-model'
+
+import type { Tone } from '../lib/types'
 
 const STROKE: Record<Tone, string> = {
     live: 'text-live',
@@ -36,7 +37,11 @@ export function Sparkline({
     const geometry = sparklineGeometry(values, width, height)
     if (geometry.line === null) {
         return (
-            <span role="img" aria-label={`${label}: no data`} className="text-muted-foreground">
+            <span
+                role="img"
+                aria-label={`${label}: no data`}
+                className="text-muted-foreground"
+            >
                 —
             </span>
         )
@@ -51,7 +56,12 @@ export function Sparkline({
             className={cn('shrink-0', STROKE[tone], className)}
         >
             {area && geometry.area ? (
-                <path d={geometry.area} fill="currentColor" opacity={0.12} stroke="none" />
+                <path
+                    d={geometry.area}
+                    fill="currentColor"
+                    opacity={0.12}
+                    stroke="none"
+                />
             ) : null}
             <path
                 d={geometry.line}
@@ -62,7 +72,12 @@ export function Sparkline({
                 strokeLinejoin="round"
             />
             {geometry.last ? (
-                <circle cx={geometry.last.x} cy={geometry.last.y} r={2} fill="currentColor" />
+                <circle
+                    cx={geometry.last.x}
+                    cy={geometry.last.y}
+                    r={2}
+                    fill="currentColor"
+                />
             ) : null}
         </svg>
     )

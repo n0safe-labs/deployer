@@ -1,18 +1,29 @@
 'use client'
 
-import { AppLink } from '@/lib/app-link'
-
+import type {
+    NetworkDnsProvider,
+    NetworkTunnelAccount,
+} from '@deployer/bff-contracts'
 import { Badge, StatusMark, Time } from '@deployer/ui/dashboard'
 
-import { CAPABILITY_LABEL, capabilitiesOf, kindOf, providerHref } from '../provider-model'
+import { AppLink } from '@/lib/app-link'
+
+import {
+    CAPABILITY_LABEL,
+    capabilitiesOf,
+    kindOf,
+    providerHref,
+} from '../provider-model'
 import { providerMark } from '../words'
 
 import { tunnelSummary, usageLine, type ProviderUsage } from './provider-usage'
 
-import type { NetworkDnsProvider, NetworkTunnelAccount } from '@deployer/bff-contracts'
-
 /** The token's state in words, with when it was last checked. */
-export function TokenLine({ provider }: { provider: Pick<NetworkDnsProvider, 'tokenState' | 'checkedAt'> }) {
+export function TokenLine({
+    provider,
+}: {
+    provider: Pick<NetworkDnsProvider, 'tokenState' | 'checkedAt'>
+}) {
     const word =
         provider.tokenState === 'accepted'
             ? 'Token accepted'
@@ -70,7 +81,9 @@ export function ProviderCard({
         <article className="bg-card border-border flex min-w-0 flex-col gap-3 rounded-lg border p-4">
             <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                 <div className="min-w-0">
-                    <p className="text-muted-foreground text-sm">{kind.label}</p>
+                    <p className="text-muted-foreground text-sm">
+                        {kind.label}
+                    </p>
                     <h2 className="font-display text-xl leading-[26px] font-semibold break-words">
                         <AppLink
                             href={providerHref(provider.id)}
@@ -86,7 +99,9 @@ export function ProviderCard({
             <p className="text-muted-foreground text-sm">
                 <TokenLine provider={provider} />
             </p>
-            {provider.error === null ? null : <p className="text-fault text-sm">{provider.error}</p>}
+            {provider.error === null ? null : (
+                <p className="text-fault text-sm">{provider.error}</p>
+            )}
             {attention.length === 0 ? null : (
                 <div className="text-sm">
                     <p className="font-medium">Needs attention</p>
@@ -101,7 +116,10 @@ export function ProviderCard({
                 </div>
             )}
 
-            <ul aria-label="What this account can do" className="flex flex-wrap gap-2">
+            <ul
+                aria-label="What this account can do"
+                className="flex flex-wrap gap-2"
+            >
                 {capabilities.length === 0 ? (
                     <li>
                         <Badge>Nothing switched on</Badge>
@@ -115,7 +133,9 @@ export function ProviderCard({
                 )}
                 {carriesEdge === true ? (
                     <li>
-                        <Badge className="text-foreground">Carries the public edge</Badge>
+                        <Badge className="text-foreground">
+                            Carries the public edge
+                        </Badge>
                     </li>
                 ) : null}
             </ul>
@@ -124,7 +144,11 @@ export function ProviderCard({
                 {capabilities.includes('tunnels') ? (
                     <li>{tunnelLine}</li>
                 ) : null}
-                <li>{usage === null ? 'Groups that use it: not checked yet' : usageLine(usage)}</li>
+                <li>
+                    {usage === null
+                        ? 'Groups that use it: not checked yet'
+                        : usageLine(usage)}
+                </li>
             </ul>
         </article>
     )

@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 
 import { DefaultLink } from '../lib/default-link'
+
 import type { LinkComponent } from '../lib/types'
 
 export interface Crumb {
@@ -26,7 +27,10 @@ export function Breadcrumbs({
                 {items.map((item, index) => {
                     const last = index === items.length - 1
                     return (
-                        <li key={`${item.label}-${String(index)}`} className="flex items-center gap-1.5">
+                        <li
+                            key={`${item.label}-${String(index)}`}
+                            className="flex items-center gap-1.5"
+                        >
                             {item.href !== undefined && !last ? (
                                 <Link
                                     href={item.href}
@@ -37,13 +41,18 @@ export function Breadcrumbs({
                             ) : (
                                 <span
                                     aria-current={last ? 'page' : undefined}
-                                    className={last ? 'text-foreground' : undefined}
+                                    className={
+                                        last ? 'text-foreground' : undefined
+                                    }
                                 >
                                     {item.label}
                                 </span>
                             )}
                             {last ? null : (
-                                <ChevronRight aria-hidden className="size-4 shrink-0" />
+                                <ChevronRight
+                                    aria-hidden
+                                    className="size-4 shrink-0"
+                                />
                             )}
                         </li>
                     )

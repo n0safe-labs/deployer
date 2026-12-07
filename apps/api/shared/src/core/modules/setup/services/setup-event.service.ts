@@ -1,4 +1,3 @@
-import type { Stream } from 'effect'
 import * as z from 'zod/v4'
 
 import { setupStreamEventSchema } from '@deployer/contracts-entities'
@@ -7,6 +6,8 @@ import { contractBuilder } from '@deployer/events'
 
 import { type CoreEventStreamPoolServiceShape } from '../../events/base/index'
 import { BasePooledEventService } from '../../events/base/index'
+
+import type { Stream } from 'effect'
 
 export const setupEventContracts = {
     progress: contractBuilder()

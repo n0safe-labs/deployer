@@ -6,7 +6,7 @@ new dashboard in parallel. Then read `apps/dashboard/DESIGN.md` (the design lang
 
 ## The product, in one paragraph
 
-Deployer is a self-hosted deployment platform. The old operator app (`apps/web`) is being
+Deployer is a self-hosted deployment platform. The old operator app (`apps/dashboard`) is being
 replaced by `apps/dashboard`, which talks ONLY to `apps/api/tier/bff`, a thin edge that owns
 browser sessions and **screen-shaped** procedures composed from the microservices
 (`svc-identity`, `svc-project`, `svc-runtime`, `svc-fleet`, `svc-health`). The old app is **not in
@@ -34,7 +34,7 @@ Only the four paths above (+ new files under them). Create as many files as the 
 `…/modules/<other concepts>/**`; `apps/dashboard/src/lib/**`, `…/components/shell/**`,
 `…/components/ui/**`, `…/app/layout.tsx`, `…/app/(app)/layout.tsx`, `…/app/(app)/page.tsx`,
 every `package.json`, every config file, `packages/ui/**` (owned by the design-system work),
-`apps/web/**`, `apps/api/tier/bff/**` (read them, never change them).
+`apps/dashboard/**`, `apps/api/tier/bff/**` (read them, never change them).
 
 **No new dependencies.** Use only what the dashboard and bff already declare (see their
 `package.json`). If you truly need one, say so in your report; do not add it.
@@ -127,7 +127,7 @@ Read these before writing anything; mirror their shape.
 - Pages are App Router files under `app/(app)/<concept>/`. Client components say `'use client'`.
 - Data goes through `domains/<concept>/hooks.ts`: `useQuery({ ...orpc.<concept>.<proc>.queryOptions({ input }) })`
   and `useMutation({ ...orpc.<concept>.<proc>.mutationOptions(), onSuccess: invalidate })`. Look at
-  `apps/web/src/domains/*/hooks.ts` for how mutations and invalidations were done before.
+  `apps/dashboard/src/domains/*/hooks.ts` for how mutations and invalidations were done before.
 - Use ONLY the design-system primitives from `@deployer/ui/dashboard` (see
   `packages/ui/src/dashboard/README.md` for the list) and Tailwind classes from the tokens in
   `app/globals.css`. Do not hand-roll a table, dialog, form field or toast: if a primitive is
@@ -157,7 +157,7 @@ action, the same in the button, the dialog and the toast.
 
 ## Behaviour parity: how to use the old app
 
-For your concept, read `apps/web/src/app/dashboard/<…>` and the matching `apps/web/src/domains/<…>`
+For your concept, read `apps/dashboard/src/app/dashboard/<…>` and the matching `apps/dashboard/src/domains/<…>`
 to learn **what a person can do there** (every list, filter, action, form field, edge case, and the
 service procedures behind them). Your screens must be able to do all of it — better organised, with
 fewer pages, and with the true-state rules above. If the old app had a duplicated or confusing way
@@ -183,8 +183,8 @@ of doing something, pick the clearer one and drop the other.
 
 ## The concept map (who owns what)
 
-Eight concepts, each a vertical slice. "Old app" paths are under `apps/web/src/app/dashboard/` and
-`apps/web/src/domains/` (the behaviour spec). "Contracts" are under `packages/contracts/`.
+Eight concepts, each a vertical slice. "Old app" paths are under `apps/dashboard/src/app/dashboard/` and
+`apps/dashboard/src/domains/` (the behaviour spec). "Contracts" are under `packages/contracts/`.
 
 | Concept | Dashboard routes it owns | Old app (spec) | Service contracts it composes |
 |---|---|---|---|

@@ -12,9 +12,9 @@ import {
 } from './deployment-security-scan.policy'
 
 const scanners = (
-    trivy: string = 'completed',
-    grype: string = 'completed',
-    dive: string = 'completed'
+    trivy = 'completed',
+    grype = 'completed',
+    dive = 'completed'
 ) => [
     { scanner: 'trivy', status: trivy },
     { scanner: 'grype', status: grype },

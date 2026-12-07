@@ -8,10 +8,12 @@ import {
     scopeAllows,
 } from './admission'
 
-const operator = (overrides: {
-    expiresAt?: number | null
-    scope?: readonly string[]
-} = {}) => ({
+const operator = (
+    overrides: {
+        expiresAt?: number | null
+        scope?: readonly string[]
+    } = {}
+) => ({
     kind: 'operator' as const,
     scope: overrides.scope ?? ['mesh', 'console'],
     expiresAt: overrides.expiresAt ?? 2_000,
@@ -28,10 +30,7 @@ describe('admission expiry', () => {
         expect(admissionActive({ ...operator(), kind: 'node' }, 10)).toBe(true)
         // An explicit `expiresAt` applies to any kind; a node admission normally carries none.
         expect(
-            admissionExpired(
-                { kind: 'node', scope: [], expiresAt: 5 },
-                10
-            )
+            admissionExpired({ kind: 'node', scope: [], expiresAt: 5 }, 10)
         ).toBe(true)
         // A node admission with no expiry (the default) is a full member.
         expect(
@@ -54,7 +53,10 @@ describe('admission scope', () => {
 
     it('never scopes a node: it runs swarm work and needs everything', () => {
         expect(
-            scopeAllows({ kind: 'node', scope: [], expiresAt: null }, 'port:5432')
+            scopeAllows(
+                { kind: 'node', scope: [], expiresAt: null },
+                'port:5432'
+            )
         ).toBe(true)
     })
 

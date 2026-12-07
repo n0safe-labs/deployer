@@ -35,7 +35,6 @@ services:
         - APP=@deployer/bff
         - APP_SRC_DIR=api/tier/bff
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
       # Overrides the inherited `image` from `svc-health` (see the note there: a
       # `tags` list would have been APPENDED, retagging this build as the health
       # service and handing that app the BFF's port and routes).

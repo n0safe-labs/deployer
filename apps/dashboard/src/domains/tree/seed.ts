@@ -7,7 +7,15 @@ import { EMPTY_TREE, ROOT_ID, type TreeState } from './types'
  * preset; staging, qa and the rest are added by hand and named by the person.
  */
 export function seedNewTree(name = 'Company', slug = 'company'): TreeState {
-    const root = { id: ROOT_ID, parentId: null, slug, name, description: '', projectId: null, reserved: false }
+    const root = {
+        id: ROOT_ID,
+        parentId: null,
+        slug,
+        name,
+        description: '',
+        projectId: null,
+        reserved: false,
+    }
     return ensureProduction({ ...EMPTY_TREE, groups: [root] }, ROOT_ID)
 }
 

@@ -88,7 +88,7 @@ function withField(
     value: unknown,
     service: SavedServiceConfig = baseline()
 ): SavedServiceConfig {
-    return { ...service, [key]: value } as SavedServiceConfig
+    return { ...service, [key]: value }
 }
 
 function withNested(
@@ -101,7 +101,7 @@ function withNested(
     return {
         ...service,
         [section]: { ...config, [key]: value },
-    } as SavedServiceConfig
+    }
 }
 
 /** A static service with every static option set, so each field can be varied alone. */

@@ -31,9 +31,7 @@ function responseOf(input: FakeResponse): S3FetchResponse {
         headers: { get: (name) => headers.get(name.toLowerCase()) ?? null },
         text: () => Promise.resolve(input.body ?? ''),
         arrayBuffer: () =>
-            Promise.resolve(
-                new TextEncoder().encode(input.body ?? '').buffer
-            ),
+            Promise.resolve(new TextEncoder().encode(input.body ?? '').buffer),
     }
 }
 

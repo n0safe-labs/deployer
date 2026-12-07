@@ -174,7 +174,10 @@ export const serviceObservabilityLogsStreamContract = standard
     .path('/services/:serviceId/logs/stream')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/logs/stream`)
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/logs/stream`
+            )
             .query(serviceObservabilityLogsStreamQuerySchema)
     )
     .output((b) => b.observable(serviceObservabilityLogLineSchema))
@@ -199,7 +202,10 @@ export const serviceObservabilityMetricsStreamContract = standard
     .list()
     .path('/services/:serviceId/metrics/stream')
     .input((b) =>
-        b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/metrics/stream`)
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/metrics/stream`
+        )
     )
     .output((b) => b.observable(serviceObservabilityMetricSampleSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])

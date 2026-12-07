@@ -1,6 +1,6 @@
-import type { ComponentProps } from 'react'
-
 import { cn } from '../lib/cn'
+
+import type { ComponentProps } from 'react'
 
 /** Text for screen readers only. Prefer a visible word; use this to complete an icon. */
 export function VisuallyHidden({

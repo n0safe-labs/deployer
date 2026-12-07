@@ -61,9 +61,9 @@ describe('roster clock', () => {
             counter: 2,
             nodeId: 'A',
         })
-        expect(stampDrift({ wall: 20_000, counter: 0, nodeId: 'A' }, 10_000)).toBe(
-            10_000
-        )
+        expect(
+            stampDrift({ wall: 20_000, counter: 0, nodeId: 'A' }, 10_000)
+        ).toBe(10_000)
         expect(MAX_CLOCK_SKEW_MS).toBe(300_000)
     })
 })

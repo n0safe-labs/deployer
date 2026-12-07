@@ -1,18 +1,14 @@
 'use client'
 
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { Switch } from '../input/switch'
 import { cn } from '../lib/cn'
+import { virtualDevtools } from '../lib/devtools-registry'
 import { formatNumber } from '../lib/format'
 
-import {
-    splitHighlight,
-    tail,
-    type LogLevel,
-    type LogLine,
-} from './log-model'
+import { splitHighlight, tail, type LogLevel, type LogLine } from './log-model'
 
 const LEVEL_CLASS: Record<LogLevel, string> = {
     debug: 'text-muted-foreground',
@@ -65,6 +61,7 @@ export function LogViewer({
     const [follow, setFollow] = useState(defaultFollow)
     const [wrap, setWrap] = useState(defaultWrap)
     const scroller = useRef<HTMLDivElement>(null)
+    const id = useId()
     const { visible, cut } = tail(lines, maxLines)
 
     const virtualizer = useVirtualizer({
@@ -74,6 +71,36 @@ export function LogViewer({
         overscan: 12,
         getItemKey: (index) => visible[index]?.id ?? cut + index,
     })
+
+    useEffect(() => {
+        if (process.env.NODE_ENV === 'production') return
+        virtualDevtools.register({
+            id,
+            title: label,
+            fields: {
+                rows: visible.length,
+                total: lines.length,
+                trimmed: cut,
+                height,
+                wrap,
+                follow,
+                rendered: virtualizer.getVirtualItems().length,
+            },
+        })
+        return () => {
+            virtualDevtools.unregister(id)
+        }
+    }, [
+        id,
+        label,
+        visible.length,
+        lines.length,
+        cut,
+        height,
+        wrap,
+        follow,
+        virtualizer,
+    ])
 
     useEffect(() => {
         const element = scroller.current
@@ -89,12 +116,23 @@ export function LogViewer({
         >
             <div className="border-border flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b px-3 py-2">
                 <p className="text-muted-foreground">
-                    {formatNumber(lines.length)} {lines.length === 1 ? 'line' : 'lines'}
-                    {cut > 0 ? `, showing the last ${formatNumber(maxLines)}` : ''}
+                    {formatNumber(lines.length)}{' '}
+                    {lines.length === 1 ? 'line' : 'lines'}
+                    {cut > 0
+                        ? `, showing the last ${formatNumber(maxLines)}`
+                        : ''}
                 </p>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                    <Switch label="Follow tail" checked={follow} onCheckedChange={setFollow} />
-                    <Switch label="Wrap lines" checked={wrap} onCheckedChange={setWrap} />
+                    <Switch
+                        label="Follow tail"
+                        checked={follow}
+                        onCheckedChange={setFollow}
+                    />
+                    <Switch
+                        label="Wrap lines"
+                        checked={wrap}
+                        onCheckedChange={setWrap}
+                    />
                 </div>
             </div>
             <div
@@ -107,17 +145,24 @@ export function LogViewer({
                 onScroll={(event) => {
                     const element = event.currentTarget
                     const atBottom =
-                        element.scrollHeight - element.scrollTop - element.clientHeight < 24
+                        element.scrollHeight -
+                            element.scrollTop -
+                            element.clientHeight <
+                        24
                     if (!atBottom && follow) setFollow(false)
                 }}
                 className="overflow-auto font-mono text-sm leading-5"
             >
                 {visible.length === 0 ? (
-                    <p className="text-muted-foreground px-3 py-4 font-sans">{emptyLabel}</p>
+                    <p className="text-muted-foreground px-3 py-4 font-sans">
+                        {emptyLabel}
+                    </p>
                 ) : (
                     <ol
                         className="relative py-2"
-                        style={{ height: `${String(virtualizer.getTotalSize())}px` }}
+                        style={{
+                            height: `${String(virtualizer.getTotalSize())}px`,
+                        }}
                     >
                         {virtualizer.getVirtualItems().map((item) => {
                             const line = visible[item.index]
@@ -126,7 +171,11 @@ export function LogViewer({
                             return (
                                 <li
                                     key={item.key}
-                                    ref={wrap ? virtualizer.measureElement : undefined}
+                                    ref={
+                                        wrap
+                                            ? virtualizer.measureElement
+                                            : undefined
+                                    }
                                     data-index={item.index}
                                     style={{
                                         position: 'absolute',
@@ -157,23 +206,31 @@ export function LogViewer({
                                             wrap
                                                 ? 'break-words whitespace-pre-wrap'
                                                 : 'whitespace-pre',
-                                            line.level ? LEVEL_CLASS[line.level] : undefined
+                                            line.level
+                                                ? LEVEL_CLASS[line.level]
+                                                : undefined
                                         )}
                                     >
-                                        {line.level === 'error' || line.level === 'warn' ? (
-                                            <span className="sr-only">{line.level}: </span>
+                                        {line.level === 'error' ||
+                                        line.level === 'warn' ? (
+                                            <span className="sr-only">
+                                                {line.level}:{' '}
+                                            </span>
                                         ) : null}
-                                        {splitHighlight(line.text, query).map((segment, i) =>
-                                            segment.match ? (
-                                                <mark
-                                                    key={i}
-                                                    className="bg-live-soft text-foreground rounded-sm"
-                                                >
-                                                    {segment.text}
-                                                </mark>
-                                            ) : (
-                                                <span key={i}>{segment.text}</span>
-                                            )
+                                        {splitHighlight(line.text, query).map(
+                                            (segment, i) =>
+                                                segment.match ? (
+                                                    <mark
+                                                        key={i}
+                                                        className="bg-live-soft text-foreground rounded-sm"
+                                                    >
+                                                        {segment.text}
+                                                    </mark>
+                                                ) : (
+                                                    <span key={i}>
+                                                        {segment.text}
+                                                    </span>
+                                                )
                                         )}
                                     </span>
                                 </li>

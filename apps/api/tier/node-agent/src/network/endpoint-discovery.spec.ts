@@ -69,7 +69,7 @@ describe('judgeDeclaredAddresses', () => {
         ])
     })
 
-    it("refuses an address STUN proves belongs to another host, so the caller can fall back", () => {
+    it('refuses an address STUN proves belongs to another host, so the caller can fall back', () => {
         expect(
             judgeDeclaredAddresses({
                 declared: ['203.0.113.7'],
@@ -268,7 +268,11 @@ describe('discoverReflexiveEndpoint', () => {
             const { port } = silent.address()
             // The bind to 51820 may succeed or fail (another process may hold it); either way no server answers.
             await expect(
-                discoverReflexiveEndpoint([`127.0.0.1:${String(port)}`], 51820, 30)
+                discoverReflexiveEndpoint(
+                    [`127.0.0.1:${String(port)}`],
+                    51820,
+                    30
+                )
             ).resolves.toBeNull()
         } finally {
             silent.close()
@@ -277,7 +281,11 @@ describe('discoverReflexiveEndpoint', () => {
 
     it('has no endpoint when the server name does not resolve', async () => {
         await expect(
-            discoverReflexiveEndpoint(['does-not-exist.invalid:3478'], 51820, 50)
+            discoverReflexiveEndpoint(
+                ['does-not-exist.invalid:3478'],
+                51820,
+                50
+            )
         ).resolves.toBeNull()
     })
 })

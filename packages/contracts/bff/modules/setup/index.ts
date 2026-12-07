@@ -147,7 +147,7 @@ export const setupContract = oc
          * `accepted` is always true on success: the choices were taken and the gate
          * opened. `delivered` reports whether the API had ALSO received them
          * synchronously — it is false whenever the API is not up yet, which is the
-         * NORMAL case in `prod`/`dev-supervised` (the API is a swarm service this
+         * NORMAL case in `prod` (the API is a swarm service this
          * very trigger causes setup to schedule). The handover delivers the retained
          * payload once the API answers, so `delivered: false` is not an error.
          *

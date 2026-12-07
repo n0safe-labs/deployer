@@ -1,8 +1,13 @@
+import type { NetworkDnsRecordType } from '@deployer/bff-contracts'
+
 import { RECORD_TYPES, contentError } from '../records'
 
-import { isWithinZone, normalizeHost, recordNameError, toFqdn } from './zone-model'
-
-import type { NetworkDnsRecordType } from '@deployer/bff-contracts'
+import {
+    isWithinZone,
+    normalizeHost,
+    recordNameError,
+    toFqdn,
+} from './zone-model'
 
 /**
  * Reads pasted or chosen text into records, one line at a time and strictly: a line is either a
@@ -36,7 +41,13 @@ export type ParsedRow =
           proxied: boolean | null
           note: string | undefined
       }
-    | { status: 'managed'; line: number; type: string; name: string; content: string }
+    | {
+          status: 'managed'
+          line: number
+          type: string
+          name: string
+          content: string
+      }
     | { status: 'invalid'; line: number; raw: string; reason: string }
 
 export interface ParsedImport {
@@ -68,7 +79,14 @@ const MANAGED_TYPES: ReadonlySet<string> = new Set([
 
 export const MANAGED_REASON = 'Managed elsewhere, skipped'
 
-const TRUE_WORDS: ReadonlySet<string> = new Set(['true', 'yes', 'y', '1', 'on', 'proxied'])
+const TRUE_WORDS: ReadonlySet<string> = new Set([
+    'true',
+    'yes',
+    'y',
+    '1',
+    'on',
+    'proxied',
+])
 const FALSE_WORDS: ReadonlySet<string> = new Set([
     '',
     'false',
@@ -85,12 +103,16 @@ const MAX_TTL = 86400
 // ─── Shared checks ────────────────────────────────────────────────────────
 
 /** A TTL written in the text, as seconds, or why it cannot be used. Empty and `auto` mean automatic (1). */
-export function parseTtl(text: string): { ok: true; ttl: number } | { ok: false; reason: string } {
+export function parseTtl(
+    text: string
+): { ok: true; ttl: number } | { ok: false; reason: string } {
     const word = text.trim().toLowerCase()
-    if (word === '' || word === 'auto' || word === '1') return { ok: true, ttl: 1 }
+    if (word === '' || word === 'auto' || word === '1')
+        return { ok: true, ttl: 1 }
     if (/^\d+$/.test(word)) {
         const seconds = Number(word)
-        if (seconds >= MIN_TTL && seconds <= MAX_TTL) return { ok: true, ttl: seconds }
+        if (seconds >= MIN_TTL && seconds <= MAX_TTL)
+            return { ok: true, ttl: seconds }
     }
     return {
         ok: false,
@@ -105,7 +127,10 @@ export function parseProxied(
     const word = text.trim().toLowerCase()
     if (TRUE_WORDS.has(word)) return { ok: true, proxied: true }
     if (FALSE_WORDS.has(word)) return { ok: true, proxied: false }
-    return { ok: false, reason: `“${text.trim()}” is not true or false for the proxied column` }
+    return {
+        ok: false,
+        reason: `“${text.trim()}” is not true or false for the proxied column`,
+    }
 }
 
 interface RowInput {
@@ -142,15 +167,22 @@ function build(input: RowInput): ParsedRow {
     }
     const recordType = RECORD_TYPES.find((entry) => entry === type)
     if (recordType === undefined) {
-        return invalid(input, `“${input.type.trim()}” is not a record type this platform knows`)
+        return invalid(
+            input,
+            `“${input.type.trim()}” is not a record type this platform knows`
+        )
     }
 
-    if (nameText === '') return invalid(input, 'The line has no name. Use @ for the zone itself')
+    if (nameText === '')
+        return invalid(input, 'The line has no name. Use @ for the zone itself')
     let fqdn: string
     if (input.nameAbsolute) {
         fqdn = normalizeHost(nameText)
         if (!isWithinZone(fqdn, input.zoneName)) {
-            return invalid(input, `${fqdn} is not inside ${normalizeHost(input.zoneName)}`)
+            return invalid(
+                input,
+                `${fqdn} is not inside ${normalizeHost(input.zoneName)}`
+            )
         }
     } else {
         fqdn = toFqdn(nameText, input.zoneName)
@@ -160,7 +192,10 @@ function build(input: RowInput): ParsedRow {
 
     let content = input.content.trim()
     if (recordType === 'CNAME') {
-        content = content === '@' ? normalizeHost(input.zoneName) : content.replace(/\.$/, '')
+        content =
+            content === '@'
+                ? normalizeHost(input.zoneName)
+                : content.replace(/\.$/, '')
     }
     const contentProblem = contentError(recordType, content)
     if (contentProblem !== undefined) return invalid(input, contentProblem)
@@ -210,11 +245,20 @@ const KNOWN_TYPE_WORDS: ReadonlySet<string> = new Set([
 export function detectFormat(text: string): ImportFormat {
     for (const line of text.split(/\r?\n/)) {
         const trimmed = line.trim()
-        if (trimmed === '' || trimmed.startsWith(';') || trimmed.startsWith('#')) continue
+        if (
+            trimmed === '' ||
+            trimmed.startsWith(';') ||
+            trimmed.startsWith('#')
+        )
+            continue
         if (trimmed.startsWith('$')) return 'bind'
         const lower = trimmed.toLowerCase()
-        if (/^"?type"?\s*,/.test(lower) && lower.includes('content')) return 'csv'
-        const head = (trimmed.split(',')[0] ?? '').trim().replace(/^"|"$/g, '').toUpperCase()
+        if (/^"?type"?\s*,/.test(lower) && lower.includes('content'))
+            return 'csv'
+        const head = (trimmed.split(',')[0] ?? '')
+            .trim()
+            .replace(/^"|"$/g, '')
+            .toUpperCase()
         if (trimmed.includes(',') && KNOWN_TYPE_WORDS.has(head)) return 'csv'
         return 'bind'
     }
@@ -292,7 +336,8 @@ export function parseCsv(text: string): CsvRow[] {
                 inQuotes = true
                 field = ''
             } else {
-                broken ??= 'A quote in the middle of a value. Wrap the whole value in quotes'
+                broken ??=
+                    'A quote in the middle of a value. Wrap the whole value in quotes'
                 field += ch
             }
         } else {
@@ -315,7 +360,13 @@ interface Columns {
     proxied: number
 }
 
-const DEFAULT_COLUMNS: Columns = { type: 0, name: 1, content: 2, ttl: 3, proxied: 4 }
+const DEFAULT_COLUMNS: Columns = {
+    type: 0,
+    name: 1,
+    content: 2,
+    ttl: 3,
+    proxied: 4,
+}
 
 function parseCsvText(text: string, zoneName: string): ParsedRow[] {
     const csv = parseCsv(text)
@@ -343,12 +394,18 @@ function parseCsvText(text: string, zoneName: string): ParsedRow[] {
         ]
     }
     for (const row of hasHeader ? csv.slice(1) : csv) {
-        const at = (column: number): string => (column < 0 ? '' : (row.fields[column] ?? ''))
+        const at = (column: number): string =>
+            column < 0 ? '' : (row.fields[column] ?? '')
         const typeWord = at(columns.type).trim().toUpperCase()
         // A type this platform only lists is skipped whatever its value looks like: the value is
         // never written, so a quote that breaks the CSV shape is not a reason to hide the line.
         if (row.error !== undefined && !MANAGED_TYPES.has(typeWord)) {
-            rows.push({ status: 'invalid', line: row.line, raw: row.raw, reason: row.error })
+            rows.push({
+                status: 'invalid',
+                line: row.line,
+                raw: row.raw,
+                reason: row.error,
+            })
             continue
         }
         if (!hasHeader && row.fields.length > 5) {
@@ -400,7 +457,12 @@ interface Logical {
 }
 
 /** Cut a line at the first `;` outside quotes, and count the brackets outside quotes. */
-function scanLine(source: string): { text: string; comment: string; depth: number; open: boolean } {
+function scanLine(source: string): {
+    text: string
+    comment: string
+    depth: number
+    open: boolean
+} {
     let text = ''
     let inQuotes = false
     let depth = 0
@@ -420,7 +482,12 @@ function scanLine(source: string): { text: string; comment: string; depth: numbe
             inQuotes = true
             text += ch
         } else if (ch === ';') {
-            return { text, comment: source.slice(index + 1), depth, open: false }
+            return {
+                text,
+                comment: source.slice(index + 1),
+                depth,
+                open: false,
+            }
         } else if (ch === '(') {
             depth += 1
             text += ' '
@@ -449,13 +516,16 @@ function logicalLines(text: string): Logical[] {
                 text: scanned.text,
                 comment: scanned.comment,
                 leading: /^\s/.test(source) && scanned.text.trim() !== '',
-                error: scanned.open ? 'A quoted string is never closed' : undefined,
+                error: scanned.open
+                    ? 'A quoted string is never closed'
+                    : undefined,
             }
         } else {
             current.raw += `\n${source}`
             current.text += ` ${scanned.text}`
             current.comment += ` ${scanned.comment}`
-            if (scanned.open) current.error ??= 'A quoted string is never closed'
+            if (scanned.open)
+                current.error ??= 'A quoted string is never closed'
         }
         depth += scanned.depth
         if (depth <= 0) {
@@ -505,9 +575,11 @@ function isQuoted(token: string): boolean {
 
 /** The text inside zone-file quotes: `\"` and `\\` become the character, `\DDD` the character with that code. */
 function unquote(token: string): string {
-    return token.slice(1, -1).replace(/\\(\d{3}|[\s\S])/g, (_match, code: string) =>
-        /^\d{3}$/.test(code) ? String.fromCharCode(Number(code)) : code
-    )
+    return token
+        .slice(1, -1)
+        .replace(/\\(\d{3}|[\s\S])/g, (_match, code: string) =>
+            /^\d{3}$/.test(code) ? String.fromCharCode(Number(code)) : code
+        )
 }
 
 const CLASSES: ReadonlySet<string> = new Set(['CH', 'HS', 'CS'])
@@ -522,7 +594,12 @@ function parseBindText(text: string, zoneName: string): ParsedRow[] {
         const body = logical.text.trim()
         if (body === '' && logical.error === undefined) continue
         const fail = (reason: string) => {
-            rows.push({ status: 'invalid', line: logical.line, raw: logical.raw, reason })
+            rows.push({
+                status: 'invalid',
+                line: logical.line,
+                raw: logical.raw,
+                reason,
+            })
         }
         if (logical.error !== undefined) {
             fail(logical.error)
@@ -534,12 +611,16 @@ function parseBindText(text: string, zoneName: string): ParsedRow[] {
             const directive = (words[0] ?? '').toUpperCase()
             if (directive === '$ORIGIN') {
                 if (normalizeHost(words[1] ?? '') !== zone) {
-                    fail(`The $ORIGIN is not ${zone}. Only this zone can be imported`)
+                    fail(
+                        `The $ORIGIN is not ${zone}. Only this zone can be imported`
+                    )
                 }
             } else if (directive === '$TTL') {
                 const ttl = parseTtl(words[1] ?? '')
-                if (ttl.ok && (words[1] ?? '') !== '') defaultTtl = words[1] ?? ''
-                else fail('The $TTL is not a number of seconds from 60 to 86400')
+                if (ttl.ok && (words[1] ?? '') !== '')
+                    defaultTtl = words[1] ?? ''
+                else
+                    fail('The $TTL is not a number of seconds from 60 to 86400')
             } else {
                 fail(`${directive} is not supported`)
             }
@@ -557,7 +638,9 @@ function parseBindText(text: string, zoneName: string): ParsedRow[] {
         if (logical.leading) {
             owner = previousOwner
             if (owner === undefined) {
-                fail('This line has no name and there is no earlier line to take it from')
+                fail(
+                    'This line has no name and there is no earlier line to take it from'
+                )
                 continue
             }
         } else {
@@ -668,6 +751,9 @@ export function parseImport(
     if (text.trim() === '') return { format: chosen, rows: [] }
     return {
         format: chosen,
-        rows: chosen === 'csv' ? parseCsvText(text, zoneName) : parseBindText(text, zoneName),
+        rows:
+            chosen === 'csv'
+                ? parseCsvText(text, zoneName)
+                : parseBindText(text, zoneName),
     }
 }

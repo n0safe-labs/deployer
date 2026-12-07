@@ -1,6 +1,20 @@
 'use client'
 
 import {
+    Button,
+    DataTable,
+    InlineAlert,
+    Kbd,
+    KeyValueList,
+    PageFrame,
+    PageHeader,
+    Panel,
+    Section,
+    Select,
+    StatusBadge,
+} from '@deployer/ui/dashboard'
+
+import {
     DENSITIES,
     isDefaultPreferences,
     LANDING_LABEL,
@@ -13,23 +27,8 @@ import {
     TIME_ZONES,
     type Preferences,
 } from '@/domains/preferences/model'
-import { shortcutGroups } from '@/domains/preferences/shortcuts'
 import { usePreferences } from '@/domains/preferences/provider'
-
-import {
-    Button,
-    DataTable,
-    InlineAlert,
-    Kbd,
-    KeyValueList,
-    PageFrame,
-    PageHeader,
-    Panel,
-    Section,
-    Select,
-    StatusBadge,
-    Switch,
-} from '@deployer/ui/dashboard'
+import { shortcutGroups } from '@/domains/preferences/shortcuts'
 
 /**
  * Preferences: how the console presents itself, stored in this browser.
@@ -76,7 +75,10 @@ export default function PreferencesPage() {
                 description="How this console looks and reads, in this browser."
                 meta={
                     saved ? null : (
-                        <StatusBadge tone="fault" word="Not saved — this browser refuses storage" />
+                        <StatusBadge
+                            tone="fault"
+                            word="Not saved — this browser refuses storage"
+                        />
                     )
                 }
                 actions={
@@ -95,9 +97,12 @@ export default function PreferencesPage() {
 
             <div className="space-y-6">
                 {saved ? null : (
-                    <InlineAlert tone="warn" title="Storage is blocked in this browser">
-                        The choices apply to this tab but are forgotten when it closes. Allow site
-                        data for this host to keep them.
+                    <InlineAlert
+                        tone="warn"
+                        title="Storage is blocked in this browser"
+                    >
+                        The choices apply to this tab but are forgotten when it
+                        closes. Allow site data for this host to keep them.
                     </InlineAlert>
                 )}
 
@@ -110,16 +115,20 @@ export default function PreferencesPage() {
                             <span className="font-medium">Density</span>
                             <Select
                                 value={preferences.density}
-                                onValueChange={(value) =>
-                                    change({ density: value as Preferences['density'] })
-                                }
+                                onValueChange={(value) => {
+                                    change({
+                                        density:
+                                            value as Preferences['density'],
+                                    })
+                                }}
                                 options={DENSITIES.map((entry) => ({
                                     value: entry,
                                     label: DENSITY_LABEL[entry],
                                 }))}
                             />
                             <span className="text-muted-foreground block text-xs">
-                                Compact fits more rows on a screen; comfortable adds air.
+                                Compact fits more rows on a screen; comfortable
+                                adds air.
                             </span>
                         </label>
 
@@ -127,16 +136,19 @@ export default function PreferencesPage() {
                             <span className="font-medium">Motion</span>
                             <Select
                                 value={preferences.motion}
-                                onValueChange={(value) =>
-                                    change({ motion: value as Preferences['motion'] })
-                                }
+                                onValueChange={(value) => {
+                                    change({
+                                        motion: value as Preferences['motion'],
+                                    })
+                                }}
                                 options={MOTIONS.map((entry) => ({
                                     value: entry,
                                     label: MOTION_LABEL[entry],
                                 }))}
                             />
                             <span className="text-muted-foreground block text-xs">
-                                Reduce removes transitions and non-essential animation.
+                                Reduce removes transitions and non-essential
+                                animation.
                             </span>
                         </label>
                     </div>
@@ -151,9 +163,12 @@ export default function PreferencesPage() {
                             <span className="font-medium">Timestamps</span>
                             <Select
                                 value={preferences.timeMode}
-                                onValueChange={(value) =>
-                                    change({ timeMode: value as Preferences['timeMode'] })
-                                }
+                                onValueChange={(value) => {
+                                    change({
+                                        timeMode:
+                                            value as Preferences['timeMode'],
+                                    })
+                                }}
                                 options={TIME_MODES.map((entry) => ({
                                     value: entry,
                                     label: TIME_MODE_LABEL[entry],
@@ -164,9 +179,12 @@ export default function PreferencesPage() {
                             <span className="font-medium">Time zone</span>
                             <Select
                                 value={preferences.timeZone}
-                                onValueChange={(value) =>
-                                    change({ timeZone: value as Preferences['timeZone'] })
-                                }
+                                onValueChange={(value) => {
+                                    change({
+                                        timeZone:
+                                            value as Preferences['timeZone'],
+                                    })
+                                }}
                                 options={TIME_ZONES.map((entry) => ({
                                     value: entry,
                                     label: TIME_ZONE_LABEL[entry],
@@ -177,9 +195,11 @@ export default function PreferencesPage() {
                             <span className="font-medium">Language</span>
                             <Select
                                 value={preferences.locale}
-                                onValueChange={(value) =>
-                                    change({ locale: value as Preferences['locale'] })
-                                }
+                                onValueChange={(value) => {
+                                    change({
+                                        locale: value as Preferences['locale'],
+                                    })
+                                }}
                                 options={LOCALES.map((entry) => ({
                                     value: entry,
                                     label: LOCALE_LABEL[entry],
@@ -191,9 +211,21 @@ export default function PreferencesPage() {
                     <Panel title="Preview" className="mt-4">
                         <KeyValueList
                             items={[
-                                { label: 'Number', value: preview.number, mono: true },
-                                { label: 'Percentage', value: preview.percent, mono: true },
-                                { label: 'Timestamp', value: preview.date, mono: true },
+                                {
+                                    label: 'Number',
+                                    value: preview.number,
+                                    mono: true,
+                                },
+                                {
+                                    label: 'Percentage',
+                                    value: preview.percent,
+                                    mono: true,
+                                },
+                                {
+                                    label: 'Timestamp',
+                                    value: preview.date,
+                                    mono: true,
+                                },
                             ]}
                         />
                     </Panel>
@@ -208,28 +240,16 @@ export default function PreferencesPage() {
                             <span className="font-medium">Landing page</span>
                             <Select
                                 value={preferences.landing}
-                                onValueChange={(value) =>
-                                    change({ landing: value as Preferences['landing'] })
-                                }
+                                onValueChange={(value) => {
+                                    change({
+                                        landing:
+                                            value as Preferences['landing'],
+                                    })
+                                }}
                                 options={LANDING_PAGES.map((entry) => ({
                                     value: entry,
                                     label: LANDING_LABEL[entry],
                                 }))}
-                            />
-                        </label>
-                        <label className="flex items-center justify-between gap-4 text-sm">
-                            <span>
-                                Use compact tables
-                                <span className="text-muted-foreground block text-xs">
-                                    Applies the compact density to group and service tables.
-                                </span>
-                            </span>
-                            <Switch
-                                checked={preferences.density === 'compact'}
-                                aria-label="Use compact tables"
-                                onCheckedChange={(checked) =>
-                                    change({ density: checked ? 'compact' : 'comfortable' })
-                                }
                             />
                         </label>
                     </div>
@@ -242,7 +262,10 @@ export default function PreferencesPage() {
                     <DataTable
                         caption="Keyboard shortcuts"
                         rows={shortcutGroups().flatMap((group) =>
-                            group.items.map((entry) => ({ group: group.title, ...entry }))
+                            group.items.map((entry) => ({
+                                group: group.title,
+                                ...entry,
+                            }))
                         )}
                         getRowId={(entry) => `${entry.group}:${entry.label}`}
                         columns={[
@@ -264,7 +287,11 @@ export default function PreferencesPage() {
                                     </span>
                                 ),
                             },
-                            { id: 'label', header: 'Does', cell: (entry) => entry.label },
+                            {
+                                id: 'label',
+                                header: 'Does',
+                                cell: (entry) => entry.label,
+                            },
                             {
                                 id: 'group',
                                 header: 'Where',

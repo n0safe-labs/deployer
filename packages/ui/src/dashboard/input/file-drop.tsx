@@ -59,7 +59,9 @@ export function FileDrop({
         >
             <Upload aria-hidden className="text-muted-foreground mb-1 size-5" />
             <span className="font-medium">{label}</span>
-            {hint ? <span className="text-muted-foreground text-sm">{hint}</span> : null}
+            {hint ? (
+                <span className="text-muted-foreground text-sm">{hint}</span>
+            ) : null}
             <input
                 id={id}
                 type="file"

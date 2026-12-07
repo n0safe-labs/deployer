@@ -47,7 +47,13 @@ export const KIND_ICON: Record<InfraKind, LucideIcon> = {
     component: Blocks,
 }
 
-export function KindIcon({ kind, className }: { kind: InfraKind; className?: string }) {
+export function KindIcon({
+    kind,
+    className,
+}: {
+    kind: InfraKind
+    className?: string
+}) {
     const Icon = KIND_ICON[kind]
     return <Icon aria-hidden className={cn('size-4 shrink-0', className)} />
 }
@@ -64,7 +70,19 @@ export const ENV_BOX: Record<EnvKind, string> = {
 }
 
 /** The state of a node as a shape and a word; nothing for a container whose state is not known. */
-export function StatusLine({ status, className }: { status: InfraStatus; className?: string }) {
+export function StatusLine({
+    status,
+    className,
+}: {
+    status: InfraStatus
+    className?: string
+}) {
     const { tone, word } = STATUS_WORD[status]
-    return <StatusMark tone={tone} word={word} className={cn('text-xs', className)} />
+    return (
+        <StatusMark
+            tone={tone}
+            word={word}
+            className={cn('text-xs', className)}
+        />
+    )
 }

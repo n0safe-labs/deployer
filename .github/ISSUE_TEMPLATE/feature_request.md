@@ -29,11 +29,13 @@ If applicable, add sketches, mockups, or examples of similar features.
 
 ## 📦 Affected Packages/Apps
 Which parts of the project would this feature affect?
-- [ ] Web App (`apps/web`)
-- [ ] API (`apps/api`)
+- [ ] Dashboard (`apps/dashboard`)
+- [ ] API (`apps/api/tier/*`, `apps/api/shared`)
+- [ ] Setup (`apps/setup`, `apps/setup/ui`)
+- [ ] CLI / relay / MCP (`apps/cli`, `apps/relay`, `apps/mcp`)
 - [ ] UI Components (`packages/ui`)
-- [ ] Types (`packages/types`)
-- [ ] Build System (`packages/tsconfig`, `packages/eslint-config`, etc.)
+- [ ] Contracts (`packages/contracts/*`)
+- [ ] Tooling (`tooling/*`)
 - [ ] Documentation
 - [ ] CI/CD
 - [ ] Other: ___________

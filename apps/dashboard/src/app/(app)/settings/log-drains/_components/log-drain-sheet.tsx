@@ -1,12 +1,5 @@
 'use client'
 
-import { useLogDrainChoices, useSaveLogDrain } from '@/domains/log-drains/hooks'
-import {
-    kindHint,
-    LOG_DRAIN_KINDS,
-    parseHeadersText,
-} from '@/domains/log-drains/model'
-
 import type { LogDrain } from '@deployer/bff-contracts'
 import {
     errorMessage,
@@ -19,6 +12,13 @@ import {
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { useLogDrainChoices, useSaveLogDrain } from '@/domains/log-drains/hooks'
+import {
+    kindHint,
+    LOG_DRAIN_KINDS,
+    parseHeadersText,
+} from '@/domains/log-drains/model'
 
 const ALL = '__all__'
 const LEVELS = ['debug', 'info', 'warn', 'error'] as const
@@ -191,9 +191,9 @@ export function LogDrainSheet({
                 <div className="flex items-end pb-2">
                     <Switch
                         checked={form.values.enabled}
-                        onCheckedChange={(checked) =>
+                        onCheckedChange={(checked) => {
                             form.set('enabled', checked)
-                        }
+                        }}
                         label="Enabled"
                         description="Disabled drains keep their config and stop sending new lines."
                     />
@@ -202,9 +202,9 @@ export function LogDrainSheet({
             {drain !== null ? (
                 <Switch
                     checked={form.values.clearToken}
-                    onCheckedChange={(checked) =>
+                    onCheckedChange={(checked) => {
                         form.set('clearToken', checked)
-                    }
+                    }}
                     label="Clear the saved token"
                     description="The destination will be called without an Authorization header."
                 />
@@ -247,9 +247,9 @@ export function LogDrainSheet({
                     <Field label="Service">
                         <Select
                             value={form.values.serviceId}
-                            onValueChange={(value) =>
+                            onValueChange={(value) => {
                                 form.set('serviceId', value)
-                            }
+                            }}
                             options={[
                                 { value: ALL, label: 'Every service' },
                                 ...serviceOptions,
@@ -259,9 +259,9 @@ export function LogDrainSheet({
                     <Field label="Environment">
                         <Select
                             value={form.values.environment}
-                            onValueChange={(value) =>
+                            onValueChange={(value) => {
                                 form.set('environment', value)
-                            }
+                            }}
                             options={[
                                 { value: ALL, label: 'Every environment' },
                                 ...choices.environments.map((environment) => ({
@@ -277,12 +277,12 @@ export function LogDrainSheet({
                     >
                         <Select
                             value={form.values.minLevel}
-                            onValueChange={(value) =>
+                            onValueChange={(value) => {
                                 form.set(
                                     'minLevel',
                                     value as (typeof LEVELS)[number]
                                 )
-                            }
+                            }}
                             options={LEVELS.map((level) => ({
                                 value: level,
                                 label: level,

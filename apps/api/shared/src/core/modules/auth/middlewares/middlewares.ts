@@ -34,7 +34,10 @@ export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
             }
         },
     })
-    const urlencodedParser = express.urlencoded({ extended: true, limit: JSON_BODY_MAX_BYTES })
+    const urlencodedParser = express.urlencoded({
+        extended: true,
+        limit: JSON_BODY_MAX_BYTES,
+    })
 
     return (req: Request, res: Response, next: NextFunction): void => {
         // Check if this is a Better Auth route

@@ -1,14 +1,15 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import type {
     FleetContainerAction,
     FleetNodeAction,
 } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { CONTAINER_ACTION_COPY, NODE_ACTION_COPY } from './labels'
 
@@ -105,7 +106,10 @@ export function useFleetContainers(args: {
     })
 }
 
-export function useFleetContainerLogs(containerId: string | null, tail: number) {
+export function useFleetContainerLogs(
+    containerId: string | null,
+    tail: number
+) {
     return useQuery({
         ...orpc.fleet.containerLogs.queryOptions({
             input: { query: { containerId: containerId ?? '-', tail } },
@@ -116,7 +120,11 @@ export function useFleetContainerLogs(containerId: string | null, tail: number) 
     })
 }
 
-export function useFleetImages(args: { q: string; limit: number; offset: number }) {
+export function useFleetImages(args: {
+    q: string
+    limit: number
+    offset: number
+}) {
     return useQuery({
         ...orpc.fleet.images.queryOptions({
             input: {
@@ -131,7 +139,11 @@ export function useFleetImages(args: { q: string; limit: number; offset: number 
     })
 }
 
-export function useFleetVolumes(args: { q: string; limit: number; offset: number }) {
+export function useFleetVolumes(args: {
+    q: string
+    limit: number
+    offset: number
+}) {
     return useQuery({
         ...orpc.fleet.volumes.queryOptions({
             input: {
@@ -249,7 +261,8 @@ export function useDeleteAllocation() {
 export function useResolveAdmission(decision: 'approved' | 'rejected') {
     return useMutationToast({
         label: decision === 'approved' ? 'Approve request' : 'Reject request',
-        success: decision === 'approved' ? 'Request approved' : 'Request rejected',
+        success:
+            decision === 'approved' ? 'Request approved' : 'Request rejected',
         mutationFn: (input: {
             requestId: string
             reviewerNote?: string | null
@@ -274,8 +287,7 @@ export function useRevokeJoinToken() {
         label: 'Revoke token',
         success: (data) =>
             data.ok ? 'Token revoked' : 'This node never issued that token',
-        mutationFn: (id: string) =>
-            orpcClient.fleet.revokeJoinToken({ id }),
+        mutationFn: (id: string) => orpcClient.fleet.revokeJoinToken({ id }),
         invalidate: FLEET,
     })
 }
@@ -328,8 +340,7 @@ export function useRemoveVolume() {
     return useMutationToast({
         label: 'Remove volume',
         success: (data) => `Removed ${data.name}`,
-        mutationFn: (name: string) =>
-            orpcClient.fleet.removeVolume({ name }),
+        mutationFn: (name: string) => orpcClient.fleet.removeVolume({ name }),
         invalidate: FLEET,
     })
 }
@@ -349,8 +360,7 @@ export function usePruneImages() {
         label: 'Remove unused images',
         success: (data) =>
             `Removed ${String(data.deleted)} ${data.deleted === 1 ? 'image' : 'images'}`,
-        mutationFn: (all: boolean) =>
-            orpcClient.fleet.pruneImages({ all }),
+        mutationFn: (all: boolean) => orpcClient.fleet.pruneImages({ all }),
         invalidate: FLEET,
     })
 }

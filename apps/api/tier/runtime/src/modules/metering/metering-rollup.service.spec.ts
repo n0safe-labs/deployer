@@ -74,12 +74,7 @@ function rebuild(
     return Effect.runPromise(
         service
             .rebuild(now)
-            .pipe(
-                Effect.provideService(
-                    MeteringRepositoryPort,
-                    repository
-                )
-            )
+            .pipe(Effect.provideService(MeteringRepositoryPort, repository))
     )
 }
 

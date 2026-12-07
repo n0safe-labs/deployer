@@ -137,69 +137,74 @@ describe('RosterController authority (IDEA-004)', () => {
         ).toEqual([])
     })
 
-describe('RosterController compare-and-set (NET-049)', () => {
-    it('applies matching revisions, and refuses a stale one with the current value', async () => {
-        const mesh = meshFixture({ nodeId: 'A' })
-        await withPolicy(mesh, policy({ A: ['settings:node'] }))
-        const procedures = new RosterController()
-        const context = contextFor(mesh)
+    describe('RosterController compare-and-set (NET-049)', () => {
+        it('applies matching revisions, and refuses a stale one with the current value', async () => {
+            const mesh = meshFixture({ nodeId: 'A' })
+            await withPolicy(mesh, policy({ A: ['settings:node'] }))
+            const procedures = new RosterController()
+            const context = contextFor(mesh)
 
-        const first = await callProcedure<{
-            applied: boolean
-            setting?: { value: string; revision: number }
-        }>(
-            procedures.setting(),
-            {
-                key: 'node.doors',
-                value: '{"v":1}',
-                expectedRevision: null,
-            },
-            context
-        )
-        expect(first.applied).toBe(true)
-        expect(first.setting).toMatchObject({ value: '{"v":1}', revision: 1 })
-
-        const second = await callProcedure<{
-            applied: boolean
-            setting?: { revision: number }
-        }>(
-            procedures.setting(),
-            {
-                key: 'node.doors',
-                value: '{"v":2}',
-                expectedRevision: 1,
-            },
-            context
-        )
-        expect(second.applied).toBe(true)
-        expect(second.setting?.revision).toBe(2)
-
-        const stale = await callProcedure<{
-            applied: boolean
-            current: { value: string; revision: number } | null
-        }>(
-            procedures.setting(),
-            {
-                key: 'node.doors',
-                value: '{"v":"lost"}',
-                expectedRevision: 1,
-            },
-            context
-        )
-        expect(stale).toEqual({
-            applied: false,
-            current: expect.objectContaining({
-                value: '{"v":2}',
-                revision: 2,
-            }),
-        })
-        expect(
-            await mesh.run(
-                Effect.flatMap(AgentStore, (store) => store.setting('node.doors'))
+            const first = await callProcedure<{
+                applied: boolean
+                setting?: { value: string; revision: number }
+            }>(
+                procedures.setting(),
+                {
+                    key: 'node.doors',
+                    value: '{"v":1}',
+                    expectedRevision: null,
+                },
+                context
             )
-        ).toBe('{"v":2}')
+            expect(first.applied).toBe(true)
+            expect(first.setting).toMatchObject({
+                value: '{"v":1}',
+                revision: 1,
+            })
+
+            const second = await callProcedure<{
+                applied: boolean
+                setting?: { revision: number }
+            }>(
+                procedures.setting(),
+                {
+                    key: 'node.doors',
+                    value: '{"v":2}',
+                    expectedRevision: 1,
+                },
+                context
+            )
+            expect(second.applied).toBe(true)
+            expect(second.setting?.revision).toBe(2)
+
+            const stale = await callProcedure<{
+                applied: boolean
+                current: { value: string; revision: number } | null
+            }>(
+                procedures.setting(),
+                {
+                    key: 'node.doors',
+                    value: '{"v":"lost"}',
+                    expectedRevision: 1,
+                },
+                context
+            )
+            expect(stale).toEqual({
+                applied: false,
+                current: expect.objectContaining({
+                    value: '{"v":2}',
+                    revision: 2,
+                }),
+            })
+            expect(
+                await mesh.run(
+                    Effect.flatMap(AgentStore, (store) =>
+                        store.setting('node.doors')
+                    )
+                )
+            ).toBe('{"v":2}')
+        })
     })
-})
 
     it('answers a cosign from its own policy, not the caller’s claim', async () => {
         const mesh = meshFixture({ nodeId: 'A' })

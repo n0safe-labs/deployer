@@ -2,28 +2,15 @@ import { Global } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Effect } from 'effect'
 
+import { openWebSocketConnection } from '@deployer/mesh-client'
 import { createModuleContext, EffectHost } from '@deployer/nest-effect'
 import {
     SERVICE_READINESS,
     type ServiceReadinessPort,
 } from '@deployer/shared/server'
 
-import {
-    type NodeAgentEnv,
-    wireguardEnabled,
-} from '../config/node-agent.env'
-
-import { AgentMetrics } from './agent-metrics.service'
-import { NodeMetricsController } from './metrics.controller'
-import { NodeMetrics } from './node-metrics.service'
-import {
-    HostCommands,
-    WireguardDriver,
-    WireguardPaths,
-} from '../network/wireguard.service'
+import { type NodeAgentEnv, wireguardEnabled } from '../config/node-agent.env'
 import { AgentLocalModule } from '../local/agent-local.module'
-import { openWebSocketConnection } from '@deployer/mesh-client'
-
 import { SwarmCredential } from '../local/swarm-credential'
 import {
     AgentLinkFactory,
@@ -32,7 +19,17 @@ import {
 import { AgentLoad } from '../modules/mesh/services/agent-load.service'
 import { NodeAgents } from '../modules/mesh/services/node-agents.service'
 import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
-import { DockerEngine, DockerSocket, SocketDockerEngine } from '../network/doors/docker-engine'
+import {
+    DockerEngine,
+    DockerSocket,
+    SocketDockerEngine,
+} from '../network/doors/docker-engine'
+import { HostCommands } from '../network/host-commands.port'
+import { WireguardPaths } from '../network/wireguard-paths.port'
+import { WireguardDriver } from '../network/wireguard.service'
+
+import { AgentMetrics } from './agent-metrics.service'
+import { NodeMetrics } from './node-metrics.service'
 import { NodeReadiness } from './node-readiness.service'
 
 type Config = ConfigService<NodeAgentEnv, true>

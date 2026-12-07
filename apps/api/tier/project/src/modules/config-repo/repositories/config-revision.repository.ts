@@ -7,6 +7,11 @@ import {
     environmentRulesSchema,
     environmentTypeSchema,
 } from '@deployer/contracts-entities'
+import { user } from '@deployer/nest-schema/global/identity/auth'
+import {
+    configRevisions,
+    type ConfigRevisionRow,
+} from '@deployer/nest-schema/global/project/config-revision'
 import {
     projects,
     serviceDependencies,
@@ -14,35 +19,30 @@ import {
 } from '@deployer/nest-schema/global/project/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
 import { groups } from '@deployer/nest-schema/global/project/group'
-import {
-    configRevisions,
-    type ConfigRevisionRow,
-} from '@deployer/nest-schema/global/project/config-revision'
-import { user } from '@deployer/nest-schema/global/identity/auth'
 import type {
     ConfigRepoAppliedProject,
     ManifestChange,
 } from '@deployer/project-contracts'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
-import { ProjectDb } from '@project/core/database/project-db'
-
 import {
     projectGroupTree,
     slugOf,
     uniqueSlug,
 } from '@/modules/group/repositories/group.repository'
-import {
-    defaultProviderConfig,
-    defaultRunnerConfig,
-} from '@/modules/service/services/service-config-defaults'
-import { maskEnvValues } from '@/modules/service/services/env-secrets'
 import type {
     ManifestDiff,
     ManifestState,
 } from '@/modules/manifest/services/manifest-diff'
 import type { ProjectManifestLock } from '@/modules/project/services/project.service'
+import { maskEnvValues } from '@/modules/service/services/env-secrets'
+import {
+    defaultProviderConfig,
+    defaultRunnerConfig,
+} from '@/modules/service/services/service-config-defaults'
+
+import { DatabasePort } from '@project/core/database/database.port'
+import { ProjectDb } from '@project/core/database/project-db'
 
 const defaultEnvironmentRules = environmentRulesSchema.parse({})
 
@@ -177,10 +177,7 @@ class ConfigRepoStoreImpl {
                     description: row.description,
                     baseDomain: row.baseDomain,
                     ownerId: row.ownerId,
-                    metadata: (row.metadata ?? null) as Record<
-                        string,
-                        unknown
-                    > | null,
+                    metadata: row.metadata ?? null,
                 })),
                 environments: environmentRows.map((row) => ({
                     id: row.id,
@@ -197,15 +194,9 @@ class ConfigRepoStoreImpl {
                     type: row.type,
                     description: row.description,
                     providerId: row.providerId,
-                    providerConfig: (row.providerConfig ?? null) as Record<
-                        string,
-                        unknown
-                    > | null,
+                    providerConfig: row.providerConfig ?? null,
                     builderId: row.builderId,
-                    builderConfig: (row.builderConfig ?? null) as Record<
-                        string,
-                        unknown
-                    > | null,
+                    builderConfig: row.builderConfig ?? null,
                     port: row.port,
                     // PROJ-021: same rule as the service read seam — a secret
                     // value never leaves this process, so a plan, a diff field
@@ -223,10 +214,7 @@ class ConfigRepoStoreImpl {
                     healthCheckRetries: row.healthCheckRetries,
                     customDomains: row.customDomains ?? null,
                     preview: row.preview,
-                    metadata: (row.metadata ?? null) as Record<
-                        string,
-                        unknown
-                    > | null,
+                    metadata: row.metadata ?? null,
                     dependsOn: dependenciesByService.get(row.id) ?? [],
                 })),
                 groups: projectRows.flatMap((project) => {
@@ -489,7 +477,7 @@ async function applyProject(
         }
         if (root) {
             const siblingSlugs = ownedGroups
-                .filter((row) => row.parentId === root?.id)
+                .filter((row) => row.parentId === root.id)
                 .map((row) => row.slug)
             const [created] = await db
                 .insert(groups)
@@ -695,7 +683,7 @@ async function applyProject(
                     : {}),
                 metadata: service.metadata,
                 updatedAt: new Date(),
-            } as never)
+            })
             .where(eq(services.id, current.id))
         appliedChanges.push({
             entity: 'service',

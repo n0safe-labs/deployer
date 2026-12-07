@@ -4,7 +4,7 @@ import { openapi } from '@orpc/openapi'
 import { meshRosterAuditContract } from './audit'
 import {
     meshAdmissionsContract,
-    meshDescribeAdmissionContract,
+    nodeAgentMeshDescribeAdmissionContract,
 } from './member-admission'
 import { meshRosterBlockContract, meshRosterUnblockContract } from './block'
 import { meshCheckContract } from './check'
@@ -33,7 +33,7 @@ export const meshRosterContract = oc
         check: meshCheckContract,
         cosign: meshCosignContract,
         credential: meshCredentialContract,
-        describeAdmission: meshDescribeAdmissionContract,
+        describeAdmission: nodeAgentMeshDescribeAdmissionContract,
         exchange: meshRosterExchangeContract,
         join: meshJoinContract,
         revoke: meshRevokeContract,

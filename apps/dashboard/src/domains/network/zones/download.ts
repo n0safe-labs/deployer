@@ -2,7 +2,11 @@
  * Save text as a file without any request: a Blob, a temporary link, a click. Nothing leaves the
  * browser.
  */
-export function downloadText(fileName: string, mime: string, text: string): void {
+export function downloadText(
+    fileName: string,
+    mime: string,
+    text: string
+): void {
     const blob = new Blob([text], { type: mime })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -18,10 +22,17 @@ export function downloadText(fileName: string, mime: string, text: string): void
 }
 
 /** The text of a chosen file, read in the browser. Rejects with a sentence a person can read. */
-export function readFileText(file: File, maxBytes = 1_000_000): Promise<string> {
+export function readFileText(
+    file: File,
+    maxBytes = 1_000_000
+): Promise<string> {
     return new Promise((resolve, reject) => {
         if (file.size > maxBytes) {
-            reject(new Error('This file is larger than 1 MB. Split it and import the parts one at a time.'))
+            reject(
+                new Error(
+                    'This file is larger than 1 MB. Split it and import the parts one at a time.'
+                )
+            )
             return
         }
         const reader = new FileReader()

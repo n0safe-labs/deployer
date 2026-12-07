@@ -3,20 +3,6 @@
 import { Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
-import {
-    useDeleteLogDrain,
-    useLogDrainDeliveries,
-    useLogDrains,
-    useTestLogDrain,
-    useToggleLogDrain,
-} from '@/domains/log-drains/hooks'
-import {
-    DELIVERY_STATUS,
-    filterSummary,
-    hostOfUrl,
-    kindLabel,
-} from '@/domains/log-drains/model'
-
 import type { LogDrain, LogDrainDelivery } from '@deployer/bff-contracts'
 import {
     Button,
@@ -34,6 +20,20 @@ import {
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
+
+import {
+    useDeleteLogDrain,
+    useLogDrainDeliveries,
+    useLogDrains,
+    useTestLogDrain,
+    useToggleLogDrain,
+} from '@/domains/log-drains/hooks'
+import {
+    DELIVERY_STATUS,
+    filterSummary,
+    hostOfUrl,
+    kindLabel,
+} from '@/domains/log-drains/model'
 
 import { LogDrainSheet } from './_components/log-drain-sheet'
 
@@ -79,9 +79,9 @@ export default function LogDrainsPage() {
                 <Switch
                     checked={drain.enabled}
                     disabled={toggle.isPending}
-                    onCheckedChange={(enabled) =>
+                    onCheckedChange={(enabled) => {
                         toggle.mutate({ id: drain.id, enabled })
-                    }
+                    }}
                     aria-label={
                         drain.enabled
                             ? `Disable ${drain.name}`
@@ -221,7 +221,9 @@ export default function LogDrainsPage() {
                         </Button>
                         <Button
                             variant="primary"
-                            onClick={() => setSheet(null)}
+                            onClick={() => {
+                                setSheet(null)
+                            }}
                         >
                             <Plus aria-hidden />
                             Add drain
@@ -277,7 +279,9 @@ export default function LogDrainsPage() {
                             action={
                                 <Button
                                     variant="primary"
-                                    onClick={() => setSheet(null)}
+                                    onClick={() => {
+                                        setSheet(null)
+                                    }}
                                 >
                                     Add drain
                                 </Button>
@@ -296,13 +300,17 @@ export default function LogDrainsPage() {
                         },
                         {
                             label: 'Edit',
-                            onSelect: () => setSheet(drain),
+                            onSelect: () => {
+                                setSheet(drain)
+                            },
                         },
                         {
                             label: 'Delete',
                             tone: 'danger',
                             separatorBefore: true,
-                            onSelect: () => setDoomed(drain),
+                            onSelect: () => {
+                                setDoomed(drain)
+                            },
                         },
                     ]}
                     rowActionsLabel={(drain) => `Actions for ${drain.name}`}
@@ -356,7 +364,9 @@ export default function LogDrainsPage() {
                 <LogDrainSheet
                     key={sheet?.id ?? 'new'}
                     drain={sheet}
-                    onClose={() => setSheet(undefined)}
+                    onClose={() => {
+                        setSheet(undefined)
+                    }}
                 />
             ) : null}
 

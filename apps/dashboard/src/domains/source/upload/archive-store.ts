@@ -1,8 +1,8 @@
 'use client'
 
-import { browserApiOrigin } from '@/lib/api-url'
-
 import { formatBytes } from '@deployer/ui/dashboard'
+
+import { browserApiOrigin } from '@/lib/api-url'
 
 /** Mirrors `UPLOAD_ARCHIVE_MAX_BYTES` in `packages/contracts/bff/modules/uploads.ts`. */
 export const UPLOAD_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
@@ -84,8 +84,7 @@ export function archivesSnapshot(): readonly ArchiveMetadata[] {
 }
 
 export type PutArchiveResult =
-    | { archive: ArchiveMetadata }
-    | { problem: string }
+    { archive: ArchiveMetadata } | { problem: string }
 
 const ALLOWED_MIME = new Set([
     '',
@@ -108,7 +107,8 @@ function isAllowedName(fileName: string): boolean {
  */
 function randomId(): string {
     const cryptoApi = globalThis.crypto
-    if (typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID()
+    if (typeof cryptoApi.randomUUID === 'function')
+        return cryptoApi.randomUUID()
     const bytes = new Uint8Array(16)
     cryptoApi.getRandomValues(bytes)
     bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40
@@ -170,8 +170,7 @@ function totalBytes(): number {
 }
 
 export type UploadArchiveResult =
-    | { ok: true; archiveId: string }
-    | { ok: false; reason: string }
+    { ok: true; archiveId: string } | { ok: false; reason: string }
 
 /**
  * Send the bytes to the BFF preview store. Always resolves: a missing route or a
@@ -191,10 +190,11 @@ export async function uploadArchive(
 
     let problem: string | null = null
     try {
-        const response = await fetch(
-            `${browserApiOrigin()}/uploads/archives`,
-            { method: 'POST', body: form, credentials: 'include' }
-        )
+        const response = await fetch(`${browserApiOrigin()}/uploads/archives`, {
+            method: 'POST',
+            body: form,
+            credentials: 'include',
+        })
         if (response.status === 404) {
             problem = 'This build has no archive upload route yet.'
         } else if (!response.ok) {

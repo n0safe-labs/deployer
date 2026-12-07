@@ -14,7 +14,10 @@ import {
 describe('resolvePeerDoorBind', () => {
     it('serves loopback when the deployment pinned nothing, so a hand-started agent exposes nothing', () => {
         expect(
-            resolvePeerDoorBind({ dataplane: 'wireguard', allowPlaintext: false })
+            resolvePeerDoorBind({
+                dataplane: 'wireguard',
+                allowPlaintext: false,
+            })
         ).toEqual({ host: LOOPBACK_HOST, exposure: 'loopback' })
     })
 

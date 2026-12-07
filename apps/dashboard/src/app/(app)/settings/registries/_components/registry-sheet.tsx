@@ -1,15 +1,5 @@
 'use client'
 
-import { PasswordInput } from '@/components/password-input'
-import { useSaveRegistry } from '@/domains/registries/hooks'
-import {
-    hostOf,
-    isValidHost,
-    REGISTRY_TYPES,
-    type Registry,
-    type RegistryType,
-} from '@/domains/registries/model'
-
 import {
     errorMessage,
     Field,
@@ -19,6 +9,15 @@ import {
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { PasswordInput } from '@/components/password-input'
+import { useSaveRegistry } from '@/domains/registries/hooks'
+import {
+    hostOf,
+    isValidHost,
+    REGISTRY_TYPES,
+    type Registry,
+} from '@/domains/registries/model'
 
 /** Add or edit a registry. Mounted only while open, with a `key` per target, so state starts fresh. */
 export function RegistrySheet({
@@ -31,7 +30,7 @@ export function RegistrySheet({
 }) {
     const form = useFormState({
         initial: {
-            type: (registry?.kind ?? 'dockerhub') as RegistryType,
+            type: registry?.kind ?? 'dockerhub',
             name: registry?.name ?? 'Docker Hub',
             host: registry?.host ?? 'docker.io',
             username: registry?.username ?? '',
@@ -40,7 +39,9 @@ export function RegistrySheet({
         rules: {
             name: [rules.required('Enter a name for this registry')],
             host: [rules.required('Enter the registry address')],
-            username: [rules.required('Enter the username for this credential')],
+            username: [
+                rules.required('Enter the username for this credential'),
+            ],
         },
         validate: (values) => ({
             ...(values.host !== '' && !isValidHost(values.host)

@@ -51,14 +51,17 @@ export function HostnamePicker({
     )
     // One account needs no choosing: it is the account.
     const accountId =
-        chosenAccount !== '' ? chosenAccount : active.length === 1 ? (active[0]?.id ?? '') : ''
+        chosenAccount !== ''
+            ? chosenAccount
+            : active.length === 1
+              ? (active[0]?.id ?? '')
+              : ''
     const zones = useNetworkDnsZones(accountId)
     const zoneChoices = zones.data?.zones ?? []
     const canPick =
         !typeIt &&
         accountId !== '' &&
-        zones.data !== undefined &&
-        zones.data.notChecked.length === 0 &&
+        zones.data?.notChecked.length === 0 &&
         zoneChoices.length > 0
 
     const compose = (zone: string, prefix: string) =>

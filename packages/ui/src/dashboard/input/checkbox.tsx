@@ -56,7 +56,10 @@ export function Checkbox({
             aria-label={aria['aria-label']}
             aria-invalid={merged['aria-invalid']}
             aria-describedby={
-                [merged['aria-describedby'], description ? descriptionId : undefined]
+                [
+                    merged['aria-describedby'],
+                    description ? descriptionId : undefined,
+                ]
                     .filter(Boolean)
                     .join(' ') || undefined
             }
@@ -84,7 +87,10 @@ export function Checkbox({
                     {label}
                 </label>
                 {description ? (
-                    <p id={descriptionId} className="text-muted-foreground text-sm">
+                    <p
+                        id={descriptionId}
+                        className="text-muted-foreground text-sm"
+                    >
                         {description}
                     </p>
                 ) : null}

@@ -23,9 +23,7 @@ export const setupPreflightCheckIdSchema = z.enum([
     'disk',
     'already-installed',
 ])
-export type SetupPreflightCheckId = z.infer<
-    typeof setupPreflightCheckIdSchema
->
+export type SetupPreflightCheckId = z.infer<typeof setupPreflightCheckIdSchema>
 
 export const setupPreflightOutcomeSchema = z.enum(['ok', 'failed', 'skipped'])
 export type SetupPreflightOutcome = z.infer<typeof setupPreflightOutcomeSchema>

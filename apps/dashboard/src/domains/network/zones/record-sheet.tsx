@@ -1,7 +1,9 @@
 'use client'
 
+import { useDebouncedValue } from '@tanstack/react-pacer'
 import { useEffect, useRef, useState } from 'react'
 
+import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import {
     Checkbox,
     Field,
@@ -43,8 +45,6 @@ import {
     ttlChoices,
 } from './zone-model'
 
-import type { NetworkDnsRecord } from '@deployer/bff-contracts'
-
 const TYPE_BLURB = {
     A: 'Points a name at an IPv4 address.',
     AAAA: 'Points a name at an IPv6 address.',
@@ -67,15 +67,7 @@ const VALUE_EXAMPLE = {
 
 /** A value that settles after the person stops typing, so a request is not made per keystroke. */
 function useDebounced<T>(value: T, ms: number): T {
-    const [debounced, setDebounced] = useState(value)
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebounced(value)
-        }, ms)
-        return () => {
-            clearTimeout(timer)
-        }
-    }, [value, ms])
+    const [debounced] = useDebouncedValue(value, { wait: ms })
     return debounced
 }
 
@@ -104,23 +96,29 @@ export function RecordSheet({
     const create = useCreateDnsRecord()
     const update = useUpdateDnsRecord()
     const editing = record !== null
-    const initialType = RECORD_TYPES.find((entry) => entry === record?.type) ?? 'A'
+    const initialType =
+        RECORD_TYPES.find((entry) => entry === record?.type) ?? 'A'
     const form = useFormState({
         initial: {
-            type: initialType as string,
+            type: initialType,
             name: record?.name ?? '',
             content: record?.content ?? '',
             ttl: record === null ? '1' : String(record.ttl),
             proxied: record?.proxied ?? false,
         },
         validate: (values) => {
-            const entry = RECORD_TYPES.find((candidate) => candidate === values.type)
+            const entry = RECORD_TYPES.find(
+                (candidate) => candidate === values.type
+            )
             const errors: Partial<Record<'name' | 'content', string>> = {}
             if (!editing) {
                 const name = recordNameError(values.name, zoneName)
                 if (name !== undefined) errors.name = name
             }
-            const content = entry === undefined ? undefined : contentError(entry, values.content)
+            const content =
+                entry === undefined
+                    ? undefined
+                    : contentError(entry, values.content)
             if (content !== undefined) errors.content = content
             return errors
         },
@@ -129,17 +127,30 @@ export function RecordSheet({
     // A preset fills the fields and nothing more: they stay editable, and the sheet's own checks
     // run on what the fields hold afterwards.
     const [preset, setPreset] = useState<PresetId | 'none'>('none')
-    const [presetNote, setPresetNote] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null)
-    const [spfIncludes, setSpfIncludes] = useState<string[]>(['_spf.google.com'])
+    const [presetNote, setPresetNote] = useState<{
+        tone: 'info' | 'warn'
+        text: string
+    } | null>(null)
+    const [spfIncludes, setSpfIncludes] = useState<string[]>([
+        '_spf.google.com',
+    ])
     const [spfPolicy, setSpfPolicy] = useState<SpfPolicy>('~all')
     const [dmarcPolicy, setDmarcPolicy] = useState<DmarcPolicy>('none')
     const [dmarcReport, setDmarcReport] = useState('')
     const publicIp = useNetworkPublicIp(preset === 'platform' && !editing)
     const formRef = useRef(form)
-    formRef.current = form
+    useEffect(() => {
+        formRef.current = form
+    }, [form])
 
-    const applyPreset = (id: PresetId, over: Partial<Parameters<typeof buildPreset>[1]> = {}) => {
-        const address = over.publicIp !== undefined ? over.publicIp : (publicIp.data?.ip ?? null)
+    const applyPreset = (
+        id: PresetId,
+        over: Partial<Parameters<typeof buildPreset>[1]> = {}
+    ) => {
+        const address =
+            over.publicIp !== undefined
+                ? over.publicIp
+                : (publicIp.data?.ip ?? null)
         if (id === 'platform' && address === null && !publicIp.isError) {
             setPresetNote({
                 tone: 'info',
@@ -177,6 +188,7 @@ export function RecordSheet({
         if (preset !== 'platform') return
         const address = publicIp.data?.ip ?? null
         if (address === null) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the public-address read fills the form when it settles
         applyPreset('platform', { publicIp: address })
         // Runs when the read settles, not on every keystroke.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,6 +196,7 @@ export function RecordSheet({
 
     useEffect(() => {
         if (preset !== 'platform' || !publicIp.isError) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the failed public-address read adds one warning
         setPresetNote({
             tone: 'warn',
             text: 'The address this platform reaches the internet from could not be read. Add the record by hand, or try again in a moment.',
@@ -194,8 +207,10 @@ export function RecordSheet({
     const proxyable = supportsProxy(type)
     const proxied = proxyable && form.values.proxied
     const ttl = proxied ? 1 : Number(form.values.ttl)
-    const fqdn = record === null ? toFqdn(form.values.name, zoneName) : record.name
-    const complete = form.errors.name === undefined && form.errors.content === undefined
+    const fqdn =
+        record === null ? toFqdn(form.values.name, zoneName) : record.name
+    const complete =
+        form.errors.name === undefined && form.errors.content === undefined
 
     // Errors show as soon as there is something to judge; an empty field waits for blur or submit.
     const liveError = (key: 'name' | 'content'): string | undefined =>
@@ -234,7 +249,11 @@ export function RecordSheet({
             onOpenChange={(next) => {
                 if (!next) onClose()
             }}
-            title={record === null ? 'Add a record' : `Edit ${record.type} ${record.name}`}
+            title={
+                record === null
+                    ? 'Add a record'
+                    : `Edit ${record.type} ${record.name}`
+            }
             description={`Written to ${zoneName}.`}
             submitLabel={record === null ? 'Add the record' : 'Save the record'}
             submitDisabled={note?.kind === 'duplicate'}
@@ -250,7 +269,11 @@ export function RecordSheet({
                     ...(proxyable ? { proxied: values.proxied } : {}),
                 }
                 if (record === null) create.mutate(body, { onSuccess: onClose })
-                else update.mutate({ ...body, id: record.id }, { onSuccess: onClose })
+                else
+                    update.mutate(
+                        { ...body, id: record.id },
+                        { onSuccess: onClose }
+                    )
             })}
             error={failure ? errorMessage(failure) : undefined}
         >
@@ -268,33 +291,55 @@ export function RecordSheet({
                                     setPresetNote(null)
                                     return
                                 }
-                                const chosen = PRESETS.find((entry) => entry.id === next)
+                                const chosen = PRESETS.find(
+                                    (entry) => entry.id === next
+                                )
                                 if (chosen === undefined) return
                                 setPreset(chosen.id)
                                 applyPreset(chosen.id)
                             }}
                             options={[
-                                { value: 'none', label: 'Nothing: fill in the fields myself' },
-                                ...PRESETS.map((entry) => ({ value: entry.id, label: entry.label })),
+                                {
+                                    value: 'none',
+                                    label: 'Nothing: fill in the fields myself',
+                                },
+                                ...PRESETS.map((entry) => ({
+                                    value: entry.id,
+                                    label: entry.label,
+                                })),
                             ]}
                         />
                     </Field>
 
                     {preset === 'spf' ? (
                         <>
-                            <Field label="Mail providers to allow" hint="Each one adds an include to the record.">
+                            <Field
+                                label="Mail providers to allow"
+                                hint="Each one adds an include to the record."
+                            >
                                 <div className="space-y-2">
                                     {SPF_INCLUDES.map((entry) => (
                                         <Checkbox
                                             key={entry.value}
-                                            checked={spfIncludes.includes(entry.include)}
+                                            checked={spfIncludes.includes(
+                                                entry.include
+                                            )}
                                             label={entry.label}
                                             onCheckedChange={(next) => {
                                                 const list = next
-                                                    ? [...spfIncludes, entry.include]
-                                                    : spfIncludes.filter((value) => value !== entry.include)
+                                                    ? [
+                                                          ...spfIncludes,
+                                                          entry.include,
+                                                      ]
+                                                    : spfIncludes.filter(
+                                                          (value) =>
+                                                              value !==
+                                                              entry.include
+                                                      )
                                                 setSpfIncludes(list)
-                                                applyPreset('spf', { spfIncludes: list })
+                                                applyPreset('spf', {
+                                                    spfIncludes: list,
+                                                })
                                             }}
                                         />
                                     ))}
@@ -304,12 +349,19 @@ export function RecordSheet({
                                 <Select
                                     value={spfPolicy}
                                     onValueChange={(next) => {
-                                        const chosen = SPF_POLICIES.find((entry) => entry.value === next)
+                                        const chosen = SPF_POLICIES.find(
+                                            (entry) => entry.value === next
+                                        )
                                         if (chosen === undefined) return
                                         setSpfPolicy(chosen.value)
-                                        applyPreset('spf', { spfPolicy: chosen.value })
+                                        applyPreset('spf', {
+                                            spfPolicy: chosen.value,
+                                        })
                                     }}
-                                    options={SPF_POLICIES.map((entry) => ({ value: entry.value, label: entry.label }))}
+                                    options={SPF_POLICIES.map((entry) => ({
+                                        value: entry.value,
+                                        label: entry.label,
+                                    }))}
                                 />
                             </Field>
                         </>
@@ -317,16 +369,26 @@ export function RecordSheet({
 
                     {preset === 'dmarc' ? (
                         <>
-                            <Field label="Policy" hint="What receivers do with mail that fails the checks.">
+                            <Field
+                                label="Policy"
+                                hint="What receivers do with mail that fails the checks."
+                            >
                                 <Select
                                     value={dmarcPolicy}
                                     onValueChange={(next) => {
-                                        const chosen = DMARC_POLICIES.find((entry) => entry.value === next)
+                                        const chosen = DMARC_POLICIES.find(
+                                            (entry) => entry.value === next
+                                        )
                                         if (chosen === undefined) return
                                         setDmarcPolicy(chosen.value)
-                                        applyPreset('dmarc', { dmarcPolicy: chosen.value })
+                                        applyPreset('dmarc', {
+                                            dmarcPolicy: chosen.value,
+                                        })
                                     }}
-                                    options={DMARC_POLICIES.map((entry) => ({ value: entry.value, label: entry.label }))}
+                                    options={DMARC_POLICIES.map((entry) => ({
+                                        value: entry.value,
+                                        label: entry.label,
+                                    }))}
                                 />
                             </Field>
                             <Field
@@ -338,7 +400,9 @@ export function RecordSheet({
                                     onChange={(event) => {
                                         const next = event.target.value
                                         setDmarcReport(next)
-                                        applyPreset('dmarc', { dmarcReportTo: next })
+                                        applyPreset('dmarc', {
+                                            dmarcReportTo: next,
+                                        })
                                     }}
                                     autoComplete="off"
                                     autoCapitalize="none"
@@ -356,11 +420,17 @@ export function RecordSheet({
                     ) : null}
 
                     {presetNote === null ? null : presetNote.tone === 'warn' ? (
-                        <InlineAlert tone="warn" title="This preset cannot be filled in">
+                        <InlineAlert
+                            tone="warn"
+                            title="This preset cannot be filled in"
+                        >
                             {presetNote.text}
                         </InlineAlert>
                     ) : (
-                        <p className="text-muted-foreground text-sm" aria-live="polite">
+                        <p
+                            className="text-muted-foreground text-sm"
+                            aria-live="polite"
+                        >
                             {presetNote.text}
                         </p>
                     )}
@@ -378,9 +448,12 @@ export function RecordSheet({
                 <Select
                     value={form.values.type}
                     onValueChange={(next) => {
-                        form.set('type', next)
+                        form.set('type', next as typeof form.values.type)
                     }}
-                    options={RECORD_TYPES.map((entry) => ({ value: entry, label: entry }))}
+                    options={RECORD_TYPES.map((entry) => ({
+                        value: entry,
+                        label: entry,
+                    }))}
                     disabled={editing}
                 />
             </Field>
@@ -403,9 +476,18 @@ export function RecordSheet({
                     disabled={editing}
                 />
             </Field>
-            <Field label={VALUE_LABEL[type]} error={liveError('content')} required>
+            <Field
+                label={VALUE_LABEL[type]}
+                error={liveError('content')}
+                required
+            >
                 {type === 'TXT' ? (
-                    <Textarea {...form.bind('content')} mono rows={3} spellCheck={false} />
+                    <Textarea
+                        {...form.bind('content')}
+                        mono
+                        rows={3}
+                        spellCheck={false}
+                    />
                 ) : (
                     <TextInput
                         {...form.bind('content')}
@@ -464,13 +546,17 @@ export function RecordSheet({
                             {note.text}
                         </InlineAlert>
                     ) : (
-                        <p className="text-muted-foreground text-sm">{note.text}</p>
+                        <p className="text-muted-foreground text-sm">
+                            {note.text}
+                        </p>
                     )}
                 </div>
             ) : null}
 
             <div className="bg-muted rounded-lg px-3 py-2.5" aria-live="polite">
-                <p className="text-muted-foreground text-sm">What saving does</p>
+                <p className="text-muted-foreground text-sm">
+                    What saving does
+                </p>
                 <p className="text-sm font-medium break-words">
                     {complete
                         ? recordPreview({

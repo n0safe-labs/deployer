@@ -1,4 +1,5 @@
 import { cn } from '../lib/cn'
+
 import type { Tone } from '../lib/types'
 
 /** 0..100, NaN-safe. Exposed so callers and tests agree on what an out-of-range value means. */

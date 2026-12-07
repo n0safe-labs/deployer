@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 
-import { DockerEngine } from '@deployer/docker'
 import type { PlatformRole } from '@deployer/auth'
+import { DockerEngine } from '@deployer/docker'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
@@ -58,7 +58,7 @@ export type DeploymentPreviewShape = {
 }
 
 function isSleeping(metadata: Record<string, unknown> | null): boolean {
-    const state = metadata?.['previewSleep']
+    const state = metadata?.previewSleep
     return typeof state === 'object' && state !== null
 }
 

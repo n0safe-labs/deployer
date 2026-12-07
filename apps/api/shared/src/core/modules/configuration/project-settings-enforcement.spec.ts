@@ -1,5 +1,6 @@
-import { projectSettingsSchema } from '@deployer/contracts-entities'
 import { describe, expect, it } from 'vitest'
+
+import { projectSettingsSchema } from '@deployer/contracts-entities'
 
 import {
     NOT_ENFORCED_LABEL,

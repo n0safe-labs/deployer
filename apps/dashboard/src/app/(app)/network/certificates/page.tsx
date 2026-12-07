@@ -3,18 +3,6 @@
 import { useMemo } from 'react'
 
 import {
-    certificateRows,
-    useCertificates,
-    useNodeAddress,
-    useNodeDomains,
-    useRefreshCertificates,
-} from '@/domains/certificates/hooks'
-import { STATUS, daysLeft } from '@/domains/certificates/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Badge,
     Button,
     DataTable,
@@ -36,7 +24,18 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
+import {
+    certificateRows,
+    useCertificates,
+    useNodeAddress,
+    useNodeDomains,
+    useRefreshCertificates,
+} from '@/domains/certificates/hooks'
+import { STATUS, daysLeft } from '@/domains/certificates/model'
 import type { CertificateRow, CertStatus } from '@/domains/certificates/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 /**
  * Every certificate this node answers for, across all projects.
@@ -60,7 +59,10 @@ const SEVERITY: Record<CertStatus, number> = {
     valid: 3,
 }
 
-function sortRows(rows: readonly CertificateRow[], sort: SortState | null): CertificateRow[] {
+function sortRows(
+    rows: readonly CertificateRow[],
+    sort: SortState | null
+): CertificateRow[] {
     if (sort === null) return [...rows]
     const sign = sort.direction === 'asc' ? 1 : -1
     return [...rows].sort((a, b) => {
@@ -70,7 +72,7 @@ function sortRows(rows: readonly CertificateRow[], sort: SortState | null): Cert
             case 'valid':
                 return sign * (a.notAfter ?? '').localeCompare(b.notAfter ?? '')
             case 'checked':
-                return sign * (a.lastCheckedAt ?? '').localeCompare(b.lastCheckedAt ?? '')
+                return sign * a.lastCheckedAt.localeCompare(b.lastCheckedAt)
             default:
                 return sign * a.host.localeCompare(b.host)
         }
@@ -128,7 +130,9 @@ export default function NetworkCertificatesPage() {
                             size="sm"
                             variant="secondary"
                             disabled={checking || domains.loading || denied}
-                            onClick={() => refresh.mutate({})}
+                            onClick={() => {
+                                refresh.mutate({})
+                            }}
                         >
                             {checking ? 'Checking…' : 'Check now'}
                         </Button>
@@ -139,12 +143,21 @@ export default function NetworkCertificatesPage() {
             {denied ? null : (
                 <div className="flex flex-wrap items-center gap-2">
                     <Badge>{allRows.length} certificates</Badge>
-                    <StatusBadge tone="live" word={`${String(counts.valid)} valid`} />
+                    <StatusBadge
+                        tone="live"
+                        word={`${String(counts.valid)} valid`}
+                    />
                     {counts.expiring > 0 ? (
-                        <StatusBadge tone="motion" word={`${String(counts.expiring)} expiring`} />
+                        <StatusBadge
+                            tone="motion"
+                            word={`${String(counts.expiring)} expiring`}
+                        />
                     ) : null}
                     {counts.broken > 0 ? (
-                        <StatusBadge tone="fault" word={`${String(counts.broken)} unhealthy`} />
+                        <StatusBadge
+                            tone="fault"
+                            word={`${String(counts.broken)} unhealthy`}
+                        />
                     ) : null}
                 </div>
             )}
@@ -158,8 +171,8 @@ export default function NetworkCertificatesPage() {
 
             {denied ? (
                 <InlineAlert title="Not available to your role">
-                    Your role cannot read the certificate inventory. Ask someone who administers the
-                    platform if you need it.
+                    Your role cannot read the certificate inventory. Ask someone
+                    who administers the platform if you need it.
                 </InlineAlert>
             ) : (
                 <DataTable
@@ -174,7 +187,9 @@ export default function NetworkCertificatesPage() {
                             sortable: true,
                             cell: (row) => (
                                 <span className="flex min-w-0 flex-col">
-                                    <span className="truncate font-mono text-sm">{row.host}</span>
+                                    <span className="truncate font-mono text-sm">
+                                        {row.host}
+                                    </span>
                                     {row.projectName === null ? (
                                         <span className="text-muted-foreground text-xs">
                                             Project not read
@@ -182,7 +197,8 @@ export default function NetworkCertificatesPage() {
                                     ) : (
                                         <AppLink
                                             href={
-                                                row.groupPath === null || row.groupPath === ''
+                                                row.groupPath === null ||
+                                                row.groupPath === ''
                                                     ? '/groups'
                                                     : `/groups/${row.groupPath}`
                                             }
@@ -268,16 +284,13 @@ export default function NetworkCertificatesPage() {
                             align: 'end',
                             sortable: true,
                             hideBelow: 'sm',
-                            cell: (row) =>
-                                row.lastCheckedAt === null ? (
-                                    <span className="text-muted-foreground text-sm">Never</span>
-                                ) : (
-                                    <Time value={row.lastCheckedAt} />
-                                ),
+                            cell: (row) => <Time value={row.lastCheckedAt} />,
                         },
                     ]}
                     sort={state.sort}
-                    onSortChange={(sort) => set({ sort })}
+                    onSortChange={(sort) => {
+                        set({ sort })
+                    }}
                     toolbar={
                         <div className="flex flex-wrap items-center gap-3">
                             <SearchInput
@@ -285,15 +298,19 @@ export default function NetworkCertificatesPage() {
                                 aria-label="Search certificates"
                                 placeholder="Search domain, issuer or project"
                                 value={state.q}
-                                onValueChange={(q) => set({ q })}
+                                onValueChange={(q) => {
+                                    set({ q })
+                                }}
                                 debounceMs={250}
                             />
                             <SegmentedControl
                                 aria-label="Certificate status"
                                 value={state.status}
-                                onValueChange={(status) =>
-                                    set({ status: status as (typeof STATUSES)[number] })
-                                }
+                                onValueChange={(status) => {
+                                    set({
+                                        status: status as (typeof STATUSES)[number],
+                                    })
+                                }}
                                 options={[
                                     { value: 'all', label: 'All' },
                                     { value: 'valid', label: 'Valid' },
@@ -345,7 +362,9 @@ export default function NetworkCertificatesPage() {
                                     <Button
                                         size="sm"
                                         disabled={checking}
-                                        onClick={() => refresh.mutate({})}
+                                        onClick={() => {
+                                            refresh.mutate({})
+                                        }}
                                     >
                                         {checking ? 'Checking…' : 'Check now'}
                                     </Button>
@@ -385,9 +404,10 @@ export default function NetworkCertificatesPage() {
             </Panel>
 
             <InlineAlert title="Certificate management is not available yet">
-                Uploading a custom certificate, switching a domain to automatic certificates, the
-                auto-renew setting, the TLS policy and the ACME resolver have no backend procedure
-                yet. This page reports what the fleet probed; it does not change it.
+                Uploading a custom certificate, switching a domain to automatic
+                certificates, the auto-renew setting, the TLS policy and the
+                ACME resolver have no backend procedure yet. This page reports
+                what the fleet probed; it does not change it.
             </InlineAlert>
         </PageFrame>
     )

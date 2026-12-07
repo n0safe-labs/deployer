@@ -1,5 +1,10 @@
 import { providerKind } from '@/domains/source/model'
-import { ANY_SERVICE, serviceIntent, type Intent, type SourceKind } from '@/domains/tree/readiness'
+import {
+    ANY_SERVICE,
+    serviceIntent,
+    type Intent,
+    type SourceKind,
+} from '@/domains/tree/readiness'
 
 import type { ComponentDraft } from '../../create-draft'
 
@@ -27,8 +32,14 @@ export function intentOfDrafts(drafts: readonly ComponentDraft[]): Intent {
     return serviceIntent({
         primitive: first.primitive,
         source,
-        privateImage: families.some((entry) => entry.family === 'registry' && entry.connectionRequired),
-        publicPorts: drafts.some((draft) => draft.ports.some((port) => port.exposure === 'public')),
-        runner: drafts.some((draft) => draft.primitive === 'function') ? 'function' : 'container',
+        privateImage: families.some(
+            (entry) => entry.family === 'registry' && entry.connectionRequired
+        ),
+        publicPorts: drafts.some((draft) =>
+            draft.ports.some((port) => port.exposure === 'public')
+        ),
+        runner: drafts.some((draft) => draft.primitive === 'function')
+            ? 'function'
+            : 'container',
     })
 }

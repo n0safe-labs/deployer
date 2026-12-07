@@ -16,13 +16,13 @@
 | Artifact | Where it lives | Phase |
 | --- | --- | --- |
 | Six Postgres tables + one migration | `packages/nest/schema/src/global/ingress/`, `migrations/global/<ts>_0066_ingress_middleware/migration.sql` | P1 |
-| Kind registry (22 kinds, pure) | `apps/api/services/fleet/src/modules/ingress/kinds/` | P0/P1 |
-| Resolver (pure) | `apps/api/services/fleet/src/modules/ingress/resolve/` | P1 |
+| Kind registry (22 kinds, pure) | `apps/api/tier/fleet/src/modules/ingress/kinds/` | P0/P1 |
+| Resolver (pure) | `apps/api/tier/fleet/src/modules/ingress/resolve/` | P1 |
 | Compiler (pure) | `apps/api/shared/src/core/modules/platform-ingress/services/ingress-compiler.ts` | P0/P4 |
 | Contracts (fleet + project) | `packages/contracts/fleet/modules/ingress/`, `packages/contracts/project/modules/ingress/` | P2 |
 
-The fleet service is `apps/api/services/fleet` (`@deployer/svc-fleet`). Every new
-fleet path below is relative to `apps/api/services/fleet/src/modules/ingress/`.
+The fleet service is `apps/api/tier/fleet` (`@deployer/svc-fleet`). Every new
+fleet path below is relative to `apps/api/tier/fleet/src/modules/ingress/`.
 The shared package is `@deployer/shared` and must stay a leaf: the compiler, the
 canonical-JSON hasher and the lane builder are pure functions there; the resolver
 and the kind registry are fleet-side because they read table-shaped data.
@@ -398,7 +398,7 @@ packages/contracts/project/modules/ingress/
 
 Register `ingress: ingressContract` in `packages/contracts/fleet/index.ts`
 (`fleetServiceContract`, beside `reachability`) and export the module. Mirror it in
-`apps/api/bff/src/orpc/app-contract.ts` — the two copies must stay identical
+`apps/api/tier/bff/src/orpc/app-contract.ts` — the two copies must stay identical
 (`scripts/check-service-surface-parity.ts`).
 
 Every contract uses the house shape:
@@ -814,7 +814,7 @@ pass validation (doc 22 invariant 7).
 
 ## 3. The resolver
 
-Module `apps/api/services/fleet/src/modules/ingress/resolve/` — pure functions plus
+Module `apps/api/tier/fleet/src/modules/ingress/resolve/` — pure functions plus
 one repository read. Input is a `TreeSnapshot`, so the resolver has no I/O:
 
 ```ts

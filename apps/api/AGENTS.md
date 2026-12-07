@@ -4,19 +4,22 @@ Read the root `AGENTS.md` first. This file adds rules specific to `apps/api`.
 
 ## What this app tree is
 
-`apps/api` is the **new architecture**: one BFF plus five bounded-context
-services, all NestJS, all sharing one internal platform package.
+`apps/api` is the **new architecture**: one BFF, the shared platform package,
+five domain services, plus the node agent and the boot orchestrator. All NestJS,
+all sharing `@deployer/shared`.
 
 ```
 apps/api/
-  shared/            @deployer/shared — the internal platform package
-  bff/               @deployer/bff    — the ONLY public HTTP surface
-  services/
-    health/          @deployer/svc-health
-    identity/        @deployer/svc-identity
-    project/         @deployer/svc-project
-    runtime/         @deployer/svc-runtime
-    fleet/           @deployer/svc-fleet
+  shared/                  @deployer/shared — the internal platform package
+  tier/
+    bff/                   @deployer/bff        — the ONLY public HTTP surface
+    health/                @deployer/svc-health
+    identity/              @deployer/svc-identity
+    project/               @deployer/svc-project
+    runtime/               @deployer/svc-runtime
+    fleet/                 @deployer/svc-fleet
+    node-agent/            @deployer/svc-node-agent
+    orchestrator/          @deployer/svc-orchestrator
 ```
 
 The **monolith that used to live at `apps/api` was removed** and this tree took its
@@ -75,9 +78,13 @@ Each service has its own contract package, and a service imports **only its own*
 | `@deployer/runtime-contracts` | `svc-runtime` |
 | `@deployer/fleet-contracts` | `svc-fleet` |
 | `@deployer/health-contracts` | `svc-health` |
-| `@deployer/bff-contracts` | the BFF's own procedures (setup/test/template) + screens |
+| `@deployer/node-agent-contracts` | `svc-node-agent` |
+| `@deployer/orchestrator-contracts` | `svc-orchestrator` |
+| `@deployer/setup-contracts` | `svc-orchestrator` (setup session/relay) |
+| `@deployer/bff-contracts` | the BFF's own procedures (setup/test) + the template contract (served by `svc-project`) + screens |
 
-There is no combined `@deployer/contracts-entities`. A router combining every service
+`@deployer/contracts-entities` is the shared entity (Zod) package; there is no
+combined all-services API contract package. A router combining every service
 exceeds TypeScript's declaration-serialization limit (TS7056), so it is composed
 per-app in `src/orpc/app-contract.ts`, where `declaration` is false. The two
 copies of that composition are kept identical by
@@ -166,8 +173,6 @@ check() {
   controller. `EFFECT_SCOPE_REPORT=1` prints what each controller would lose if a service flipped today.
 - Globals: `createGlobalModule(metadata, ...services)` / `declareModule(Module, { ..., global: true })`. Foreign modules
   use `declareModule(Module, { provides, exports })`; claims are validated against Nest's metadata at import time.
-- Not migrated yet: `fleet`, `project`, `runtime`, `identity`, `bff` still use `.use(Module[EffectContextOf])`, which
-  keeps the old flat typing (own providers + every import's context) until they move.
 - A service that needs a shared Nest service yields a **port**: `src/core/ports/<kebab>.port.ts`
   holds `Pick<RealClass, "method">` + a `Context.Service` tag, and the module provides
   `{ provide: Tag, useExisting: NestClass }`. The port names only the methods the
@@ -197,8 +202,8 @@ check() {
   return type. When a method calls a private helper, write the body `Effect.gen({ self: this }, function* () { … })`
   — a bare `function*` has no `this`. Ports stay as **tags** where a Nest-owned class is behind them; the tags are
   yielded per operation, never assembled into a record.
-  `apps/api/services/fleet/src/modules/reachability/services/ingress-edge.service.ts` (`IngressEdgeService`) and
-  `apps/api/services/health` are the references. Check a file with:
+  `apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts` (`IngressEdgeService`) and
+  `apps/api/tier/health` are the references. Check a file with:
   `grep -rnE "^type Ports = \{|satisfies Ports|function implOver|const portsOf" <file>`.
 - **A `forRoot` that declares its module must declare its services — twice.** `declareModule(metadata, claims)` carries
   the generics in phantom symbol properties (`ExportsOf`, `EffectContextOf`, `UnmetRequirementsOf`), so two things erase

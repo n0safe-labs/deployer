@@ -55,11 +55,6 @@
             "import": "./dist/esm/global/fleet/dns-providers.mjs",
             "require": "./dist/cjs/global/fleet/dns-providers.js"
         },
-        "./global/fleet/bitbucket-provider": {
-            "types": "./dist/types/global/fleet/bitbucket-provider.d.ts",
-            "import": "./dist/esm/global/fleet/bitbucket-provider.mjs",
-            "require": "./dist/cjs/global/fleet/bitbucket-provider.js"
-        },
         "./global/fleet/gitea-provider": {
             "types": "./dist/types/global/fleet/gitea-provider.d.ts",
             "import": "./dist/esm/global/fleet/gitea-provider.mjs",
@@ -352,5 +347,6 @@
         "typescript": "catalog:build",
         "vitest": "catalog:testing"
     },
-    "module": "./dist/esm/index.mjs"
+    "module": "./dist/esm/index.mjs",
+    "private": true
 }

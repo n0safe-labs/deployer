@@ -1,10 +1,11 @@
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type {
     DockerRuntimeEvent,
     DockerRuntimeActivityEntity,
     DockerRuntimeActivityStatus,
     DockerRuntimeActivitySeverity,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { SwarmActivityEnrichment } from './swarm-activity-enricher.service'
 

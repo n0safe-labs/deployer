@@ -15,8 +15,8 @@ function environmentHashes(
     const out: Record<string, string> = {}
     for (const [key, value] of Object.entries(variables)) {
         if (!isRecord(value)) continue
-        const hash = value['hash']
-        const ref = value['ref']
+        const hash = value.hash
+        const ref = value.ref
         if (typeof hash === 'string' && hash !== '') {
             out[key] = hash
         } else if (typeof ref === 'string' && ref !== '') {
@@ -30,7 +30,7 @@ function environmentHashes(
 function planHashOf(
     manifest: Record<string, unknown> | null | undefined
 ): string | null {
-    const hash = manifest?.['planHash']
+    const hash = manifest?.planHash
     return typeof hash === 'string' && hash !== '' ? hash : null
 }
 

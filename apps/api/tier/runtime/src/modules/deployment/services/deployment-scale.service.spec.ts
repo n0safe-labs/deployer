@@ -12,11 +12,11 @@ import {
 } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
-import { DeploymentService } from './deployment.service'
 import {
     DeploymentScaleService,
     resolveSwarmServiceName,
 } from './deployment-scale.service'
+import { DeploymentService } from './deployment.service'
 
 const latest = {
     id: 'dep-1',
@@ -174,9 +174,7 @@ describe('DeploymentScaleService', () => {
             projectSettings: { maxReplicasPerService: 2 },
         })
 
-        await expect(run(3)).rejects.toBeInstanceOf(
-            RuntimeQuotaExceeded
-        )
+        await expect(run(3)).rejects.toBeInstanceOf(RuntimeQuotaExceeded)
         expect(scale).not.toHaveBeenCalled()
     })
 

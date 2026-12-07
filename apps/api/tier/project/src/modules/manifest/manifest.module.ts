@@ -2,12 +2,12 @@ import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
-
 import { ConfigRepoModule } from '@/modules/config-repo/config-repo.module'
 import { GroupStore } from '@/modules/group/repositories/group.repository'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
+
+import { DatabasePort } from '@project/core/database/database.port'
 
 import { ManifestController } from './controllers/manifest.controller'
 import { ManifestService } from './services/manifest.service'

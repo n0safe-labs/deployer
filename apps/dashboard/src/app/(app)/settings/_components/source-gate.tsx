@@ -40,8 +40,8 @@ export function SourceGate({
         return (
             <div className="p-4">
                 <InlineAlert title="Not available to your role">
-                    Your role cannot read {what}. Ask someone who administers the platform if you
-                    need it.
+                    Your role cannot read {what}. Ask someone who administers
+                    the platform if you need it.
                 </InlineAlert>
             </div>
         )

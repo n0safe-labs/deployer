@@ -11,7 +11,12 @@ const descriptor = (id: string, kind: Contribution['kind'] = 'builder') => ({
 describe('resolveContribution', () => {
     it('lets core win and reports the extension as shadowed', () => {
         const contributions: Contribution[] = [
-            { kind: 'builder', id: 'dockerfile', from: 'core', descriptor: descriptor('dockerfile') },
+            {
+                kind: 'builder',
+                id: 'dockerfile',
+                from: 'core',
+                descriptor: descriptor('dockerfile'),
+            },
             {
                 kind: 'builder',
                 id: 'dockerfile',

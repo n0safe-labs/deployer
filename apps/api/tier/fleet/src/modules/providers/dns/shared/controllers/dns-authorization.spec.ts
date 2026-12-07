@@ -197,9 +197,9 @@ describe('DNS provider authorization', () => {
     it.each([...cloudflareCalls, ...providerCalls])(
         'refuses %s anonymously (401)',
         async (_name, build, input) => {
-            await expect(
-                callAnonymous(build(), input)
-            ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+            await expect(callAnonymous(build(), input)).rejects.toMatchObject({
+                code: 'UNAUTHORIZED',
+            })
         }
     )
 })

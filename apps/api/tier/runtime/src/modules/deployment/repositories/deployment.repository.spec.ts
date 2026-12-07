@@ -137,7 +137,7 @@ describe('DeploymentRepository — queue claim ownership (DEPLOY-019)', () => {
         const updated = await repository.updateStatus(
             '11111111-1111-4111-8111-111111111111',
             'failed',
-            { stage: 'failed' } as never,
+            { stage: 'failed' },
             deploymentClaimedBy('lock-attempt-1')
         )
 
@@ -157,7 +157,7 @@ describe('DeploymentRepository — queue claim ownership (DEPLOY-019)', () => {
 
         await repository.updateMetadata(
             '11111111-1111-4111-8111-111111111111',
-            { stage: 'building' } as never,
+            { stage: 'building' },
             deploymentClaimedBy('lock-attempt-1')
         )
 
@@ -174,9 +174,7 @@ describe('DeploymentRepository — release artifact digest (DEPLOY-005)', () => 
             select: (fields: unknown) => FakeChain
             from: (table: unknown) => FakeChain
             where: (fragment: unknown) => FakeChain
-            limit: (
-                count: number
-            ) => Promise<Array<{ releaseManifest: unknown }>>
+            limit: (count: number) => Promise<{ releaseManifest: unknown }[]>
             update: (table: unknown) => FakeChain
             set: (values: Record<string, unknown>) => FakeChain
         }

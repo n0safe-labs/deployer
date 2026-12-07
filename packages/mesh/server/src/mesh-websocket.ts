@@ -78,8 +78,13 @@ const BEARER = /^Bearer\s+(.+)$/i
  * reports, and a credential recorded there cannot be un-recorded. A URL that still carries `?credential=` is not read.
  */
 function credentialOf(request: IncomingMessage): string | undefined {
-    const presented = request.headers[CREDENTIAL_HEADER]
-    const value = Array.isArray(presented) ? presented[0] : presented
+    const presented: unknown = request.headers[CREDENTIAL_HEADER]
+    const value =
+        typeof presented === 'string'
+            ? presented
+            : Array.isArray(presented) && typeof presented[0] === 'string'
+              ? presented[0]
+              : undefined
     if (value === undefined) return undefined
     return BEARER.exec(value.trim())?.[1]
 }
@@ -240,17 +245,19 @@ export function attachMeshWebSocket<T extends Context>(
                     resolve(true)
                     return
                 }
-                let timer: ReturnType<typeof setTimeout>
+                const timer = setTimeout(
+                    () => {
+                        // The deadline is an answer, not a leak: the waiter is gone, so a later settle does not call it.
+                        const at = idle.indexOf(waiting)
+                        if (at !== -1) idle.splice(at, 1)
+                        resolve(false)
+                    },
+                    Math.max(0, deadlineMs)
+                )
                 const waiting = (drained: boolean): void => {
                     clearTimeout(timer)
                     resolve(drained)
                 }
-                timer = setTimeout(() => {
-                    // The deadline is an answer, not a leak: the waiter is gone, so a later settle does not call it.
-                    const at = idle.indexOf(waiting)
-                    if (at !== -1) idle.splice(at, 1)
-                    resolve(false)
-                }, Math.max(0, deadlineMs))
                 timer.unref()
                 idle.push(waiting)
             }),

@@ -538,7 +538,12 @@ describe('types', () => {
 
     it('catalogs the actions of a resource and nothing else', () => {
         expectTypeOf<Parameters<typeof Service.can>[0]>().toEqualTypeOf<
-            'read' | 'create' | 'update' | 'deploy' | 'delete'
+            | 'read'
+            | 'create'
+            | 'update'
+            | 'deploy'
+            | 'delete'
+            | 'settings:manage'
         >()
         // `launch` is not a service action: a type error, and the runtime refuses it too
         // @ts-expect-error not in the catalog

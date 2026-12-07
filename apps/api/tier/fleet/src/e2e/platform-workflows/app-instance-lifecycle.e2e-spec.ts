@@ -37,7 +37,7 @@ describe('Platform: app-instance lifecycle (BYO)', () => {
     let context: SharedApiRuntimeContext
     let instances: AppInstanceServiceShape
     const account = {
-        email: `byo-web-${Date.now()}@e2e.deployer.test`,
+        email: `byo-web-${String(Date.now())}@e2e.deployer.test`,
         password: 'e2e-byo-pass-123',
         name: 'BYO Web Instance',
     }
@@ -195,10 +195,9 @@ describe('Platform: app-instance lifecycle (BYO)', () => {
     })
 
     it('revoking twice is idempotent', async () => {
-        const second = await Effect.runPromise(instances.revoke(instanceId))
         // Second call finds no live (non-revoked) row to transition — either a
         // false or a no-op true is acceptable, but the store must stay revoked.
-        second
+        await Effect.runPromise(instances.revoke(instanceId))
         const stored = await Effect.runPromise(instances.list())
         const mine = stored.find((row) => row.id === instanceId)
         expect(mine?.status).toBe('revoked')

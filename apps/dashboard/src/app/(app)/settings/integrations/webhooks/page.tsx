@@ -1,8 +1,6 @@
 'use client'
 
-import { AppLink } from '@/lib/app-link'
-import { useWebhooks } from '@/domains/integrations/hooks'
-
+import type { IntegrationOutboundWebhook } from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
@@ -18,7 +16,8 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { IntegrationOutboundWebhook } from '@deployer/bff-contracts'
+import { useWebhooks } from '@/domains/integrations/hooks'
+import { AppLink } from '@/lib/app-link'
 
 export default function WebhooksPage() {
     const query = useWebhooks()
@@ -26,9 +25,9 @@ export default function WebhooksPage() {
     const retry = () => void query.refetch()
     const wholeFailure = query.isError && !data
     const inboundUnread =
-        data?.notChecked.includes('inbound') === true && data.inbound === null
-    const outboundUnread = data?.notChecked.includes('outbound') === true
-    const appsUnread = data?.notChecked.includes('githubApps') === true
+        data?.notChecked.includes('inbound') && data.inbound === null
+    const outboundUnread = data?.notChecked.includes('outbound')
+    const appsUnread = data?.notChecked.includes('githubApps')
     const inbound = data?.inbound ?? null
     const outbound = data?.outbound ?? []
 
@@ -53,7 +52,10 @@ export default function WebhooksPage() {
                 ) : wholeFailure ? (
                     <ReadError what="the GitHub webhook" onRetry={retry} />
                 ) : inboundUnread || inbound === null ? (
-                    <NotChecked sources={['the GitHub webhook']} onRetry={retry} />
+                    <NotChecked
+                        sources={['the GitHub webhook']}
+                        onRetry={retry}
+                    />
                 ) : (
                     <div className="space-y-4">
                         {inbound.url === null ? (
@@ -62,12 +64,14 @@ export default function WebhooksPage() {
                                 title="This platform has no public address"
                                 action={
                                     <Button asChild variant="secondary">
-                                        <AppLink href="/network">Open Network</AppLink>
+                                        <AppLink href="/network">
+                                            Open Network
+                                        </AppLink>
                                     </Button>
                                 }
                             >
-                                GitHub cannot call a webhook until the platform is reachable from
-                                the internet.
+                                GitHub cannot call a webhook until the platform
+                                is reachable from the internet.
                             </InlineAlert>
                         ) : null}
                         <KeyValueList
@@ -76,7 +80,10 @@ export default function WebhooksPage() {
                                     label: 'Webhook address',
                                     value:
                                         inbound.url === null ? null : (
-                                            <MonoId value={inbound.url} label="webhook address" />
+                                            <MonoId
+                                                value={inbound.url}
+                                                label="webhook address"
+                                            />
                                         ),
                                 },
                                 {
@@ -92,7 +99,10 @@ export default function WebhooksPage() {
                                         />
                                     ) : (
                                         <span className="flex flex-wrap items-center gap-2">
-                                            <StatusMark tone="fault" word="Not reachable" />
+                                            <StatusMark
+                                                tone="fault"
+                                                word="Not reachable"
+                                            />
                                             {inbound.error === null ? null : (
                                                 <span className="text-muted-foreground text-sm">
                                                     {inbound.error}
@@ -101,8 +111,16 @@ export default function WebhooksPage() {
                                         </span>
                                     ),
                                 },
-                                { label: 'Public address', value: inbound.publicUrl, mono: true },
-                                { label: 'Internal address', value: inbound.localUrl, mono: true },
+                                {
+                                    label: 'Public address',
+                                    value: inbound.publicUrl,
+                                    mono: true,
+                                },
+                                {
+                                    label: 'Internal address',
+                                    value: inbound.localUrl,
+                                    mono: true,
+                                },
                                 {
                                     label: 'Checked',
                                     value: <Time value={inbound.checkedAt} />,
@@ -110,12 +128,18 @@ export default function WebhooksPage() {
                             ]}
                         />
                         <div className="space-y-1 text-sm">
-                            <p className="font-medium">Apps this address serves</p>
+                            <p className="font-medium">
+                                Apps this address serves
+                            </p>
                             {appsUnread ? (
-                                <NotChecked sources={['GitHub apps']} onRetry={retry} />
+                                <NotChecked
+                                    sources={['GitHub apps']}
+                                    onRetry={retry}
+                                />
                             ) : (data?.githubApps.length ?? 0) === 0 ? (
                                 <p className="text-muted-foreground">
-                                    No GitHub app is connected, so nothing signs deliveries yet.
+                                    No GitHub app is connected, so nothing signs
+                                    deliveries yet.
                                 </p>
                             ) : (
                                 <ul className="list-disc pl-5">
@@ -129,9 +153,10 @@ export default function WebhooksPage() {
                             )}
                         </div>
                         <p className="text-muted-foreground text-sm">
-                            GitHub signs each delivery and the platform checks it with the app's
-                            own webhook secret. The platform does not record inbound deliveries;
-                            GitHub shows them on the app's Advanced tab.
+                            GitHub signs each delivery and the platform checks
+                            it with the app's own webhook secret. The platform
+                            does not record inbound deliveries; GitHub shows
+                            them on the app's Advanced tab.
                         </p>
                     </div>
                 )}
@@ -140,7 +165,11 @@ export default function WebhooksPage() {
             <Panel
                 title="To your systems"
                 description="Webhook channels the platform posts alerts to."
-                meta={wholeFailure || outboundUnread ? undefined : String(outbound.length)}
+                meta={
+                    wholeFailure || outboundUnread
+                        ? undefined
+                        : String(outbound.length)
+                }
                 actions={
                     <Button asChild variant="secondary">
                         <AppLink href="/settings/integrations/notifications?new=webhook">
@@ -158,7 +187,9 @@ export default function WebhooksPage() {
                             id: 'name',
                             header: 'Channel',
                             primary: true,
-                            cell: (row) => <span className="font-medium">{row.name}</span>,
+                            cell: (row) => (
+                                <span className="font-medium">{row.name}</span>
+                            ),
                         },
                         {
                             id: 'target',
@@ -195,12 +226,18 @@ export default function WebhooksPage() {
                     loading={query.isPending}
                     error={
                         wholeFailure ? (
-                            <ReadError what="the webhook channels" onRetry={retry} />
+                            <ReadError
+                                what="the webhook channels"
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     notChecked={
                         outboundUnread ? (
-                            <NotChecked sources={['webhook channels']} onRetry={retry} />
+                            <NotChecked
+                                sources={['webhook channels']}
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     empty={

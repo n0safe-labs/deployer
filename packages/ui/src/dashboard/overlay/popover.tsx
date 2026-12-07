@@ -1,9 +1,10 @@
 'use client'
 
 import { Popover as PopoverPrimitive } from 'radix-ui'
-import type { ComponentProps } from 'react'
 
 import { cn } from '../lib/cn'
+
+import type { ComponentProps } from 'react'
 
 /** A small floating panel anchored to a button: filters, a quick edit, a help note. */
 export const Popover = PopoverPrimitive.Root

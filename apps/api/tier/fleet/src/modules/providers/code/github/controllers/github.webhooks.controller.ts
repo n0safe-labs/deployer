@@ -32,8 +32,8 @@ import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhook-auth.middleware'
 
 import { GithubAppsStore } from '../repositories/github-apps.repository'
-import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
 import { shortRef, skipMarker } from '../services/deployment-gate'
+import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     globMatch,
@@ -145,7 +145,7 @@ const handleInstallation = Effect.fn(
     if (action === 'deleted' || action === 'suspend') {
         yield* apps.setInstallation(String(appId), null)
         yield* Effect.logInfo(
-            `GitHub App ${appId} installation ${action} — cleared installation id`
+            `GitHub App ${String(appId)} installation ${action} — cleared installation id`
         )
         return {
             received: true,
@@ -163,7 +163,7 @@ const handleInstallation = Effect.fn(
 
     if (updated) {
         yield* Effect.logInfo(
-            `GitHub App ${appId} installation recorded: ${installationId} (action=${action}, event=${eventType})`
+            `GitHub App ${String(appId)} installation recorded: ${String(installationId)} (action=${action}, event=${eventType})`
         )
         return {
             received: true,
@@ -174,7 +174,7 @@ const handleInstallation = Effect.fn(
     }
 
     yield* Effect.logWarning(
-        `GitHub App ${appId} not found in DB — installation ${installationId} not recorded`
+        `GitHub App ${String(appId)} not found in DB — installation ${String(installationId)} not recorded`
     )
     return {
         received: true,
@@ -208,8 +208,8 @@ const handleBranchPreview = Effect.fn(
         typeof payload.ref === 'string'
             ? payload.ref.replace(/^refs\/heads\//, '')
             : ''
-    const commitSha = payload.head_commit?.id ?? payload.after ?? ''
-    const repositoryUrl = payload.repository?.html_url ?? ''
+    const commitSha = payload.head_commit?.id ?? payload.after
+    const repositoryUrl = payload.repository.html_url
     if (branch === '' || commitSha === '' || repositoryUrl === '') {
         yield* Effect.logWarning(
             `branch preview skipped: branch='${branch}' sha='${commitSha}' repo='${repositoryUrl}'`
@@ -497,7 +497,7 @@ export class GithubWebhooksController {
                         isPushWebhook(eventType, payload)
                     ) {
                         yield* Effect.logInfo(
-                            `push block entered: ref=${payload.ref ?? '-'}`
+                            `push block entered: ref=${payload.ref}`
                         )
                         // A branch the service lists as a preview branch gets a preview instead of
                         // a deploy of the tracked branch: same route/DNS machinery as a PR preview,
@@ -510,7 +510,7 @@ export class GithubWebhooksController {
                         if (previewed !== null) return previewed
                         const skip = yield* pushSkipReason(payload)
                         yield* Effect.logInfo(
-                            `push gate: skip=${String(skip ?? 'none')}`
+                            `push gate: skip=${skip ?? 'none'}`
                         )
                         if (skip) {
                             return {

@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DockerEngineShape } from '@deployer/docker'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 
+import {
+    ManagedServices,
+    deactivatedSupervisor,
+    selectManagedSupervisor,
+} from '../../managed-services'
 import { harness, testBus } from '../supervisor-test-harness'
 
 import {
@@ -42,11 +47,17 @@ function makeSupervisor(values: Record<string, unknown>) {
     const env = {
         get: vi.fn((key: string) => values[key]),
     } as unknown as EnvService
+    const managed = new ManagedServices.live(env)
+    const registration = makeDatabaseServiceRegistration({
+        engine: engine as unknown as DockerEngineShape,
+        env,
+        managed,
+        bus: testBus(),
+    })
     const supervisor = harness(
-        makeDatabaseServiceRegistration({
-            engine: engine as unknown as DockerEngineShape,
-            env,
-            bus: testBus(),
+        selectManagedSupervisor(managed, 'database', {
+            deployment: deactivatedSupervisor(registration),
+            platform: registration,
         })
     )
     const orchestrator = new SupervisorOrchestrator.live()

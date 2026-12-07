@@ -1,8 +1,7 @@
 import { Effect, PubSub, Stream } from 'effect'
-
-import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import {
     dockerContainerRuntimeEventSchema,
     dockerImageRuntimeEventSchema,
@@ -187,7 +186,7 @@ describe('DockerImageAutoScanListenerService', () => {
         const serviceWithCustomStream =
             new DockerImageAutoScanListenerService.live(
                 { selfNodeId: vi.fn(() => 'node-local') },
-                dockerRuntimeEventsStreamService as never,
+                dockerRuntimeEventsStreamService,
                 { relayRuntimeEvent: vi.fn() },
                 dockerImagesApplicationService as never,
                 dockerImageSecurityRepository as never,

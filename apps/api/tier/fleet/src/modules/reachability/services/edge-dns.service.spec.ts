@@ -1,17 +1,21 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { provideTo } from '@n0safe-labs/effect-core'
+
 import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import { provideTo } from '@n0safe-labs/effect-core'
 
 import {
     DnsProviderRegistryService,
     type DnsProviderRegistryServiceShape,
 } from '@/modules/providers/dns/shared/dns-provider-registry.service'
-import type { DnsProviderRecord } from '@/modules/providers/dns/shared/dns-provider.interface'
+import {
+    DEPLOYER_DNS_COMMENT,
+    type DnsProviderRecord,
+} from '@/modules/providers/dns/shared/dns-provider.interface'
 
 import { EdgeDnsService } from './edge-dns.service'
 import { isPubliclyResolvable, planLaneDnsRecords } from './lane-dns-plan'
@@ -24,6 +28,16 @@ const tunnelRecord = {
     preferredAccountId: 'acc-1',
 }
 const meshAddresses = ['100.88.0.2', '100.88.0.1']
+const publicLanes: IngressLanes = {
+    ...defaultIngressLanes(),
+    public: {
+        enabled: true,
+        provider: 'cloudflare-tunnel',
+        domain: 'apps.example.com',
+        acknowledgedInboundPorts: false,
+        options: {},
+    },
+}
 
 describe('planLaneDnsRecords', () => {
     it('plans nothing for a local-only install — *.localhost needs no DNS', () => {
@@ -37,7 +51,7 @@ describe('planLaneDnsRecords', () => {
 
     it("takes the public lane's records from its edge provider, tagged with the lane", () => {
         expect(
-            planLaneDnsRecords(defaultIngressLanes(), {
+            planLaneDnsRecords(publicLanes, {
                 publicEdgeRecords: [tunnelRecord],
                 meshAddresses,
             })
@@ -46,7 +60,7 @@ describe('planLaneDnsRecords', () => {
 
     it('plans ONE record set when both lanes name the same wildcard', () => {
         const lanes: IngressLanes = {
-            ...defaultIngressLanes(),
+            ...publicLanes,
             private: {
                 enabled: true,
                 domain: 'apps.example.com',
@@ -205,6 +219,7 @@ describe('EdgeDnsService', () => {
                 content: '2.2.2.2',
                 ttl: 1,
                 proxied: false,
+                comment: DEPLOYER_DNS_COMMENT,
             },
         ])
     })

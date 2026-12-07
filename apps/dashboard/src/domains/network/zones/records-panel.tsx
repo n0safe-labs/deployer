@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -32,8 +33,8 @@ import { useBulkRemoveDnsRecords, useRemoveDnsRecord } from '../hooks'
 import { RECORD_TYPES, ttlLabel } from '../records'
 
 import { BulkProxySheet } from './bulk-proxy-sheet'
-import { EXPORT_FORMATS, buildExport, type ExportFormat } from './export-format'
 import { downloadText } from './download'
+import { EXPORT_FORMATS, buildExport, type ExportFormat } from './export-format'
 import { HostnameTestSheet } from './hostname-test-sheet'
 import { ImportSheet } from './import-sheet'
 import { RecordSheet } from './record-sheet'
@@ -47,8 +48,6 @@ import {
     supportsProxy,
 } from './zone-model'
 
-import type { NetworkDnsRecord } from '@deployer/bff-contracts'
-
 /** Records shown at once; the whole zone is read once, then this pages through it in the browser. */
 const PAGE_SIZE = 100
 
@@ -60,7 +59,8 @@ const RECORDS_URL = {
     page: param.int(1, { min: 1 }),
 }
 
-type Edit = { kind: 'create' } | { kind: 'edit'; record: NetworkDnsRecord } | null
+type Edit =
+    { kind: 'create' } | { kind: 'edit'; record: NetworkDnsRecord } | null
 
 const LANE_WORD = { public: 'public lane', private: 'private lane' } as const
 
@@ -108,19 +108,32 @@ export function RecordsPanel({
         setSelected(new Set())
     }
 
-    const laneOf = (record: NetworkDnsRecord) => laneUsing(record, platform.laneRecords)
+    const laneOf = (record: NetworkDnsRecord) =>
+        laneUsing(record, platform.laneRecords)
     const counts = new Map<string, number>()
-    for (const record of records) counts.set(record.type, (counts.get(record.type) ?? 0) + 1)
+    for (const record of records)
+        counts.set(record.type, (counts.get(record.type) ?? 0) + 1)
 
-    const byType = typeFilter === undefined ? records : records.filter((record) => record.type === typeFilter)
-    const byLane = state.lane ? byType.filter((record) => laneOf(record) !== null) : byType
+    const byType =
+        typeFilter === undefined
+            ? records
+            : records.filter((record) => record.type === typeFilter)
+    const byLane = state.lane
+        ? byType.filter((record) => laneOf(record) !== null)
+        : byType
     const filtered = filterRecords(byLane, state.q)
-    const pageRows = filtered.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE)
-    const filtering = state.q.trim() !== '' || typeFilter !== undefined || state.lane
+    const pageRows = filtered.slice(
+        (state.page - 1) * PAGE_SIZE,
+        state.page * PAGE_SIZE
+    )
+    const filtering =
+        state.q.trim() !== '' || typeFilter !== undefined || state.lane
 
     const readOnly = readOnlyTypes(records)
     const chosen = records.filter((record) => selected.has(record.id))
-    const chosenUsedByLanes = chosen.filter((record) => laneOf(record) !== null).length
+    const chosenUsedByLanes = chosen.filter(
+        (record) => laneOf(record) !== null
+    ).length
     const proxyable = chosen.filter((record) => {
         const type = RECORD_TYPES.find((entry) => entry === record.type)
         return type !== undefined && supportsProxy(type)
@@ -131,14 +144,18 @@ export function RecordsPanel({
     const exportPage = (format: ExportFormat) => {
         const file = buildExport(format, zoneName, pageRows)
         downloadText(file.fileName, file.mime, file.text)
-        notify.success(`Exported ${String(pageRows.length)} ${pageRows.length === 1 ? 'record' : 'records'} to ${file.fileName}`)
+        notify.success(
+            `Exported ${String(pageRows.length)} ${pageRows.length === 1 ? 'record' : 'records'} to ${file.fileName}`
+        )
     }
     const exportAll = (format: ExportFormat) => {
         if (data === undefined) return
         const file = buildExport(format, zoneName, records)
         downloadText(file.fileName, file.mime, file.text)
         if (data.complete) {
-            notify.success(`Exported ${String(records.length)} ${records.length === 1 ? 'record' : 'records'} to ${file.fileName}`)
+            notify.success(
+                `Exported ${String(records.length)} ${records.length === 1 ? 'record' : 'records'} to ${file.fileName}`
+            )
         } else {
             notify.info(
                 `Exported ${String(records.length)} of ${String(data.total)} records`,
@@ -160,18 +177,26 @@ export function RecordsPanel({
                             <span className="border-border inline-flex h-6 min-w-12 items-center justify-center rounded-md border px-1.5 font-mono text-xs">
                                 {record.type}
                             </span>
-                            <span className="font-mono text-sm break-all">{record.name}</span>
+                            <span className="font-mono text-sm break-all">
+                                {record.name}
+                            </span>
                         </div>
                         {record.editable && lane === null ? null : (
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal">
                                 {record.editable ? null : (
-                                    <span className="text-muted-foreground">Managed elsewhere</span>
+                                    <span className="text-muted-foreground">
+                                        Managed elsewhere
+                                    </span>
                                 )}
-                                {lane === null ? null : <Badge>{`Used by the ${LANE_WORD[lane]}`}</Badge>}
+                                {lane === null ? null : (
+                                    <Badge>{`Used by the ${LANE_WORD[lane]}`}</Badge>
+                                )}
                             </div>
                         )}
                         <div className="space-y-1 text-sm font-normal md:hidden">
-                            <p className="font-mono break-all">{record.content}</p>
+                            <p className="font-mono break-all">
+                                {record.content}
+                            </p>
                             <p className="text-muted-foreground flex flex-wrap items-center gap-x-3">
                                 <ProxyMark proxied={record.proxied} />
                                 <span>{`TTL ${ttlLabel(record.ttl)}`}</span>
@@ -185,7 +210,11 @@ export function RecordsPanel({
             id: 'content',
             header: 'Value',
             hideBelow: 'md',
-            cell: (record) => <span className="font-mono text-sm break-all">{record.content}</span>,
+            cell: (record) => (
+                <span className="font-mono text-sm break-all">
+                    {record.content}
+                </span>
+            ),
         },
         {
             id: 'proxied',
@@ -295,7 +324,8 @@ export function RecordsPanel({
                         onSelectedChange: (next) => {
                             setSelected(next)
                         },
-                        rowLabel: (record) => `Select ${record.type} ${record.name}`,
+                        rowLabel: (record) =>
+                            `Select ${record.type} ${record.name}`,
                         isSelectable: (record) => record.editable,
                     }}
                     bulkActions={
@@ -363,7 +393,9 @@ export function RecordsPanel({
                               ]
                             : []
                     }
-                    rowActionsLabel={(record) => `Actions for ${record.type} ${record.name}`}
+                    rowActionsLabel={(record) =>
+                        `Actions for ${record.type} ${record.name}`
+                    }
                     toolbar={
                         <div className="flex flex-wrap items-center gap-3">
                             <SearchInput
@@ -377,10 +409,17 @@ export function RecordsPanel({
                                 }}
                                 debounceMs={200}
                             />
-                            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Record type">
+                            <div
+                                className="flex flex-wrap items-center gap-1.5"
+                                role="group"
+                                aria-label="Record type"
+                            >
                                 {RECORD_TYPE_FILTERS.map((type) => {
                                     const active = state.type === type
-                                    const count = type === 'any' ? records.length : (counts.get(type) ?? 0)
+                                    const count =
+                                        type === 'any'
+                                            ? records.length
+                                            : (counts.get(type) ?? 0)
                                     return (
                                         <button
                                             key={type}
@@ -397,7 +436,15 @@ export function RecordsPanel({
                                             }
                                         >
                                             {type === 'any' ? 'Any type' : type}
-                                            <span className={active ? 'opacity-80' : 'text-muted-foreground'}>{String(count)}</span>
+                                            <span
+                                                className={
+                                                    active
+                                                        ? 'opacity-80'
+                                                        : 'text-muted-foreground'
+                                                }
+                                            >
+                                                {String(count)}
+                                            </span>
                                         </button>
                                     )
                                 })}
@@ -415,7 +462,10 @@ export function RecordsPanel({
                     loading={all.isPending}
                     error={
                         all.isError && data === undefined ? (
-                            <ReadError what={`the records of ${zoneName}`} onRetry={retry} />
+                            <ReadError
+                                what={`the records of ${zoneName}`}
+                                onRetry={retry}
+                            />
                         ) : undefined
                     }
                     empty={
@@ -427,7 +477,11 @@ export function RecordsPanel({
                                     <Button
                                         onClick={() => {
                                             clearSelection()
-                                            set({ q: '', type: 'any', lane: false })
+                                            set({
+                                                q: '',
+                                                type: 'any',
+                                                lane: false,
+                                            })
                                         }}
                                     >
                                         Clear the filters
@@ -455,10 +509,15 @@ export function RecordsPanel({
                         <>
                             {unread ? (
                                 <p className="text-muted-foreground border-border border-b px-4 py-3 text-sm">
-                                    Only {String(records.length)} of {String(data?.total ?? 0)} records were read
-                                    {data?.failure === null || data?.failure === undefined ? '' : `: ${data.failure}`}.
-                                    The table, the search and the export use what was read; import waits for the
-                                    whole zone.
+                                    Only {String(records.length)} of{' '}
+                                    {String(data?.total ?? 0)} records were read
+                                    {data?.failure === null ||
+                                    data?.failure === undefined
+                                        ? ''
+                                        : `: ${data.failure}`}
+                                    . The table, the search and the export use
+                                    what was read; import waits for the whole
+                                    zone.
                                 </p>
                             ) : null}
                             {readOnly.length > 0 ? (
@@ -473,7 +532,10 @@ export function RecordsPanel({
                                 limits={[PAGE_SIZE]}
                                 onOffsetChange={(offset) => {
                                     clearSelection()
-                                    set({ page: Math.floor(offset / PAGE_SIZE) + 1 })
+                                    set({
+                                        page:
+                                            Math.floor(offset / PAGE_SIZE) + 1,
+                                    })
                                 }}
                             />
                         </>
@@ -541,12 +603,19 @@ export function RecordsPanel({
                 onConfirm={() =>
                     removing === null
                         ? undefined
-                        : remove.mutateAsync({ providerId, zoneId, id: removing.id })
+                        : remove.mutateAsync({
+                              providerId,
+                              zoneId,
+                              id: removing.id,
+                          })
                 }
             >
                 {removingLane === null ? (
                     platform.readable ? null : (
-                        <p>The lanes could not be read, so it is not known whether the platform uses this record.</p>
+                        <p>
+                            The lanes could not be read, so it is not known
+                            whether the platform uses this record.
+                        </p>
                     )
                 ) : (
                     <p className="text-foreground">
@@ -592,7 +661,10 @@ export function RecordsPanel({
                         {`${String(chosenUsedByLanes)} of them ${chosenUsedByLanes === 1 ? 'is' : 'are'} used by the platform’s lanes. Deleting them takes those addresses offline until the records are written again.`}
                     </p>
                 ) : platform.readable ? null : (
-                    <p>The lanes could not be read, so it is not known whether the platform uses any of them.</p>
+                    <p>
+                        The lanes could not be read, so it is not known whether
+                        the platform uses any of them.
+                    </p>
                 )}
             </ConfirmDialog>
         </>
@@ -609,5 +681,10 @@ function ProxyMark({ proxied }: { proxied: boolean | null }) {
             </span>
         )
     }
-    return <StatusMark tone={proxied ? 'live' : 'idle'} word={proxied ? 'Proxied' : 'Not proxied'} />
+    return (
+        <StatusMark
+            tone={proxied ? 'live' : 'idle'}
+            word={proxied ? 'Proxied' : 'Not proxied'}
+        />
+    )
 }

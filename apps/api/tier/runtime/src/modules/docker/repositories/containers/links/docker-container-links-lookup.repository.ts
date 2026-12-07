@@ -38,7 +38,10 @@ export class DockerContainerLinksLookup extends Context.Service<
     DockerContainerLinksLookupShape
 >()('runtime/DockerContainerLinksLookup') {
     static readonly live = class DockerContainerLinksLookupImpl implements DockerContainerLinksLookupShape {
-        lookup = (containers, include) =>
+        lookup = (
+            containers: readonly DockerContainer[],
+            include: LinkInclusion
+        ) =>
             Effect.gen(function* () {
                 const database = yield* RuntimeDb
                 const ids = collectContainerLinkIds(containers, include)

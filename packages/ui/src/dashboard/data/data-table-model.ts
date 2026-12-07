@@ -30,10 +30,14 @@ export function parseSort(raw: string | null | undefined): SortState | null {
     if (at <= 0) return null
     const id = raw.slice(0, at)
     const direction = raw.slice(at + 1)
-    return direction === 'asc' || direction === 'desc' ? { id, direction } : null
+    return direction === 'asc' || direction === 'desc'
+        ? { id, direction }
+        : null
 }
 
-export function serializeSort(sort: SortState | null | undefined): string | null {
+export function serializeSort(
+    sort: SortState | null | undefined
+): string | null {
     return sort ? `${sort.id}:${sort.direction}` : null
 }
 
@@ -50,7 +54,10 @@ export function selectionState(
     return count === ids.length ? 'all' : 'some'
 }
 
-export function toggleId(selected: ReadonlySet<string>, id: string): Set<string> {
+export function toggleId(
+    selected: ReadonlySet<string>,
+    id: string
+): Set<string> {
     const next = new Set(selected)
     if (next.has(id)) next.delete(id)
     else next.add(id)

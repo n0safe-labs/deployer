@@ -9,16 +9,16 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { requireNodeDoor } from '../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../core/orpc/serve'
+import { WireguardTick } from '../../network/wireguard-tick.service'
 import { recordAudit } from '../mesh/services/audit-record'
 import { NodeIdentity } from '../mesh/services/node-identity.service'
-import { WireguardTick } from '../../network/wireguard-tick.service'
 
 import { ImageDistribution } from './services/image-distribution.service'
 import { NodeLabels } from './services/node-labels.service'
 import { NodeSettings } from './services/node-settings.service'
-import { SealedSecrets } from './services/sealed-secrets.service'
 import { NodeState } from './services/node-state.service'
 import { NodeStatus } from './services/node-status.service'
+import { SealedSecrets } from './services/sealed-secrets.service'
 
 const node = nodeAgentContract.node
 
@@ -226,7 +226,9 @@ export class NodeDoorController extends MeshController {
 
     /** Re-settles the overlay address from the next salt after an address collision (NET-059). Admin door only. */
     retryOverlayAdmission() {
-        return procedure(node.retryOverlayAdmission).effect(function* ({ context }) {
+        return procedure(node.retryOverlayAdmission).effect(function* ({
+            context,
+        }) {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireNodeDoor(context)

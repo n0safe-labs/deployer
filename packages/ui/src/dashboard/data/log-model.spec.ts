@@ -7,7 +7,11 @@ describe('parseLogText', () => {
         expect(parseLogText('a\nb\n').map((l) => l.text)).toEqual(['a', 'b'])
     })
     it('keeps blank lines inside the text', () => {
-        expect(parseLogText('a\n\nb').map((l) => l.text)).toEqual(['a', '', 'b'])
+        expect(parseLogText('a\n\nb').map((l) => l.text)).toEqual([
+            'a',
+            '',
+            'b',
+        ])
     })
     it('handles windows line endings and empty input', () => {
         expect(parseLogText('a\r\nb').map((l) => l.text)).toEqual(['a', 'b'])
@@ -28,7 +32,9 @@ describe('detectLevel', () => {
 
 describe('splitHighlight', () => {
     it('returns one plain segment without a query', () => {
-        expect(splitHighlight('hello', '')).toEqual([{ text: 'hello', match: false }])
+        expect(splitHighlight('hello', '')).toEqual([
+            { text: 'hello', match: false },
+        ])
     })
     it('marks every case-insensitive match and keeps the original casing', () => {
         expect(splitHighlight('Error: error', 'ERR')).toEqual([
@@ -46,7 +52,9 @@ describe('splitHighlight', () => {
         ])
     })
     it('returns the text when nothing matches', () => {
-        expect(splitHighlight('abc', 'z')).toEqual([{ text: 'abc', match: false }])
+        expect(splitHighlight('abc', 'z')).toEqual([
+            { text: 'abc', match: false },
+        ])
     })
 })
 

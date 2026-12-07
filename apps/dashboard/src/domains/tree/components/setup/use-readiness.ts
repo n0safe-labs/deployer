@@ -4,9 +4,15 @@ import { useMemo } from 'react'
 
 import { useSchemaContext, useSettingsSchema } from '@/domains/tree/schema'
 
-import { readiness, type Intent, type ReadinessContext, type Requirement } from '../../readiness'
-import type { SettingsSchema } from '../../schema/types'
+import {
+    readiness,
+    type Intent,
+    type ReadinessContext,
+    type Requirement,
+} from '../../readiness'
 import { useTree } from '../../store'
+
+import type { SettingsSchema } from '../../schema/types'
 import type { TreeState } from '../../types'
 
 export interface ReadinessView {
@@ -27,9 +33,16 @@ export function useReadiness(groupId: string, intent: Intent): ReadinessView {
     const { state, apply } = useTree()
     const { context: schemaContext, isPending } = useSchemaContext()
     const { schema } = useSettingsSchema()
-    const context = useMemo<ReadinessContext>(() => ({ ...schemaContext, providersChecked: !isPending }), [schemaContext, isPending])
+    const context = useMemo<ReadinessContext>(
+        () => ({ ...schemaContext, providersChecked: !isPending }),
+        [schemaContext, isPending]
+    )
     const intentKey = JSON.stringify(intent)
     // `intentKey` stands for the intent: a caller may build a new, equal object on every render.
-    const requirements = useMemo(() => readiness(state, groupId, context, JSON.parse(intentKey) as Intent), [state, groupId, context, intentKey])
+    const requirements = useMemo(
+        () =>
+            readiness(state, groupId, context, JSON.parse(intentKey) as Intent),
+        [state, groupId, context, intentKey]
+    )
     return { state, apply, context, schema, isPending, requirements }
 }

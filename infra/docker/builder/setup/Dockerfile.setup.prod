@@ -17,6 +17,13 @@
 # `turbo prune setup` is what makes the separation real: it resolves SETUP's
 # dependency graph, so the pruned workspace genuinely differs from the API's.
 #
+# THE IMAGE ALSO HOSTS THE STATIC SETUP UI. `apps/setup/ui` is a Vite/React
+# artifact (the same bytes the hosted CDN serves); the builder runs its `build`
+# task through the setup dependency graph and copies `ui/dist` to
+# `public/setup-ui`, where `next start` serves it at `/setup-ui/`. The hosted
+# path and the local path share one artifact, so the UI is built here rather
+# than only at CDN publication time.
+#
 # Structure mirrors docker/builder/api/Dockerfile.api.prod deliberately —
 # same stages, same cache strategy, same node_modules handling — so the two
 # images are reviewed and debugged the same way.
@@ -146,6 +153,12 @@ RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
 
 COPY --from=pruner-json /app/out/json/ .
 
+# `turbo prune` rewrites the root `workspaces` and empties
+# `patchedDependencies`; the original bun.lock no longer matches that manifest.
+# Restore the original root manifest so strict `bun ci` validates the real
+# lockfile state instead of failing on prune's rewrites.
+COPY --from=pruner-json /app/package.json ./package.json
+
 # ── ORIGINAL LOCKFILE, NOT THE PRUNED ONE ─────────────────────────────────
 # `turbo prune` rewrites bun.lock and HOISTS packages that were nested, losing
 # their resolutions. Measured on `api`: it hoists `log-symbols@4.1.0` to a bare
@@ -181,13 +194,23 @@ COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
 # the patch file it names is not in the build context.
 COPY patches ./patches
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
-  bun install --frozen-lockfile || bun install
+  bun ci
 
 # ===================================
 # Stage 4: Builder
 # ===================================
 FROM base AS builder
 WORKDIR /app
+
+# The static setup UI is versioned independently of the deployment. Bake the
+# values into the artifact so its `manifest.json` and the release manifest
+# agree; the defaults keep a plain `docker build` working.
+ARG SETUP_UI_VERSION=dev
+ARG SETUP_PROTOCOL_VERSION=1
+ARG SETUP_RELEASE_COMMIT=
+ENV SETUP_UI_VERSION=$SETUP_UI_VERSION \
+    SETUP_PROTOCOL_VERSION=$SETUP_PROTOCOL_VERSION \
+    SETUP_RELEASE_COMMIT=$SETUP_RELEASE_COMMIT
 
 RUN apk add --no-cache python3 make g++ gcc musl-dev
 
@@ -219,7 +242,9 @@ COPY --parents --chmod=a+w **/.turbo/ ./
 # Build setup AND its workspace dependencies. `--filter=@deployer/setup...` is required:
 # the app imports workspace packages whose `dist/` must exist before Nest
 # resolves them, and a bare `--filter=@deployer/setup` would skip the packages it depends
-# on. The build itself runs `scripts/build.ts`, which bundles the two entry
+# on. `apps/setup/package.json` lists `@deployer/setup-ui` as a workspace dependency, so the
+# filter also runs the Vite build that produces the static `/setup-ui/` artifact.
+# The build itself runs `scripts/build.ts`, which bundles the two entry
 # points AND executes `dist/compile.js` — so a Nest graph that cannot assemble
 # fails the IMAGE BUILD rather than the container start.
 RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
@@ -229,6 +254,14 @@ RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=share
     --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,target=/root/.cache \
     bunx turbo run build --cache-dir=/turbo-cache --filter=@deployer/setup...
+
+# `next start` serves `public/` from disk, so the artifact is copied after the
+# Next build. The manifest/index pair is the assertion: a missing UI build is a
+# named image-build failure, not a 404 discovered during onboarding.
+RUN test -f apps/setup/ui/dist/index.html && \
+    test -f apps/setup/ui/dist/manifest.json && \
+    rm -rf apps/setup/public/setup-ui && \
+    cp -R apps/setup/ui/dist apps/setup/public/setup-ui
 
 # ── PRUNE devDependencies HERE, WHERE THE TREE IS COMPLETE ──────────────────
 # MUST run in the builder: the runtime receives each workspace's `node_modules`

@@ -3,26 +3,49 @@
 # `DEPLOYER_PRODUCT_DIR` repository variable (e.g. `products/internal/deployer`) when re-enabling it from the
 # monorepo, or leave it unset once this is its own repository. When the product is its own repo, add a first step
 # that makes the org packages available (registry install, or checking out the org superproject with this repo
-# mounted at products/internal/deployer) before `bun install`.
+# mounted at products/internal/deployer) and supplies `vendor/**` before `bun install`.
 #
-# Deploy Pipeline - Build & Push the platform images
+# Deploy Pipeline — build every platform image and publish the signed release manifest.
 #
-# Builds every image the prod flow needs and pushes them to GitHub Container Registry:
+# Builds (linux/amd64 + linux/arm64):
 #
-#   tier (one repository per app)   svc-bff, svc-health, svc-identity, svc-project, svc-fleet, svc-runtime
-#   platform                        svc-node-agent, setup, web, doc, scanner-runner
+#   platform tier      svc-orchestrator, svc-bff, svc-health, svc-identity, svc-project, svc-fleet, svc-runtime
+#   platform extras    setup, web, doc, svc-node-agent, scanner-runner
+#   standalone relay   relay (hosted infrastructure; NOT in docker-compose.prod.yml)
 #
-# Each image is multi-arch (linux/amd64 + linux/arm64) and pushed under three tags:
+# Each image is pushed under three tags:
 #
-#   ghcr.io/<owner>/<repo>/<app>:latest    — latest build
-#   ghcr.io/<owner>/<repo>/<app>:<version> — release version (the v* tag, or the BFF package version)
-#   ghcr.io/<owner>/<repo>/<app>:<sha8>    — git commit
+#   ghcr.io/<owner>/<repo>/<app>:latest     — latest build
+#   ghcr.io/<owner>/<repo>/<app>:<version>  — release version
+#   ghcr.io/<owner>/<repo>/<app>:<sha8>     — git commit
 #
-# Tags are mutable; the IMMUTABLE pin is the digest. Every build records
-# `image@sha256:…` in a release manifest artifact, and the GitHub release lists
-# those pinned references so a host can pull byte-identical images:
+# Tags are mutable; the IMMUTABLE pin is the digest. `scripts/release-manifest.ts`
+# reads the per-image digest artifacts, validates them with `@deployer/release`
+# and writes `release-manifest.json` (signed Ed25519, every platform image
+# digest-pinned) plus `release-artifacts.json` (which also records the separate
+# relay image). A host then installs with:
 #
 #   DEPLOYER_BFF_IMAGE=ghcr.io/<owner>/<repo>/svc-bff@sha256:…
+#   DEPLOYER_SVC_ORCHESTRATOR_IMAGE=ghcr.io/<owner>/<repo>/svc-orchestrator@sha256:…
+#   DEPLOYER_SETUP_IMAGE=ghcr.io/<owner>/<repo>/setup@sha256:…
+#
+# PUBLICATION: when the `DEPLOYER_RELEASE_BUCKET` repository variable is set,
+# `scripts/publish-release.ts` uploads the five release-contract files
+#   release-manifest.json, .sig, .sha256, release-artifacts.json,
+#   setup-ui-artifact.json
+# under DEPLOYER_RELEASE_PREFIX (default releases/<version>/) and syncs the
+# setup-UI files under setup-ui/<ui_version>/ using `aws s3 cp`/`aws s3 sync`.
+# Required secrets when publication is enabled (either name works):
+#   DEPLOYER_RELEASE_AWS_ACCESS_KEY_ID / AWS_ACCESS_KEY_ID
+#   DEPLOYER_RELEASE_AWS_SECRET_ACCESS_KEY / AWS_SECRET_ACCESS_KEY
+# Required variables:
+#   DEPLOYER_RELEASE_BUCKET       bucket name (preferred) or s3://bucket/prefix
+#   DEPLOYER_RELEASE_CDN_URL      public base URL for the bucket root; include
+#                                 the bucket prefix if the bucket value has one
+# Optional variables:
+#   DEPLOYER_RELEASE_PREFIX, DEPLOYER_RELEASE_AWS_REGION,
+#   DEPLOYER_RELEASE_S3_ENDPOINT, DEPLOYER_RELEASE_PUBLIC_KEY,
+#   DEPLOYER_SETUP_UI_URL (derived from the CDN URL when unset)
 #
 # GATING: a tag (or a manual run) publishes only when `.github/workflows/ci.yml`
 # already PASSED for the same commit. A tag on a red or unverified commit fails
@@ -33,7 +56,7 @@ name: Deploy
 on:
   push:
     tags:
-      - "v*" # Trigger on version tags (v1.0.0, v2.3.4-alpha, etc.)
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -43,12 +66,10 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  # Bun version must match the Dockerfile base image.
+  # Must match the Dockerfile base image.
   BUN_VERSION: "1.4.4"
   # Root of the product inside the checkout. `.` once this is its own repository.
   PRODUCT_DIR: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
-  # The only compose file a release host ever needs.
-  COMPOSE_FILE: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/compose/docker-compose.prod.yml
 
 jobs:
   # ── Job 1: Require a green CI run for the commit being published ──────────
@@ -66,8 +87,6 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # `head_sha` filters server-side, so one page is enough; sorting here
-          # picks the newest run when a commit was retried.
           latest=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
             --jq '[.workflow_runs[]
                    | select(.path == ".github/workflows/ci.yml")
@@ -89,6 +108,7 @@ jobs:
     needs: [ci-gate]
     outputs:
       version: ${{ steps.resolve.outputs.version }}
+      ui_version: ${{ steps.resolve.outputs.ui_version }}
       is_release: ${{ steps.resolve.outputs.is_release }}
       git_sha: ${{ github.sha }}
     steps:
@@ -102,13 +122,12 @@ jobs:
         run: |
           set -euo pipefail
           # The BFF package carries the platform's release version. A tag is the
-          # authority for a release and must agree with it, so a mistyped tag fails
-          # here instead of publishing images whose version contradicts the tree.
-          pkg_version=$(jq -r '.version' "${PRODUCT_DIR}/apps/api/bff/package.json")
+          # authority for a release and must agree with it.
+          pkg_version=$(jq -r '.version' "${PRODUCT_DIR}/apps/api/tier/bff/package.json")
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
             if [ "$version" != "$pkg_version" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match apps/api/bff/package.json ($pkg_version)."
+              echo "::error::Tag $GITHUB_REF_NAME does not match apps/api/tier/bff/package.json ($pkg_version)."
               exit 1
             fi
             is_release=true
@@ -116,131 +135,21 @@ jobs:
             version="${INPUT_TAG:-$pkg_version}"
             is_release=false
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "is_release=$is_release" >> "$GITHUB_OUTPUT"
-          echo "📦 Version: $version (release: $is_release)"
+          # The setup UI is versioned independently of the deployment. The
+          # artifact's Vite manifest is authoritative; this is the publication
+          # label and the image build arg.
+          ui_version="$(printf '%s' "$version" | cut -d. -f1)-0"
+          {
+            echo "version=$version"
+            echo "ui_version=$ui_version"
+            echo "is_release=$is_release"
+          } >> "$GITHUB_OUTPUT"
+          echo "📦 Version: $version (UI: $ui_version, release: $is_release)"
         env:
           INPUT_TAG: ${{ inputs.tag }}
 
-  # ── Job 3: Build and push the six BFF-tier images ─────────────────────────
-  build-tier:
-    name: 🐳 ${{ matrix.app }}
-    runs-on: ubuntu-latest
-    needs: [version]
-    permissions:
-      contents: read
-      packages: write # Needed to push to GHCR
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - app: svc-bff
-            build-args: |
-              PRUNE_SCOPE=@deployer/bff
-              APP_DIR=apps/api/bff
-              APP_PORT=3005
-          - app: svc-health
-            build-args: |
-              PRUNE_SCOPE=@deployer/svc-health
-              APP_DIR=apps/api/services/health
-              APP_PORT=3101
-          - app: svc-identity
-            build-args: |
-              PRUNE_SCOPE=@deployer/svc-identity
-              APP_DIR=apps/api/services/identity
-              APP_PORT=3102
-          - app: svc-project
-            build-args: |
-              PRUNE_SCOPE=@deployer/svc-project
-              APP_DIR=apps/api/services/project
-              APP_PORT=3103
-          - app: svc-fleet
-            build-args: |
-              PRUNE_SCOPE=@deployer/svc-fleet
-              APP_DIR=apps/api/services/fleet
-              APP_PORT=3104
-          - app: svc-runtime
-            build-args: |
-              PRUNE_SCOPE=@deployer/svc-runtime
-              APP_DIR=apps/api/services/runtime
-              APP_PORT=3105
-
-    steps:
-      - name: 📚 Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: 🐰 Setup QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: 🐰 Setup Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: 🔑 Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: 🏷️ Resolve image tags
-        id: meta
-        run: |
-          set -euo pipefail
-          OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
-          REPO=$(echo "${GITHUB_REPOSITORY}" | cut -d'/' -f2)
-          BASE="${REGISTRY}/$OWNER/$REPO/${{ matrix.app }}"
-          VERSION="${{ needs.version.outputs.version }}"
-          SHA="${{ needs.version.outputs.git_sha }}"
-          TAGS="$BASE:latest,$BASE:$VERSION,$BASE:${SHA:0:8}"
-          echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
-          echo "🐳 $TAGS"
-
-      - name: 🐳 Build and push
-        id: push
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ env.PRODUCT_DIR }}
-          file: ${{ env.PRODUCT_DIR }}/infra/docker/builder/api/Dockerfile.api.prod
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          build-args: |
-            BUILDKIT_INLINE_CACHE=1
-            ${{ matrix.build-args }}
-          # One cache scope per app: the builds share base layers but diverge at
-          # the pruned workspace, and a shared scope would thrash.
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
-          secrets: |
-            turbo_token=${{ secrets.TURBO_TOKEN }}
-            turbo_team=${{ vars.TURBO_TEAM }}
-            turbo_api=${{ vars.TURBO_API }}
-
-      - name: 🧾 Record digest
-        run: |
-          set -euo pipefail
-          jq -n \
-            --arg app "${{ matrix.app }}" \
-            --arg image "${{ steps.meta.outputs.base }}" \
-            --arg tags "${{ steps.meta.outputs.tags }}" \
-            --arg digest "${{ steps.push.outputs.digest }}" \
-            '{app:$app, image:$image, tags:($tags|split(",")), digest:$digest, pinned:($image + "@" + $digest)}' \
-            > "digest-${{ matrix.app }}.json"
-          cat "digest-${{ matrix.app }}.json"
-
-      - name: ⬆️ Upload digest
-        uses: actions/upload-artifact@v4
-        with:
-          name: digest-${{ matrix.app }}
-          path: digest-${{ matrix.app }}.json
-          if-no-files-found: error
-          retention-days: 30
-
-  # ── Job 4: Build and push setup, web, doc, node-agent, scanner-runner ─────
-  build-platform:
+  # ── Job 3: Build and push every platform image + the separate relay ───────
+  build:
     name: 🐳 ${{ matrix.app }}
     runs-on: ubuntu-latest
     needs: [version]
@@ -251,23 +160,84 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - app: svc-orchestrator
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-orchestrator
+              APP_DIR=apps/api/tier/orchestrator
+              APP_PORT=3100
+          - app: svc-bff
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/bff
+              APP_DIR=apps/api/tier/bff
+              APP_PORT=3005
+          - app: svc-health
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-health
+              APP_DIR=apps/api/tier/health
+              APP_PORT=3101
+          - app: svc-identity
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-identity
+              APP_DIR=apps/api/tier/identity
+              APP_PORT=3102
+          - app: svc-project
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-project
+              APP_DIR=apps/api/tier/project
+              APP_PORT=3103
+          - app: svc-fleet
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-fleet
+              APP_DIR=apps/api/tier/fleet
+              APP_PORT=3104
+          - app: svc-runtime
+            file: infra/docker/builder/api/Dockerfile.api.prod
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              PRUNE_SCOPE=@deployer/svc-runtime
+              APP_DIR=apps/api/tier/runtime
+              APP_PORT=3105
           - app: setup
+            file: infra/docker/builder/setup/Dockerfile.setup.prod
             context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
-            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/setup/Dockerfile.setup.prod
+            build-args: |
+              SETUP_UI_VERSION=${{ needs.version.outputs.ui_version }}
+              SETUP_PROTOCOL_VERSION=${{ vars.DEPLOYER_CONFIGURATOR_PROTOCOL || '1' }}
+              SETUP_RELEASE_COMMIT=${{ github.sha }}
           - app: web
+            file: infra/docker/builder/dashboard/Dockerfile.dashboard.prod
             context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
-            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/web/Dockerfile.web.runtime.prod
+            build-args: |
+              NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'http://api.deployer.localhost' }}
           - app: doc
+            file: infra/docker/builder/doc/Dockerfile.doc.runtime.prod
             context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
-            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/doc/Dockerfile.doc.runtime.prod
           - app: svc-node-agent
+            file: infra/docker/builder/node-agent/Dockerfile.svc-node-agent
             context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
-            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/builder/node-agent/Dockerfile.svc-node-agent
-          # The scanner runner is standalone: its Dockerfile sits outside the
-          # product's build context and copies only `infra/docker/scanner-runner`.
           - app: scanner-runner
+            file: infra/docker/scanner-runner/Dockerfile
             context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/scanner-runner
-            file: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}/infra/docker/scanner-runner/Dockerfile
+          # Hosted infrastructure. The image is published here but has no service
+          # in docker-compose.prod.yml; the release manifest records it separately.
+          - app: relay
+            file: infra/docker/builder/relay/Dockerfile.relay
+            context: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
+            build-args: |
+              DEPLOYER_BUILD_VERSION=${{ needs.version.outputs.version }}
+              DEPLOYER_BUILD_SHA=${{ needs.version.outputs.git_sha }}
 
     steps:
       - name: 📚 Checkout repository
@@ -293,7 +263,7 @@ jobs:
         run: |
           set -euo pipefail
           OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
-          REPO=$(echo "${GITHUB_REPOSITORY}" | cut -d'/' -f2)
+          REPO=$(echo "${GITHUB_REPOSITORY}" | cut -d'/' -f2 | tr '[:upper:]' '[:lower:]')
           BASE="${REGISTRY}/$OWNER/$REPO/${{ matrix.app }}"
           VERSION="${{ needs.version.outputs.version }}"
           SHA="${{ needs.version.outputs.git_sha }}"
@@ -307,12 +277,13 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
-          file: ${{ matrix.file }}
+          file: ${{ env.PRODUCT_DIR }}/${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
             BUILDKIT_INLINE_CACHE=1
+            ${{ matrix.build-args }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
           secrets: |
@@ -340,34 +311,154 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # ── Job 5: Aggregate digests into the release manifest ────────────────────
+  # ── Job 4: Build the static setup UI artifact the manifest hashes ────────
+  setup-ui:
+    name: 🧩 Setup UI artifact
+    runs-on: ubuntu-latest
+    needs: [version]
+    steps:
+      - name: 📚 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐰 Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: 📦 Install workspace dependencies
+        run: |
+          set -euo pipefail
+          cd "${PRODUCT_DIR}"
+          bun install --frozen-lockfile
+
+      - name: 🧩 Build the Vite artifact
+        run: |
+          set -euo pipefail
+          cd "${PRODUCT_DIR}"
+          SETUP_UI_VERSION="${{ needs.version.outputs.ui_version }}" \
+          SETUP_PROTOCOL_VERSION="${{ vars.DEPLOYER_CONFIGURATOR_PROTOCOL || '1' }}" \
+          SETUP_RELEASE_COMMIT="${{ github.sha }}" \
+            bun --cwd apps/setup/ui run build
+          tar -czf "${GITHUB_WORKSPACE}/setup-ui.tar.gz" \
+            -C apps/setup/ui/dist .
+
+      - name: ⬆️ Upload setup UI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-ui
+          path: setup-ui.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  # ── Job 5: Aggregate digests and write the signed manifest ────────────────
   manifest:
     name: 🧾 Release manifest
     runs-on: ubuntu-latest
-    needs: [version, build-tier, build-platform]
+    needs: [version, build, setup-ui]
     steps:
-      - name: ⬇️ Download digests
+      - name: 📚 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐰 Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: 📦 Install workspace dependencies
+        run: |
+          set -euo pipefail
+          cd "${PRODUCT_DIR}"
+          bun install --frozen-lockfile
+
+      - name: ⬇️ Download image digests
         uses: actions/download-artifact@v4
         with:
           path: digests
           pattern: digest-*
 
-      - name: 🧾 Write release-manifest.json
+      - name: ⬇️ Download setup UI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: setup-ui
+          path: setup-ui
+
+      - name: 📦 Unpack setup UI artifact
         run: |
           set -euo pipefail
-          jq -s \
-            --arg version "${{ needs.version.outputs.version }}" \
-            --arg gitSha "${{ needs.version.outputs.git_sha }}" \
-            '{version: $version, gitSha: $gitSha,
-              images: (map({key: .app, value: {image: .image, tags: .tags, digest: .digest, pinned: .pinned}}) | from_entries)}' \
-            digests/*/digest-*.json > release-manifest.json
-          cat release-manifest.json
+          mkdir -p setup-ui-dist
+          tar -xzf setup-ui/setup-ui.tar.gz -C setup-ui-dist
 
-      - name: ⬆️ Upload manifest
+      - name: 🔐 Write release signing key
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "${DEPLOYER_RELEASE_PRIVATE_KEY}" > release-key.pem
+          test -s release-key.pem
+        env:
+          DEPLOYER_RELEASE_PRIVATE_KEY: ${{ secrets.DEPLOYER_RELEASE_PRIVATE_KEY }}
+
+      - name: 🧾 Write signed release manifest
+        env:
+          DEPLOYER_RELEASE_KEY_ID: ${{ vars.DEPLOYER_RELEASE_KEY_ID || 'release' }}
+          DEPLOYER_RELEASE_CDN_URL: ${{ vars.DEPLOYER_RELEASE_CDN_URL }}
+          DEPLOYER_SETUP_UI_URL: ${{ vars.DEPLOYER_SETUP_UI_URL }}
+        run: |
+          set -euo pipefail
+          OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          REPO=$(echo "${GITHUB_REPOSITORY}" | cut -d'/' -f2 | tr '[:upper:]' '[:lower:]')
+          if [ -z "${DEPLOYER_SETUP_UI_URL}" ] && [ -n "${DEPLOYER_RELEASE_CDN_URL}" ]; then
+            DEPLOYER_SETUP_UI_URL="${DEPLOYER_RELEASE_CDN_URL%/}/setup-ui/${{ needs.version.outputs.ui_version }}/"
+          fi
+          if [ -z "${DEPLOYER_SETUP_UI_URL}" ]; then
+            echo "::error::Set DEPLOYER_SETUP_UI_URL, or set DEPLOYER_RELEASE_CDN_URL so the URL can be derived."
+            exit 1
+          fi
+          cd "${PRODUCT_DIR}"
+          bun --bun scripts/release-manifest.ts \
+            --digests "${GITHUB_WORKSPACE}/digests" \
+            --version "${{ needs.version.outputs.version }}" \
+            --channel stable \
+            --registry "${REGISTRY}/${OWNER}/${REPO}" \
+            --git-sha "${{ needs.version.outputs.git_sha }}" \
+            --setup-ui-dir "${GITHUB_WORKSPACE}/setup-ui-dist" \
+            --setup-ui-url "${DEPLOYER_SETUP_UI_URL}" \
+            --private-key-file "${GITHUB_WORKSPACE}/release-key.pem" \
+            --key-id "${DEPLOYER_RELEASE_KEY_ID}" \
+            --out "${GITHUB_WORKSPACE}/release"
+
+      - name: ☁️ Publish release manifest and setup UI
+        if: vars.DEPLOYER_RELEASE_BUCKET != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEPLOYER_RELEASE_AWS_ACCESS_KEY_ID || secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEPLOYER_RELEASE_AWS_SECRET_ACCESS_KEY || secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.DEPLOYER_RELEASE_AWS_REGION || vars.AWS_REGION || 'us-east-1' }}
+          AWS_ENDPOINT_URL_S3: ${{ vars.DEPLOYER_RELEASE_S3_ENDPOINT }}
+          DEPLOYER_RELEASE_BUCKET: ${{ vars.DEPLOYER_RELEASE_BUCKET }}
+          DEPLOYER_RELEASE_CDN_URL: ${{ vars.DEPLOYER_RELEASE_CDN_URL }}
+          DEPLOYER_RELEASE_PREFIX: ${{ vars.DEPLOYER_RELEASE_PREFIX || format('releases/{0}', needs.version.outputs.version) }}
+          DEPLOYER_RELEASE_PUBLIC_KEY: ${{ vars.DEPLOYER_RELEASE_PUBLIC_KEY }}
+          DEPLOYER_RELEASE_KEY_ID: ${{ vars.DEPLOYER_RELEASE_KEY_ID || 'release' }}
+          DEPLOYER_SETUP_UI_PREFIX: setup-ui/${{ needs.version.outputs.ui_version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AWS_ENDPOINT_URL_S3}" ]; then
+            unset AWS_ENDPOINT_URL_S3
+          fi
+          if [ -z "${DEPLOYER_RELEASE_CDN_URL}" ]; then
+            echo "::error::Set DEPLOYER_RELEASE_CDN_URL so published URLs are stable and the setup-UI URL matches the manifest."
+            exit 1
+          fi
+          cd "${PRODUCT_DIR}"
+          aws --version
+          bun --bun scripts/publish-release.ts \
+            --out "${GITHUB_WORKSPACE}/release" \
+            --setup-ui-dir "${GITHUB_WORKSPACE}/setup-ui-dist"
+
+      - name: ⬆️ Upload release manifest
         uses: actions/upload-artifact@v4
         with:
-          name: release-manifest
-          path: release-manifest.json
+          name: release
+          path: release
           if-no-files-found: error
           retention-days: 90
 
@@ -378,41 +469,52 @@ jobs:
     needs: [version, manifest]
     if: needs.version.outputs.is_release == 'true'
     permissions:
-      contents: write # Needed to create releases
-
+      contents: write
     steps:
       - name: 📚 Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: ⬇️ Download manifest
+      - name: ⬇️ Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: release-manifest
+          name: release
           path: release
+
+      - name: ⬇️ Download setup UI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: setup-ui
+          path: setup-ui
 
       - name: 🔖 Generate release notes
         id: release-notes
         run: |
           set -euo pipefail
           VERSION="${{ needs.version.outputs.version }}"
-          MANIFEST="release/release-manifest.json"
+          MANIFEST="release/release-artifacts.json"
           {
             echo "## 🚀 Deployer v$VERSION"
             echo ""
             echo "Multi-arch (linux/amd64, linux/arm64). Pull by digest — tags are mutable."
             echo ""
-            echo "### 📦 Pinned images"
+            echo "### 📦 Pinned platform images"
             echo ""
             echo '```text'
-            jq -r '.images | to_entries[] | "\(.key): \(.value.pinned)"' "$MANIFEST"
+            jq -r '.platform | to_entries[] | "\(.key): \(.value.ref)"' "$MANIFEST"
             echo '```'
             echo ""
-            echo "### 🧩 Compose"
+            echo "### 🛰️ Separate hosted relay image (not in prod Compose)"
             echo ""
-            echo '```bash'
-            echo "docker compose -f ${COMPOSE_FILE} --profile all pull"
+            echo '```text'
+            jq -r 'if .additionalImages.relay == null then "(skipped)" else "relay: \(.additionalImages.relay.ref)" end' "$MANIFEST"
+            echo '```'
+            echo ""
+            echo "### 🧩 Setup UI"
+            echo ""
+            echo '```text'
+            jq -r '.setupUi | "version \(.version), protocol \(.protocol), sha256:\(.sha256), \(.url)"' "$MANIFEST"
             echo '```'
             echo ""
             echo "### 📋 Changes"
@@ -427,6 +529,8 @@ jobs:
           tag_name: v${{ needs.version.outputs.version }}
           name: v${{ needs.version.outputs.version }}
           body_path: /tmp/release-notes.md
-          files: release/release-manifest.json
+          files: |
+            release/*
+            setup-ui/setup-ui.tar.gz
           draft: true
           prerelease: false

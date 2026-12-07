@@ -1,6 +1,7 @@
+import { isRecord, isObjectLike } from '@n0safe-labs/type-guards'
+
 import type { DockerImage } from '@deployer/contracts-entities'
 import type { DockerImageListInput } from '@deployer/runtime-contracts/modules/docker/images/list'
-import { isRecord, isObjectLike } from '@n0safe-labs/type-guards'
 
 import type { DockerRepository } from '../../facade/docker.repository'
 
@@ -62,8 +63,8 @@ export class DockerImageCatalogRepository {
     }
 
     paginateImages(images: DockerImage[], input: DockerImageListInput) {
-        const offset = Math.max(0, input.offset ?? 0)
-        const limit = Math.max(1, input.limit ?? 20)
+        const offset = Math.max(0, input.offset)
+        const limit = Math.max(1, input.limit)
         const data = images.slice(offset, offset + limit)
 
         return {

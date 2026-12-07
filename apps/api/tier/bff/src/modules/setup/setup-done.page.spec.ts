@@ -31,7 +31,9 @@ describe('renderSetupDonePage', () => {
     it('links to the dashboard and escapes the address', () => {
         const html = renderSetupDonePage('http://a.test/?x="1"&y=<2>')
         expect(html).toContain('<h1>This node is configured</h1>')
-        expect(html).toContain('href="http://a.test/?x=&quot;1&quot;&amp;y=&lt;2&gt;"')
+        expect(html).toContain(
+            'href="http://a.test/?x=&quot;1&quot;&amp;y=&lt;2&gt;"'
+        )
         expect(html).not.toContain('<2>')
     })
 

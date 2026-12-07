@@ -116,10 +116,7 @@ export class IngressController {
             .use(requirePlatformRole(INGRESS_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const ingress = yield* IngressService
-                return yield* ingress.upsertValue(
-                    input.params.id,
-                    input.body
-                )
+                return yield* ingress.upsertValue(input.params.id, input.body)
             })
     }
 

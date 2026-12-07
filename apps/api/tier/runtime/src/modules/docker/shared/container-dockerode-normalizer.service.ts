@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type {
     DockerContainer,
     DockerPortBinding,
     DockerodeContainerList,
 } from '@deployer/contracts-entities'
 import { dockerContainerSchema } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -85,9 +86,9 @@ export class ContainerDockerodeNormalizer {
             logsStreamId: string | null
         }
     ): DockerContainer {
-        const labels = raw.Labels ?? {}
+        const labels = raw.Labels
 
-        const rawPorts = raw.Ports ?? []
+        const rawPorts = raw.Ports
         const ports: {
             containerPort: number
             hostPort: number | null
@@ -110,31 +111,18 @@ export class ContainerDockerodeNormalizer {
                 ? new Date(raw.Created * 1000).toISOString()
                 : new Date().toISOString()
 
-        const name =
-            (raw.Names[0] ?? '').replace(/^\//, '') ||
-            (raw.Id ?? 'unknown-container')
-        const containerId = raw.Id ?? ''
+        const name = (raw.Names[0] ?? '').replace(/^\//, '') || raw.Id
+        const containerId = raw.Id
         const imageId =
             typeof raw.ImageID === 'string' && raw.ImageID.length > 0
                 ? raw.ImageID
                 : null
-        const imageRef =
-            typeof raw.Image === 'string' && raw.Image.length > 0
-                ? raw.Image
-                : 'unknown-image'
 
-        const networkMode =
-            (typeof labels['deployer.network_mode'] === 'string' &&
-            labels['deployer.network_mode'].trim().length > 0
-                ? labels['deployer.network_mode'].trim()
-                : null) ??
-            (typeof raw.HostConfig?.NetworkMode === 'string'
-                ? raw.HostConfig.NetworkMode
-                : null)
-
-        const volumeIds = raw.Mounts.filter(
-            (mount) => typeof mount.Name === 'string' && mount.Name.length > 0
-        ).map((mount) => mount.Name!)
+        const volumeIds = raw.Mounts.flatMap((mount) =>
+            typeof mount.Name === 'string' && mount.Name.length > 0
+                ? [mount.Name]
+                : []
+        )
 
         const stateText = typeof raw.State === 'string' ? raw.State : undefined
 
@@ -233,7 +221,8 @@ export class ContainerDockerodeNormalizer {
             input.imageId ?? '',
             input.environment ?? '',
             ...input.ports.map(
-                (p) => `${p.containerPort}:${p.hostPort ?? ''}:${p.protocol}`
+                (p) =>
+                    `${String(p.containerPort)}:${p.hostPort === null ? '' : String(p.hostPort)}:${p.protocol}`
             ),
         ].join('|')
 

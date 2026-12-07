@@ -1,15 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
-import { eq, and, sql } from 'drizzle-orm'
-import * as PgDrizzle from 'drizzle-orm/effect-postgres'
-import { migrate } from 'drizzle-orm/effect-postgres/migrator'
-import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
     layer as pgClientLayer,
     PgClient as PgClientTag,
 } from '@effect/sql-pg/PgClient'
-import type { PgClient } from '@effect/sql-pg/PgClient'
+import { eq, and, sql } from 'drizzle-orm'
+import * as PgDrizzle from 'drizzle-orm/effect-postgres'
+import { migrate } from 'drizzle-orm/effect-postgres/migrator'
+import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
 import {
     Clock,
     Config,
@@ -22,7 +20,10 @@ import {
     Ref,
     Schedule,
 } from 'effect'
+import * as Redacted from 'effect/Redacted'
 import { Pool } from 'pg'
+
+import { AppError, ConflictError } from '@n0safe-labs/errors'
 
 import { provisionUserAccount } from '@deployer/auth/server'
 import type { SetupInitializeLocalInput } from '@deployer/contracts-entities'
@@ -33,12 +34,10 @@ import {
     managedPostgresServiceName,
     platformNetworkName,
 } from '@deployer/docker'
-import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
-import { AppError, ConflictError } from '@n0safe-labs/errors'
+import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
+import { resolveManagedGlobalDbUrl } from '@deployer/env'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
 import { catalogTables } from '@deployer/nest-schema/global/catalog'
-import { globalRelations } from '../../database/global/global-database.service'
-import type { Logger as DrizzleLogger } from 'drizzle-orm/logger'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { NodeConfigRepository } from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
@@ -52,8 +51,14 @@ import {
     createBetterAuth,
     provisioningSecret,
 } from '../../../../config/auth/auth'
+import { ApiEnvironment } from '../../../../config/env/env.module'
 import { DEPLOYER_VERSION } from '../../../utils/deployer-version'
+import { globalRelations } from '../../database/global/global-database.service'
 import { resolvePostgresIdentity } from '../../docker/containers/postgres/postgres-identity'
+import {
+    ManagedServices,
+    type ManagedServicesShape,
+} from '../../managed-services'
 import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../../supervisors/platform/swarm-app-wiring.supervisor'
 import { SetupInitializationFailed } from '../setup.errors'
 import {
@@ -64,11 +69,11 @@ import {
     type EmitEvent,
 } from '../utils/setup-runner.utils'
 
-import { ApiEnvironment, EnvService } from '../../../../config/env/env.module'
-import * as Redacted from 'effect/Redacted'
+import type { PgClient } from '@effect/sql-pg/PgClient'
 import type { SQL } from 'drizzle-orm'
+import type { Logger as DrizzleLogger } from 'drizzle-orm/logger'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { SqlError } from 'effect/sql/SqlError'
-import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
 
 // ── WHY THE PACKAGE CONSTANT AND NOT A RELATIVE PATH ───────────────────────
 // `GLOBAL_MIGRATIONS_DIR` is resolved by the schema package that owns the
@@ -135,6 +140,7 @@ export type LocalInitializationPorts =
     | SwarmBootstrapPorts
     | SwarmCluster
     | SupervisorOrchestrator
+    | ManagedServices
 
 export type LocalInitializationServiceShape = {
     /**
@@ -161,7 +167,8 @@ export type LocalInitializationSteps = {
     ) => Effect.Effect<string, unknown>
     readonly provisionDockerDatabase: (
         log: StepLog,
-        deploymentOwnsEverything: boolean
+        deploymentOwnsEverything: boolean,
+        managed: ManagedServicesShape
     ) => Effect.Effect<string, unknown, LocalInitializationPorts>
     readonly ensureDatabaseEmpty: (
         databaseUrl: string
@@ -581,7 +588,8 @@ function provisionDatabaseNamespace(
  */
 
 function provisionContainerDatabase(
-    log: StepLog
+    log: StepLog,
+    managed: ManagedServicesShape
 ): Effect.Effect<string, unknown, DockerEngine | ApiEnvironment> {
     return Effect.fn('provisionContainerDatabase')(function* () {
         const dockerEngine = yield* DockerEngine
@@ -589,7 +597,7 @@ function provisionContainerDatabase(
 
         const prefix = env.get('DEPLOYER_PREFIX')
         const name = managedPostgresServiceName(prefix)
-        const identity = resolvePostgresIdentity(env)
+        const identity = resolvePostgresIdentity(managed)
         const network = platformNetworkName(prefix)
 
         yield* logLines(log, [
@@ -659,7 +667,8 @@ function provisionContainerDatabase(
 
 function provisionDockerDatabase(
     log: StepLog,
-    deploymentOwnsEverything: boolean
+    deploymentOwnsEverything: boolean,
+    managed: ManagedServicesShape
 ): Effect.Effect<
     string,
     unknown,
@@ -682,7 +691,7 @@ function provisionDockerDatabase(
 
         // Fully compose-managed profile: no swarm, so the swarm-service path below cannot run.
         if (deploymentOwnsEverything) {
-            return yield* provisionContainerDatabase(log)
+            return yield* provisionContainerDatabase(log, managed)
         }
 
         // The global database is a SWARM SERVICE — the same object GlobalDbSupervisorService
@@ -690,7 +699,7 @@ function provisionDockerDatabase(
         yield* log('▸ Scheduling the global Postgres as a swarm service …')
         const prefix = env.get('DEPLOYER_PREFIX')
         const serviceName = managedPostgresServiceName(prefix)
-        const identity = resolvePostgresIdentity(env)
+        const identity = resolvePostgresIdentity(managed)
         yield* logLines(log, [
             `  service = ${serviceName}`,
             `  image   = ${identity.image}`,
@@ -875,14 +884,12 @@ function runFlow(
         // 4. Otherwise → the API spawns its own Postgres ("local", supervised by GlobalDbSupervisorService).
         const explicitUrl = input.existingDatabaseUrl?.trim() ?? ''
 
-        const env = yield* ApiEnvironment
+        const managedServices = yield* ManagedServices
         const nodeConfigRepository = yield* NodeConfigRepository
-        const managedUrl = yield* Effect.sync(() => {
-            const managed = splitManagedEnv(env)
-            return managed.globalDb.enabled
-                ? resolveManagedGlobalDbUrl(managed.globalDb)
-                : ''
-        })
+        const managedDb = managedServices.configFor('globalDb')
+        const managedUrl = managedDb.enabled
+            ? resolveManagedGlobalDbUrl(managedDb)
+            : ''
         const nodeConfig = yield* nodeConfigRepository.find()
         // ONE decision, and it can refuse: seeding a database the API will not read
         // produces an install that reports success and then rejects the sign-in.
@@ -908,7 +915,7 @@ function runFlow(
         // ── Swarm FIRST (unless the deployment owns everything) ──────────
         // Locally-managed Postgres is a SWARM SERVICE, so the engine must be a cluster BEFORE the
         // database step. Skipped for an externally-provided URL and when compose owns every service.
-        const deploymentOwnsEverything = yield* deploymentOwnsAllServices(env)
+        const deploymentOwnsEverything = managedServices.isFullyManaged()
 
         if (databaseProvisioning === 'local' && !deploymentOwnsEverything) {
             yield* runStep(
@@ -1016,7 +1023,8 @@ function runFlow(
                     ])
                     return yield* steps.provisionDockerDatabase(
                         stepLog,
-                        deploymentOwnsEverything
+                        deploymentOwnsEverything,
+                        managedServices
                     )
                 })
         )
@@ -1228,14 +1236,6 @@ function runFlow(
 }
 
 /**
- * Whether the DEPLOYMENT owns every platform service (compose / operator).
- *
- * True for the plain `dev` profile, where every `MANAGED_*_ENABLED` is `true`: the supervisors all
- * skip registration and NOTHING is ever scheduled onto a swarm. Read from the SAME
- * `splitManagedEnv` source the supervisors use, so this cannot disagree with them.
- */
-
-/**
  * Which database the setup flow must target, in priority order.
  *
  * PURE apart from a refusal (no I/O), so the regression is testable without a
@@ -1283,17 +1283,6 @@ export function resolveSetupDatabaseUrl(source: {
         cfg.databaseProvisioning === 'external'
         ? cfg.databaseUrl.trim()
         : ''
-}
-
-function deploymentOwnsAllServices(env: EnvService): Effect.Effect<boolean> {
-    return Effect.sync(() => {
-        const managed = splitManagedEnv(env)
-        return (
-            managed.traefik.enabled &&
-            managed.redis.enabled &&
-            managed.localDb.enabled
-        )
-    })
 }
 
 class LocalInitializationServiceImpl implements LocalInitializationServiceShape {

@@ -1,19 +1,19 @@
 'use client'
 
 import {
-    BUILDER_KINDS,
-    type BuilderKind,
-    type BuildDecl,
-    type TrailingSlash,
-} from '@/domains/source/model'
-
-import {
     Checkbox,
     Field,
     Select,
     Textarea,
     TextInput,
 } from '@deployer/ui/dashboard'
+
+import {
+    BUILDER_KINDS,
+    type BuilderKind,
+    type BuildDecl,
+    type TrailingSlash,
+} from '@/domains/source/model'
 
 import type { ComponentDraft } from '../../create-draft'
 

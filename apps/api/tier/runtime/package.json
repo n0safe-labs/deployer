@@ -66,6 +66,7 @@
         "@deployer/mesh-client": "*",
         "@deployer/mesh-server": "*",
         "@nestjs/testing": "catalog:api:nest",
+        "@types/dockerode": "catalog:utils",
         "@types/express": "catalog:api:nest",
         "@types/node": "catalog:build",
         "@n0safe-labs/config-eslint": "^0.1.0",

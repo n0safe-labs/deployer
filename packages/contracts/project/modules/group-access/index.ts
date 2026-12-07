@@ -34,12 +34,16 @@ export const groupGrantSchema = z.object({
 })
 export type GroupGrantView = z.output<typeof groupGrantSchema>
 
-export const groupGrantListSchema = z.object({ grants: z.array(groupGrantSchema) })
-
-export const groupGrantInputSchema = groupGrantSchema.omit({ id: true }).extend({
-    applyToSubtree: z.boolean().default(true),
-    envKinds: z.array(groupEnvKindSchema).min(1).nullable().default(null),
+export const groupGrantListSchema = z.object({
+    grants: z.array(groupGrantSchema),
 })
+
+export const groupGrantInputSchema = groupGrantSchema
+    .omit({ id: true })
+    .extend({
+        applyToSubtree: z.boolean().default(true),
+        envKinds: z.array(groupEnvKindSchema).min(1).nullable().default(null),
+    })
 export type GroupGrantInput = z.input<typeof groupGrantInputSchema>
 
 export const groupGrantUpdateSchema = z.object({
@@ -69,14 +73,18 @@ export const groupEffectiveAccessSchema = z.object({
     /** `resource:action` strings the entries add up to, for the "what can this person do here" view. */
     permissions: z.array(z.string()),
 })
-export type GroupEffectiveAccessView = z.output<typeof groupEffectiveAccessSchema>
+export type GroupEffectiveAccessView = z.output<
+    typeof groupEffectiveAccessSchema
+>
 
 const grantListOps = standard.zod(groupGrantListSchema, 'groupGrantList')
 export const groupGrantListContract = grantListOps
     .read()
     .summary('List the grants held on a group')
     .path('/groups/access/grants')
-    .input((b) => b.params((p) => p`/groups/${p('groupId', groupIdSchema)}/access/grants`))
+    .input((b) =>
+        b.params((p) => p`/groups/${p('groupId', groupIdSchema)}/access/grants`)
+    )
     .output(groupGrantListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -95,7 +103,10 @@ export const groupGrantUpdateContract = grantAckOps
     .patch({ idFieldName: 'grantId', idSchema: groupGrantIdSchema })
     .input((b) =>
         b
-            .params((p) => p`/groups/access/grants/${p('grantId', groupGrantIdSchema)}`)
+            .params(
+                (p) =>
+                    p`/groups/access/grants/${p('grantId', groupGrantIdSchema)}`
+            )
             .body(groupGrantUpdateSchema)
     )
     .output(groupAckSchema)
@@ -104,19 +115,29 @@ export const groupGrantUpdateContract = grantAckOps
 
 export const groupGrantDeleteContract = grantAckOps
     .delete({ idFieldName: 'grantId', idSchema: groupGrantIdSchema })
-    .input((b) => b.params((p) => p`/groups/access/grants/${p('grantId', groupGrantIdSchema)}`))
+    .input((b) =>
+        b.params(
+            (p) => p`/groups/access/grants/${p('grantId', groupGrantIdSchema)}`
+        )
+    )
     .output(groupAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const effectiveOps = standard.zod(groupEffectiveAccessSchema, 'groupEffectiveAccess')
+const effectiveOps = standard.zod(
+    groupEffectiveAccessSchema,
+    'groupEffectiveAccess'
+)
 export const groupEffectiveAccessContract = effectiveOps
     .read()
     .summary('Who can do what on a group, and where each grant comes from')
     .path('/groups/access/effective')
     .input((b) =>
         b
-            .params((p) => p`/groups/${p('groupId', groupIdSchema)}/access/effective`)
+            .params(
+                (p) =>
+                    p`/groups/${p('groupId', groupIdSchema)}/access/effective`
+            )
             .query(z.object({ userId: z.string().min(1).optional() }))
     )
     .output(groupEffectiveAccessSchema)

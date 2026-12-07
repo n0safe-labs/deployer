@@ -2,8 +2,8 @@ import { Context, Effect, Stream } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
 import type { PostgresEventBusShape } from './postgres-event-bus.service'
+import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
 
 /** How long to wait before re-listening after the notification connection fails. */
 const RECONNECT_MS = 5_000

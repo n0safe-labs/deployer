@@ -104,10 +104,7 @@ export class IngressController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const ingress = yield* IngressService
-                return yield* ingress.upsertValue(
-                    input.params.id,
-                    input.body
-                )
+                return yield* ingress.upsertValue(input.params.id, input.body)
             })
     }
 
@@ -187,10 +184,7 @@ export class IngressController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const ingress = yield* IngressService
-                return yield* ingress.previewChain(
-                    input.params.id,
-                    input.body
-                )
+                return yield* ingress.previewChain(input.params.id, input.body)
             })
     }
 

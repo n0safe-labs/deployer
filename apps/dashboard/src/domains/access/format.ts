@@ -5,24 +5,24 @@
 /** "Chrome on Linux" from a raw user agent; the raw string for anything unrecognised. */
 export function describeDevice(userAgent: string | null): string {
     if (userAgent === null || userAgent.trim() === '') return 'Unknown device'
-    const browser = /Edg\//.test(userAgent)
+    const browser = userAgent.includes('Edg/')
         ? 'Edge'
-        : /Firefox\//.test(userAgent)
+        : userAgent.includes('Firefox/')
           ? 'Firefox'
-          : /Chrome\//.test(userAgent)
+          : userAgent.includes('Chrome/')
             ? 'Chrome'
-            : /Safari\//.test(userAgent)
+            : userAgent.includes('Safari/')
               ? 'Safari'
               : null
-    const system = /Windows/.test(userAgent)
+    const system = userAgent.includes('Windows')
         ? 'Windows'
-        : /Android/.test(userAgent)
+        : userAgent.includes('Android')
           ? 'Android'
           : /iPhone|iPad/.test(userAgent)
             ? 'iOS'
-            : /Mac OS X/.test(userAgent)
+            : userAgent.includes('Mac OS X')
               ? 'macOS'
-              : /Linux/.test(userAgent)
+              : userAgent.includes('Linux')
                 ? 'Linux'
                 : null
     if (browser !== null && system !== null) return `${browser} on ${system}`

@@ -19,7 +19,6 @@ services:
         # separate facts, and they only coincide for the four original apps.
         - APP_SRC_DIR=doc
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
     ports:
       - "127.0.0.1:${NEXT_PUBLIC_DOC_PORT:-3020}:${NEXT_PUBLIC_DOC_PORT:-3020}"
     environment:
@@ -81,8 +80,12 @@ services:
             - apps/doc/tsconfig.*.json
             - apps/doc/source.config.ts
             - infra/docker/builder/app/Dockerfile.app.dev
+            - infra/docker/builder/Dockerfile.base
             - infra/docker/builder/app/entrypoint-app.sh
             - packages/**/package.json
+            - tooling/**/package.json
+            - vendor/**/package.json
+            - infra/**/package.json
         # Sync source code excluding node_modules and build artifacts
         - action: sync
           initial_sync: true

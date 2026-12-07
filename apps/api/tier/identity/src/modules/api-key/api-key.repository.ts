@@ -1,18 +1,12 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    apikey,
-    roles,
-} from '@deployer/nest-schema/global/identity/index'
+import { apikey, roles } from '@deployer/nest-schema/global/identity/index'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { ApiKeyRepositoryFailure } from './api-key.errors'
-import {
-    credentialRoleOf,
-    scopesOfStatement,
-} from './api-key.utils'
+import { credentialRoleOf, scopesOfStatement } from './api-key.utils'
 
 /** One key, as a read shows it. Never the secret: the table only holds its digest. */
 export type ApiKeyRow = {
@@ -42,7 +36,9 @@ export type ApiKeyRepositoryShape = {
         DatabasePort
     >
     /** The platform role a key will be capped to, with its current permissions. */
-    readonly findPlatformRole: (name: string) => Effect.Effect<
+    readonly findPlatformRole: (
+        name: string
+    ) => Effect.Effect<
         { readonly rank: number; readonly permissions: string[] } | null,
         ApiKeyRepositoryFailure,
         DatabasePort
@@ -89,9 +85,7 @@ export class ApiKeyRepository extends Context.Service<
     ApiKeyRepositoryShape
 >()('identity/ApiKeyRepository') {
     static readonly live = class ApiKeyRepositoryImpl implements ApiKeyRepositoryShape {
-        list(
-            ownerId: string
-        ): ReturnType<ApiKeyRepositoryShape['list']> {
+        list(ownerId: string): ReturnType<ApiKeyRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {

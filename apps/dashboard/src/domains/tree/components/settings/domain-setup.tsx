@@ -3,8 +3,7 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-
+import type { ProjectDomainRow } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -24,15 +23,16 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useCreateDnsRecord, useNetworkDnsRecordCheck, useInspectDomain } from '@/domains/network/hooks'
+import {
+    useCreateDnsRecord,
+    useNetworkDnsRecordCheck,
+    useInspectDomain,
+} from '@/domains/network/hooks'
+import { useService } from '@/domains/services/hooks'
 import { groupById } from '@/domains/tree/path'
 import { resolveSetting } from '@/domains/tree/settings'
 import { setSetting } from '@/domains/tree/state'
-import { useService } from '@/domains/services/hooks'
-
-import type { SchemaEditorContext } from './types'
-import type { GroupNode, TreeState } from '../../types'
-import type { ProjectDomainRow } from '@deployer/bff-contracts'
+import { AppLink } from '@/lib/app-link'
 
 import {
     useAddProjectDomain,
@@ -42,6 +42,9 @@ import {
     useServiceAddressWrites,
     useVerifyProjectDomain,
 } from './use-domain-setup'
+
+import type { SchemaEditorContext } from './types'
+import type { GroupNode, TreeState } from '../../types'
 
 /**
  * The Domains and DNS page, below the two settings that name the domain and its account.
@@ -53,20 +56,29 @@ import {
  * server's own 404 until the route lands.
  */
 
-const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i
+const DOMAIN =
+    /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i
 
 /** The nearest group that is a real project: the API stores domains on the project. */
-function projectGroupOf(state: TreeState, groupId: string): GroupNode | undefined {
+function projectGroupOf(
+    state: TreeState,
+    groupId: string
+): GroupNode | undefined {
     let current: GroupNode | undefined = groupById(state, groupId)
-    while (current !== undefined && current.projectId === null) {
-        current = current.parentId === null ? undefined : groupById(state, current.parentId)
+    while (current?.projectId === null) {
+        current =
+            current.parentId === null
+                ? undefined
+                : groupById(state, current.parentId)
     }
     return current
 }
 
 function stringSetting(state: TreeState, nodeId: string, key: string): string {
     const resolved = resolveSetting(state, nodeId, key)
-    return resolved !== null && typeof resolved.value === 'string' ? resolved.value.trim() : ''
+    return resolved !== null && typeof resolved.value === 'string'
+        ? resolved.value.trim()
+        : ''
 }
 
 export function DomainSetup({ ctx }: { ctx: SchemaEditorContext }) {
@@ -125,9 +137,12 @@ function DomainRecords({
     }>(null)
     const [removing, setRemoving] = useState<ProjectDomainRow | null>(null)
 
-    const account = accounts.data?.providers.find((entry) => entry.id === providerId) ?? null
+    const account =
+        accounts.data?.providers.find((entry) => entry.id === providerId) ??
+        null
     const providers = accounts.data?.providers ?? []
-    const unread = accounts.isError || accounts.data?.notChecked.includes('dnsProviders') === true
+    const unread =
+        accounts.isError || accounts.data?.notChecked.includes('dnsProviders')
 
     function openAdd() {
         setDraft(domain)
@@ -140,7 +155,9 @@ function DomainRecords({
     async function submit() {
         setFailure(null)
         if (projectId === null) {
-            setFailure('This group is not backed by a project, so a domain cannot be owned here.')
+            setFailure(
+                'This group is not backed by a project, so a domain cannot be owned here.'
+            )
             return
         }
         const name = draft.trim().toLowerCase()
@@ -149,7 +166,10 @@ function DomainRecords({
             return
         }
         try {
-            const result = await add.mutateAsync({ domain: name, isPrimary: primary })
+            const result = await add.mutateAsync({
+                domain: name,
+                isPrimary: primary,
+            })
             setCreated({
                 recordName: result.recordName,
                 recordValue: result.recordValue,
@@ -157,7 +177,11 @@ function DomainRecords({
             })
             // The group names the domain it answers on; leave an existing name alone.
             if (domain === '') {
-                ctx.apply((current) => setSetting(current, ctx.nodeId, 'domains.domain', name), `Set the domain to ${name}`)
+                ctx.apply(
+                    (current) =>
+                        setSetting(current, ctx.nodeId, 'domains.domain', name),
+                    `Set the domain to ${name}`
+                )
             }
         } catch (error) {
             setFailure(errorMessage(error))
@@ -169,7 +193,11 @@ function DomainRecords({
     return (
         <Panel
             title="Platform domain"
-            meta={rows.data === undefined ? undefined : String(rows.data.domains.length)}
+            meta={
+                rows.data === undefined
+                    ? undefined
+                    : String(rows.data.domains.length)
+            }
             actions={
                 <Button size="sm" disabled={cannotWrite} onClick={openAdd}>
                     Add domain
@@ -179,9 +207,13 @@ function DomainRecords({
         >
             {projectId === null ? (
                 <div className="p-4">
-                    <InlineAlert tone="info" title="This group is not backed by a project">
-                        Domains belong to a project. Create the project-backed group (or move this group under one)
-                        before adding a domain.
+                    <InlineAlert
+                        tone="info"
+                        title="This group is not backed by a project"
+                    >
+                        Domains belong to a project. Create the project-backed
+                        group (or move this group under one) before adding a
+                        domain.
                     </InlineAlert>
                 </div>
             ) : null}
@@ -189,7 +221,8 @@ function DomainRecords({
             {domain === '' ? (
                 <div className="p-4">
                     <InlineAlert tone="info" title="No domain is set above">
-                        Set a domain on the line above, then add it here so the platform can check it and services can use it.
+                        Set a domain on the line above, then add it here so the
+                        platform can check it and services can use it.
                     </InlineAlert>
                 </div>
             ) : null}
@@ -198,13 +231,21 @@ function DomainRecords({
                 <p className="flex flex-wrap items-baseline gap-x-2">
                     <span className="text-muted-foreground">DNS account</span>
                     {providerId === '' ? (
-                        <span>None chosen. Set one above so records can be written.</span>
+                        <span>
+                            None chosen. Set one above so records can be
+                            written.
+                        </span>
                     ) : accounts.isPending ? (
                         <span>Reading the DNS accounts…</span>
                     ) : account === null ? (
                         <span>
-                            {unread ? 'The chosen account could not be read.' : 'The chosen account is no longer connected.'}{' '}
-                            <AppLink href="/network/providers" className="font-medium underline underline-offset-2">
+                            {unread
+                                ? 'The chosen account could not be read.'
+                                : 'The chosen account is no longer connected.'}{' '}
+                            <AppLink
+                                href="/network/providers"
+                                className="font-medium underline underline-offset-2"
+                            >
                                 Manage accounts
                             </AppLink>
                         </span>
@@ -212,7 +253,13 @@ function DomainRecords({
                         <>
                             <span className="font-medium">{account.name}</span>
                             <StatusMark
-                                tone={account.status === 'connected' ? 'live' : account.status === 'error' ? 'fault' : 'idle'}
+                                tone={
+                                    account.status === 'connected'
+                                        ? 'live'
+                                        : account.status === 'error'
+                                          ? 'fault'
+                                          : 'idle'
+                                }
                                 word={account.status}
                             />
                         </>
@@ -225,7 +272,10 @@ function DomainRecords({
                         ) : (
                             <>
                                 No DNS account is connected.{' '}
-                                <AppLink href="/network/providers" className="font-medium underline underline-offset-2">
+                                <AppLink
+                                    href="/network/providers"
+                                    className="font-medium underline underline-offset-2"
+                                >
                                     Connect one
                                 </AppLink>{' '}
                                 to let the platform write the records it needs.
@@ -239,26 +289,38 @@ function DomainRecords({
                 <SkeletonRows rows={2} />
             ) : rows.isError && rows.data === undefined ? (
                 <div className="p-4">
-                    <ReadError what="the domains" onRetry={() => void rows.refetch()} />
+                    <ReadError
+                        what="the domains"
+                        onRetry={() => void rows.refetch()}
+                    />
                 </div>
-            ) : (rows.data?.domains.length ?? 0) === 0 ? (
+            ) : rows.data.domains.length === 0 ? (
                 <div className="p-4">
                     <p className="text-muted-foreground text-sm">
-                        The platform records no domain for this project yet. Adding one returns the TXT record to publish.
+                        The platform records no domain for this project yet.
+                        Adding one returns the TXT record to publish.
                     </p>
                 </div>
             ) : (
                 <ul className="divide-border divide-y">
-                    {rows.data?.domains.map((row) => (
+                    {rows.data.domains.map((row) => (
                         <DomainRow
                             key={row.id}
                             row={row}
                             providerId={providerId}
-                            verifying={verify.isPending && verify.variables === row.id}
-                            removing={remove.isPending && remove.variables === row.id}
+                            verifying={
+                                verify.isPending && verify.variables === row.id
+                            }
+                            removing={
+                                remove.isPending && remove.variables === row.id
+                            }
                             disabled={cannotWrite}
-                            onVerify={() => verify.mutate(row.id)}
-                            onRemove={() => setRemoving(row)}
+                            onVerify={() => {
+                                verify.mutate(row.id)
+                            }}
+                            onRemove={() => {
+                                setRemoving(row)
+                            }}
                         />
                     ))}
                 </ul>
@@ -273,7 +335,11 @@ function DomainRecords({
                         setFailure(null)
                     }
                 }}
-                title={created === null ? 'Add a domain' : 'Publish the verification record'}
+                title={
+                    created === null
+                        ? 'Add a domain'
+                        : 'Publish the verification record'
+                }
                 description={
                     created === null
                         ? 'The domain belongs to this project. Adding it returns the one TXT record the platform checks.'
@@ -289,47 +355,75 @@ function DomainRecords({
             >
                 {created === null ? (
                     <div className="space-y-4">
-                        <Field label="Domain" hint="A hostname you own, without a path or a wildcard." required>
+                        <Field
+                            label="Domain"
+                            hint="A hostname you own, without a path or a wildcard."
+                            required
+                        >
                             <TextInput
                                 value={draft}
-                                onChange={(event) => setDraft(event.target.value)}
+                                onChange={(event) => {
+                                    setDraft(event.target.value)
+                                }}
                                 placeholder="example.com"
                                 autoComplete="off"
                                 spellCheck={false}
                                 mono
                             />
                         </Field>
-                        <Field label="Make it the primary domain" hint="Used when a service does not pick a domain itself." optional>
-                            <Switch checked={primary} onCheckedChange={setPrimary} />
+                        <Field
+                            label="Make it the primary domain"
+                            hint="Used when a service does not pick a domain itself."
+                            optional
+                        >
+                            <Switch
+                                checked={primary}
+                                onCheckedChange={setPrimary}
+                            />
                         </Field>
                     </div>
                 ) : (
                     <div className="space-y-4">
                         <dl className="space-y-2 text-sm">
                             <div className="flex flex-wrap items-center gap-2">
-                                <dt className="text-muted-foreground w-16">Type</dt>
+                                <dt className="text-muted-foreground w-16">
+                                    Type
+                                </dt>
                                 <dd className="font-mono text-xs">TXT</dd>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                                <dt className="text-muted-foreground w-16">Name</dt>
+                                <dt className="text-muted-foreground w-16">
+                                    Name
+                                </dt>
                                 <dd className="flex min-w-0 items-center gap-1 font-mono text-xs break-all">
                                     {created.recordName}
-                                    <CopyButton value={created.recordName} label="the record name" />
+                                    <CopyButton
+                                        value={created.recordName}
+                                        label="the record name"
+                                    />
                                 </dd>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                                <dt className="text-muted-foreground w-16">Value</dt>
+                                <dt className="text-muted-foreground w-16">
+                                    Value
+                                </dt>
                                 <dd className="flex min-w-0 items-center gap-1 font-mono text-xs break-all">
                                     {created.recordValue}
-                                    <CopyButton value={created.recordValue} label="the record value" />
+                                    <CopyButton
+                                        value={created.recordValue}
+                                        label="the record value"
+                                    />
                                 </dd>
                             </div>
                         </dl>
                         {created.instructions === '' ? null : (
-                            <p className="text-muted-foreground text-sm">{created.instructions}</p>
+                            <p className="text-muted-foreground text-sm">
+                                {created.instructions}
+                            </p>
                         )}
                         <p className="text-muted-foreground text-sm">
-                            After the record answers, press Verify now on the row. Verification also retries on its own.
+                            After the record answers, press Verify now on the
+                            row. Verification also retries on its own.
                         </p>
                     </div>
                 )}
@@ -346,7 +440,11 @@ function DomainRecords({
                 pending={remove.pending}
                 onConfirm={() => {
                     if (removing === null) return
-                    remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })
+                    remove.mutate(removing.id, {
+                        onSuccess: () => {
+                            setRemoving(null)
+                        },
+                    })
                 }}
             />
         </Panel>
@@ -382,17 +480,31 @@ function DomainRow({
         <li className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm break-all">{row.domain}</span>
+                    <span className="font-mono text-sm break-all">
+                        {row.domain}
+                    </span>
                     {row.primary ? <Badge>Primary</Badge> : null}
                     <StatusMark tone={state.tone} word={state.word} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {row.verification === 'pending' ? (
-                        <Button size="sm" variant="secondary" loading={verifying} disabled={disabled} onClick={onVerify}>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={verifying}
+                            disabled={disabled}
+                            onClick={onVerify}
+                        >
                             Verify now
                         </Button>
                     ) : null}
-                    <Button size="sm" variant="quiet" loading={removing} disabled={disabled} onClick={onRemove}>
+                    <Button
+                        size="sm"
+                        variant="quiet"
+                        loading={removing}
+                        disabled={disabled}
+                        onClick={onRemove}
+                    >
                         Remove
                     </Button>
                 </div>
@@ -416,7 +528,13 @@ function DomainRow({
 }
 
 /** The exact TXT record, and whether this DNS account already answers with it. */
-function VerificationRecord({ row, providerId }: { row: ProjectDomainRow; providerId: string }) {
+function VerificationRecord({
+    row,
+    providerId,
+}: {
+    row: ProjectDomainRow
+    providerId: string
+}) {
     const recordName = `_deployer-verify.${row.domain}`
     const create = useCreateDnsRecord()
     const inspect = useInspectDomain(
@@ -437,34 +555,54 @@ function VerificationRecord({ row, providerId }: { row: ProjectDomainRow; provid
     return (
         <div className="space-y-2 text-sm">
             <p className="text-muted-foreground">
-                Publish this TXT record at the DNS provider, then verify. The platform also retries on its own.
+                Publish this TXT record at the DNS provider, then verify. The
+                platform also retries on its own.
             </p>
             <div className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground w-16">Name</span>
-                <code className="font-mono text-xs break-all">{recordName}</code>
+                <code className="font-mono text-xs break-all">
+                    {recordName}
+                </code>
                 <CopyButton value={recordName} label="the record name" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground w-16">Value</span>
-                <code className="font-mono text-xs break-all">{row.verificationToken}</code>
-                <CopyButton value={row.verificationToken} label="the record value" />
+                <code className="font-mono text-xs break-all">
+                    {row.verificationToken}
+                </code>
+                <CopyButton
+                    value={row.verificationToken}
+                    label="the record value"
+                />
             </div>
             {providerId === '' ? (
-                <p className="text-muted-foreground">Choose a DNS account above to check the record from here.</p>
+                <p className="text-muted-foreground">
+                    Choose a DNS account above to check the record from here.
+                </p>
             ) : inspect.isError ? (
-                <p className="text-muted-foreground">The chosen account’s zone could not be read, so the record was not checked.</p>
+                <p className="text-muted-foreground">
+                    The chosen account’s zone could not be read, so the record
+                    was not checked.
+                </p>
             ) : inspect.data === undefined ? (
-                <p className="text-muted-foreground">Reading the chosen account’s zone…</p>
+                <p className="text-muted-foreground">
+                    Reading the chosen account’s zone…
+                </p>
             ) : inspect.data.zone === null ? (
                 <p className="text-muted-foreground">
-                    This account has no zone for the name. Write the record wherever the domain’s DNS is served.
+                    This account has no zone for the name. Write the record
+                    wherever the domain’s DNS is served.
                 </p>
             ) : check.isPending ? (
                 <p className="text-muted-foreground">Checking the record…</p>
-            ) : check.data === undefined ? null : check.data.matchesContent === true ? (
+            ) : check.data === undefined ? null : check.data.matchesContent ===
+              true ? (
                 <p className="text-live">The TXT record is published.</p>
             ) : check.data.exists === true ? (
-                <p className="text-fault">A TXT record exists at that name, but its value is not this token.</p>
+                <p className="text-fault">
+                    A TXT record exists at that name, but its value is not this
+                    token.
+                </p>
             ) : (
                 <p className="text-muted-foreground">
                     No TXT record at that name yet.{' '}
@@ -477,7 +615,9 @@ function VerificationRecord({ row, providerId }: { row: ProjectDomainRow; provid
                     </button>
                 </p>
             )}
-            {inspect.data?.zone !== null && inspect.data?.zone !== undefined && check.data?.matchesContent !== true ? (
+            {inspect.data?.zone !== null &&
+            inspect.data?.zone !== undefined &&
+            check.data?.matchesContent !== true ? (
                 <Button
                     size="sm"
                     loading={create.pending}
@@ -485,8 +625,18 @@ function VerificationRecord({ row, providerId }: { row: ProjectDomainRow; provid
                         const zone = inspect.data?.zone
                         if (zone === null || zone === undefined) return
                         create.mutate(
-                            { providerId, zoneId: zone.id, type: 'TXT', name: recordName, content: row.verificationToken },
-                            { onSuccess: () => { void check.refetch() } }
+                            {
+                                providerId,
+                                zoneId: zone.id,
+                                type: 'TXT',
+                                name: recordName,
+                                content: row.verificationToken,
+                            },
+                            {
+                                onSuccess: () => {
+                                    void check.refetch()
+                                },
+                            }
                         )
                     }}
                 >
@@ -499,21 +649,35 @@ function VerificationRecord({ row, providerId }: { row: ProjectDomainRow; provid
 
 // ── Attach / detach a domain on a service ───────────────────────────────────
 
-function ServiceAddresses({ ctx, readOnly }: { ctx: SchemaEditorContext; readOnly: boolean }) {
-    const services = ctx.state.services.filter((service) => service.groupId === ctx.nodeId)
+function ServiceAddresses({
+    ctx,
+    readOnly,
+}: {
+    ctx: SchemaEditorContext
+    readOnly: boolean
+}) {
+    const services = ctx.state.services.filter(
+        (service) => service.groupId === ctx.nodeId
+    )
     const [serviceId, setServiceId] = useState('')
 
     if (services.length === 0) {
         return (
-            <Panel title="Service addresses" description="A domain is attached to a service here, or on the service's own page.">
+            <Panel
+                title="Service addresses"
+                description="A domain is attached to a service here, or on the service's own page."
+            >
                 <div className="p-4">
-                    <p className="text-muted-foreground text-sm">This group has no service yet.</p>
+                    <p className="text-muted-foreground text-sm">
+                        This group has no service yet.
+                    </p>
                 </div>
             </Panel>
         )
     }
 
-    const chosen = services.find((service) => service.id === serviceId) ?? services[0]
+    const chosen =
+        services.find((service) => service.id === serviceId) ?? services[0]
 
     return (
         <Panel
@@ -525,16 +689,31 @@ function ServiceAddresses({ ctx, readOnly }: { ctx: SchemaEditorContext; readOnl
                     className="w-56"
                     value={chosen?.id ?? ''}
                     onValueChange={setServiceId}
-                    options={services.map((service) => ({ value: service.id, label: service.name }))}
+                    options={services.map((service) => ({
+                        value: service.id,
+                        label: service.name,
+                    }))}
                 />
             }
         >
-            {chosen === undefined ? null : <ServiceAddressEditor key={chosen.id} serviceId={chosen.id} readOnly={readOnly} />}
+            {chosen === undefined ? null : (
+                <ServiceAddressEditor
+                    key={chosen.id}
+                    serviceId={chosen.id}
+                    readOnly={readOnly}
+                />
+            )}
         </Panel>
     )
 }
 
-function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; readOnly: boolean }) {
+function ServiceAddressEditor({
+    serviceId,
+    readOnly,
+}: {
+    serviceId: string
+    readOnly: boolean
+}) {
     const service = useService(serviceId)
     const writes = useServiceAddressWrites(serviceId)
     const [adding, setAdding] = useState(false)
@@ -542,7 +721,10 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
     const [subdomain, setSubdomain] = useState('')
     const [basePath, setBasePath] = useState('')
     const [primary, setPrimary] = useState(false)
-    const [removing, setRemoving] = useState<null | { id: string; url: string }>(null)
+    const [removing, setRemoving] = useState<null | {
+        id: string
+        url: string
+    }>(null)
     const data = service.data
     const pathError =
         basePath.trim() !== '' && !basePath.trim().startsWith('/')
@@ -553,7 +735,10 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
     if (data === undefined) {
         return (
             <div className="p-4">
-                <ReadError what="this service’s addresses" onRetry={() => void service.refetch()} />
+                <ReadError
+                    what="this service’s addresses"
+                    onRetry={() => void service.refetch()}
+                />
             </div>
         )
     }
@@ -566,31 +751,48 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
         <div className="space-y-3 p-4">
             {attachable.length === 0 ? (
                 unreadProjectDomains ? (
-                    <InlineAlert tone="warn" title="Verified domains could not be read">
-                        A domain may be available; this is not the same as none. Read the service again before adding
-                        an address.
+                    <InlineAlert
+                        tone="warn"
+                        title="Verified domains could not be read"
+                    >
+                        A domain may be available; this is not the same as none.
+                        Read the service again before adding an address.
                     </InlineAlert>
                 ) : (
                     <InlineAlert tone="info" title="No verified domain to bind">
-                        Add and verify a domain above first. Only verified domains can back an address.
+                        Add and verify a domain above first. Only verified
+                        domains can back an address.
                     </InlineAlert>
                 )
             ) : null}
 
             {unreadDomains ? (
-                <p className="text-muted-foreground text-sm">The current addresses could not be read.</p>
+                <p className="text-muted-foreground text-sm">
+                    The current addresses could not be read.
+                </p>
             ) : data.domains.length === 0 ? (
-                <p className="text-muted-foreground text-sm">This service has no address yet.</p>
+                <p className="text-muted-foreground text-sm">
+                    This service has no address yet.
+                </p>
             ) : (
                 <ul className="divide-border divide-y">
                     {data.domains.map((address) => (
-                        <li key={address.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <li
+                            key={address.id}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2"
+                        >
                             <div className="min-w-0">
-                                <p className="font-mono text-sm break-all">{address.url}</p>
+                                <p className="font-mono text-sm break-all">
+                                    {address.url}
+                                </p>
                                 <p className="text-muted-foreground text-xs">
                                     {address.domain}
-                                    {address.subdomain === null ? '' : ` · ${address.subdomain}`}
-                                    {address.basePath === null ? '' : ` · ${address.basePath}`}
+                                    {address.subdomain === null
+                                        ? ''
+                                        : ` · ${address.subdomain}`}
+                                    {address.basePath === null
+                                        ? ''
+                                        : ` · ${address.basePath}`}
                                     {address.primary ? ' · primary' : ''}
                                 </p>
                             </div>
@@ -598,7 +800,12 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
                                 size="sm"
                                 variant="quiet"
                                 disabled={readOnly || writes.detach.pending}
-                                onClick={() => setRemoving({ id: address.id, url: address.url })}
+                                onClick={() => {
+                                    setRemoving({
+                                        id: address.id,
+                                        url: address.url,
+                                    })
+                                }}
                             >
                                 Remove
                             </Button>
@@ -608,7 +815,15 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
             )}
 
             <div className="flex justify-end">
-                <Button size="sm" variant="secondary" iconStart={<Plus aria-hidden />} disabled={readOnly || attachable.length === 0} onClick={() => setAdding(true)}>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    iconStart={<Plus aria-hidden />}
+                    disabled={readOnly || attachable.length === 0}
+                    onClick={() => {
+                        setAdding(true)
+                    }}
+                >
                     Add address
                 </Button>
             </div>
@@ -629,7 +844,11 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
                 submitLabel="Add address"
                 pending={writes.attach.pending}
                 submitDisabled={domainId === '' || pathError !== undefined}
-                error={writes.attach.error === null ? undefined : errorMessage(writes.attach.error)}
+                error={
+                    writes.attach.error === null
+                        ? undefined
+                        : errorMessage(writes.attach.error)
+                }
                 onSubmit={(event) => {
                     event.preventDefault()
                     if (domainId === '') return
@@ -638,7 +857,10 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
                     writes.attach.mutate(
                         {
                             projectDomainId: domainId,
-                            subdomain: subdomain.trim() === '' ? null : subdomain.trim(),
+                            subdomain:
+                                subdomain.trim() === ''
+                                    ? null
+                                    : subdomain.trim(),
                             basePath: path === '' ? null : path,
                             isPrimary: primary,
                         },
@@ -655,22 +877,61 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
                 }}
             >
                 <div className="space-y-4">
-                    <Field label="Domain" hint={unreadProjectDomains ? 'Verified domains could not be fully read.' : undefined} required>
+                    <Field
+                        label="Domain"
+                        hint={
+                            unreadProjectDomains
+                                ? 'Verified domains could not be fully read.'
+                                : undefined
+                        }
+                        required
+                    >
                         <Select
                             value={domainId}
                             onValueChange={setDomainId}
                             placeholder="Choose a verified domain"
-                            options={attachable.map((entry) => ({ value: entry.id, label: entry.domain }))}
+                            options={attachable.map((entry) => ({
+                                value: entry.id,
+                                label: entry.domain,
+                            }))}
                         />
                     </Field>
-                    <Field label="Subdomain" hint="Leave empty to use the domain itself." optional>
-                        <TextInput value={subdomain} onChange={(event) => setSubdomain(event.target.value)} mono placeholder="api" autoComplete="off" />
+                    <Field
+                        label="Subdomain"
+                        hint="Leave empty to use the domain itself."
+                        optional
+                    >
+                        <TextInput
+                            value={subdomain}
+                            onChange={(event) => {
+                                setSubdomain(event.target.value)
+                            }}
+                            mono
+                            placeholder="api"
+                            autoComplete="off"
+                        />
                     </Field>
-                    <Field label="Path" hint="Like /api, to share one address between services." error={pathError} optional>
-                        <TextInput value={basePath} onChange={(event) => setBasePath(event.target.value)} mono placeholder="/api" autoComplete="off" />
+                    <Field
+                        label="Path"
+                        hint="Like /api, to share one address between services."
+                        error={pathError}
+                        optional
+                    >
+                        <TextInput
+                            value={basePath}
+                            onChange={(event) => {
+                                setBasePath(event.target.value)
+                            }}
+                            mono
+                            placeholder="/api"
+                            autoComplete="off"
+                        />
                     </Field>
                     <Field label="Make it the primary address" optional>
-                        <Switch checked={primary} onCheckedChange={setPrimary} />
+                        <Switch
+                            checked={primary}
+                            onCheckedChange={setPrimary}
+                        />
                     </Field>
                 </div>
             </FormSheet>
@@ -687,7 +948,9 @@ function ServiceAddressEditor({ serviceId, readOnly }: { serviceId: string; read
                 onConfirm={() => {
                     if (removing === null) return
                     writes.detach.mutate(removing.id, {
-                        onSuccess: () => setRemoving(null),
+                        onSuccess: () => {
+                            setRemoving(null)
+                        },
                     })
                 }}
             />

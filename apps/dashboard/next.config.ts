@@ -50,7 +50,11 @@ async function getBunStoreRoots(): Promise<
 function ingressHostnames(): string[] {
     const dir = process.env.TRAEFIK_CONFIG_BASE_PATH ?? '/app/traefik-configs'
     const hosts = new Set<string>()
-    for (const file of ['dynamic-lanes.yml', 'dynamic-web.yml', 'dynamic-api.yml']) {
+    for (const file of [
+        'dynamic-lanes.yml',
+        'dynamic-web.yml',
+        'dynamic-api.yml',
+    ]) {
         const path_ = path.join(dir, file)
         if (!existsSync(path_)) continue
         const text = readFileSync(path_, 'utf8')
@@ -79,61 +83,61 @@ export default async function config(): Promise<NextConfig> {
     const bunStoreRoots = await getBunStoreRoots()
 
     return {
-    reactStrictMode: true,
-    /**
-     * SSE must arrive per event. Next's compressor buffers `text/event-stream`
-     * (the browser receives a `content-encoding: gzip` body that only flushes
-     * when the stream ends — a live log that never moves), so it is off for
-     * this app. The API is the one that compresses its JSON; Traefik compresses
-     * the console's static assets.
-     */
-    compress: false,
-    // Same compiler setup as apps/web: the RUST compiler does the work, so Next never needs
-    // `babel-plugin-react-compiler` (enabling `reactCompiler` alone makes Next look for it).
-    reactCompiler: true,
-    allowedDevOrigins: allowedDevOrigins(),
-    // Workspace packages ship TypeScript sources through their `exports`.
-    transpilePackages: ['@deployer/bff-contracts', '@deployer/ui'],
-    experimental: {
-        turbopackRustReactCompiler: true,
-        turbopackFileSystemCacheForDev: true,
-        ...(bunStoreRoots === undefined
-            ? {}
-            : { turbopackAdditionalRoots: bunStoreRoots }),
-    },
-    turbopack: {
-        root: path.join(__dirname, '../..'),
-    },
-    // The browser calls THIS app under `/api`; Next proxies it to the API over the private
-    // network (`API_URL`, `http://bff:3007` in compose) or whatever URL a non-compose
-    // deployment sets. Same-origin for the page, no CORS, and it works on every domain the
-    // console is served from without per-domain configuration.
-    async rewrites() {
-        return [
-            {
-                source: '/api/:path*',
-                destination: `${api.href.replace(/\/$/, '')}/:path*`,
-            },
-        ]
-    },
-    async headers() {
-        return [
-            {
-                source: '/:path*',
-                headers: [
-                    { key: 'X-Content-Type-Options', value: 'nosniff' },
-                    {
-                        key: 'Referrer-Policy',
-                        value: 'strict-origin-when-cross-origin',
-                    },
-                    { key: 'X-Frame-Options', value: 'DENY' },
-                    {
-                        key: 'Permissions-Policy',
-                        value: 'camera=(), microphone=(), geolocation=(), payment=()',
-                    },
-                ],
-            },
-        ]
-    },
+        reactStrictMode: true,
+        /**
+         * SSE must arrive per event. Next's compressor buffers `text/event-stream`
+         * (the browser receives a `content-encoding: gzip` body that only flushes
+         * when the stream ends — a live log that never moves), so it is off for
+         * this app. The API is the one that compresses its JSON; Traefik compresses
+         * the console's static assets.
+         */
+        compress: false,
+        // Same compiler setup as apps/web: the RUST compiler does the work, so Next never needs
+        // `babel-plugin-react-compiler` (enabling `reactCompiler` alone makes Next look for it).
+        reactCompiler: true,
+        allowedDevOrigins: allowedDevOrigins(),
+        // Workspace packages ship TypeScript sources through their `exports`.
+        transpilePackages: ['@deployer/bff-contracts', '@deployer/ui'],
+        experimental: {
+            turbopackRustReactCompiler: true,
+            turbopackFileSystemCacheForDev: true,
+            ...(bunStoreRoots === undefined
+                ? {}
+                : { turbopackAdditionalRoots: bunStoreRoots }),
+        },
+        turbopack: {
+            root: path.join(__dirname, '../..'),
+        },
+        // The browser calls THIS app under `/api`; Next proxies it to the API over the private
+        // network (`API_URL`, `http://bff:3007` in compose) or whatever URL a non-compose
+        // deployment sets. Same-origin for the page, no CORS, and it works on every domain the
+        // console is served from without per-domain configuration.
+        async rewrites() {
+            return [
+                {
+                    source: '/api/:path*',
+                    destination: `${api.href.replace(/\/$/, '')}/:path*`,
+                },
+            ]
+        },
+        async headers() {
+            return [
+                {
+                    source: '/:path*',
+                    headers: [
+                        { key: 'X-Content-Type-Options', value: 'nosniff' },
+                        {
+                            key: 'Referrer-Policy',
+                            value: 'strict-origin-when-cross-origin',
+                        },
+                        { key: 'X-Frame-Options', value: 'DENY' },
+                        {
+                            key: 'Permissions-Policy',
+                            value: 'camera=(), microphone=(), geolocation=(), payment=()',
+                        },
+                    ],
+                },
+            ]
+        },
     }
 }

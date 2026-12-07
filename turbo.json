@@ -29,10 +29,15 @@
     "APP_INSTANCE_TOKEN_PATH",
     "PKG_BUILD_KEEP_DIST",
     "PREFLIGHT_WAIT_MS",
+    "PREVIEW_IDLE_TIMEOUT_SECONDS",
+    "PREVIEW_SWEEP_INTERVAL_SECONDS",
+    "PREVIEW_WAKE_SECRET",
     "SUPERVISOR_RUNTIME",
     "MANAGED_EDGE_CONNECTOR_HANDOFF_DIR",
     "E2E_SHARED_RUNTIME_LOGS",
     "E2E_DOCKER_CLEANUP",
+    "DEPLOYER_E2E_SWARM_MUTATE",
+    "DEPLOYER_E2E_SWARM_MULTI_NODE",
     "NODE_AGENT_SOCKET",
     "VITEST_WORKER_ID",
     "VITEST_POOL_ID",
@@ -42,13 +47,19 @@
     "APP_BOOT_SNAPSHOT",
     "APP_DOCKER_IMAGE_SCAN_IMAGE_PARALLELISM",
     "APP_DOCKER_IMAGE_SCAN_PARALLELISM",
+    "AUTOSCALER_INTERVAL_SECONDS",
     "AUTHZ_MODE",
     "CLOUDFLARE_TUNNEL_SERVICE_URL",
     "CLOUDFLARE_WEB_TUNNEL_PROVIDER_ID",
     "DEPLOYER_DOOR_IMAGE",
     "DEPLOYER_PREFIX",
     "DEPLOYER_SWARM_ADVERTISE_ADDR",
+    "DEPLOYER_BUILD_TIMEOUT_MS",
+    "DEPLOYER_GIT_SSH_KEY_PATH",
+    "DEPLOYER_RUNTIME_NETWORK",
     "DEPLOYMENT_UPLOAD_DIR",
+    "DEPLOYMENT_QUEUE_JOB_RETENTION_MS",
+    "DEPLOYMENT_WORKER_CONCURRENCY",
     "DISABLE_AUTO_SCAN",
     "E2E_SHARED_RUNTIME_MAX_CONCURRENCY",
     "EFFECT_SCOPE_REPORT",
@@ -63,6 +74,10 @@
     "NODE_AGENT_DOCKER_SOCKET",
     "NODE_AGENT_DOOR_IMAGE",
     "NODE_AGENT_IMAGE",
+    "NODE_AGENT_DOOR_IMAGE",
+    "NODE_AGENT_VERSION",
+    "NODE_AGENT_ADVERTISE_URL",
+    "NODE_AGENT_ALLOW_FLOATING_IMAGES",
     "NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT",
     "NODE_AGENT_SECRET",
     "NODE_AGENT_STATE_DIR",
@@ -75,7 +90,35 @@
     "ORCHESTRATOR_STATE_FILE",
     "ORCHESTRATOR_URL",
     "ORCHESTRATOR_RUNS_PLATFORM",
-    "DEPLOYER_MODE"
+    "DEPLOYER_MODE",
+    "RELAY_*",
+    "DEPLOYER_ENV",
+    "DEPLOYER_IMAGE_SOURCE",
+    "DEPLOYER_LOCAL_STACK",
+    "DEPLOYER_RELEASE_REGISTRY",
+    "DEPLOYER_RELEASE_VERSION",
+    "DEPLOYER_RELEASE_MANIFEST_URL",
+    "DEPLOYER_RELEASE_PUBLIC_KEY",
+    "DEPLOYER_RELEASE_CHANNEL",
+    "DEPLOYER_ALLOW_LOCAL_BUILD",
+    "DEPLOYER_ALLOW_TAG_DEPLOY",
+    "DEPLOYER_SESSION_BIND",
+    "DEPLOYER_ORCHESTRATOR_URL",
+    "DEPLOYER_ORCHESTRATOR_SOCKET",
+    "DEPLOYER_CONTROL_TOKEN_FILE",
+    "DEPLOYER_API_URL",
+    "DEPLOYER_TOKEN",
+    "DEPLOYER_TOKEN_FILE",
+    "DEPLOYER_STATE_DIR",
+    "DEPLOYER_SETUP_URL",
+    "DEPLOYER_RELAY_URL",
+    "DEPLOYER_TLS_INSECURE",
+    "DEPLOYER_BUILD_VERSION",
+    "DEPLOYER_BUILD_COMMIT",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD",
+    "BFF_PORT",
+    "DASHBOARD_URL"
   ],
   "globalEnv": [
     "API_PORT",
@@ -86,6 +129,10 @@
     "APP_URL",
     "AUTH_BASE_DOMAIN",
     "AUTH_SECRET",
+    "AUTH_RATE_LIMIT_ENABLED",
+    "AUTH_RATE_LIMIT_MAX",
+    "BETTER_AUTH_SECRET",
+    "DEPLOYER_PREVIEW_GATEWAY",
     "CHOKIDAR_USEPOLLING",
     "CF_DNS_API_TOKEN",
     "GIT_PAGER",
@@ -253,39 +300,6 @@
         "build"
       ]
     },
-    "docker:build": {
-      "cache": false,
-      "dependsOn": [
-        "build"
-      ]
-    },
-    "docker:dev": {
-      "cache": false,
-      "persistent": true
-    },
-    "init": {
-      "dependsOn": [
-        "^init",
-        "clean"
-      ],
-      "outputs": [
-        "dist/**"
-      ],
-      "cache": false
-    },
-    "generate:directus:types": {
-      "cache": false,
-      "dependsOn": [
-        "^generate:directus:types"
-      ]
-    },
-    "generate": {
-      "dependsOn": [
-        "^generate",
-        "generate:directus:types"
-      ],
-      "cache": false
-    },
     "test": {
       "dependsOn": [
         "^build"
@@ -310,13 +324,6 @@
       "cache": false
     },
     "test:watch": {
-      "cache": false,
-      "persistent": true,
-      "dependsOn": [
-        "^build"
-      ]
-    },
-    "test:ui": {
       "cache": false,
       "persistent": true,
       "dependsOn": [
@@ -377,13 +384,12 @@
     },
     "format": {
       "dependsOn": [
-        "^build"
+        "@n0safe-labs/config-prettier#build"
       ]
     },
     "format:check": {
       "dependsOn": [
-        "^lint",
-        "^build"
+        "@n0safe-labs/config-prettier#build"
       ]
     },
     "clean": {
@@ -407,12 +413,10 @@
         "package.json"
       ]
     },
-    "@deployer/web#type-check": {
-      "dependsOn": ["^build:types", "^build"],
-      "inputs": ["**/*.ts", "**/*.tsx", "package.json", "tsconfig.json"]
-    },
     "@deployer/doc#type-check": {
-      "dependsOn": ["^build:types"],
+      "dependsOn": [
+        "^build:types"
+      ],
       "inputs": [
         "**/*.ts",
         "**/*.tsx",
@@ -424,14 +428,6 @@
       "dependsOn": [
         "^build:types"
       ],
-      "inputs": [
-        "**/*.ts",
-        "**/*.tsx",
-        "package.json",
-        "tsconfig.json"
-      ]
-    },
-    "typecheck": {
       "inputs": [
         "**/*.ts",
         "**/*.tsx",

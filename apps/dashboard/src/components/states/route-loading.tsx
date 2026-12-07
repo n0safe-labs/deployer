@@ -1,4 +1,9 @@
-import { PageFrame, Skeleton, SkeletonCard, SkeletonRows } from '@deployer/ui/dashboard'
+import {
+    PageFrame,
+    Skeleton,
+    SkeletonCard,
+    SkeletonRows,
+} from '@deployer/ui/dashboard'
 
 /**
  * What a route shows while its page loads: a skeleton with the shape of the page that follows

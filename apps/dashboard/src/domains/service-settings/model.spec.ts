@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildSettingsPatch, formRows, isCleanPatch, issuesByKey } from './model'
+import {
+    buildSettingsPatch,
+    formRows,
+    isCleanPatch,
+    issuesByKey,
+} from './model'
 
 import type { SettingsView } from './model'
 

@@ -1,10 +1,11 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
-import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
+
+import { DatabasePort } from '@project/core/database/database.port'
 
 import { ConfigRepoController } from './controllers/config-repo.controller'
 import { ConfigRepoStore } from './repositories/config-revision.repository'

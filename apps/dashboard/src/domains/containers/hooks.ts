@@ -1,15 +1,16 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import type {
     ContainerMetricSample,
     ContainerTerminalSession,
 } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * Data hooks for the container detail page. Every read and write is real: the BFF composes the
@@ -26,7 +27,8 @@ function messageOf(error: unknown): string {
 }
 
 /** The engine's shell allocates a TTY, so its output carries colour and cursor escapes. */
-const ANSI_ESCAPE = new RegExp('\\u001B\\[[0-?]*[ -/]*[@-~]', 'g')
+// eslint-disable-next-line no-control-regex -- matching the ESC byte is exactly the job here.
+const ANSI_ESCAPE = /\u001B\[[0-?]*[ -/]*[@-~]/g
 
 function stripAnsi(value: string): string {
     return value.replace(ANSI_ESCAPE, '')
@@ -51,7 +53,7 @@ export function useContainer(containerId: string) {
 
 // ─── Metrics ────────────────────────────────────────────────────────────────
 
-export type ContainerMetrics = {
+export interface ContainerMetrics {
     /** Oldest first; capped, so the chart shows the window since this tab opened. */
     samples: readonly ContainerMetricSample[]
     error: string | null
@@ -70,6 +72,7 @@ export function useContainerMetrics(
 
     useEffect(() => {
         if (!enabled) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the metrics/terminal stream resets its buffer when the subscription key changes
             setSamples([])
             setError(null)
             return
@@ -92,7 +95,8 @@ export function useContainerMetrics(
                         )
                     },
                     error: (cause: unknown) => {
-                        if (!controller.signal.aborted) setError(messageOf(cause))
+                        if (!controller.signal.aborted)
+                            setError(messageOf(cause))
                     },
                 })
                 stop = () => {
@@ -113,10 +117,7 @@ export function useContainerMetrics(
 
 // ─── Processes ──────────────────────────────────────────────────────────────
 
-export function useContainerProcesses(
-    containerId: string,
-    enabled: boolean
-) {
+export function useContainerProcesses(containerId: string, enabled: boolean) {
     return useQuery({
         ...orpc.containers.processes.queryOptions({
             input: { query: { containerId } },
@@ -245,13 +246,13 @@ export function useUploadContainerFiles(containerId: string) {
 
 // ─── Terminal ───────────────────────────────────────────────────────────────
 
-export type TerminalLine = {
+export interface TerminalLine {
     id: number
     kind: 'input' | 'output' | 'error'
     text: string
 }
 
-export type TerminalState = {
+export interface TerminalState {
     session: ContainerTerminalSession | null
     lines: readonly TerminalLine[]
     history: readonly string[]
@@ -284,6 +285,7 @@ export function useTerminal(
 
     useEffect(() => {
         if (!enabled) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the metrics/terminal stream resets its buffer when the subscription key changes
             setSession(null)
             setLines([])
             setError(null)

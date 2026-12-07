@@ -12,6 +12,7 @@ import {
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Session, User } from '../access/user.resource'
+import { UserSecurityService } from '../services/user-security.service'
 import { UserService } from '../services/user.service'
 
 import type { UserPatch } from '../domain/user.types'
@@ -51,6 +52,19 @@ export class UserController {
                         hasMore: offset + page.data.length < page.total,
                     },
                 }
+            })
+    }
+
+    /** Real two-factor status and last activity for the accounts on one people page. */
+    @Implement(userContract.security)
+    security() {
+        return procedure(userContract.security)
+            .use(requireAuth())
+            .use(accessRequired(User.can('list')))
+            .effect(function* ({ input }) {
+                const security = yield* UserSecurityService
+                const data = yield* security.security(input.userIds)
+                return { data }
             })
     }
 

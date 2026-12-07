@@ -21,7 +21,8 @@ export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1_000
 /** Total order: wall, then counter, then the node id (a plain compare, not a locale one: every node must agree). */
 export function compareStamps(left: HlcStamp, right: HlcStamp): number {
     if (left.wall !== right.wall) return left.wall < right.wall ? -1 : 1
-    if (left.counter !== right.counter) return left.counter < right.counter ? -1 : 1
+    if (left.counter !== right.counter)
+        return left.counter < right.counter ? -1 : 1
     if (left.nodeId === right.nodeId) return 0
     return left.nodeId < right.nodeId ? -1 : 1
 }
@@ -38,10 +39,7 @@ export function nextStamp(
     nodeId: string
 ): HlcStamp {
     const wall = Math.max(now, previous?.wall ?? 0)
-    const counter =
-        previous !== null && previous !== undefined && previous.wall === wall
-            ? previous.counter + 1
-            : 0
+    const counter = previous?.wall === wall ? previous.counter + 1 : 0
     return { wall, counter, nodeId }
 }
 

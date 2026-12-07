@@ -2,6 +2,10 @@
 
 import { useState } from 'react'
 
+import type {
+    NetworkDnsZone,
+    NetworkDomainState,
+} from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
@@ -15,8 +19,6 @@ import { useInspectDomain, usePrepareDomain } from '../hooks'
 import { NameServers, UsedBy } from './small-parts'
 import { usePlatformNetwork, useZoneUsage } from './use-zones'
 import { platformDomainRole, zoneStatus } from './zone-model'
-
-import type { NetworkDnsZone, NetworkDomainState } from '@deployer/bff-contracts'
 
 /**
  * One zone's facts: its status in words, its name servers, the groups that use it, and, when the
@@ -51,9 +53,14 @@ export function ZoneHeader({
                         label: 'Status',
                         value: (
                             <div className="space-y-0.5">
-                                <StatusMark tone={status.tone} word={status.word} />
+                                <StatusMark
+                                    tone={status.tone}
+                                    word={status.word}
+                                />
                                 {status.hint === undefined ? null : (
-                                    <p className="text-muted-foreground text-sm">{status.hint}</p>
+                                    <p className="text-muted-foreground text-sm">
+                                        {status.hint}
+                                    </p>
                                 )}
                             </div>
                         ),
@@ -110,7 +117,9 @@ export function ZoneHeader({
                     confirmLabel="Create and delegate"
                     destructive={false}
                     pending={prepare.pending}
-                    onConfirm={() => prepare.mutateAsync({ providerId, domain })}
+                    onConfirm={() =>
+                        prepare.mutateAsync({ providerId, domain })
+                    }
                 />
             )}
         </Panel>
@@ -134,7 +143,9 @@ function Delegation({
 }) {
     if (state === undefined) {
         if (pending) {
-            return <span className="text-muted-foreground">Checking {domain}</span>
+            return (
+                <span className="text-muted-foreground">Checking {domain}</span>
+            )
         }
         return (
             <div className="flex flex-wrap items-center gap-3">

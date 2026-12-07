@@ -21,6 +21,10 @@ dist
 !apps/**/src/**/build
 !apps/**/src/**/build/**
 
+# Fumadocs generated source tree (host `fumadocs-mdx` output)
+.source
+**/.source
+
 # Turborepo cache (can be GBs of .tar.zst files — must never reach Docker)
 .turbo
 **/.turbo

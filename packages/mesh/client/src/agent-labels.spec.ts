@@ -15,7 +15,9 @@ it('reads the drain flag as a fact about the member, not as truthy noise', () =>
 })
 
 it('reports the build a member publishes, or nothing when it predates reporting', () => {
-    expect(agentVersionOf({ [AGENT_VERSION_LABEL]: 'agent:v2' })).toBe('agent:v2')
+    expect(agentVersionOf({ [AGENT_VERSION_LABEL]: 'agent:v2' })).toBe(
+        'agent:v2'
+    )
     expect(agentVersionOf({})).toBe('')
 })
 

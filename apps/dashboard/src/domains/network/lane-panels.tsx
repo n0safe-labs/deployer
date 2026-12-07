@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 
+import type { NetworkOverview } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -25,8 +26,6 @@ import { AppLink } from '@/lib/app-link'
 import { useCheckHostname, useNetworkPublicIp } from './hooks'
 import { exposureMark, recordMark } from './words'
 
-import type { NetworkOverview } from '@deployer/bff-contracts'
-
 type Door = NetworkOverview['doors'][number]
 
 /** What the lanes add up to, each answer a word and a shape, and "not checked" when the evidence is missing. */
@@ -44,7 +43,9 @@ export function ExposurePanel({ overview }: { overview: NetworkOverview }) {
                     }
                 })}
             />
-            <p className="text-muted-foreground mt-3 max-w-prose text-sm">{exposure.summary}</p>
+            <p className="text-muted-foreground mt-3 max-w-prose text-sm">
+                {exposure.summary}
+            </p>
         </Panel>
     )
 }
@@ -79,14 +80,22 @@ export function DoorsPanel({ overview }: { overview: NetworkOverview }) {
                     {
                         id: 'lane',
                         header: 'Lane',
-                        cell: (door) => (door.lane === 'lan' ? 'Private (LAN)' : door.lane === 'private' ? 'Private' : 'Local'),
+                        cell: (door) =>
+                            door.lane === 'lan'
+                                ? 'Private (LAN)'
+                                : door.lane === 'private'
+                                  ? 'Private'
+                                  : 'Local',
                     },
                     {
                         id: 'address',
                         header: 'Address',
                         cell: (door) => (
                             <span className="inline-flex items-center gap-2">
-                                <MonoId value={`${door.bindAddress}:${String(door.port)}`} label="door address" />
+                                <MonoId
+                                    value={`${door.bindAddress}:${String(door.port)}`}
+                                    label="door address"
+                                />
                                 {door.conflict ? (
                                     <Badge>Address claimed twice</Badge>
                                 ) : null}
@@ -98,8 +107,20 @@ export function DoorsPanel({ overview }: { overview: NetworkOverview }) {
                         header: 'State',
                         cell: (door) => (
                             <StatusMark
-                                tone={door.state === 'running' ? 'live' : door.state === 'failed' ? 'fault' : 'idle'}
-                                word={door.state === 'running' ? 'Running' : door.state === 'failed' ? 'Failed' : 'Absent'}
+                                tone={
+                                    door.state === 'running'
+                                        ? 'live'
+                                        : door.state === 'failed'
+                                          ? 'fault'
+                                          : 'idle'
+                                }
+                                word={
+                                    door.state === 'running'
+                                        ? 'Running'
+                                        : door.state === 'failed'
+                                          ? 'Failed'
+                                          : 'Absent'
+                                }
                             />
                         ),
                     },
@@ -113,8 +134,11 @@ export function DoorsPanel({ overview }: { overview: NetworkOverview }) {
                 notChecked={
                     unreadable ? (
                         <NotChecked sources={['the node’s doors']}>
-                            The node’s network agent did not answer, so its doors were not read.
-                            {mesh.lastError === null ? '' : ` ${mesh.lastError}`}
+                            The node’s network agent did not answer, so its
+                            doors were not read.
+                            {mesh.lastError === null
+                                ? ''
+                                : ` ${mesh.lastError}`}
                         </NotChecked>
                     ) : undefined
                 }
@@ -146,8 +170,18 @@ export function MeshPanel({ overview }: { overview: NetworkOverview }) {
             {mesh.available ? (
                 <KeyValueList
                     items={[
-                        { label: 'Address range', value: mesh.cidr, mono: true },
-                        { label: 'Listen port', value: mesh.listenPort === null ? null : String(mesh.listenPort) },
+                        {
+                            label: 'Address range',
+                            value: mesh.cidr,
+                            mono: true,
+                        },
+                        {
+                            label: 'Listen port',
+                            value:
+                                mesh.listenPort === null
+                                    ? null
+                                    : String(mesh.listenPort),
+                        },
                         {
                             label: 'Interface',
                             value: (
@@ -163,7 +197,10 @@ export function MeshPanel({ overview }: { overview: NetworkOverview }) {
                         },
                         {
                             label: 'Last gossip',
-                            value: mesh.lastGossipAt === null ? null : <Time value={mesh.lastGossipAt} />,
+                            value:
+                                mesh.lastGossipAt === null ? null : (
+                                    <Time value={mesh.lastGossipAt} />
+                                ),
                         },
                     ]}
                 />
@@ -199,20 +236,30 @@ export function JoinPathsPanel({ overview }: { overview: NetworkOverview }) {
                                 word={point.available ? 'Open' : 'Closed'}
                             />
                             <span className="font-medium">{point.via}</span>
-                            {point.recommended ? <Badge>Recommended</Badge> : null}
+                            {point.recommended ? (
+                                <Badge>Recommended</Badge>
+                            ) : null}
                             {point.available ? (
                                 <Badge>{`${String(point.sources)} ${point.sources === 1 ? 'member' : 'members'} behind it`}</Badge>
                             ) : null}
                         </div>
-                        <p className="text-muted-foreground text-sm">{point.detail}</p>
+                        <p className="text-muted-foreground text-sm">
+                            {point.detail}
+                        </p>
                         {point.available && point.target !== null ? (
                             <p className="flex flex-wrap items-center gap-2 text-sm">
                                 <span>Dial</span>
-                                <MonoId value={point.target} label="join address" />
+                                <MonoId
+                                    value={point.target}
+                                    label="join address"
+                                />
                                 {point.hostHeader === null ? null : (
                                     <>
                                         <span>with the header</span>
-                                        <MonoId value={`Host: ${point.hostHeader}`} label="host header" />
+                                        <MonoId
+                                            value={`Host: ${point.hostHeader}`}
+                                            label="host header"
+                                        />
                                     </>
                                 )}
                             </p>
@@ -234,7 +281,9 @@ export function DnsSummary({ overview }: { overview: NetworkOverview }) {
             title="DNS"
             actions={
                 <Button asChild size="sm">
-                    <AppLink href="/network/providers">Open DNS records</AppLink>
+                    <AppLink href="/network/providers">
+                        Open DNS records
+                    </AppLink>
                 </Button>
             }
             padded
@@ -254,9 +303,17 @@ export function DnsSummary({ overview }: { overview: NetworkOverview }) {
                     />
                     <ul className="text-sm">
                         {attention.map((record) => (
-                            <li key={`${record.lane}:${record.name}`} className="flex flex-wrap gap-2">
-                                <MonoId value={record.name} label="record name" />
-                                <span className="text-muted-foreground">{recordMark(record.status).word}</span>
+                            <li
+                                key={`${record.lane}:${record.name}`}
+                                className="flex flex-wrap gap-2"
+                            >
+                                <MonoId
+                                    value={record.name}
+                                    label="record name"
+                                />
+                                <span className="text-muted-foreground">
+                                    {recordMark(record.status).word}
+                                </span>
                             </li>
                         ))}
                     </ul>
@@ -274,7 +331,7 @@ export function HostnameCheckPanel() {
     const [expected, setExpected] = useState('')
     const [tried, setTried] = useState(false)
 
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         setTried(true)
         if (domain.trim() === '') return
@@ -288,7 +345,10 @@ export function HostnameCheckPanel() {
         const result = await ip.refetch()
         const address = result.data?.ip ?? null
         if (address === null) {
-            notify.info('Address not checked', 'This API could not read the address it reaches the internet from.')
+            notify.info(
+                'Address not checked',
+                'This API could not read the address it reaches the internet from.'
+            )
             return
         }
         setExpected(address)
@@ -303,7 +363,15 @@ export function HostnameCheckPanel() {
         >
             <form onSubmit={submit} className="space-y-4" noValidate>
                 <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Hostname" error={tried && domain.trim() === '' ? 'Enter a hostname to check' : undefined} required>
+                    <Field
+                        label="Hostname"
+                        error={
+                            tried && domain.trim() === ''
+                                ? 'Enter a hostname to check'
+                                : undefined
+                        }
+                        required
+                    >
                         <TextInput
                             value={domain}
                             onChange={(event) => {
@@ -314,7 +382,11 @@ export function HostnameCheckPanel() {
                             mono
                         />
                     </Field>
-                    <Field label="Expected address" hint="Compared with what the name resolves to." optional>
+                    <Field
+                        label="Expected address"
+                        hint="Compared with what the name resolves to."
+                        optional
+                    >
                         <TextInput
                             value={expected}
                             onChange={(event) => {
@@ -327,7 +399,11 @@ export function HostnameCheckPanel() {
                     </Field>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <Button type="submit" variant="primary" loading={check.isPending}>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                        loading={check.isPending}
+                    >
                         Check hostname
                     </Button>
                     <Button
@@ -343,7 +419,10 @@ export function HostnameCheckPanel() {
             </form>
             {check.isError ? (
                 <div className="mt-4">
-                    <InlineAlert tone="danger" title="The check could not start">
+                    <InlineAlert
+                        tone="danger"
+                        title="The check could not start"
+                    >
                         {errorMessage(check.error)}
                     </InlineAlert>
                 </div>
@@ -357,38 +436,63 @@ export function HostnameCheckPanel() {
                     ) : (
                         <KeyValueList
                             items={[
-                                { label: 'Hostname', value: result.domain, mono: true },
+                                {
+                                    label: 'Hostname',
+                                    value: result.domain,
+                                    mono: true,
+                                },
                                 {
                                     label: 'Resolves to',
-                                    value: result.resolvedIps.length === 0 ? 'Nothing' : result.resolvedIps.join(', '),
+                                    value:
+                                        result.resolvedIps.length === 0
+                                            ? 'Nothing'
+                                            : result.resolvedIps.join(', '),
                                 },
                                 {
                                     label: 'Matches expected address',
                                     value:
                                         result.dnsMatch === null ? (
-                                            <StatusMark tone="idle" word="Not checked" />
+                                            <StatusMark
+                                                tone="idle"
+                                                word="Not checked"
+                                            />
                                         ) : result.dnsMatch ? (
-                                            <StatusMark tone="live" word="Matches" />
+                                            <StatusMark
+                                                tone="live"
+                                                word="Matches"
+                                            />
                                         ) : (
-                                            <StatusMark tone="fault" word="Does not match" />
+                                            <StatusMark
+                                                tone="fault"
+                                                word="Does not match"
+                                            />
                                         ),
                                 },
                                 {
                                     label: 'HTTP',
                                     value:
                                         result.httpReachable === null ? (
-                                            <StatusMark tone="idle" word="Not checked" />
+                                            <StatusMark
+                                                tone="idle"
+                                                word="Not checked"
+                                            />
                                         ) : result.httpReachable ? (
                                             <StatusMark
                                                 tone="live"
                                                 word={`Reachable, status ${String(result.httpStatusCode ?? 'unknown')}`}
                                             />
                                         ) : (
-                                            <StatusMark tone="fault" word="Unreachable" />
+                                            <StatusMark
+                                                tone="fault"
+                                                word="Unreachable"
+                                            />
                                         ),
                                 },
                                 { label: 'Detail', value: result.detail },
-                                { label: 'Checked', value: <Time value={result.checkedAt} /> },
+                                {
+                                    label: 'Checked',
+                                    value: <Time value={result.checkedAt} />,
+                                },
                             ]}
                         />
                     )}

@@ -60,7 +60,9 @@ export function ReviewStep({
                     />
                     <span>
                         Something required is missing:{' '}
-                        <span className="font-medium">{sentence(blockers)}</span>
+                        <span className="font-medium">
+                            {sentence(blockers)}
+                        </span>
                         . Go back to add it.
                     </span>
                 </div>

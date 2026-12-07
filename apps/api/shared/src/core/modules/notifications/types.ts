@@ -35,12 +35,7 @@ export const RECOVERY_EVENT_TYPES: readonly string[] = [
     'certificate.renewed',
 ]
 
-export type ChannelKind =
-    | 'slack'
-    | 'discord'
-    | 'webhook'
-    | 'push'
-    | 'email'
+export type ChannelKind = 'slack' | 'discord' | 'webhook' | 'push' | 'email'
 
 /** Platform channels see every project; project channels only their own. */
 export type ChannelScope = 'platform' | 'project'

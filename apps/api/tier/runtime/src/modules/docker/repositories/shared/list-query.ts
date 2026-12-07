@@ -52,12 +52,30 @@ export function getFilterEntry<
     }
 }
 
+/** A filter operand as text; objects are serialized rather than rendered as `[object Object]`. */
+function toFilterText(value: unknown): string {
+    if (value === undefined || value === null) return ''
+    if (typeof value === 'string') return value
+    if (
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+    ) {
+        return String(value)
+    }
+    try {
+        return JSON.stringify(value)
+    } catch {
+        return ''
+    }
+}
+
 export function matchString(
     value: string,
     entry: ParsedFilterEntry | undefined
 ): boolean {
     if (!entry) return true
-    const target = String(entry.value ?? '')
+    const target = toFilterText(entry.value)
 
     switch (entry.operator) {
         case 'eq':
@@ -85,7 +103,7 @@ export function matchEq(
         return value === expected
     }
 
-    return value === String(entry.value ?? '')
+    return value === toFilterText(entry.value)
 }
 
 export function matchNullableStringEq(
@@ -94,7 +112,7 @@ export function matchNullableStringEq(
 ): boolean {
     if (!entry) return true
     if (entry.operator !== 'eq') return true
-    return value === String(entry.value ?? '')
+    return value === toFilterText(entry.value)
 }
 
 export function sortItems<T>(

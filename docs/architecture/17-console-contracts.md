@@ -251,9 +251,32 @@ The short denial list, from `REWORK.md` §5 and `AUDIT.md` §4:
 - A control whose capability the console cannot resolve.
 - A "Configured elsewhere" card or a panel with no producer.
 
+## 9. Public status page
+
+`/status/<slug>` is the one console route outside the authenticated `(app)` group, so it
+renders without `AuthGate` or `AppShell`. It calls the BFF's `statusPage.get` with the
+slug; the procedure is `accessPublic` and answers 404 for a disabled page or a slug that
+does not match exactly one published root.
+
+The payload is deliberately smaller than any internal screen: title, message,
+`generatedAt`, overall verdict, service names with a state, open incidents with
+title/severity/openedAt, and `notChecked`. It carries no service ids, resource keys,
+hosts, environment variables or user data.
+
+The settings are the root group's `statusPage.enabled` / `.slug` / `.title` / `.message`,
+written through the tree's one save path (`setSetting` + `apply` → `groups.save`). The
+Settings page `/settings/status-page` edits them and previews the same derivation from the
+live tree and incident ledger; the public read uses the same verdict order
+(major → degraded → not checked → no services → operational).
+
+`group.tree` requires a user, so an anonymous read cannot fan it out. The BFF's
+`StatusPageProjectPort` is the read-only projection over the same project rows (the root
+settings and the stored services of the matched root's owner); it never exposes a group id,
+a host or a variable, and it excludes reserved subtrees such as `_internal`.
+
 ## See also
 
 - [16 — Web data](./16-web-data.md): loader, hydration, PPR holes.
 - [Access requirements](./access-requirements.md): the catalogue and the API gate.
 - `wave-3/REWORK.md`, `wave-4/AUDIT.md` §4: the decisions and element contracts.
-- `apps/web/UI-PRINCIPLES.md`: the review bar in one page.
+- `apps/dashboard/DESIGN.md`: the review bar in one page.

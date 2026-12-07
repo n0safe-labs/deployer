@@ -61,9 +61,9 @@ describe('setup preflight: required ports', () => {
     })
 
     it('forgives nothing when it cannot tell which container it runs in', () => {
-        expect(
-            portsOutcome({ containers: [setup, ingress] })?.outcome
-        ).toBe('failed')
+        expect(portsOutcome({ containers: [setup, ingress] })?.outcome).toBe(
+            'failed'
+        )
         expect(
             portsOutcome({
                 containers: [setup, ingress],

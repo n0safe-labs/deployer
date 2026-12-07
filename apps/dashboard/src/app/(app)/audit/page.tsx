@@ -3,15 +3,7 @@
 import { Download, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import {
-    auditListQuery,
-    useExportPlatformAudit,
-    usePlatformAudit,
-    useVerifyPlatformAudit,
-} from '@/domains/platform-audit/hooks'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { PlatformAuditEvent } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -32,7 +24,14 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { PlatformAuditEvent } from '@deployer/bff-contracts'
+import {
+    auditListQuery,
+    useExportPlatformAudit,
+    usePlatformAudit,
+    useVerifyPlatformAudit,
+} from '@/domains/platform-audit/hooks'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const FILTERS = {
     q: param.string(),
@@ -222,7 +221,9 @@ export default function PlatformAuditPage() {
                             <button
                                 type="button"
                                 className="text-left hover:underline"
-                                onClick={() => setOpen(event)}
+                                onClick={() => {
+                                    setOpen(event)
+                                }}
                             >
                                 {event.summary}
                             </button>
@@ -294,7 +295,9 @@ export default function PlatformAuditPage() {
                                 <SearchInput
                                     className="w-64"
                                     value={state.q}
-                                    onValueChange={(q) => set({ q })}
+                                    onValueChange={(q) => {
+                                        set({ q })
+                                    }}
                                     placeholder="Summary, actor or id"
                                     debounceMs={300}
                                 />
@@ -303,7 +306,9 @@ export default function PlatformAuditPage() {
                                 <SearchInput
                                     className="w-44"
                                     value={state.action}
-                                    onValueChange={(action) => set({ action })}
+                                    onValueChange={(action) => {
+                                        set({ action })
+                                    }}
                                     placeholder="service.create"
                                     debounceMs={300}
                                 />
@@ -312,7 +317,9 @@ export default function PlatformAuditPage() {
                                 <SearchInput
                                     className="w-44"
                                     value={state.actor}
-                                    onValueChange={(actor) => set({ actor })}
+                                    onValueChange={(actor) => {
+                                        set({ actor })
+                                    }}
                                     placeholder="user id"
                                     debounceMs={300}
                                 />
@@ -321,9 +328,9 @@ export default function PlatformAuditPage() {
                                 <SearchInput
                                     className="w-40"
                                     value={state.resource}
-                                    onValueChange={(resource) =>
+                                    onValueChange={(resource) => {
                                         set({ resource })
-                                    }
+                                    }}
                                     placeholder="service"
                                     debounceMs={300}
                                 />
@@ -334,9 +341,9 @@ export default function PlatformAuditPage() {
                                 <SearchInput
                                     className="w-44"
                                     value={state.project}
-                                    onValueChange={(project) =>
+                                    onValueChange={(project) => {
                                         set({ project })
-                                    }
+                                    }}
                                     placeholder="project id"
                                     debounceMs={300}
                                 />
@@ -345,9 +352,9 @@ export default function PlatformAuditPage() {
                                 <SearchInput
                                     className="w-44"
                                     value={state.service}
-                                    onValueChange={(service) =>
+                                    onValueChange={(service) => {
                                         set({ service })
-                                    }
+                                    }}
                                     placeholder="service id"
                                     debounceMs={300}
                                 />
@@ -360,9 +367,9 @@ export default function PlatformAuditPage() {
                                     {...(state.to === ''
                                         ? {}
                                         : { max: state.to })}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         set({ from: event.target.value })
-                                    }
+                                    }}
                                 />
                             </Field>
                             <Field label="To">
@@ -373,9 +380,9 @@ export default function PlatformAuditPage() {
                                     {...(state.from === ''
                                         ? {}
                                         : { min: state.from })}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         set({ to: event.target.value })
-                                    }
+                                    }}
                                 />
                             </Field>
                             {filtered ? (

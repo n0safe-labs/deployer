@@ -1,17 +1,18 @@
 import { Context, Effect } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
+
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import {
-    CustomSourceProviderService,
-    type CustomSourceProviderServiceShape,
-} from '../custom/services/custom-source-provider.service'
-import {
     BitbucketSourceProviderService,
     type BitbucketSourceProviderServiceShape,
 } from '../bitbucket/services/bitbucket-source-provider.service'
+import {
+    CustomSourceProviderService,
+    type CustomSourceProviderServiceShape,
+} from '../custom/services/custom-source-provider.service'
 import {
     GiteaSourceProviderService,
     type GiteaSourceProviderServiceShape,

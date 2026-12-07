@@ -254,7 +254,7 @@ describe('GithubWebhookDispatchService', () => {
             Effect.succeed({
                 projectId: '00000000-0000-4000-8000-0000000000aa',
                 edges: [],
-            }) as never
+            })
         )
         // DEPLOY-103: the relay is the DEPLOY path for a single-service PR preview; its
         // deployment id must reach provisioning, or the row attaches to an unrelated deploy.

@@ -13,11 +13,7 @@ import { usageRangeSchema, usageSeriesSchema } from './usage'
  * that case instead of turning "unknown" into "zero". `notChecked` names the
  * leg that failed; `denied` names one this caller may not read.
  */
-export const meteringSourceSchema = z.enum([
-    'runtime',
-    'projects',
-    'releases',
-])
+export const meteringSourceSchema = z.enum(['runtime', 'projects', 'releases'])
 export type MeteringSource = z.output<typeof meteringSourceSchema>
 
 export const meteringFiguresSchema = z.object({
@@ -109,9 +105,7 @@ export const meteringQuotaUpdatedSchema = z.object({
     maxStorageBytes: z.number().int().nullable(),
     maxServicesPerProject: z.number().int(),
 })
-export type MeteringQuotaUpdated = z.output<
-    typeof meteringQuotaUpdatedSchema
->
+export type MeteringQuotaUpdated = z.output<typeof meteringQuotaUpdatedSchema>
 
 const screenOps = standard.zod(meteringScreenSchema, 'metering')
 const quotaOps = standard.zod(meteringQuotaUpdatedSchema, 'meteringQuota')

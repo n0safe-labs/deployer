@@ -34,6 +34,7 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
+import { CoreDockerModule } from '../docker/docker.module'
 import { MeshCoreModule } from '../mesh/mesh-core.module'
 import {
     SystemMeshConfigService,
@@ -52,7 +53,12 @@ import type { Context } from 'effect'
 export class SwarmInventoryModule extends createModuleContext({
     // SwarmCoreModule supplies SwarmClusterService (the `docker node ls` read
     // path). This direction is acyclic: SwarmCoreModule never imports this one.
-    imports: [SwarmCoreModule, MeshCoreModule, DatabaseModule],
+    imports: [
+        CoreDockerModule,
+        SwarmCoreModule,
+        MeshCoreModule,
+        DatabaseModule,
+    ],
     providers: [
         effectHostProvider(),
         {

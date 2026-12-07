@@ -19,7 +19,10 @@ export class ObservabilityModule extends createModuleContext({
     imports: [ProjectCoreModule, DeploymentDomainModule],
     controllers: [ObservabilityController],
     providers: [
-        { provide: DeploymentRepositoryPort, useExisting: DeploymentRepository },
+        {
+            provide: DeploymentRepositoryPort,
+            useExisting: DeploymentRepository,
+        },
         {
             provide: ObservabilityScrapeService,
             useClass: ObservabilityScrapeService.live,

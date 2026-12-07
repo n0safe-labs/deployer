@@ -7,7 +7,9 @@ describe('group setting values', () => {
         expect(
             validateGroupSettingValues({ 'runtime.replicas': 'many' })
         ).not.toEqual([])
-        expect(validateGroupSettingValues({ 'runtime.replicas': 3 })).toEqual([])
+        expect(validateGroupSettingValues({ 'runtime.replicas': 3 })).toEqual(
+            []
+        )
     })
 
     it('applies the service cross-field rules to a group default', () => {

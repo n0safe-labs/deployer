@@ -2,9 +2,9 @@
 
 import { usePathname } from 'next/navigation'
 
-import { AppLink } from '@/lib/app-link'
-
 import { SectionTabs } from '@deployer/ui/dashboard'
+
+import { AppLink } from '@/lib/app-link'
 
 import type { ReactNode } from 'react'
 

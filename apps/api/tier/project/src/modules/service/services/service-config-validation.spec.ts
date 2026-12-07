@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import {
     SERVICE_PROVIDER_TYPES,
     SERVICE_RUNNER_TYPES,
@@ -37,9 +38,7 @@ describe('service executor gate (PROJ-041)', () => {
 
     it('refuses every runner id with no executor', () => {
         expect([...unavailableRunners].sort()).toEqual([
-            'kubernetes',
             'mock',
-            'nomad',
             'worker-runtime',
         ])
     })
@@ -55,6 +54,8 @@ describe('service executor gate (PROJ-041)', () => {
             'manual',
             'compose',
             'orchestrator',
+            'kubernetes',
+            'nomad',
             'static',
         ] as const) {
             expect(builderExecutorIssues(id), `runner '${id}'`).toBeNull()
@@ -70,7 +71,10 @@ describe('service executor gate (PROJ-041)', () => {
         }
         expect(serviceConfigIssues(base)).toEqual([])
 
-        const parent = serviceConfigIssues({ ...base, builderId: 'nomad' })
+        const parent = serviceConfigIssues({
+            ...base,
+            builderId: 'worker-runtime',
+        })
         expect(parent.map((issue) => issue.field)).toEqual(['builderId'])
 
         const child = serviceConfigIssues({

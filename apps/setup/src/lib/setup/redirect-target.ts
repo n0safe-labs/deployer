@@ -25,9 +25,12 @@ export function postSetupRedirect(input: {
 
     // What the gate captured before bouncing into setup: a path on the WEB app.
     const captured = params.get('redirectTo')?.trim() ?? ''
-    const target = captured === '' || !captured.startsWith('/') || captured.startsWith('//')
-        ? '/'
-        : captured
+    const target =
+        captured === '' ||
+        !captured.startsWith('/') ||
+        captured.startsWith('//')
+            ? '/'
+            : captured
 
     if (!input.hostname.startsWith('setup.')) return target
 

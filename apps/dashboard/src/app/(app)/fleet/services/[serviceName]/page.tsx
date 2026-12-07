@@ -5,23 +5,6 @@ import { useParams, useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import {
-    useFleetPlacementNodes,
-    useFleetSwarmService,
-    type FleetSwarmLogLine,
-    type FleetSwarmService,
-    type FleetSwarmTask,
-} from '@/domains/fleet/swarm-hooks'
-import {
-    ServiceActionHost,
-    type ServiceActionKind,
-    type ServiceActionTarget,
-} from '@/domains/swarm/components/service-actions'
-import { replicaPercent, replicaTone, taskMark, updateMark } from '@/domains/swarm/model'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import {
     Badge,
     Breadcrumbs,
     Button,
@@ -44,9 +27,33 @@ import {
     Time,
     Tooltip,
     type LogLine,
+    type SortState,
 } from '@deployer/ui/dashboard'
 
+import {
+    useFleetPlacementNodes,
+    useFleetSwarmService,
+    type FleetSwarmLogLine,
+    type FleetSwarmService,
+    type FleetSwarmTask,
+} from '@/domains/fleet/swarm-hooks'
+import {
+    ServiceActionHost,
+    type ServiceActionKind,
+    type ServiceActionTarget,
+} from '@/domains/swarm/components/service-actions'
+import {
+    replicaPercent,
+    replicaTone,
+    taskMark,
+    updateMark,
+} from '@/domains/swarm/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../../_components/fleet-tabs'
+import { formatLogTime } from '../../_utils/log-time'
 
 const TABS = ['tasks', 'configuration', 'logs', 'history'] as const
 const VIEW = {
@@ -62,15 +69,36 @@ function safeDecode(value: string): string {
     }
 }
 
-function clock(iso: string): string {
-    return iso.slice(11, 19)
-}
-
-const TERMINAL = new Set(['complete', 'failed', 'shutdown', 'rejected', 'remove', 'orphaned'])
+const TERMINAL = new Set([
+    'complete',
+    'failed',
+    'shutdown',
+    'rejected',
+    'remove',
+    'orphaned',
+])
 
 /** Past tasks are the ones the engine no longer wants running. */
 function isHistoricTask(task: FleetSwarmTask): boolean {
     return task.desiredState === 'shutdown' || TERMINAL.has(task.state)
+}
+
+function sortTasks(
+    rows: readonly FleetSwarmTask[],
+    sort: SortState | null
+): FleetSwarmTask[] {
+    if (sort === null) return [...rows]
+    const factor = sort.direction === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+        if (sort.id === 'updatedAt') {
+            // A task the engine has not stamped yet stays at the end, whichever direction.
+            if (a.updatedAt === null) return b.updatedAt === null ? 0 : 1
+            if (b.updatedAt === null) return -1
+            return a.updatedAt.localeCompare(b.updatedAt) * factor
+        }
+        if (sort.id === 'state') return a.state.localeCompare(b.state) * factor
+        return 0
+    })
 }
 
 // ─── Tabs ───────────────────────────────────────────────────────────────────
@@ -86,7 +114,18 @@ function TasksTab({
     onPastChange: (past: boolean) => void
     unread: boolean
 }) {
-    const rows = past ? tasks : tasks.filter((task) => !isHistoricTask(task))
+    const [sort, setSort] = useState<SortState | null>({
+        id: 'updatedAt',
+        direction: 'desc',
+    })
+    const rows = useMemo(
+        () =>
+            sortTasks(
+                past ? tasks : tasks.filter((task) => !isHistoricTask(task)),
+                sort
+            ),
+        [tasks, past, sort]
+    )
     return (
         <DataTable
             caption="Tasks of this service"
@@ -99,19 +138,30 @@ function TasksTab({
                     primary: true,
                     cell: (task) => (
                         <span className="flex flex-wrap items-center gap-2">
-                            <MonoId value={task.id} short={12} label="task id" />
+                            <MonoId
+                                value={task.id}
+                                short={12}
+                                label="task id"
+                            />
                             <span className="text-muted-foreground text-xs">
-                                slot {task.slot === null ? '—' : String(task.slot)}
+                                slot{' '}
+                                {task.slot === null ? '—' : String(task.slot)}
                             </span>
                         </span>
                     ),
                 },
-                { id: 'node', header: 'Node', cell: (task) => task.nodeName ?? '—' },
+                {
+                    id: 'node',
+                    header: 'Node',
+                    cell: (task) => task.nodeName ?? '—',
+                },
                 {
                     id: 'image',
                     header: 'Image',
                     hideBelow: 'lg',
-                    cell: (task) => <span className="font-mono text-xs">{task.image}</span>,
+                    cell: (task) => (
+                        <span className="font-mono text-xs">{task.image}</span>
+                    ),
                 },
                 {
                     id: 'desired',
@@ -119,14 +169,23 @@ function TasksTab({
                     hideBelow: 'md',
                     cell: (task) => (
                         <StatusMark
-                            tone={task.desiredState === 'running' ? 'live' : 'idle'}
-                            word={task.desiredState === 'running' ? 'Running' : 'Shutdown'}
+                            tone={
+                                task.desiredState === 'running'
+                                    ? 'live'
+                                    : 'idle'
+                            }
+                            word={
+                                task.desiredState === 'running'
+                                    ? 'Running'
+                                    : 'Shutdown'
+                            }
                         />
                     ),
                 },
                 {
                     id: 'state',
                     header: 'Current',
+                    sortable: true,
                     cell: (task) => <StatusMark {...taskMark(task.state)} />,
                 },
                 {
@@ -137,23 +196,35 @@ function TasksTab({
                         task.error === null ? (
                             '—'
                         ) : (
-                            <span className="text-fault text-sm">{task.error}</span>
+                            <span className="text-fault text-sm">
+                                {task.error}
+                            </span>
                         ),
                 },
                 {
-                    id: 'age',
+                    id: 'updatedAt',
                     header: 'Updated',
                     align: 'end',
+                    sortable: true,
                     hideBelow: 'sm',
-                    cell: (task) => (task.updatedAt === null ? '—' : <Time value={task.updatedAt} />),
+                    cell: (task) =>
+                        task.updatedAt === null ? (
+                            '—'
+                        ) : (
+                            <Time value={task.updatedAt} />
+                        ),
                 },
             ]}
+            sort={sort}
+            onSortChange={setSort}
             toolbar={
                 <SegmentedControl
                     aria-label="Which tasks to list"
                     size="sm"
                     value={past ? 'all' : 'current'}
-                    onValueChange={(value) => onPastChange(value === 'all')}
+                    onValueChange={(value) => {
+                        onPastChange(value === 'all')
+                    }}
                     options={[
                         { value: 'current', label: 'Current' },
                         { value: 'all', label: 'With past tasks' },
@@ -165,8 +236,12 @@ function TasksTab({
             }
             empty={
                 <EmptyState
-                    title="No tasks yet"
-                    hint="Tasks appear once the swarm schedules this service onto a node."
+                    title={past ? 'No tasks' : 'No current tasks'}
+                    hint={
+                        past
+                            ? 'The engine reports no task for this service, current or past.'
+                            : 'Tasks appear once the swarm schedules this service onto a node. Switch to With past tasks to see the ones it replaced.'
+                    }
                 />
             }
         />
@@ -176,7 +251,10 @@ function TasksTab({
 function ConfigurationTab({ service }: { service: FleetSwarmService }) {
     return (
         <div className="space-y-6">
-            <Panel title="Networks" meta={<CountBadge count={service.networks.length} />}>
+            <Panel
+                title="Networks"
+                meta={<CountBadge count={service.networks.length} />}
+            >
                 {service.networks.length === 0 ? (
                     <EmptyState
                         title="No network"
@@ -185,7 +263,10 @@ function ConfigurationTab({ service }: { service: FleetSwarmService }) {
                 ) : (
                     <ul className="divide-border divide-y text-sm">
                         {service.networks.map((network) => (
-                            <li key={network} className="flex items-center justify-between gap-3 px-4 py-3">
+                            <li
+                                key={network}
+                                className="flex items-center justify-between gap-3 px-4 py-3"
+                            >
                                 <span>{network}</span>
                                 <AppLink
                                     href={`/fleet/networks?network=${encodeURIComponent(network)}`}
@@ -226,7 +307,7 @@ function LogsTab({
         () =>
             logs.map((line) => ({
                 id: line.id,
-                at: clock(line.at),
+                at: formatLogTime(line.at),
                 level: line.level,
                 text: line.text,
             })),
@@ -245,8 +326,12 @@ function LogsTab({
             }
             actions={
                 <Button
-                    iconStart={paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-                    onClick={() => onPausedChange(!paused)}
+                    iconStart={
+                        paused ? <Play aria-hidden /> : <Pause aria-hidden />
+                    }
+                    onClick={() => {
+                        onPausedChange(!paused)
+                    }}
                 >
                     {paused ? 'Resume' : 'Pause'}
                 </Button>
@@ -288,7 +373,11 @@ function HistoryTab({ tasks }: { tasks: FleetSwarmTask[] }) {
     const past = tasks.filter(isHistoricTask)
     return (
         <div className="space-y-6">
-            <Panel title="Past tasks" meta={<CountBadge count={past.length} />} description="The engine keeps the last tasks of each slot so you can see why one stopped.">
+            <Panel
+                title="Past tasks"
+                meta={<CountBadge count={past.length} />}
+                description="The engine keeps the last tasks of each slot so you can see why one stopped."
+            >
                 <DataTable
                     caption="Past tasks of this service"
                     rows={past}
@@ -299,30 +388,58 @@ function HistoryTab({ tasks }: { tasks: FleetSwarmTask[] }) {
                             id: 'id',
                             header: 'Task',
                             primary: true,
-                            cell: (task) => <MonoId value={task.id} short={12} label="task id" />,
+                            cell: (task) => (
+                                <MonoId
+                                    value={task.id}
+                                    short={12}
+                                    label="task id"
+                                />
+                            ),
                         },
-                        { id: 'node', header: 'Node', cell: (task) => task.nodeName ?? '—' },
+                        {
+                            id: 'node',
+                            header: 'Node',
+                            cell: (task) => task.nodeName ?? '—',
+                        },
                         {
                             id: 'state',
                             header: 'Ended as',
-                            cell: (task) => <StatusMark {...taskMark(task.state)} />,
+                            cell: (task) => (
+                                <StatusMark {...taskMark(task.state)} />
+                            ),
                         },
                         {
                             id: 'error',
                             header: 'Error',
                             hideBelow: 'md',
                             cell: (task) =>
-                                task.error === null ? '—' : <span className="text-fault text-sm">{task.error}</span>,
+                                task.error === null ? (
+                                    '—'
+                                ) : (
+                                    <span className="text-fault text-sm">
+                                        {task.error}
+                                    </span>
+                                ),
                         },
                         {
                             id: 'age',
                             header: 'Updated',
                             align: 'end',
                             hideBelow: 'sm',
-                            cell: (task) => (task.updatedAt === null ? '—' : <Time value={task.updatedAt} />),
+                            cell: (task) =>
+                                task.updatedAt === null ? (
+                                    '—'
+                                ) : (
+                                    <Time value={task.updatedAt} />
+                                ),
                         },
                     ]}
-                    empty={<EmptyState title="No past tasks" hint="Tasks that were replaced or stopped appear here." />}
+                    empty={
+                        <EmptyState
+                            title="No past tasks"
+                            hint="Tasks that were replaced or stopped appear here."
+                        />
+                    }
                 />
             </Panel>
         </div>
@@ -365,8 +482,11 @@ export default function FleetServiceDetailPage() {
                 <PageHeader title={name} breadcrumbs={crumbs} />
                 <FleetTabs />
                 {query.isError && !query.data ? (
-                    <ReadError what="the service" onRetry={() => void query.refetch()} />
-                ) : query.isPending || query.data === undefined ? (
+                    <ReadError
+                        what="the service"
+                        onRetry={() => void query.refetch()}
+                    />
+                ) : query.isPending ? (
                     <div className="space-y-3" aria-busy="true">
                         <Skeleton className="h-24 w-full" />
                         <Skeleton className="h-48 w-full" />
@@ -382,7 +502,9 @@ export default function FleetServiceDetailPage() {
                         hint="It may have been removed, or it never ran in this swarm."
                         action={
                             <Button asChild variant="secondary">
-                                <AppLink href="/fleet/services">Back to services</AppLink>
+                                <AppLink href="/fleet/services">
+                                    Back to services
+                                </AppLink>
                             </Button>
                         }
                     />
@@ -396,7 +518,9 @@ export default function FleetServiceDetailPage() {
     // A paused update is the engine saying a task failed; the first error explains it. The
     // contract keeps no failure history, so this is the only current-failure signal available.
     const failingTask =
-        service.updateState === 'paused' ? tasks.find((task) => task.error !== null) : undefined
+        service.updateState === 'paused'
+            ? tasks.find((task) => task.error !== null)
+            : undefined
     const currentCount = tasks.filter((task) => !isHistoricTask(task)).length
 
     return (
@@ -407,7 +531,11 @@ export default function FleetServiceDetailPage() {
                 meta={
                     <div className="flex flex-wrap items-center gap-3">
                         <StatusMark {...mark} />
-                        <Badge>{service.mode === 'global' ? 'Global' : 'Replicated'}</Badge>
+                        <Badge>
+                            {service.mode === 'global'
+                                ? 'Global'
+                                : 'Replicated'}
+                        </Badge>
                     </div>
                 }
                 actions={
@@ -415,21 +543,36 @@ export default function FleetServiceDetailPage() {
                         <Button
                             variant="secondary"
                             disabled={service.mode === 'global'}
-                            onClick={() => request('scale')}
+                            onClick={() => {
+                                request('scale')
+                            }}
                         >
                             Scale
                         </Button>
                         <Tooltip content="The fleet contract has no force-update procedure yet.">
-                            <span tabIndex={0} className="inline-block rounded-md">
+                            <span
+                                tabIndex={0}
+                                className="inline-block rounded-md"
+                            >
                                 <Button variant="secondary" disabled>
                                     Force update
                                 </Button>
                             </span>
                         </Tooltip>
-                        <Button variant="secondary" onClick={() => request('rollback')}>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                request('rollback')
+                            }}
+                        >
                             Roll back
                         </Button>
-                        <Button variant="danger" onClick={() => request('remove')}>
+                        <Button
+                            variant="danger"
+                            onClick={() => {
+                                request('remove')
+                            }}
+                        >
                             Remove service
                         </Button>
                     </>
@@ -442,10 +585,16 @@ export default function FleetServiceDetailPage() {
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                         <span className="text-lg tabular-nums">
                             {service.runningTasks} of {service.desiredTasks}{' '}
-                            {service.desiredTasks === 1 ? 'replica' : 'replicas'} running
+                            {service.desiredTasks === 1
+                                ? 'replica'
+                                : 'replicas'}{' '}
+                            running
                         </span>
                         <span className="text-muted-foreground text-sm">
-                            on <span className="text-foreground">{service.image}</span>
+                            on{' '}
+                            <span className="text-foreground">
+                                {service.image}
+                            </span>
                         </span>
                     </div>
                     <ProgressBar
@@ -465,13 +614,19 @@ export default function FleetServiceDetailPage() {
                             tone="danger"
                             title="The update is paused because a task failed"
                             action={
-                                <Button size="sm" variant="secondary" onClick={() => request('rollback')}>
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                        request('rollback')
+                                    }}
+                                >
                                     Roll back
                                 </Button>
                             }
                         >
-                            {failingTask.error ?? 'A task failed.'} Open the logs to see why, then roll
-                            back once it is fixed.
+                            {failingTask.error ?? 'A task failed.'} Open the
+                            logs to see why, then roll back once it is fixed.
                         </InlineAlert>
                     ) : null}
                 </div>
@@ -480,9 +635,14 @@ export default function FleetServiceDetailPage() {
             <SegmentedControl
                 aria-label="Service view"
                 value={state.tab}
-                onValueChange={(tab) => set({ tab: tab as (typeof TABS)[number] })}
+                onValueChange={(tab) => {
+                    set({ tab: tab as (typeof TABS)[number] })
+                }}
                 options={[
-                    { value: 'tasks', label: `Tasks (${String(currentCount)})` },
+                    {
+                        value: 'tasks',
+                        label: `Tasks (${String(currentCount)})`,
+                    },
                     { value: 'configuration', label: 'Configuration' },
                     { value: 'logs', label: 'Logs' },
                     { value: 'history', label: 'History' },
@@ -493,7 +653,9 @@ export default function FleetServiceDetailPage() {
                 <TasksTab
                     tasks={tasks}
                     past={state.past}
-                    onPastChange={(past) => set({ past })}
+                    onPastChange={(past) => {
+                        set({ past })
+                    }}
                     unread={detail?.notChecked.includes('tasks') ?? false}
                 />
             ) : state.tab === 'configuration' ? (
@@ -505,8 +667,7 @@ export default function FleetServiceDetailPage() {
                     pending={query.isPending}
                     isError={query.isError}
                     unread={
-                        (detail?.notChecked.includes('logs') ??
-                            false) ||
+                        (detail?.notChecked.includes('logs') ?? false) ||
                         (detail?.notChecked.includes('tasks') ?? false)
                     }
                     onRetry={() => void query.refetch()}
@@ -520,8 +681,12 @@ export default function FleetServiceDetailPage() {
             <ServiceActionHost
                 target={target}
                 nodes={nodes}
-                onClose={() => setTarget(null)}
-                onRemoved={() => router.push('/fleet/services')}
+                onClose={() => {
+                    setTarget(null)
+                }}
+                onRemoved={() => {
+                    router.push('/fleet/services')
+                }}
             />
         </PageFrame>
     )

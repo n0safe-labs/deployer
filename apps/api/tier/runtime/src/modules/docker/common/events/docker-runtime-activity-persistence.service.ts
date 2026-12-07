@@ -1,7 +1,8 @@
 import { Cause, Context, Effect, Stream } from 'effect'
 
-import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { AppLogger } from '@n0safe-labs/logger'
+
+import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runtime-activities'
@@ -18,8 +19,8 @@ import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runti
 type ActivityRequirements =
     DockerRuntimeActivities | DockerRuntimeActivitiesRequirements
 
-import type { DockerRuntimeActivitiesRequirements } from '../../repositories/runtime/docker-runtime-activities'
 import type { DockerRuntimeEventsStreamShape } from './docker-runtime-events-stream.service'
+import type { DockerRuntimeActivitiesRequirements } from '../../repositories/runtime/docker-runtime-activities'
 
 /**
  * Persists every runtime event while it is started.

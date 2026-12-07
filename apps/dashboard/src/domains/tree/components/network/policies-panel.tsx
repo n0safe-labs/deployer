@@ -15,8 +15,16 @@ import { DecisionLegend, PolicyCard } from './policy-card'
 import type { NetworkPolicy } from '../../types'
 
 const SECTIONS = [
-    { effect: 'deny', title: 'Deny rules', note: 'Checked first. A match blocks the call.' },
-    { effect: 'allow', title: 'Allow rules', note: 'Checked after exposure. A match lets the call through.' },
+    {
+        effect: 'deny',
+        title: 'Deny rules',
+        note: 'Checked first. A match blocks the call.',
+    },
+    {
+        effect: 'allow',
+        title: 'Allow rules',
+        note: 'Checked after exposure. A match lets the call through.',
+    },
 ] as const
 
 /**
@@ -24,16 +32,31 @@ const SECTIONS = [
  * listed in the order the platform checks them (deny first, then allow); rules from groups above
  * show read only. This panel edits the declarations, the runtime does the enforcing.
  */
-export function PoliciesPanel({ groupId, readOnly = false }: { groupId: string; readOnly?: boolean }) {
+export function PoliciesPanel({
+    groupId,
+    readOnly = false,
+}: {
+    groupId: string
+    readOnly?: boolean
+}) {
     const { state, apply } = useTree()
-    const above = new Set(ancestorChain(state, groupId).filter((group) => group.id !== groupId).map((group) => group.id))
+    const above = new Set(
+        ancestorChain(state, groupId)
+            .filter((group) => group.id !== groupId)
+            .map((group) => group.id)
+    )
     const here = state.policies.filter((policy) => policy.groupId === groupId)
-    const inherited = state.policies.filter((policy) => above.has(policy.groupId))
+    const inherited = state.policies.filter((policy) =>
+        above.has(policy.groupId)
+    )
     const total = here.length + inherited.length
     const builderId = `policy-builder-${groupId}`
 
     function remove(policy: NetworkPolicy) {
-        apply((current) => removePolicy(current, policy.id), `Removed rule: ${describePolicy(state, policy)}`)
+        apply(
+            (current) => removePolicy(current, policy.id),
+            `Removed rule: ${describePolicy(state, policy)}`
+        )
     }
 
     function focusBuilder() {
@@ -43,7 +66,11 @@ export function PoliciesPanel({ groupId, readOnly = false }: { groupId: string; 
     }
 
     return (
-        <Panel title="Network rules" meta={total === 0 ? undefined : String(total)} description="Who may call whom in this group, on top of what ports and bindings already allow.">
+        <Panel
+            title="Network rules"
+            meta={total === 0 ? undefined : String(total)}
+            description="Who may call whom in this group, on top of what ports and bindings already allow."
+        >
             <DecisionLegend />
             {total === 0 ? (
                 <EmptyState
@@ -51,7 +78,11 @@ export function PoliciesPanel({ groupId, readOnly = false }: { groupId: string; 
                     hint={`The boundary decides: ${stanceSentence(state, groupId)}`}
                     action={
                         readOnly ? undefined : (
-                            <Button variant="primary" iconStart={<Plus aria-hidden />} onClick={focusBuilder}>
+                            <Button
+                                variant="primary"
+                                iconStart={<Plus aria-hidden />}
+                                onClick={focusBuilder}
+                            >
                                 Add a rule
                             </Button>
                         )
@@ -60,18 +91,37 @@ export function PoliciesPanel({ groupId, readOnly = false }: { groupId: string; 
             ) : (
                 <div>
                     {SECTIONS.map((section) => {
-                        const fromAbove = inherited.filter((policy) => policy.effect === section.effect)
-                        const own = here.filter((policy) => policy.effect === section.effect)
+                        const fromAbove = inherited.filter(
+                            (policy) => policy.effect === section.effect
+                        )
+                        const own = here.filter(
+                            (policy) => policy.effect === section.effect
+                        )
                         if (fromAbove.length + own.length === 0) return null
                         return (
-                            <section key={section.effect} aria-label={section.title}>
+                            <section
+                                key={section.effect}
+                                aria-label={section.title}
+                            >
                                 <div className="flex flex-wrap items-baseline gap-x-3 px-4 pt-3">
-                                    <h3 className="text-sm font-medium">{section.title}</h3>
-                                    <p className="text-muted-foreground text-xs">{section.note}</p>
+                                    <h3 className="text-sm font-medium">
+                                        {section.title}
+                                    </h3>
+                                    <p className="text-muted-foreground text-xs">
+                                        {section.note}
+                                    </p>
                                 </div>
                                 <ul className="divide-border divide-y">
                                     {fromAbove.map((policy) => (
-                                        <PolicyCard key={policy.id} state={state} policy={policy} inheritedFrom={groupById(state, policy.groupId)?.name ?? 'a group above'} />
+                                        <PolicyCard
+                                            key={policy.id}
+                                            state={state}
+                                            policy={policy}
+                                            inheritedFrom={
+                                                groupById(state, policy.groupId)
+                                                    ?.name ?? 'a group above'
+                                            }
+                                        />
                                     ))}
                                     {own.map((policy) => (
                                         <PolicyCard

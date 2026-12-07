@@ -2,11 +2,28 @@
 
 import { useMemo, useState } from 'react'
 
-import { Button, ConfirmDialog, SearchInput, Switch, cn } from '@deployer/ui/dashboard'
+import {
+    Button,
+    ConfirmDialog,
+    SearchInput,
+    Switch,
+    cn,
+} from '@deployer/ui/dashboard'
 
 import { envKindsIn } from '../build'
-import { allowedNodes, expandToDepth, expansionForMatches, visibleGraph } from '../expand'
-import { ENV_KINDS, type EnvKind, type Expansion, type InfraFilters, type InfraGraph } from '../types'
+import {
+    allowedNodes,
+    expandToDepth,
+    expansionForMatches,
+    visibleGraph,
+} from '../expand'
+import {
+    ENV_KINDS,
+    type EnvKind,
+    type Expansion,
+    type InfraFilters,
+    type InfraGraph,
+} from '../types'
 
 import { defaultExpansion } from './view-model'
 
@@ -29,12 +46,32 @@ export interface InfraToolbarProps {
  * the screen passes filters and expansion and gets changes back, so the map and the list stay in
  * step.
  */
-export function InfraToolbar({ graph, filters, onFiltersChange, expanded, onExpandedChange, onFit, className }: InfraToolbarProps) {
+export function InfraToolbar({
+    graph,
+    filters,
+    onFiltersChange,
+    expanded,
+    onExpandedChange,
+    onFit,
+    className,
+}: InfraToolbarProps) {
     const [confirmAll, setConfirmAll] = useState(false)
+    const rootId = useMemo(
+        () => graph.nodes.find((node) => node.parentId === null)?.id,
+        [graph]
+    )
     const present = useMemo(() => envKindsIn(graph), [graph])
-    const matchCount = useMemo(() => (filters.query.trim() === '' ? null : allowedNodes(graph, filters).matches.size), [graph, filters])
+    const matchCount = useMemo(
+        () =>
+            filters.query.trim() === ''
+                ? null
+                : allowedNodes(graph, filters).matches.size,
+        [graph, filters]
+    )
 
-    const patch = (change: Partial<InfraFilters>) => onFiltersChange({ ...filters, ...change })
+    const patch = (change: Partial<InfraFilters>) => {
+        onFiltersChange({ ...filters, ...change })
+    }
 
     const search = (query: string) => {
         onFiltersChange({ ...filters, query })
@@ -49,23 +86,35 @@ export function InfraToolbar({ graph, filters, onFiltersChange, expanded, onExpa
 
     const toggleEnv = (kind: EnvKind) => {
         const on = filters.envKinds.includes(kind)
-        patch({ envKinds: on ? filters.envKinds.filter((entry) => entry !== kind) : [...filters.envKinds, kind] })
+        patch({
+            envKinds: on
+                ? filters.envKinds.filter((entry) => entry !== kind)
+                : [...filters.envKinds, kind],
+        })
     }
 
     const expandOneLevel = () => {
         const view = visibleGraph(graph, expanded, filters)
         const next = new Set(expanded)
-        for (const node of view.byId.values()) if (node.childCount > 0 && !node.expanded) next.add(node.node.id)
+        for (const node of view.byId.values())
+            if (node.childCount > 0 && !node.expanded) next.add(node.node.id)
         onExpandedChange(next)
     }
-    const expandAll = () => onExpandedChange(expandToDepth(graph, 99))
+    const expandAll = () => {
+        onExpandedChange(expandToDepth(graph, 99))
+    }
     const askExpandAll = () => {
         if (graph.nodes.length > EXPAND_ALL_LIMIT) setConfirmAll(true)
         else expandAll()
     }
 
     return (
-        <div className={cn('border-border bg-card flex flex-col gap-3 rounded-lg border p-3', className)}>
+        <div
+            className={cn(
+                'border-border bg-card flex flex-col gap-3 rounded-lg border p-3',
+                className
+            )}
+        >
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <SearchInput
                     className="w-full max-w-xs"
@@ -76,18 +125,28 @@ export function InfraToolbar({ graph, filters, onFiltersChange, expanded, onExpa
                     debounceMs={250}
                 />
                 {present.length > 0 ? (
-                    <div role="group" aria-label="Environment kinds" className="flex flex-wrap items-center gap-1.5">
-                        {ENV_KINDS.filter((entry) => present.includes(entry.value)).map((entry) => {
+                    <div
+                        role="group"
+                        aria-label="Environment kinds"
+                        className="flex flex-wrap items-center gap-1.5"
+                    >
+                        {ENV_KINDS.filter((entry) =>
+                            present.includes(entry.value)
+                        ).map((entry) => {
                             const on = filters.envKinds.includes(entry.value)
                             return (
                                 <button
                                     key={entry.value}
                                     type="button"
                                     aria-pressed={on}
-                                    onClick={() => toggleEnv(entry.value)}
+                                    onClick={() => {
+                                        toggleEnv(entry.value)
+                                    }}
                                     className={cn(
                                         'h-8 rounded-lg border px-3 text-sm font-medium',
-                                        on ? 'border-foreground/40 bg-muted text-foreground' : 'border-border text-muted-foreground line-through hover:text-foreground'
+                                        on
+                                            ? 'border-foreground/40 bg-muted text-foreground'
+                                            : 'border-border text-muted-foreground line-through hover:text-foreground'
                                     )}
                                 >
                                     {entry.label}
@@ -97,20 +156,51 @@ export function InfraToolbar({ graph, filters, onFiltersChange, expanded, onExpa
                     </div>
                 ) : null}
                 <p aria-live="polite" className="text-muted-foreground text-sm">
-                    {matchCount === null ? '' : `${String(matchCount)} ${matchCount === 1 ? 'match' : 'matches'}`}
+                    {matchCount === null
+                        ? ''
+                        : `${String(matchCount)} ${matchCount === 1 ? 'match' : 'matches'}`}
                 </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <Switch checked={filters.showPreviews} onCheckedChange={(showPreviews) => patch({ showPreviews })} label="Show previews" />
-                <Switch checked={filters.showPlatform} onCheckedChange={(showPlatform) => patch({ showPlatform })} label="Show platform" />
-                <Switch checked={filters.showExternal} onCheckedChange={(showExternal) => patch({ showExternal })} label="Show external" />
-                <Switch checked={filters.onlyCrossings} onCheckedChange={(onlyCrossings) => patch({ onlyCrossings })} label="Only crossings" />
+                <Switch
+                    checked={filters.showPreviews}
+                    onCheckedChange={(showPreviews) => {
+                        patch({ showPreviews })
+                    }}
+                    label="Show previews"
+                />
+                <Switch
+                    checked={filters.showPlatform}
+                    onCheckedChange={(showPlatform) => {
+                        patch({ showPlatform })
+                    }}
+                    label="Show platform"
+                />
+                <Switch
+                    checked={filters.showExternal}
+                    onCheckedChange={(showExternal) => {
+                        patch({ showExternal })
+                    }}
+                    label="Show external"
+                />
+                <Switch
+                    checked={filters.onlyCrossings}
+                    onCheckedChange={(onlyCrossings) => {
+                        patch({ onlyCrossings })
+                    }}
+                    label="Only crossings"
+                />
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                     <Button size="sm" onClick={expandOneLevel}>
                         Expand one level
                     </Button>
-                    <Button size="sm" onClick={() => onExpandedChange(defaultExpansion(undefined))}>
+                    <Button
+                        size="sm"
+                        onClick={() => {
+                            onExpandedChange(defaultExpansion(rootId))
+                        }}
+                    >
                         Collapse all
                     </Button>
                     <Button size="sm" onClick={askExpandAll}>

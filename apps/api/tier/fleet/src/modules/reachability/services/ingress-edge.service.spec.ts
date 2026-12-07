@@ -1,11 +1,12 @@
 import { Cause, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { provideTo } from '@n0safe-labs/effect-core'
+
 import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import { provideTo } from '@n0safe-labs/effect-core'
 import type {
     NodeDoorClient,
     NodeDoorStatus,
@@ -15,13 +16,13 @@ import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { EdgeContext } from '@deployer/shared/core/modules/edge/edge-provider'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import {
-    ClusterSettings,
-    type ClusterSettingsShape,
-} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import {
     TEST_TUNNEL_ID,
     testEdgeRegistry,
 } from '@deployer/shared/core/modules/edge/testing/edge-registry.fixture'
+import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
 import { EnvHostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
 import {
     IngressLanesService,
@@ -199,7 +200,10 @@ function setup(initial: IngressLanes = defaultIngressLanes()) {
                     lanesService as never
                 ),
                 Effect.provideService(EdgeProviderRegistry, registry as never),
-                Effect.provideService(ClusterSettings, clusterSettings as never),
+                Effect.provideService(
+                    ClusterSettings,
+                    clusterSettings as never
+                ),
                 Effect.provideService(PublicEdgeService, publicEdge as never),
                 Effect.provideService(EdgeDnsService, dns as never),
                 // The real public edge reads the registry and the nodes' rows; the fake
@@ -306,12 +310,14 @@ describe('IngressEdgeService', () => {
 
             const { mesh: view } = await run(service.getState())
 
-            expect(view.members.find((m) => m.memberId === 'm2')?.link).toEqual({
-                path: 'relay',
-                // The handshake is with the relay's endpoint, so the detail is not proof of an end-to-end path.
-                endpoint: '100.88.0.9:41234',
-                latestHandshakeAt: new Date(HANDSHAKE).toISOString(),
-            })
+            expect(view.members.find((m) => m.memberId === 'm2')?.link).toEqual(
+                {
+                    path: 'relay',
+                    // The handshake is with the relay's endpoint, so the detail is not proof of an end-to-end path.
+                    endpoint: '100.88.0.9:41234',
+                    latestHandshakeAt: new Date(HANDSHAKE).toISOString(),
+                }
+            )
         })
 
         it("reads the agent's explicit relayed path, not only the older boolean", async () => {

@@ -187,9 +187,9 @@ describe('dataplaneWarning', () => {
     it('is loud about the implicit dev default and about the explicit observe override', () => {
         expect(dataplaneWarning({})).toMatch(/MESH_AGENT_DATAPLANE unset/)
         expect(dataplaneWarning({})).toMatch(/no WireGuard interface/)
-        expect(
-            dataplaneWarning({ MESH_AGENT_DATAPLANE: 'observe' })
-        ).toMatch(/explicit dev override/)
+        expect(dataplaneWarning({ MESH_AGENT_DATAPLANE: 'observe' })).toMatch(
+            /explicit dev override/
+        )
     })
 })
 

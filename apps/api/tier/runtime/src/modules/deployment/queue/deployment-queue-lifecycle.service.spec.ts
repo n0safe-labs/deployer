@@ -387,7 +387,7 @@ describe('DeploymentQueueLifecycleService', () => {
 
             expect(prune).toHaveBeenCalledTimes(1)
             const [cutoff, limit] = prune.mock.calls[0] ?? []
-            expect((cutoff as Date).getTime()).toBeLessThan(Date.now())
+            expect(cutoff!.getTime()).toBeLessThan(Date.now())
             expect(limit).toBe(500)
         })
     })

@@ -19,9 +19,10 @@ export default function ServiceSettingsPage() {
             {(service) => (
                 <div className="space-y-4">
                     <p className="text-muted-foreground max-w-prose text-sm">
-                        Values start from the groups above, and the closest one wins.
-                        A value changed here applies to {service.name} only; locked
-                        values come from a group and cannot be changed below it.
+                        Values start from the groups above, and the closest one
+                        wins. A value changed here applies to {service.name}{' '}
+                        only; locked values come from a group and cannot be
+                        changed below it.
                     </p>
                     <ServiceSettingsForm serviceId={serviceId} />
                 </div>

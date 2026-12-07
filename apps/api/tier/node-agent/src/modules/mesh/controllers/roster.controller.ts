@@ -25,8 +25,8 @@ import { MeshNotAuthorized, MeshQuorumNotReached } from '../mesh.errors'
 import { settingWriterCapability } from '../rules/replicated-setting'
 import { nextStamp, stampOf } from '../rules/roster-clock'
 import { isSecretSettingKey } from '../rules/roster-settings'
-import { AuditTrail } from '../services/audit-trail.service'
 import { recordAudit } from '../services/audit-record'
+import { AuditTrail } from '../services/audit-trail.service'
 import { CredentialRotation } from '../services/credential-rotation.service'
 import { FleetSecrets } from '../services/fleet-secrets.service'
 import { JoinTokens } from '../services/join-tokens.service'
@@ -334,14 +334,15 @@ export class RosterController extends MeshController {
 
     /** What a token would admit, for a laptop that has not redeemed it yet. Never reveals the credential. */
     describeAdmission() {
-        return procedure(roster.describeAdmission).effect(
-            function* ({ input, context }) {
-                const described = Effect.flatMap(JoinTokens, (tokens) =>
-                    tokens.describe(input.token)
-                )
-                return yield* serveMeshPeer(context)(described)
-            }
-        )
+        return procedure(roster.describeAdmission).effect(function* ({
+            input,
+            context,
+        }) {
+            const described = Effect.flatMap(JoinTokens, (tokens) =>
+                tokens.describe(input.token)
+            )
+            return yield* serveMeshPeer(context)(described)
+        })
     }
 
     /** Revokes a join token before it expires. */
@@ -546,9 +547,7 @@ export class RosterController extends MeshController {
                             signingKey: agent.signingKey,
                             freshLinks: agent.freshLinks,
                             admission: agent.admission,
-                            ...(lastSeenAt === undefined
-                                ? {}
-                                : { lastSeenAt }),
+                            ...(lastSeenAt === undefined ? {} : { lastSeenAt }),
                         })
                     }
                     return {
@@ -673,11 +672,7 @@ export class RosterController extends MeshController {
 
                     const store = yield* AgentStore
                     // The entry carries who wrote it and who cosigned: gossip needs both to apply it on every member.
-                    yield* store.blockNode(
-                        input.nodeId,
-                        self.nodeId,
-                        approved
-                    )
+                    yield* store.blockNode(input.nodeId, self.nodeId, approved)
                     yield* (yield* NodeAgents).forget(input.nodeId)
                     // NET-075: the admission ends with the revoke, and the trail says who ended it.
                     yield* recordAudit({

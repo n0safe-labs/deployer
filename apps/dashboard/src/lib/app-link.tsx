@@ -3,9 +3,10 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import type { LinkComponent } from '@deployer/ui/dashboard'
+
 import { cn } from '@/lib/utils'
 
-import type { LinkComponent } from '@deployer/ui/dashboard'
 import type { ComponentProps, ReactNode } from 'react'
 
 /**
@@ -43,7 +44,9 @@ export function NavLink({
         <Link
             href={href}
             aria-current={active ? 'page' : undefined}
-            className={cn(typeof className === 'function' ? className(active) : className)}
+            className={cn(
+                typeof className === 'function' ? className(active) : className
+            )}
             {...props}
         >
             {typeof children === 'function' ? children(active) : children}

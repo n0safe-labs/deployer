@@ -1,12 +1,6 @@
 'use client'
 
-import { MetricChart } from '@/components/charts/metric-chart'
-import { AppLink } from '@/lib/app-link'
-import { PreviewBadge } from '@/mocks/preview-note'
-
-import { useResourceHistory } from '../hooks'
-import { gaugeTone, meanPercent, nodeUsage } from '../model'
-
+import type { FleetNode } from '@deployer/bff-contracts'
 import {
     EmptyState,
     NotChecked,
@@ -14,36 +8,29 @@ import {
     ProgressBar,
     ReadError,
     SkeletonCard,
-    Skeleton,
 } from '@deployer/ui/dashboard'
 
-import type { FleetNode } from '@deployer/bff-contracts'
+import { AppLink } from '@/lib/app-link'
 
-const percent = (value: number) => `${String(Math.round(value))}%`
+import { gaugeTone, nodeUsage } from '../model'
 
 /** One gauge: a label, a bar, and the number as text. Unknown is a word, never an empty bar. */
 export function Gauge({
     label,
     value,
-    sample = false,
 }: {
     label: string
     value: number | null
-    /** True when the reading is sample data (disk). */
-    sample?: boolean
 }) {
     return (
         <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-3 text-sm">
-            <span className="text-muted-foreground">
-                {label}
-                {sample ? <span className="sr-only"> (sample)</span> : null}
-            </span>
+            <span className="text-muted-foreground">{label}</span>
             {value === null ? (
                 <span className="text-muted-foreground">No sample</span>
             ) : (
                 <ProgressBar
                     value={value}
-                    label={`${label}${sample ? ' (sample)' : ''}`}
+                    label={label}
                     tone={gaugeTone(value)}
                     showValue
                 />
@@ -52,22 +39,20 @@ export function Gauge({
     )
 }
 
-/** CPU, memory and disk of one node, as three gauges. CPU and memory are live; disk is sample. */
+/** CPU and memory of one node, as two gauges, from the node's latest reading. */
 export function NodeGauges({ node }: { node: FleetNode }) {
     const usage = nodeUsage(node)
     return (
         <div className="space-y-2">
             <Gauge label="CPU" value={usage.cpu} />
             <Gauge label="Memory" value={usage.memory} />
-            <Gauge label="Disk" value={usage.disk} sample />
         </div>
     )
 }
 
 /**
- * The fleet's resources: the last hour of CPU and memory for the fleet as a whole (sample, it
- * anchors on the live mean), and one capacity row per node with live CPU and memory and a sample
- * disk reading. `limit` keeps the Board's copy short.
+ * The fleet's resources: one capacity row per node with its live CPU and memory reading.
+ * `limit` keeps the Board's copy short.
  */
 export function ResourcesPanel({
     nodes,
@@ -85,24 +70,22 @@ export function ResourcesPanel({
     /** Where the full list lives, when `limit` hides some nodes. */
     seeAll?: string
 }) {
-    const measurable = nodes.filter((node) => !node.revoked && node.presence !== 'offline')
-    const cpu = meanPercent(measurable.map((node) => node.cpuUsage))
-    const memory = meanPercent(measurable.map((node) => node.memoryUsage))
-    const history = useResourceHistory('fleet', {
-        cpu,
-        memory,
-    })
+    const measurable = nodes.filter(
+        (node) => !node.revoked && node.presence !== 'offline'
+    )
     const shown = limit === undefined ? measurable : measurable.slice(0, limit)
 
     return (
         <Panel
             title="Resources"
-            meta={<PreviewBadge />}
-            description="Bars are live readings, except disk. The last-hour chart and disk are sample data."
+            description="The latest reading each measurable node reported."
             padded
             actions={
                 seeAll === undefined ? undefined : (
-                    <AppLink href={seeAll} className="text-primary text-sm font-medium hover:underline">
+                    <AppLink
+                        href={seeAll}
+                        className="text-primary text-sm font-medium hover:underline"
+                    >
                         All nodes
                     </AppLink>
                 )
@@ -115,32 +98,27 @@ export function ResourcesPanel({
             ) : nodes.length === 0 ? (
                 <EmptyState
                     title="No node has joined yet"
-                    hint="Once a machine joins the fleet, its CPU, memory and disk show here."
+                    hint="Once a machine joins the fleet, its CPU and memory show here."
                 />
             ) : (
                 <div className="space-y-5">
-                    {history.data === undefined ? (
-                        <Skeleton className="h-44 w-full" />
-                    ) : (
-                        <MetricChart
-                            title="Fleet use, last hour"
-                            times={history.data.times}
-                            format={percent}
-                            max={100}
-                            series={[
-                                { id: 'cpu', label: 'CPU', values: history.data.cpu, tone: 'live' },
-                                { id: 'memory', label: 'Memory', values: history.data.memory, tone: 'idle' },
-                            ]}
-                        />
-                    )}
+                    <p className="border-border text-muted-foreground rounded-lg border border-dashed px-3 py-2 text-sm">
+                        Usage history is not stored for the fleet. These are
+                        current readings; open a node to see its recorded
+                        history.
+                    </p>
                     {shown.length === 0 ? (
                         <p className="text-muted-foreground text-sm">
-                            Every node is offline or removed, so there is nothing to measure.
+                            Every node is offline or removed, so there is
+                            nothing to measure.
                         </p>
                     ) : (
                         <ul className="divide-border divide-y">
                             {shown.map((node) => (
-                                <li key={node.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                                <li
+                                    key={node.id}
+                                    className="space-y-2 py-3 first:pt-0 last:pb-0"
+                                >
                                     <AppLink
                                         href={`/fleet/nodes/${node.id}`}
                                         className="text-sm font-medium hover:underline"
@@ -166,5 +144,7 @@ export function ResourcesNotChecked({
     sources: readonly string[]
     onRetry: () => void
 }) {
-    return sources.length === 0 ? null : <NotChecked sources={[...sources]} onRetry={onRetry} />
+    return sources.length === 0 ? null : (
+        <NotChecked sources={[...sources]} onRetry={onRetry} />
+    )
 }

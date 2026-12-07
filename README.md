@@ -1,104 +1,70 @@
-# Next.js + NestJS Turborepo Template
+# Deployer
 
-Production-oriented monorepo template for building full-stack apps with:
+Self-hosted deployment platform: a Bun/Turborepo monorepo with a Next.js
+dashboard, an oRPC BFF over NestJS services, a CLI, the first-run setup flow and
+a hosted setup relay.
 
-- **Web**: Next.js App Router
-- **API**: NestJS + ORPC contracts
+## Stack
+
+- **Web**: Next.js App Router (`apps/dashboard`, `apps/setup`)
+- **API**: NestJS + oRPC contracts (`apps/api/tier/*`)
 - **Auth**: Better Auth
-- **DB**: PostgreSQL + Drizzle
+- **DB**: PostgreSQL + Drizzle (global), SQLite (node-local)
+- **Runtime**: Docker / Docker Swarm
 - **Monorepo**: Turborepo + Bun workspaces
-
-## Why this template
-
-- End-to-end type safety (contracts shared between API and web)
-- Docker-first local development
-- Clear domain boundaries and reusable packages
-- Opinionated docs and architecture patterns out of the box
+- **Docs**: Fumadocs (`apps/doc`)
 
 ## Quick start
 
-### 1) Clone and initialize
-
 ```bash
-git clone https://github.com/N0SAFE/nextjs-nestjs-turborepo-template.git
-cd nextjs-nestjs-turborepo-template
-bun run init
 bun install
+bun run dev          # Docker-orchestrated full stack
+# or
+bun run dev:local    # local Turbo dev (Postgres/Redis still needed)
 ```
 
-### 2) Start development
+The first boot opens the setup flow at `http://localhost:3016`; the dashboard is
+on `http://localhost:3100`.
+
+## Validate
 
 ```bash
-bun run dev
+bun run check                 # compile → lint → test → type-check
+bun run check:self-contained  # product boundary + vendored org packages
+bun run format:check
 ```
 
-By default this starts the full dev stack (web, api, db, redis) using Docker compose, attached:
-container logs stream in the terminal and `docker compose` watches the source, syncing edits into the
-containers. Ctrl-C stops the stack; `bun run dev:detached` starts it without attaching.
+`bun run product` lists the mounted products and their scripts.
 
-### 3) Validate the workspace
-
-```bash
-bun run check
-```
-
-## Most used commands
-
-```bash
-bun run dev
-bun run dev:detached
-bun run dev:api
-bun run dev:web
-bun run test
-bun run build
-bun run lint          # bun lint --no-script --type-aware in every workspace (read-only)
-bun run lint:fix      # the same, with --fix (what CI does not run)
-bun run lint:fix+     # the same, with --fix-suggestions
-bun run format        # bun fmt in every workspace
-bun run format:check  # the same, without writing (what CI runs)
-bun run check
-```
-
-## Project layout
+## Layout
 
 ```text
 apps/
-  api/      NestJS API
-  web/      Next.js app
-  doc/      Fumadocs app
-packages/
-  contracts/  Shared API contracts
-  ui/         Shared UI packages
-  utils/      Shared runtime/build utilities
-  configs/    Shared lint/ts/prettier/tailwind configs
-.docs/        Main documentation hub
-docs/         Additional deep-dive design notes
+  api/tier/     bff, health, identity, project, runtime, fleet, node-agent, orchestrator
+  dashboard/    operator console
+  setup/        first-run wizard host
+  setup/ui/     static first-run wizard artifact
+  cli/          deployer CLI
+  relay/        hosted setup relay
+  mcp/          read-only MCP server
+  doc/          documentation site
+packages/       contracts, auth, database, docker, effect, mesh, nest, runtime libraries
+tooling/        ESLint, Vitest and dependency-builder configs
+infra/docker/   Dockerfiles and compose stacks
+docs/           architecture, runbooks and QA notes
 ```
 
 ## Documentation
 
-Start here:
-
-- **Main docs hub**: [`.docs/README.md`](./.docs/README.md)
-- Navigation helper: [`.docs/NAVIGATION.md`](./.docs/NAVIGATION.md)
-
-Primary paths:
-
-- Core concepts: [`.docs/core-concepts/README.md`](./.docs/core-concepts/README.md)
-- Guides: [`.docs/guides/README.md`](./.docs/guides/README.md)
-- Features: [`.docs/features/README.md`](./.docs/features/README.md)
-- Reference: [`.docs/reference/README.md`](./.docs/reference/README.md)
-- Planning: [`.docs/planning/README.md`](./.docs/planning/README.md)
-
-Additional architecture notes:
-
-- [docs/README.md](./docs/README.md)
+- Published docs: [`apps/doc/content/docs/index.mdx`](./apps/doc/content/docs/index.mdx)
+- Architecture: [`docs/architecture/README.md`](./docs/architecture/README.md)
+- Agent rules: [`AGENTS.md`](./AGENTS.md), plus the nearest scoped `AGENTS.md`
 
 ## Contributing
 
-1. Follow root and scoped `AGENTS.md` instructions
-2. Keep contracts, API implementation, and web hooks aligned
-3. Update docs whenever behavior or workflows change
+1. Follow the root and scoped `AGENTS.md` instructions.
+2. Keep contracts, API implementation and the dashboard aligned.
+3. Update the docs and the nearest `AGENTS.md` in the same change.
 
 ## License
 

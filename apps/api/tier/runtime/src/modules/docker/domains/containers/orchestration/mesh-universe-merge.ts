@@ -3,6 +3,8 @@
  * fingerprint, group for the inventory, worst-status-wins merges, and the filter/sort/paginate rules. Pure.
  */
 import { BadRequestError } from '@n0safe-labs/errors'
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     dockerContainerInspectDetailSchema,
     dockerNetworkSchema,
@@ -23,8 +25,6 @@ import type {
     DockerContainerGroupedListItem,
     DockerContainerListInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
-import { isRecord } from '@n0safe-labs/type-guards'
-
 import {
     keysetPageOptions,
     paginateByKeyset,
@@ -549,7 +549,7 @@ export function pickBestInspectDetail(
 
 export function getFilterEntry(
     input: { filter?: unknown },
-    key: string
+    _key: string
 ): ParsedFilterEntry | undefined {
     if (!input.filter || typeof input.filter !== 'object') {
         return undefined
@@ -574,12 +574,30 @@ export function getFilterEntry(
     }
 }
 
+/** A filter operand as text; objects are serialized rather than rendered as `[object Object]`. */
+function toFilterText(value: unknown): string {
+    if (value === undefined || value === null) return ''
+    if (typeof value === 'string') return value
+    if (
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+    ) {
+        return String(value)
+    }
+    try {
+        return JSON.stringify(value)
+    } catch {
+        return ''
+    }
+}
+
 export function matchString(
     value: string,
     entry: ParsedFilterEntry | undefined
 ): boolean {
     if (!entry) return true
-    const target = String(entry.value ?? '')
+    const target = toFilterText(entry.value)
 
     switch (entry.operator) {
         case 'eq':
@@ -607,7 +625,7 @@ export function matchEq(
         return value === expected
     }
 
-    return value === String(entry.value ?? '')
+    return value === toFilterText(entry.value)
 }
 
 export function sortItems<T>(

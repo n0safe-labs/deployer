@@ -1201,4 +1201,4 @@ Unit specs, colocated (Vitest, repo convention):
 - [17 — Console contracts](./17-console-contracts.md): URL grammar, page frames, dialog
   tiers, capability gates, focus and panes.
 - [16 — Web data](./16-web-data.md): the query, hydration and refetch rules the page uses.
-- `apps/web/UI-PRINCIPLES.md`: the review bar.
+- `apps/dashboard/DESIGN.md`: the review bar.

@@ -4,7 +4,6 @@ import {
     isPermission,
     isSystemOnly,
 } from '@deployer/auth/authz'
-
 import type {
     AccessApiKey,
     AccessAuditEntry,
@@ -81,7 +80,9 @@ export function isGrantable(
     viewerRank: number | null
 ): boolean {
     return (
-        viewerRank !== null && role.scope === 'platform' && role.rank < viewerRank
+        viewerRank !== null &&
+        role.scope === 'platform' &&
+        role.rank < viewerRank
     )
 }
 
@@ -191,10 +192,25 @@ export interface DirectoryUser {
     createdAt: DateLike
 }
 
+/** The real security facts the identity service returns for one account. */
+export interface DirectoryUserSecurity {
+    userId: string
+    twoFactorEnabled: boolean
+    lastActiveAt: DateLike | null
+}
+
+/**
+ * One account row.
+ *
+ * `security` is `null` when the batch read failed (or when the caller only loaded the account
+ * itself), so the two security fields stay `null` and the screen names the missing source instead
+ * of drawing "no MFA" beside a person nobody checked.
+ */
 export function toUserRow(
     user: DirectoryUser,
     roles: readonly CatalogueRole[],
-    viewerId: string
+    viewerId: string,
+    security: DirectoryUserSecurity | null = null
 ): AccessUserRow {
     return {
         id: user.id,
@@ -205,6 +221,9 @@ export function toUserRow(
         roleLabel: roleLabelOf(roles, user.role),
         suspended: user.banned === true,
         createdAt: toIso(user.createdAt),
+        twoFactorEnabled: security === null ? null : security.twoFactorEnabled,
+        lastActiveAt:
+            security === null ? null : toIsoOrNull(security.lastActiveAt),
         isYou: user.id === viewerId,
     }
 }
@@ -466,9 +485,7 @@ function renderValue(value: unknown): string {
     if (Array.isArray(value)) {
         return (value as unknown[]).map(renderValue).join(', ')
     }
-    return Object.keys(value as Record<string, unknown>).length === 0
-        ? '{}'
-        : '{…}'
+    return Object.keys(value).length === 0 ? '{}' : '{…}'
 }
 
 /** One level of keys is what producers write; a nested object is summarised, never dumped. */

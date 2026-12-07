@@ -13,7 +13,7 @@
 ### F1 — The configurator cannot be a platform service *(was contradictory)*
 
 **Problem.** Docs 01 and 04 listed `configurator` as a service under
-`apps/api/services/`. Doc 02 describes the configurator being started while the
+`apps/api/tier/`. Doc 02 describes the configurator being started while the
 node is `INACTIVE` — i.e. **before any platform exists**. A fresh node has no
 swarm and no running services, so nothing could host it. The design was
 self-contradictory.
@@ -26,7 +26,7 @@ self-contradictory.
   when CLI and browser are on the same machine (dev, and the simplest single-node
   install).
 
-Same protocol, two transports. `apps/api/services/configurator` is deleted from
+Same protocol, two transports. `apps/api/tier/configurator` is deleted from
 the layout; nothing in `apps/api` implements the relay.
 
 **Follow-up:** if an operator wants a self-hosted relay, it is a *separate*
@@ -127,7 +127,7 @@ protocol.
 ### T4 — Two dev profiles that behave differently
 
 **Accepted, and now documented.** `plain dev` (compose owns processes) and
-`dev-supervised` (the platform owns them) genuinely differ. Doc 10 makes the
+`prod` (the platform owns them) genuinely differ. Doc 10 makes the
 difference explicit with a profile-selection table, because the failure of *not*
 documenting it is a developer debugging a swarm problem in a profile with no swarm.
 
@@ -137,12 +137,12 @@ documenting it is a developer debugging a swarm problem in a profile with no swa
 
 | # | Gap | Impact | Proposed resolution |
 |---|---|---|---|
-| **O1** | Cross-service ownership (F3) is convention-only | an accidental cross-owner JOIN compiles and works today, then blocks the exit path | an ESLint rule on `apps/api/services/**` forbidding imports of another service's `repositories/`; plus an integration test asserting no query touches a foreign table |
+| **O1** | Cross-service ownership (F3) is convention-only | an accidental cross-owner JOIN compiles and works today, then blocks the exit path | an ESLint rule on `apps/api/tier/**` forbidding imports of another service's `repositories/`; plus an integration test asserting no query touches a foreign table |
 | **O2** | `deployer configure` is specified but the **revision/implementation** path for a *change* (as opposed to a first install) is not fully worked | a config change could take a different route than first-run, reintroducing two paths | extend doc 03 with the change case: same revisions, same pipeline, the diff computed by the CLI |
 | **O3** | Who owns `svc-fleet`'s "engine facts" the BFF shows for `deployer status` | `deployer status` needs engine/swarm facts that are read from the **local** Docker socket | `svc-fleet` reads them on the node that runs it and exposes them; the CLI's local `doctor` reads them directly. Two readers, one truth (the engine) — no shared state |
 | **O4** | The relay's own deployment (uptime, scaling, storage) | the tunnel path depends on infrastructure not described here | out of scope for this series; it is a separate deployable. Until it exists, the local-browser path (F1) is the supported default |
 | **O5** | The web app's env still contains `NEXT_PUBLIC_APP_URL` / `NEXT_PUBLIC_API_URL` | doc 06 says prod derives origins from one domain | covered by Phase 3 of doc 09; listed so it is not forgotten |
-| **O6** | `packages/contracts/api` still contains the `setup` module and a `template` module with zero implementations | dead contract surface after this redesign | Phase 2 deletes `setup`; `template` needs a decision (implement or delete) |
+| **O6** | `packages/contracts/<service>` still contains the `setup` module and a `template` module with zero implementations | dead contract surface after this redesign | Phase 2 deletes `setup`; `template` needs a decision (implement or delete) |
 
 ---
 

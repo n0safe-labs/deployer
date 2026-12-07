@@ -24,8 +24,14 @@ export function ShortcutsDialog({
             >
                 <div className="space-y-5">
                     {shortcutGroups().map((group) => (
-                        <section key={group.id} aria-labelledby={`shortcuts-${group.id}`}>
-                            <h3 id={`shortcuts-${group.id}`} className="mb-2 text-sm font-medium">
+                        <section
+                            key={group.id}
+                            aria-labelledby={`shortcuts-${group.id}`}
+                        >
+                            <h3
+                                id={`shortcuts-${group.id}`}
+                                className="mb-2 text-sm font-medium"
+                            >
                                 {group.title}
                             </h3>
                             <ul className="divide-border border-border divide-y rounded-lg border">
@@ -37,8 +43,12 @@ export function ShortcutsDialog({
                                         <span>{entry.label}</span>
                                         <span className="flex shrink-0 items-center gap-1">
                                             {entry.keys.map((key, index) => (
-                                                <span key={`${key}-${String(index)}`} className="flex items-center gap-1">
-                                                    {index > 0 && entry.sequence === true ? (
+                                                <span
+                                                    key={`${key}-${String(index)}`}
+                                                    className="flex items-center gap-1"
+                                                >
+                                                    {index > 0 &&
+                                                    entry.sequence === true ? (
                                                         <span className="text-muted-foreground text-xs">
                                                             then
                                                         </span>

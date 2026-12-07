@@ -37,7 +37,8 @@ const WORDS: Readonly<Record<string, { label: string; description: string }>> =
         },
         'node.up': {
             label: 'Machine recovered',
-            description: 'A machine rejoined, which also closes a silence alert.',
+            description:
+                'A machine rejoined, which also closes a silence alert.',
         },
         'node.silent': {
             label: 'Machine silent',

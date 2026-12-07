@@ -14,7 +14,7 @@
 # Alpine. This one is a normal workspace service: it resolves `@deployer/*`
 # packages through `node_modules` and is started the same way `bun run start`
 # starts it on a host. `turbo prune --docker` keeps `src/` in `out/full/`
-# (verified for the sibling services by `Dockerfile.app.dev`), so the image runs
+# (verified for the sibling services by the production Dockerfiles), so the image runs
 # `apps/api/tier/node-agent/src/main.ts` directly — no `dist` step for the
 # service itself, only for the workspace packages it imports.
 #
@@ -34,7 +34,51 @@ ENV BUN_INSTALL_GLOBAL_STORE=0
 
 # The union of what the production images need: `nodejs` for Turbo's wrapper script, `jq` to read package exports, `wget`
 # for healthchecks, `dumb-init` for the Next runners.
-RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init
+RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init docker-cli docker-cli-compose docker-cli-buildx
+
+# Nixpacks: the language-detecting builder (Node, Python, Go, …). A static
+# musl binary, so the runtime image runs it itself and it talks to the mounted
+# engine socket like the docker CLI.
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64) nixpacks_arch="x86_64" ;; \
+        aarch64) nixpacks_arch="aarch64" ;; \
+        *) echo "nixpacks: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/nixpacks.tar.gz "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-${nixpacks_arch}-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/nixpacks.tar.gz -C /usr/local/bin nixpacks; \
+    chmod +x /usr/local/bin/nixpacks; \
+    rm /tmp/nixpacks.tar.gz; \
+    nixpacks --version
+
+# Railpack: the newer Railway buildpack CLI, also a static musl binary.
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64) railpack_arch="x86_64" ;; \
+        aarch64) railpack_arch="arm64" ;; \
+        *) echo "railpack: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/railpack.tar.gz "https://github.com/railwayapp/railpack/releases/download/v0.44.0/railpack-v0.44.0-${railpack_arch}-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/railpack.tar.gz -C /usr/local/bin railpack; \
+    chmod +x /usr/local/bin/railpack; \
+    rm /tmp/railpack.tar.gz; \
+    railpack --version
+
+# Cloud Native Buildpacks: the `pack` CLI builds an image from a CNB builder.
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64) pack_asset="linux" ;; \
+        aarch64) pack_asset="linux-arm64" ;; \
+        *) echo "pack: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/pack.tgz "https://github.com/buildpacks/pack/releases/download/v0.40.11/pack-v0.40.11-${pack_asset}.tgz"; \
+    tar -xzf /tmp/pack.tgz -C /usr/local/bin pack; \
+    chmod +x /usr/local/bin/pack; \
+    rm /tmp/pack.tgz; \
+    pack version
 
 # ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
 # Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
@@ -93,7 +137,7 @@ COPY --from=pruner-json /app/package.json ./package.json
 # point at; their `dist/` is produced by the turbo build below, like every other package.
 COPY vendor ./vendor
 # The ORIGINAL lockfile, not the pruned one — `turbo prune` corrupts nested
-# resolutions (see Dockerfile.app.dev's installer stage for the measured failure).
+# resolutions (see `Dockerfile.api.prod`'s installer stage for the measured failure).
 COPY --from=pruner-full /app/bun.lock ./bun.lock
 # ── WHY THE ROOT `scripts/` DIRECTORY ───────────────────────────────────────
 # `bun ci` runs the root `postinstall`,
@@ -116,7 +160,7 @@ RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache
     cp /tmp/pruned-package.json ./package.json
 # The workspace packages publish `dist/` and their `exports` point at it, so they
 # are built here; the agent itself is NOT built — it runs from `src/` (see the
-# header). Same filter shape as `Dockerfile.app.dev`'s `baked` mode.
+# header). Same filter shape the production Dockerfiles use for a baked build.
 RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
     --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
     --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \

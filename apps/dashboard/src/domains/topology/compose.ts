@@ -1,8 +1,8 @@
 import { detectPorts, guessProtocol, knownImage, portName } from './detect'
 import { parseYaml, type YamlValue } from './miniyaml'
 
-import type { DetectedComposeService } from '../source/detect'
 import type { Exposure, Primitive, PortProtocol } from './types'
+import type { DetectedComposeService } from '../source/detect'
 
 /**
  * Reading a docker-compose file and turning it into platform services.
@@ -29,7 +29,11 @@ export interface ComposeService {
     /** The Dockerfile the compose file names for the build, relative to the build context. */
     dockerfile: string | null
     command: string | null
-    ports: { container: number; published: number | null; protocol: PortProtocol }[]
+    ports: {
+        container: number
+        published: number | null
+        protocol: PortProtocol
+    }[]
     expose: number[]
     dependsOn: string[]
     environment: Record<string, string>
@@ -49,7 +53,9 @@ export interface ParsedCompose {
 }
 
 function asRecord(value: YamlValue | undefined): Record<string, YamlValue> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? value
+        : {}
 }
 
 function asList(value: YamlValue | undefined): YamlValue[] {
@@ -58,7 +64,8 @@ function asList(value: YamlValue | undefined): YamlValue[] {
 
 function asText(value: YamlValue | undefined): string | null {
     if (typeof value === 'string') return value
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+    if (typeof value === 'number' || typeof value === 'boolean')
+        return String(value)
     return null
 }
 
@@ -74,22 +81,32 @@ function readEnvironment(value: YamlValue | undefined): Record<string, string> {
             else out[text] = ''
         }
     } else {
-        for (const [key, entry] of Object.entries(asRecord(value))) out[key] = asText(entry) ?? ''
+        for (const [key, entry] of Object.entries(asRecord(value)))
+            out[key] = asText(entry) ?? ''
     }
     return out
 }
 
 function readPort(entry: YamlValue): ComposeService['ports'][number] | null {
-    if (typeof entry === 'number') return { container: entry, published: null, protocol: guessProtocol(entry) }
+    if (typeof entry === 'number')
+        return {
+            container: entry,
+            published: null,
+            protocol: guessProtocol(entry),
+        }
     if (typeof entry === 'string') {
         const [spec = '', proto] = entry.split('/')
         const parts = spec.split(':')
         const container = Number(parts[parts.length - 1])
         if (!Number.isInteger(container) || container < 1) return null
-        const published = parts.length > 1 ? Number(parts[parts.length - 2]) : null
+        const published =
+            parts.length > 1 ? Number(parts[parts.length - 2]) : null
         return {
             container,
-            published: published !== null && Number.isInteger(published) ? published : null,
+            published:
+                published !== null && Number.isInteger(published)
+                    ? published
+                    : null,
             protocol: proto === 'udp' ? 'udp' : guessProtocol(container),
         }
     }
@@ -107,12 +124,18 @@ function readPort(entry: YamlValue): ComposeService['ports'][number] | null {
 export function parseCompose(source: string): ParsedCompose {
     const parsed = parseYaml(source)
     if (!parsed.ok) {
-        return { services: [], namedVolumes: [], networks: [], errors: [`Line ${String(parsed.line)}: ${parsed.error}`] }
+        return {
+            services: [],
+            namedVolumes: [],
+            networks: [],
+            errors: [`Line ${String(parsed.line)}: ${parsed.error}`],
+        }
     }
     const root = asRecord(parsed.value)
     const servicesNode = asRecord(root.services)
     const errors: string[] = []
-    if (Object.keys(servicesNode).length === 0) errors.push('The file has no “services:” section.')
+    if (Object.keys(servicesNode).length === 0)
+        errors.push('The file has no “services:” section.')
 
     const services: ComposeService[] = []
     for (const [name, raw] of Object.entries(servicesNode)) {
@@ -120,38 +143,68 @@ export function parseCompose(source: string): ParsedCompose {
         const build = node.build
         const dependsRaw = node.depends_on
         const dependsOn = Array.isArray(dependsRaw)
-            ? dependsRaw.map((entry) => asText(entry) ?? '').filter((entry) => entry !== '')
+            ? dependsRaw
+                  .map((entry) => asText(entry) ?? '')
+                  .filter((entry) => entry !== '')
             : Object.keys(asRecord(dependsRaw))
         const healthcheck = asRecord(node.healthcheck)
         const testNode = healthcheck.test
         const deploy = asRecord(node.deploy)
         const volumes = asList(node.volumes).map((entry) => {
-            const text = typeof entry === 'string' ? entry : `${asText(asRecord(entry).source) ?? ''}:${asText(asRecord(entry).target) ?? ''}`
+            const text =
+                typeof entry === 'string'
+                    ? entry
+                    : `${asText(asRecord(entry).source) ?? ''}:${asText(asRecord(entry).target) ?? ''}`
             const [source = '', target = ''] = text.split(':')
-            return { source, target, named: source !== '' && !/^[./~]/.test(source) }
+            return {
+                source,
+                target,
+                named: source !== '' && !/^[./~]/.test(source),
+            }
         })
         services.push({
             name,
             image: asText(node.image),
-            build: typeof build === 'string' ? build : asText(asRecord(build).context),
+            build:
+                typeof build === 'string'
+                    ? build
+                    : asText(asRecord(build).context),
             dockerfile: asText(asRecord(build).dockerfile),
-            command: Array.isArray(node.command) ? node.command.map((part) => asText(part) ?? '').join(' ') : asText(node.command),
-            ports: asList(node.ports).map(readPort).filter((port): port is NonNullable<typeof port> => port !== null),
-            expose: asList(node.expose).map((entry) => Number(entry)).filter((entry) => Number.isInteger(entry)),
+            command: Array.isArray(node.command)
+                ? node.command.map((part) => asText(part) ?? '').join(' ')
+                : asText(node.command),
+            ports: asList(node.ports)
+                .map(readPort)
+                .filter(
+                    (port): port is NonNullable<typeof port> => port !== null
+                ),
+            expose: asList(node.expose)
+                .map((entry) => Number(entry))
+                .filter((entry) => Number.isInteger(entry)),
             dependsOn,
             environment: readEnvironment(node.environment),
             volumes,
-            replicas: Number.isInteger(Number(deploy.replicas)) && deploy.replicas !== undefined ? Number(deploy.replicas) : null,
-            healthcheck: Array.isArray(testNode) ? testNode.map((part) => asText(part) ?? '').join(' ') : asText(testNode),
+            replicas:
+                Number.isInteger(Number(deploy.replicas)) &&
+                deploy.replicas !== undefined
+                    ? Number(deploy.replicas)
+                    : null,
+            healthcheck: Array.isArray(testNode)
+                ? testNode.map((part) => asText(part) ?? '').join(' ')
+                : asText(testNode),
             labels: readEnvironment(node.labels),
-            profiles: asList(node.profiles).map((entry) => asText(entry) ?? '').filter((entry) => entry !== ''),
+            profiles: asList(node.profiles)
+                .map((entry) => asText(entry) ?? '')
+                .filter((entry) => entry !== ''),
             restart: asText(node.restart),
         })
     }
     for (const service of services) {
         for (const dependency of service.dependsOn) {
             if (!services.some((entry) => entry.name === dependency)) {
-                errors.push(`${service.name} depends on “${dependency}”, which is not defined in the file.`)
+                errors.push(
+                    `${service.name} depends on “${dependency}”, which is not defined in the file.`
+                )
             }
         }
     }
@@ -171,17 +224,35 @@ export function primitiveOf(service: ComposeService): Primitive {
     if (known?.kind === 'database') {
         if (/redis|valkey|memcached/.test(image)) return 'cache'
         if (/rabbitmq|kafka|nats/.test(image)) return 'queue'
-        if (/elasticsearch|opensearch|meilisearch|typesense/.test(image)) return 'search'
+        if (/elasticsearch|opensearch|meilisearch|typesense/.test(image))
+            return 'search'
         return 'database'
     }
     if (/minio|seaweed/.test(image)) return 'object-storage'
-    if (known?.kind === 'proxy') return /traefik|haproxy|envoy|kong|nginx|caddy/.test(image) ? 'proxy' : 'gateway'
+    if (known?.kind === 'proxy')
+        return /traefik|haproxy|envoy|kong|nginx|caddy/.test(image)
+            ? 'proxy'
+            : 'gateway'
     if (known?.kind === 'tool') return 'tool'
     const command = (service.command ?? '').toLowerCase()
-    if (/\bcron\b|crond|supercronic/.test(command) || service.name.toLowerCase().includes('cron')) return 'cron'
-    if (/worker|celery|sidekiq|queue:work|consumer/.test(`${service.name} ${command}`.toLowerCase())) return 'worker'
+    if (
+        /\bcron\b|crond|supercronic/.test(command) ||
+        service.name.toLowerCase().includes('cron')
+    )
+        return 'cron'
+    if (
+        /worker|celery|sidekiq|queue:work|consumer/.test(
+            `${service.name} ${command}`.toLowerCase()
+        )
+    )
+        return 'worker'
     if (/migrate|seed|init/.test(service.name.toLowerCase())) return 'job'
-    if (service.ports.length === 0 && service.expose.length === 0 && service.image === null) return 'worker'
+    if (
+        service.ports.length === 0 &&
+        service.expose.length === 0 &&
+        service.image === null
+    )
+        return 'worker'
     return 'webapp'
 }
 
@@ -199,10 +270,16 @@ export function findReferences(
     for (const [envVar, value] of Object.entries(service.environment)) {
         for (const other of all) {
             if (other.name === service.name) continue
-            const pattern = new RegExp(`(^|[/@\\s=,])${other.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(:(\\d+))?([/\\s,?]|$)`)
+            const pattern = new RegExp(
+                `(^|[/@\\s=,])${other.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(:(\\d+))?([/\\s,?]|$)`
+            )
             const match = pattern.exec(value)
             if (match) {
-                found.push({ target: other.name, envVar, port: match[3] === undefined ? null : Number(match[3]) })
+                found.push({
+                    target: other.name,
+                    envVar,
+                    port: match[3] === undefined ? null : Number(match[3]),
+                })
             }
         }
     }
@@ -261,34 +338,84 @@ export type SplitMode =
     | { type: 'group'; groups: Record<string, string> }
     | { type: 'single'; name: string }
 
-function exposureFor(service: ComposeService, primitive: Primitive, port: ComposeService['ports'][number]): { exposure: Exposure; why: string } {
-    if (primitive === 'database' || primitive === 'cache' || primitive === 'queue' || primitive === 'search') {
+function exposureFor(
+    service: ComposeService,
+    primitive: Primitive,
+    port: ComposeService['ports'][number]
+): { exposure: Exposure; why: string } {
+    if (
+        primitive === 'database' ||
+        primitive === 'cache' ||
+        primitive === 'queue' ||
+        primitive === 'search'
+    ) {
         return port.published !== null
-            ? { exposure: 'project', why: `A ${primitive} is shared with the project, not the internet. The compose file publishes ${String(port.published)} to the host; that is kept only if you opt in.` }
-            : { exposure: 'project', why: `A ${primitive} port is shared with the project, not the internet.` }
+            ? {
+                  exposure: 'project',
+                  why: `A ${primitive} is shared with the project, not the internet. The compose file publishes ${String(port.published)} to the host; that is kept only if you opt in.`,
+              }
+            : {
+                  exposure: 'project',
+                  why: `A ${primitive} port is shared with the project, not the internet.`,
+              }
     }
     if (primitive === 'worker' || primitive === 'cron' || primitive === 'job') {
-        return { exposure: 'service', why: 'A worker is not meant to be called from outside its own service.' }
+        return {
+            exposure: 'service',
+            why: 'A worker is not meant to be called from outside its own service.',
+        }
     }
-    if (primitive === 'tool') return { exposure: 'project', why: 'A tool is for the people and services of the project.' }
+    if (primitive === 'tool')
+        return {
+            exposure: 'project',
+            why: 'A tool is for the people and services of the project.',
+        }
     const http = port.protocol === 'http' || port.protocol === 'https'
-    if (http && (port.published === 80 || port.published === 443 || port.published === 8080 || primitive === 'webapp' || primitive === 'static-site' || primitive === 'gateway' || primitive === 'proxy')) {
-        return { exposure: 'public', why: port.published !== null ? `The compose file publishes ${String(port.published)} to the host: a router will serve it.` : 'It is a web-facing service: a router will serve it.' }
+    if (
+        http &&
+        (port.published === 80 ||
+            port.published === 443 ||
+            port.published === 8080 ||
+            primitive === 'webapp' ||
+            primitive === 'static-site' ||
+            primitive === 'gateway' ||
+            primitive === 'proxy')
+    ) {
+        return {
+            exposure: 'public',
+            why:
+                port.published !== null
+                    ? `The compose file publishes ${String(port.published)} to the host: a router will serve it.`
+                    : 'It is a web-facing service: a router will serve it.',
+        }
     }
-    if (service.expose.includes(port.container) || http) return { exposure: 'project', why: 'Other services of the project call it; nothing public.' }
+    if (service.expose.includes(port.container) || http)
+        return {
+            exposure: 'project',
+            why: 'Other services of the project call it; nothing public.',
+        }
     return { exposure: 'project', why: 'Shared with the project by default.' }
 }
 
-export function planSplit(parsed: ParsedCompose, mode: SplitMode = { type: 'split' }): SplitPlan {
+export function planSplit(
+    parsed: ParsedCompose,
+    mode: SplitMode = { type: 'split' }
+): SplitPlan {
     const warnings: string[] = [...parsed.errors]
     const componentOf = (service: ComposeService): PlannedComponent => {
         const primitive = primitiveOf(service)
-        const detected = detectPorts({ name: service.name, image: service.image, env: service.environment })
+        const detected = detectPorts({
+            name: service.name,
+            image: service.image,
+            env: service.environment,
+        })
         const ports: PlannedPort[] = service.ports.map((port) => {
             const decision = exposureFor(service, primitive, port)
             return {
                 number: port.container,
-                name: detected.find((entry) => entry.number === port.container)?.name ?? portName(port.container),
+                name:
+                    detected.find((entry) => entry.number === port.container)
+                        ?.name ?? portName(port.container),
                 protocol: port.protocol,
                 exposure: decision.exposure,
                 publishedAs: port.published,
@@ -297,10 +424,22 @@ export function planSplit(parsed: ParsedCompose, mode: SplitMode = { type: 'spli
         })
         for (const number of service.expose) {
             if (!ports.some((port) => port.number === number)) {
-                ports.push({ number, name: portName(number), protocol: guessProtocol(number), exposure: 'project', publishedAs: null, why: 'Listed under “expose:”: reachable by other services only.' })
+                ports.push({
+                    number,
+                    name: portName(number),
+                    protocol: guessProtocol(number),
+                    exposure: 'project',
+                    publishedAs: null,
+                    why: 'Listed under “expose:”: reachable by other services only.',
+                })
             }
         }
-        if (ports.length === 0 && primitive !== 'worker' && primitive !== 'cron' && primitive !== 'job') {
+        if (
+            ports.length === 0 &&
+            primitive !== 'worker' &&
+            primitive !== 'cron' &&
+            primitive !== 'job'
+        ) {
             const guess = detected[0]
             const webFacing = primitive === 'webapp' || primitive === 'api'
             if (guess) {
@@ -308,14 +447,34 @@ export function planSplit(parsed: ParsedCompose, mode: SplitMode = { type: 'spli
                 // well-known port gets the exposure its primitive normally has.
                 const decision = webFacing
                     ? { exposure: 'project' as const }
-                    : exposureFor(service, primitive, { container: guess.number, published: null, protocol: guess.protocol })
-                ports.push({ number: guess.number, name: guess.name, protocol: guess.protocol, exposure: decision.exposure, publishedAs: null, why: `No port is declared; ${guess.evidence}` })
-                if (webFacing) warnings.push(`${service.name} declares no port: ${String(guess.number)} was detected. Check it.`)
+                    : exposureFor(service, primitive, {
+                          container: guess.number,
+                          published: null,
+                          protocol: guess.protocol,
+                      })
+                ports.push({
+                    number: guess.number,
+                    name: guess.name,
+                    protocol: guess.protocol,
+                    exposure: decision.exposure,
+                    publishedAs: null,
+                    why: `No port is declared; ${guess.evidence}`,
+                })
+                if (webFacing)
+                    warnings.push(
+                        `${service.name} declares no port: ${String(guess.number)} was detected. Check it.`
+                    )
             } else if (webFacing) {
-                warnings.push(`${service.name} declares no port and none could be detected. Add one before it can be routed.`)
+                warnings.push(
+                    `${service.name} declares no port and none could be detected. Add one before it can be routed.`
+                )
             }
         }
-        const stateful = primitive === 'database' || primitive === 'queue' || primitive === 'search' || primitive === 'object-storage'
+        const stateful =
+            primitive === 'database' ||
+            primitive === 'queue' ||
+            primitive === 'search' ||
+            primitive === 'object-storage'
         return {
             name: service.name,
             primitive,
@@ -323,18 +482,35 @@ export function planSplit(parsed: ParsedCompose, mode: SplitMode = { type: 'spli
             build: service.build,
             dockerfile: service.dockerfile,
             command: service.command,
-            replicas: service.replicas ?? (stateful ? 1 : primitive === 'cron' || primitive === 'job' ? 0 : 1),
+            replicas:
+                service.replicas ??
+                (stateful
+                    ? 1
+                    : primitive === 'cron' || primitive === 'job'
+                      ? 0
+                      : 1),
             ports,
             composeService: service.name,
             stateful,
-            volumes: service.volumes.filter((volume) => volume.target !== '').map((volume) => ({ source: volume.source, target: volume.target })),
+            volumes: service.volumes
+                .filter((volume) => volume.target !== '')
+                .map((volume) => ({
+                    source: volume.source,
+                    target: volume.target,
+                })),
         }
     }
 
-    const active = parsed.services.filter((service) => service.profiles.length === 0)
-    const skipped = parsed.services.filter((service) => service.profiles.length > 0)
+    const active = parsed.services.filter(
+        (service) => service.profiles.length === 0
+    )
+    const skipped = parsed.services.filter(
+        (service) => service.profiles.length > 0
+    )
     if (skipped.length > 0) {
-        warnings.push(`${skipped.map((service) => service.name).join(', ')} use compose profiles and were left out. Add them back if you want them.`)
+        warnings.push(
+            `${skipped.map((service) => service.name).join(', ')} use compose profiles and were left out. Add them back if you want them.`
+        )
     }
 
     let services: PlannedService[]
@@ -344,41 +520,74 @@ export function planSplit(parsed: ParsedCompose, mode: SplitMode = { type: 'spli
         const byGroup = new Map<string, PlannedComponent[]>()
         for (const service of active) {
             const group = mode.groups[service.name] ?? service.name
-            byGroup.set(group, [...(byGroup.get(group) ?? []), componentOf(service)])
+            byGroup.set(group, [
+                ...(byGroup.get(group) ?? []),
+                componentOf(service),
+            ])
         }
-        services = [...byGroup.entries()].map(([name, components]) => ({ name, components }))
+        services = [...byGroup.entries()].map(([name, components]) => ({
+            name,
+            components,
+        }))
     } else {
-        services = active.map((service) => ({ name: service.name, components: [componentOf(service)] }))
+        services = active.map((service) => ({
+            name: service.name,
+            components: [componentOf(service)],
+        }))
     }
 
     const serviceOfCompose = (composeName: string): string | undefined =>
-        services.find((service) => service.components.some((component) => component.composeService === composeName))?.name
+        services.find((service) =>
+            service.components.some(
+                (component) => component.composeService === composeName
+            )
+        )?.name
 
     const bindings: PlannedBinding[] = []
     // One binding per consumer and provider. A later clue (an environment variable that names the
     // provider) fills in what an earlier one (depends_on) could not say: the port and the variable.
     const add = (binding: PlannedBinding) => {
         if (binding.consumer === binding.provider) return
-        const existing = bindings.find((entry) => entry.consumer === binding.consumer && entry.provider === binding.provider)
+        const existing = bindings.find(
+            (entry) =>
+                entry.consumer === binding.consumer &&
+                entry.provider === binding.provider
+        )
         if (!existing) {
             bindings.push(binding)
             return
         }
-        if (existing.port === null) existing.port = binding.port
-        if (existing.envVar === null) existing.envVar = binding.envVar
-        if (!existing.why.includes(binding.why)) existing.why = `${existing.why} ${binding.why}`
+        existing.port ??= binding.port
+        existing.envVar ??= binding.envVar
+        if (!existing.why.includes(binding.why))
+            existing.why = `${existing.why} ${binding.why}`
     }
     for (const service of active) {
         const consumer = serviceOfCompose(service.name)
         if (!consumer) continue
         for (const dependency of service.dependsOn) {
             const provider = serviceOfCompose(dependency)
-            if (provider) add({ consumer, provider, port: null, alias: dependency, envVar: null, why: 'It is listed under depends_on.' })
+            if (provider)
+                add({
+                    consumer,
+                    provider,
+                    port: null,
+                    alias: dependency,
+                    envVar: null,
+                    why: 'It is listed under depends_on.',
+                })
         }
         for (const reference of findReferences(service, active)) {
             const provider = serviceOfCompose(reference.target)
             if (provider) {
-                add({ consumer, provider, port: reference.port, alias: reference.target, envVar: reference.envVar, why: `${reference.envVar} points at ${reference.target}.` })
+                add({
+                    consumer,
+                    provider,
+                    port: reference.port,
+                    alias: reference.target,
+                    envVar: reference.envVar,
+                    why: `${reference.envVar} points at ${reference.target}.`,
+                })
             }
         }
     }
@@ -409,7 +618,13 @@ export function splitComponents(
         ...component,
         name: `${component.name}-${process.name}`,
         command: process.command,
-        primitive: /worker|queue|consumer/.test(process.name) ? 'worker' : /cron|schedule|clock/.test(process.name) ? 'cron' : /release|migrate/.test(process.name) ? 'job' : component.primitive,
+        primitive: /worker|queue|consumer/.test(process.name)
+            ? 'worker'
+            : /cron|schedule|clock/.test(process.name)
+              ? 'cron'
+              : /release|migrate/.test(process.name)
+                ? 'job'
+                : component.primitive,
         // Only the first keeps the ports and volumes: the others are background processes of the same image.
         ports: index === 0 ? component.ports : [],
         volumes: index === 0 ? component.volumes : [],
@@ -424,20 +639,30 @@ export function splitComponents(
  * compose file read from a repository goes through exactly the same planner as one pasted
  * into the form.
  */
-export function composeServicesFromDetection(input: { composeServices?: readonly DetectedComposeService[] }): ComposeService[] {
+export function composeServicesFromDetection(input: {
+    composeServices?: readonly DetectedComposeService[]
+}): ComposeService[] {
     return (input.composeServices ?? []).map((service) => ({
         name: service.name,
         image: service.image.trim() === '' ? null : service.image,
         build: service.build?.context ?? service.build?.dockerfile ?? null,
         dockerfile: service.build?.dockerfile ?? null,
         command: service.command ?? null,
-        ports: (service.ports ?? []).map((port) => ({ container: port, published: null, protocol: guessProtocol(port) })),
+        ports: (service.ports ?? []).map((port) => ({
+            container: port,
+            published: null,
+            protocol: guessProtocol(port),
+        })),
         expose: [],
         dependsOn: [...(service.dependsOn ?? [])],
         environment: { ...(service.environment ?? {}) },
         volumes: (service.volumes ?? []).map((text) => {
             const [source = '', target = ''] = text.split(':')
-            return { source, target, named: source !== '' && !/^[./~]/.test(source) }
+            return {
+                source,
+                target,
+                named: source !== '' && !/^[./~]/.test(source),
+            }
         }),
         replicas: service.replicas ?? null,
         healthcheck: (service.healthCheck?.test ?? []).join(' ') || null,
@@ -448,24 +673,38 @@ export function composeServicesFromDetection(input: { composeServices?: readonly
 }
 
 /** A whole parsed file from a provider detection, for `planSplit`. */
-export function composeFromDetection(input: { composeServices?: readonly DetectedComposeService[]; composeFile?: string }): ParsedCompose {
+export function composeFromDetection(input: {
+    composeServices?: readonly DetectedComposeService[]
+    composeFile?: string
+}): ParsedCompose {
     const services = composeServicesFromDetection(input)
     return {
         services,
         namedVolumes: [],
         networks: [],
-        errors: services.length === 0 ? ['The compose file declares no service the platform can read.'] : [],
+        errors:
+            services.length === 0
+                ? [
+                      'The compose file declares no service the platform can read.',
+                  ]
+                : [],
     }
 }
 
 /** The proposal a repository-read compose file produces, for the chosen shape. */
 export function planFromDetection(
-    input: { composeServices?: readonly DetectedComposeService[]; composeFile?: string },
+    input: {
+        composeServices?: readonly DetectedComposeService[]
+        composeFile?: string
+    },
     mode: SplitMode = { type: 'single', name: 'main' }
 ): { plan: SplitPlan; parsed: ParsedCompose } {
     const parsed = composeFromDetection(input)
     if (parsed.services.length === 0) {
-        return { parsed, plan: { services: [], bindings: [], warnings: parsed.errors } }
+        return {
+            parsed,
+            plan: { services: [], bindings: [], warnings: parsed.errors },
+        }
     }
     return { plan: planSplit(parsed, mode), parsed }
 }

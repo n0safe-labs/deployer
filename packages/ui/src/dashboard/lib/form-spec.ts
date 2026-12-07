@@ -65,17 +65,14 @@ export function isRequired<T>(
 export function visibleKeys<T>(
     spec: FormSpec<T>,
     values: Readonly<T>
-): Array<keyof T & string> {
+): (keyof T & string)[] {
     return spec.fields
         .filter((field) => field.visible === undefined || field.visible(values))
         .map((field) => field.key)
 }
 
 /** Clears every field that no longer exists, so a stale value cannot be resubmitted. */
-export function normalizeForm<T extends Record<string, unknown>>(
-    spec: FormSpec<T>,
-    values: T
-): T {
+export function normalizeForm<T>(spec: FormSpec<T>, values: T): T {
     let next = values
     for (const field of spec.fields) {
         if (field.visible !== undefined && !field.visible(values)) {
@@ -88,7 +85,7 @@ export function normalizeForm<T extends Record<string, unknown>>(
 }
 
 /** Required-ness plus the field's own rules, for the fields that exist in this state. */
-export function validateSpec<T extends Record<string, unknown>>(
+export function validateSpec<T>(
     spec: FormSpec<T>,
     values: T,
     messages: { required: (key: keyof T & string) => string }
@@ -126,20 +123,14 @@ export function validateSpec<T extends Record<string, unknown>>(
  * What to send: only the fields that exist in this state, so a hidden field's stale value
  * never reaches the API.
  */
-export function payloadOf<T extends Record<string, unknown>>(
-    spec: FormSpec<T>,
-    values: T
-): Partial<T> {
+export function payloadOf<T>(spec: FormSpec<T>, values: T): Partial<T> {
     const payload: Partial<T> = {}
     for (const key of visibleKeys(spec, values)) payload[key] = values[key]
     return payload
 }
 
 /** Convenience for the common case: a spec's `fields` also carry `Rules<T>`. */
-export function rulesFromSpec<T extends Record<string, unknown>>(
-    spec: FormSpec<T>,
-    values: T
-): Rules<T> {
+export function rulesFromSpec<T>(spec: FormSpec<T>, values: T): Rules<T> {
     const rules: Record<string, readonly Rule<string>[]> = {}
     for (const field of spec.fields) {
         if (field.visible !== undefined && !field.visible(values)) continue

@@ -35,27 +35,37 @@ export default function GlobalError({
                                 Deployer could not start
                             </h1>
                             <p className="text-muted-foreground">
-                                The page failed before the app finished loading. Your data is not
-                                affected. Try again; if it keeps failing, reload the page or check
-                                that the dashboard server is running.
+                                The page failed before the app finished loading.
+                                Your data is not affected. Try again; if it
+                                keeps failing, reload the page or check that the
+                                dashboard server is running.
                             </p>
                         </div>
                         {error.digest ? (
                             <p className="text-muted-foreground text-sm">
                                 Error reference{' '}
-                                <code className="font-mono">{error.digest}</code>
+                                <code className="font-mono">
+                                    {error.digest}
+                                </code>
                             </p>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
                             <button
                                 type="button"
-                                className={buttonVariants({ variant: 'primary' })}
+                                className={buttonVariants({
+                                    variant: 'primary',
+                                })}
                                 onClick={reset}
                             >
                                 Try again
                             </button>
                             {/* A plain anchor: the router may be the thing that broke. */}
-                            <a href="/" className={buttonVariants({ variant: 'secondary' })}>
+                            <a
+                                href="/"
+                                className={buttonVariants({
+                                    variant: 'secondary',
+                                })}
+                            >
                                 Go to the Board
                             </a>
                         </div>

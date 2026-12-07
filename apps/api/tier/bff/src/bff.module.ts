@@ -9,8 +9,8 @@ import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/projec
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
+import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import {
     createOrpcModule,
     PreflightModule,
@@ -24,39 +24,47 @@ import { AuthModule } from '@/core/modules/auth/auth.module'
 import { DatabaseModule } from '@/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
+import { AccessModule } from './modules/access/access.module'
+import { AuthSessionModule } from './modules/auth/auth-session.module'
+import { BackupsModule } from './modules/backups/backups.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
-import { GroupsModule } from './modules/groups/groups.module'
-import { SchedulesModule } from './modules/schedules/schedules.module'
-import { ServicesModule } from './modules/services/services.module'
-import { ProjectsModule } from './modules/projects/projects.module'
-import { UploadsModule } from './modules/uploads/uploads.module'
-import { ReleasesModule } from './modules/releases/releases.module'
+import { ConfigModule } from './modules/config/config.module'
+import { ContainersModule } from './modules/containers/containers.module'
+import { DocsModule } from './modules/docs/docs.module'
 import { EmailModule } from './modules/email/email.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { GroupsModule } from './modules/groups/groups.module'
+import { PlatformHealthModule } from './modules/health/platform-health.module'
+import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
+import { IntegrationsModule } from './modules/integrations/integrations.module'
+import { LogDrainsModule } from './modules/log-drains/log-drains.module'
+import { MeshModule } from './modules/mesh/mesh.module'
+import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
-import { AccessModule } from './modules/access/access.module'
-import { BackupsModule } from './modules/backups/backups.module'
+import { OnCallModule } from './modules/on-call/on-call.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
 import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
 import { PlatformMetricsModule } from './modules/platform-metrics/platform-metrics.module'
-import { SettingsModule } from './modules/settings/settings.module'
-import { MeteringModule } from './modules/metering/metering.module'
-import { UsageModule } from './modules/usage/usage.module'
+import { ProjectsModule } from './modules/projects/projects.module'
 import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
-import { ContainersModule } from './modules/containers/containers.module'
+import { ReleasesModule } from './modules/releases/releases.module'
+import { SchedulesModule } from './modules/schedules/schedules.module'
 import { ServiceBuildModule } from './modules/service-build/service-build.module'
-import { ServiceRuntimeModule } from './modules/service-runtime/service-runtime.module'
-import { ServiceObservabilityModule } from './modules/service-observability/service-observability.module'
 import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
-import { OnCallModule } from './modules/on-call/on-call.module'
-import { InboxModule } from './modules/inbox/inbox.module'
-import { IntegrationsModule } from './modules/integrations/integrations.module'
-import { LogDrainsModule } from './modules/log-drains/log-drains.module'
-import { DocsModule } from './modules/docs/docs.module'
+import { ServiceObservabilityModule } from './modules/service-observability/service-observability.module'
+import { ServiceRuntimeModule } from './modules/service-runtime/service-runtime.module'
+import { ServicesModule } from './modules/services/services.module'
+import { SettingsModule } from './modules/settings/settings.module'
 import { SetupModule } from './modules/setup/setup.module'
+import { StatusPageModule } from './modules/status-page/status-page.module'
+import { SystemModule } from './modules/system/system.module'
+import { TemplateModule } from './modules/template/template.module'
+import { UpgradeModule } from './modules/upgrade/upgrade.module'
+import { UploadsModule } from './modules/uploads/uploads.module'
+import { UsageModule } from './modules/usage/usage.module'
 
 // The setup wizard's backend reads and writes sealed columns through this
 // process, and its `onModuleInit` queries run before any later hook could
@@ -120,9 +128,10 @@ export class BffModule extends createModuleContext({
                     ),
                 }),
             },
-            // One row per mutating request, with the actor and the route. The
-            // explicit recorders add subjects that live only in a validated body;
-            // the interceptor skips those paths so nothing is written twice.
+            // One row per mutating request, with the actor and the route. The explicit recorders
+            // in controllers add the few subjects that live only in a validated body (variable
+            // keys, a release trigger's service); the interceptor skips those paths so nothing is
+            // written twice.
             interceptors: {
                 inject: [PlatformAuditInterceptor] as const,
                 resolve: (interceptor) => [interceptor.intercept],
@@ -164,8 +173,9 @@ export class BffModule extends createModuleContext({
         TraefikCoreModule,
 
         // ── SCREENS ─────────────────────────────────────────────────────────
-        BitbucketIntegrationsModule,
         BoardModule,
+        BackupsModule,
+        BitbucketIntegrationsModule,
         GroupsModule,
         ServicesModule,
         ServiceBuildModule,
@@ -175,24 +185,34 @@ export class BffModule extends createModuleContext({
         SchedulesModule,
         ProjectsModule,
         UploadsModule,
+        ProvisioningModule,
         ReleasesModule,
         EmailModule,
         FleetModule,
+        MeshModule,
         NetworkModule,
         IngressModule,
         AccessModule,
         PlatformAuditModule,
-        PlatformMetricsModule,
         SettingsModule,
-        MeteringModule,
+        UpgradeModule,
+        ConfigModule,
         UsageModule,
-        ProvisioningModule,
+        MeteringModule,
         RegistriesModule,
         ContainersModule,
-        OnCallModule,
+        TemplateModule,
+        StatusPageModule,
         InboxModule,
         IntegrationsModule,
+        OnCallModule,
         LogDrainsModule,
+
+        // ── CLIENT SURFACE (public handshake + roll-up) ────────────────────
+        AuthSessionModule,
+        SystemModule,
+        PlatformHealthModule,
+        PlatformMetricsModule,
     ],
     providers: [
         // Services compose project-scoped reads, so the gate evaluates the SAME project-scoped

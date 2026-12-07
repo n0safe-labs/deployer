@@ -67,7 +67,11 @@ describe('availabilityOf', () => {
     it('disables a value fixed by a rule', () => {
         const result = availabilityOf(
             spec({
-                disabledWhen: { op: 'eq', key: 'runtime.scaling', value: 'manual' },
+                disabledWhen: {
+                    op: 'eq',
+                    key: 'runtime.scaling',
+                    value: 'manual',
+                },
             }),
             { ...context(), values: { 'runtime.scaling': 'manual' } }
         )
@@ -87,7 +91,9 @@ describe('isSettable', () => {
     it('refuses a key nothing consumes', () => {
         expect(isSettable(spec({}))).toBe(true)
         expect(
-            isSettable(spec({ binding: { consumer: 'none', reason: 'not read' } }))
+            isSettable(
+                spec({ binding: { consumer: 'none', reason: 'not read' } })
+            )
         ).toBe(false)
     })
 })

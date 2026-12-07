@@ -1,10 +1,11 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-
-import { orpc } from '@/lib/orpc'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import type { ServicePortProtocol } from '@deployer/bff-contracts'
+
+import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 
 /**
  * The real reads of the service Ports tab.
@@ -15,7 +16,10 @@ import type { ServicePortProtocol } from '@deployer/bff-contracts'
  * says so instead of drawing a plausible port.
  */
 
-export function useServicePorts(serviceId: string, options: { enabled?: boolean } = {}) {
+export function useServicePorts(
+    serviceId: string,
+    options: { enabled?: boolean } = {}
+) {
     return useQuery({
         ...orpc.services.servicePorts.queryOptions({
             input: { params: { serviceId } },
@@ -39,6 +43,9 @@ export function useServicePortProcesses(
             },
         }),
         placeholderData: keepPreviousData,
-        enabled: (options.enabled ?? true) && serviceId !== '' && containerPort !== null,
+        enabled:
+            (options.enabled ?? true) &&
+            serviceId !== '' &&
+            containerPort !== null,
     })
 }

@@ -1,7 +1,5 @@
 'use client'
 
-import { usePullImage } from '@/domains/fleet/hooks'
-
 import {
     Field,
     FormSheet,
@@ -9,14 +7,16 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { usePullImage } from '@/domains/fleet/hooks'
+
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
 type Values = { reference: string }
 
 /** A reference the engine can resolve; the server answers with the error when it cannot pull it. */
 function validateReference(value: string): string | null {
     const reference = value.trim()
     if (reference.length === 0) return 'Name an image to pull.'
-    if (/\s/.test(reference))
-        return 'A reference cannot contain spaces.'
+    if (/\s/.test(reference)) return 'A reference cannot contain spaces.'
     if (reference.length > 512) return 'That reference is too long.'
     return null
 }
@@ -45,7 +45,10 @@ export function PullImageSheet({
     return (
         <FormSheet
             open={open}
-            onOpenChange={(next) => (next ? onOpenChange(true) : close())}
+            onOpenChange={(next) => {
+                if (next) onOpenChange(true)
+                else close()
+            }}
             title="Pull an image"
             description="Fetch an image onto this node’s engine now, so a deploy does not wait for it."
             submitLabel="Pull image"

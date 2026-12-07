@@ -472,10 +472,7 @@ describe('volume backup retention', () => {
 
     it('defaults to keeping 7 and deletes nothing when under the limit', () => {
         const rows = Array.from({ length: 7 }, (_, index) =>
-            backup(
-                `0000000${String(index)}-0000-4000-8000-000000000000`,
-                index
-            )
+            backup(`0000000${String(index)}-0000-4000-8000-000000000000`, index)
         )
 
         expect(planVolumeBackupRetention(rows, 7).prunedIds).toEqual([])
@@ -551,9 +548,7 @@ describe('volume backup retention', () => {
             })
         ).toMatchObject({
             prunedIds: ['00000001-0000-4000-8000-000000000000'],
-            skippedRemoteOnlyIds: [
-                '00000002-0000-4000-8000-000000000000',
-            ],
+            skippedRemoteOnlyIds: ['00000002-0000-4000-8000-000000000000'],
         })
     })
 

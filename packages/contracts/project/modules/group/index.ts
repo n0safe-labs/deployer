@@ -64,7 +64,11 @@ export type GroupSettingView = z.output<typeof groupSettingSchema>
  */
 export const groupAllowSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('values'), values: z.array(z.string()) }),
-    z.object({ kind: z.literal('range'), min: z.number().optional(), max: z.number().optional() }),
+    z.object({
+        kind: z.literal('range'),
+        min: z.number().optional(),
+        max: z.number().optional(),
+    }),
 ])
 export type GroupAllowView = z.output<typeof groupAllowSchema>
 
@@ -168,12 +172,16 @@ export const groupServiceEnvironmentSchema = z.object({
     serviceId: z.uuid(),
     environmentIds: z.array(z.uuid()),
 })
-export type GroupServiceEnvironmentView = z.output<typeof groupServiceEnvironmentSchema>
+export type GroupServiceEnvironmentView = z.output<
+    typeof groupServiceEnvironmentSchema
+>
 
 export const groupApplySchema = z.object({
     groups: z.array(groupApplyGroupSchema),
     services: z.array(z.object({ id: z.uuid(), groupId: groupIdSchema })),
-    settings: z.array(groupSettingSchema.omit({ id: true }).extend({ id: z.uuid() })),
+    settings: z.array(
+        groupSettingSchema.omit({ id: true }).extend({ id: z.uuid() })
+    ),
     /** Narrowings, one per (group, key, envKind). Absent from an older caller: nothing is narrowed. */
     allows: z.array(groupSettingAllowSchema).default([]),
     environments: z.array(groupEnvironmentSchema),
@@ -212,7 +220,9 @@ export const groupDomainSchema = z.object({
     verifiedAt: z.string().nullable(),
     lastCheckedAt: z.string().nullable(),
 })
-export const groupDomainsSchema = z.object({ domains: z.array(groupDomainSchema) })
+export const groupDomainsSchema = z.object({
+    domains: z.array(groupDomainSchema),
+})
 export type GroupDomainsView = z.output<typeof groupDomainsSchema>
 
 export const groupCreateInputSchema = z.object({
@@ -232,7 +242,10 @@ export const groupSettingInputSchema = z.object({
     key: z.string().trim().min(1),
     value: groupSettingValueSchema,
     enforced: z.boolean().default(false),
-    envKind: z.enum(['production', 'staging', 'development', 'custom']).nullable().default(null),
+    envKind: z
+        .enum(['production', 'staging', 'development', 'custom'])
+        .nullable()
+        .default(null),
 })
 
 export const groupEnvironmentInputSchema = z.object({
@@ -310,7 +323,9 @@ export const groupSetSettingContract = settingOps
 
 export const groupResetSettingContract = groupUpdateOps
     .delete({ idFieldName: 'settingId', idSchema: z.uuid() })
-    .input((b) => b.params((p) => p`/groups/settings/${p('settingId', z.uuid())}`))
+    .input((b) =>
+        b.params((p) => p`/groups/settings/${p('settingId', z.uuid())}`)
+    )
     .output(groupAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -328,7 +343,9 @@ export const groupUpdateEnvironmentContract = groupUpdateOps
     .patch({ idFieldName: 'environmentId', idSchema: z.uuid() })
     .input((b) =>
         b
-            .params((p) => p`/groups/environments/${p('environmentId', z.uuid())}`)
+            .params(
+                (p) => p`/groups/environments/${p('environmentId', z.uuid())}`
+            )
             .body(groupEnvironmentInputSchema.partial({ groupId: true }))
     )
     .output(groupAckSchema)
@@ -337,7 +354,9 @@ export const groupUpdateEnvironmentContract = groupUpdateOps
 
 export const groupRemoveEnvironmentContract = groupUpdateOps
     .delete({ idFieldName: 'environmentId', idSchema: z.uuid() })
-    .input((b) => b.params((p) => p`/groups/environments/${p('environmentId', z.uuid())}`))
+    .input((b) =>
+        b.params((p) => p`/groups/environments/${p('environmentId', z.uuid())}`)
+    )
     .output(groupAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -355,12 +374,17 @@ const moveServiceOps = standard.zod(groupAckSchema, 'groupMoveService')
 export const groupMoveServiceContract = moveServiceOps
     .create()
     .path('/groups/move-service')
-    .input((b) => b.body(z.object({ serviceId: z.uuid(), groupId: groupIdSchema })))
+    .input((b) =>
+        b.body(z.object({ serviceId: z.uuid(), groupId: groupIdSchema }))
+    )
     .output(groupAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const settingsSchemaOps = standard.zod(settingsSchemaSchema, 'groupSettingsSchema')
+const settingsSchemaOps = standard.zod(
+    settingsSchemaSchema,
+    'groupSettingsSchema'
+)
 /** GET /groups/schema: what each setting is, how it is edited and when it applies. Static; no database. */
 export const groupSchemaContract = settingsSchemaOps
     .read()
@@ -373,7 +397,9 @@ export const groupSchemaContract = settingsSchemaOps
 const groupDomainsOps = standard.zod(groupDomainsSchema, 'groupDomains')
 export const groupDomainsContract = groupDomainsOps
     .read({ idFieldName: 'groupId', idSchema: groupIdSchema })
-    .input((b) => b.params((p) => p`/groups/${p('groupId', groupIdSchema)}/domains`))
+    .input((b) =>
+        b.params((p) => p`/groups/${p('groupId', groupIdSchema)}/domains`)
+    )
     .output(groupDomainsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

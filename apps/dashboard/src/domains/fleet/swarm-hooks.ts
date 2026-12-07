@@ -1,13 +1,14 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 import { useMemo } from 'react'
+
+import type { FleetEngineEventSource } from '@deployer/bff-contracts'
 
 import type { PlacementNode } from '@/domains/swarm/model'
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
-
-import type { FleetEngineEventSource } from '@deployer/bff-contracts'
 
 import { useFleetOverview } from './hooks'
 

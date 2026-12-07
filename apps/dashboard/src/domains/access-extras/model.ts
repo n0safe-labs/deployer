@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the Access polish screens: who did it, audit filters and exports, access
- * review, key expiry and scopes, plain-language role descriptions. No React, so they have a spec.
+ * review, key expiry, plain-language role descriptions. No React, so they have a spec.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -139,10 +139,10 @@ export function actionGroupOf(action: string): Exclude<ActionGroup, 'all'> {
 /** The noun family of an action name ("invitation-create" is `invitations`). */
 export function resourceOf(action: string): Exclude<ResourceType, 'all'> {
     const name = action.toLowerCase()
-    if (/invit/.test(name)) return 'invitations'
-    if (/role/.test(name)) return 'roles'
+    if (name.includes('invit')) return 'invitations'
+    if (name.includes('role')) return 'roles'
     if (/(api-?key|apikey|key)/.test(name)) return 'keys'
-    if (/session/.test(name)) return 'sessions'
+    if (name.includes('session')) return 'sessions'
     if (/(user|account|person|password|suspen|login|sign)/.test(name)) {
         return 'people'
     }
@@ -212,7 +212,10 @@ export function filterAudit<T extends AuditRowLike>(
     filters: ViewFilters
 ): T[] {
     return rows.filter((row) => {
-        if (filters.group !== 'all' && actionGroupOf(row.action) !== filters.group) {
+        if (
+            filters.group !== 'all' &&
+            actionGroupOf(row.action) !== filters.group
+        ) {
             return false
         }
         if (
@@ -225,8 +228,10 @@ export function filterAudit<T extends AuditRowLike>(
             return false
         }
         const at = Date.parse(row.createdAt)
-        if (filters.bounds.from !== null && !(at >= filters.bounds.from)) return false
-        if (filters.bounds.to !== null && !(at <= filters.bounds.to)) return false
+        if (filters.bounds.from !== null && !(at >= filters.bounds.from))
+            return false
+        if (filters.bounds.to !== null && !(at <= filters.bounds.to))
+            return false
         return true
     })
 }
@@ -289,7 +294,8 @@ export function parseSavedFilters(raw: string | null): SavedFilter[] {
         const record = item as Record<string, unknown>
         const name = text(record.name).trim()
         const values = record.values
-        if (name === '' || typeof values !== 'object' || values === null) continue
+        if (name === '' || typeof values !== 'object' || values === null)
+            continue
         const v = values as Record<string, unknown>
         out.push({
             name,
@@ -391,7 +397,9 @@ export function auditToCsv(
                 row.result,
                 row.ip,
                 row.userAgent,
-                Object.keys(detail).length === 0 ? null : JSON.stringify(detail),
+                Object.keys(detail).length === 0
+                    ? null
+                    : JSON.stringify(detail),
             ]
                 .map(csvCell)
                 .join(',')
@@ -422,7 +430,10 @@ export function auditToJson(
             target:
                 row.targetId === null
                     ? null
-                    : { id: row.targetId, name: target === null ? null : target.label },
+                    : {
+                          id: row.targetId,
+                          name: target === null ? null : target.label,
+                      },
             result: row.result,
             ip: row.ip,
             client: row.userAgent,
@@ -435,70 +446,6 @@ export function auditToJson(
 /** `audit-2026-11-20.json`. */
 export function exportFilename(now: Date, extension: 'csv' | 'json'): string {
     return `audit-${now.toISOString().slice(0, 10)}.${extension}`
-}
-
-// ── Audit diff ───────────────────────────────────────────────────────────────
-
-export interface ChangeLine {
-    key: string
-    before: string | null
-    after: string | null
-    /** `false` when the log did not record both sides and the screen filled one in. */
-    recorded: boolean
-}
-
-const BEFORE = /^(old|before|previous|prev|from)(?:[_.\-:]|(?=[A-Z]))(.+)$/
-const AFTER = /^(new|after|next|to)(?:[_.\-:]|(?=[A-Z]))(.+)$/
-
-/**
- * Before and after values as a list. Pairs the log recorded (`oldRole`/`newRole`, `before.x`/
- * `after.x`) are used as they are. For any other detail the missing side is a placeholder, and
- * `recorded` says so, so the screen can label it a preview.
- */
-export function deriveChanges(
-    action: string,
-    detail: readonly { key: string; value: string | null; redacted: boolean }[]
-): ChangeLine[] {
-    const shown = (entry: { value: string | null; redacted: boolean }) =>
-        entry.redacted ? '[hidden]' : entry.value
-    const befores = new Map<string, string | null>()
-    const afters = new Map<string, string | null>()
-    const rest: { key: string; value: string | null; redacted: boolean }[] = []
-    for (const entry of detail) {
-        const before = BEFORE.exec(entry.key)
-        const after = AFTER.exec(entry.key)
-        if (before !== null && (before[2] ?? '') !== '') {
-            befores.set((before[2] ?? '').toLowerCase(), shown(entry))
-        } else if (after !== null && (after[2] ?? '') !== '') {
-            afters.set((after[2] ?? '').toLowerCase(), shown(entry))
-        } else {
-            rest.push(entry)
-        }
-    }
-    const lines: ChangeLine[] = []
-    for (const [key, before] of befores) {
-        lines.push({
-            key,
-            before,
-            after: afters.get(key) ?? null,
-            recorded: afters.has(key),
-        })
-        afters.delete(key)
-    }
-    for (const [key, after] of afters) {
-        lines.push({ key, before: null, after, recorded: false })
-    }
-    const group = actionGroupOf(action)
-    for (const entry of rest) {
-        const value = shown(entry)
-        lines.push({
-            key: entry.key,
-            before: null,
-            after: group === 'removed' ? null : value,
-            recorded: false,
-        })
-    }
-    return lines
 }
 
 // ── Access review ────────────────────────────────────────────────────────────
@@ -632,60 +579,6 @@ export function expiryPresets(maxDays: number): ExpiryChoice[] {
             })),
         { value: 'never', label: 'Never', days: maxDays, capped: true },
     ]
-}
-
-export interface ScopeGroup {
-    resource: string
-    label: string
-}
-
-export const SCOPE_GROUPS: readonly ScopeGroup[] = [
-    { resource: 'projects', label: 'Projects and services' },
-    { resource: 'releases', label: 'Releases and rollbacks' },
-    { resource: 'secrets', label: 'Variables and secrets' },
-    { resource: 'fleet', label: 'Fleet and nodes' },
-    { resource: 'network', label: 'Network and domains' },
-    { resource: 'access', label: 'People and access' },
-]
-
-export type ScopeLevel = 'read' | 'write'
-
-export function scopeKey(resource: string, level: ScopeLevel): string {
-    return `${resource}:${level}`
-}
-
-/** Write includes read: ticking write ticks read, clearing read clears write. */
-export function toggleScope(
-    selected: readonly string[],
-    resource: string,
-    level: ScopeLevel,
-    on: boolean
-): string[] {
-    const set = new Set(selected)
-    const read = scopeKey(resource, 'read')
-    const write = scopeKey(resource, 'write')
-    if (level === 'write') {
-        if (on) {
-            set.add(write)
-            set.add(read)
-        } else {
-            set.delete(write)
-        }
-    } else if (on) {
-        set.add(read)
-    } else {
-        set.delete(read)
-        set.delete(write)
-    }
-    return [...set]
-}
-
-/** "Read 3, write 1", or "No scopes chosen". */
-export function scopeSummary(scopes: readonly string[]): string {
-    const read = scopes.filter((scope) => scope.endsWith(':read')).length
-    const write = scopes.filter((scope) => scope.endsWith(':write')).length
-    if (read === 0 && write === 0) return 'No scopes chosen'
-    return `Read ${String(read)}, write ${String(write)}`
 }
 
 // ── Roles in plain words ─────────────────────────────────────────────────────

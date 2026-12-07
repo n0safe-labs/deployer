@@ -34,14 +34,14 @@ function makeService() {
             (program) =>
                 program.pipe(
                     Effect.provideService(ProjectReadsPort, port)
-                ) as Effect.Effect<unknown, unknown, never>
+                ) as Effect.Effect<unknown, unknown>
         ),
         writes: provideTo(
             new ProjectsWriteService.live(),
             (program) =>
                 program.pipe(
                     Effect.provideService(ProjectReadsPort, port)
-                ) as Effect.Effect<unknown, unknown, never>
+                ) as Effect.Effect<unknown, unknown>
         ),
         getResourceConfig,
         updateResourceConfig,

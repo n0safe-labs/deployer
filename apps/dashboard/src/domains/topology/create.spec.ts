@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { addCreatedService, serviceFromSpec, type CreatedServiceSpec } from './create'
+import {
+    addCreatedService,
+    serviceFromSpec,
+    type CreatedServiceSpec,
+} from './create'
 import { placementFor, seedService, seedTopology } from './seed'
 
 const ENVIRONMENTS = [
@@ -28,8 +32,23 @@ function spec(patch: Partial<CreatedServiceSpec> = {}): CreatedServiceSpec {
         replicas: 2,
         placement: 'replicated',
         rollout: 'rolling',
-        ports: [{ number: 3000, name: 'http', protocol: 'http', exposure: 'public', publishedAs: null }],
-        dependencies: [{ providerId: 'db', providerPortId: null, alias: 'db', envVar: 'DATABASE_URL' }],
+        ports: [
+            {
+                number: 3000,
+                name: 'http',
+                protocol: 'http',
+                exposure: 'public',
+                publishedAs: null,
+            },
+        ],
+        dependencies: [
+            {
+                providerId: 'db',
+                providerPortId: null,
+                alias: 'db',
+                envVar: 'DATABASE_URL',
+            },
+        ],
         baseDomain: 'shop.test',
         ...patch,
     }
@@ -37,7 +56,10 @@ function spec(patch: Partial<CreatedServiceSpec> = {}): CreatedServiceSpec {
 
 describe('placementFor', () => {
     it('puts an active service in production and staging, and skips preview rows', () => {
-        expect(placementFor({ active: true }, ENVIRONMENTS)).toEqual(['prod', 'stg'])
+        expect(placementFor({ active: true }, ENVIRONMENTS)).toEqual([
+            'prod',
+            'stg',
+        ])
     })
 
     it('keeps an inactive service in production only', () => {
@@ -45,7 +67,12 @@ describe('placementFor', () => {
     })
 
     it('prefers an explicit placement over the rule', () => {
-        expect(placementFor({ active: true, environmentIds: ['stg'] }, ENVIRONMENTS)).toEqual(['stg'])
+        expect(
+            placementFor(
+                { active: true, environmentIds: ['stg'] },
+                ENVIRONMENTS
+            )
+        ).toEqual(['stg'])
     })
 
     it('seeds the topology with the placement, not with a drawing rule', () => {
@@ -70,19 +97,41 @@ describe('creating a service from the form', () => {
             internalName: 'api.shop.internal',
             origin: { type: 'git', ref: 'https://github.com/acme/api' },
         })
-        expect(api?.components[0]?.placement).toMatchObject({ mode: 'replicated', replicas: 2, minAvailable: 1 })
+        expect(api?.components[0]?.placement).toMatchObject({
+            mode: 'replicated',
+            replicas: 2,
+            minAvailable: 1,
+        })
         expect(api?.components[0]?.rollout.strategy).toBe('rolling')
         expect(api?.ports).toEqual([
-            expect.objectContaining({ number: 3000, name: 'http', protocol: 'http', exposure: 'public', source: 'declared', confirmed: true }),
+            expect.objectContaining({
+                number: 3000,
+                name: 'http',
+                protocol: 'http',
+                exposure: 'public',
+                source: 'declared',
+                confirmed: true,
+            }),
         ])
 
-        const binding = next.bindings.find((entry) => entry.consumerId === 'api')
-        expect(binding).toMatchObject({ providerId: 'db', providerPortId: db?.ports[0]?.id, alias: 'db', envVar: 'DATABASE_URL' })
+        const binding = next.bindings.find(
+            (entry) => entry.consumerId === 'api'
+        )
+        expect(binding).toMatchObject({
+            providerId: 'db',
+            providerPortId: db?.ports[0]?.id,
+            alias: 'db',
+            envVar: 'DATABASE_URL',
+        })
 
         // Two replicas behind one public port: a router to a balancer, named after the base domain.
-        const router = next.routers.find((entry) => entry.name.startsWith('api '))
+        const router = next.routers.find((entry) =>
+            entry.name.startsWith('api ')
+        )
         expect(router).toMatchObject({ hosts: ['api.shop.test'], tls: true })
-        const lb = next.loadBalancers.find((entry) => entry.name.startsWith('api '))
+        const lb = next.loadBalancers.find((entry) =>
+            entry.name.startsWith('api ')
+        )
         expect(lb).toBeDefined()
         expect(router?.target).toEqual({ type: 'lb', lbId: lb?.id })
     })
@@ -91,10 +140,25 @@ describe('creating a service from the form', () => {
         const state = baseState()
         const next = addCreatedService(
             state,
-            spec({ replicas: 1, ports: [{ number: 3000, name: 'http', protocol: 'http', exposure: 'project', publishedAs: null }] })
+            spec({
+                replicas: 1,
+                ports: [
+                    {
+                        number: 3000,
+                        name: 'http',
+                        protocol: 'http',
+                        exposure: 'project',
+                        publishedAs: null,
+                    },
+                ],
+            })
         )
-        expect(next.routers.some((entry) => entry.name.startsWith('api '))).toBe(false)
-        expect(next.loadBalancers.some((entry) => entry.name.startsWith('api '))).toBe(false)
+        expect(
+            next.routers.some((entry) => entry.name.startsWith('api '))
+        ).toBe(false)
+        expect(
+            next.loadBalancers.some((entry) => entry.name.startsWith('api '))
+        ).toBe(false)
     })
 
     it('keeps a stateful primitive stateful and does not silently attach a missing dependency', () => {
@@ -108,14 +172,33 @@ describe('creating a service from the form', () => {
                 image: 'redis:7-alpine',
                 origin: { type: 'image', ref: 'redis:7-alpine' },
                 placement: 'stateful',
-                ports: [{ number: 6379, name: 'redis', protocol: 'tcp', exposure: 'project', publishedAs: null }],
-                dependencies: [{ providerId: 'gone', providerPortId: null, alias: 'gone', envVar: null }],
+                ports: [
+                    {
+                        number: 6379,
+                        name: 'redis',
+                        protocol: 'tcp',
+                        exposure: 'project',
+                        publishedAs: null,
+                    },
+                ],
+                dependencies: [
+                    {
+                        providerId: 'gone',
+                        providerPortId: null,
+                        alias: 'gone',
+                        envVar: null,
+                    },
+                ],
             })
         )
-        const cache = next.services.find((service) => service.serviceId === 'cache')
+        const cache = next.services.find(
+            (service) => service.serviceId === 'cache'
+        )
         expect(cache?.components[0]?.placement.mode).toBe('stateful')
         expect(cache?.kind).toBe('database')
-        expect(next.bindings.some((entry) => entry.consumerId === 'cache')).toBe(false)
+        expect(
+            next.bindings.some((entry) => entry.consumerId === 'cache')
+        ).toBe(false)
     })
 
     it('is idempotent for the same service id', () => {
@@ -126,7 +209,10 @@ describe('creating a service from the form', () => {
 
     it('builds the same service from the spec, so the store and a spec agree', () => {
         const state = baseState()
-        const service = serviceFromSpec(state, spec({ environments: ['prod', 'prod', 'stg'] }))
+        const service = serviceFromSpec(
+            state,
+            spec({ environments: ['prod', 'prod', 'stg'] })
+        )
         expect(service.environments).toEqual(['prod', 'stg'])
         expect(service.ports).toHaveLength(1)
     })

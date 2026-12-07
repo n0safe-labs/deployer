@@ -26,7 +26,7 @@ function databaseOf(
         from: () => chain,
         leftJoin: () => chain,
         where: () => chain,
-        limit: async () => (row === undefined ? [] : [row]),
+        limit: () => (row === undefined ? [] : [row]),
     }
     return {
         db: { select: () => chain },
@@ -42,16 +42,14 @@ function decisionFor(
 ) {
     const source = new ProjectScopeCapabilitySource.live(databaseOf(row))
     const store = scopeCapabilityStore(platformRoleStore(), () => [source])
-    return store
-        .capabilities(actor, PROJECT)
-        .then((capabilities) =>
-            decide({
-                permission,
-                scope: PROJECT,
-                capabilities,
-                facts: { actorId: actor.id, now: Date.now() },
-            })
-        )
+    return store.capabilities(actor, PROJECT).then((capabilities) =>
+        decide({
+            permission,
+            scope: PROJECT,
+            capabilities,
+            facts: { actorId: actor.id, now: Date.now() },
+        })
+    )
 }
 
 describe('ProjectScopeCapabilitySource', () => {
@@ -70,10 +68,14 @@ describe('ProjectScopeCapabilitySource', () => {
         const deployer = { id: 'deployer-1', role: 'user' }
         const row = { ownerId: 'owner-1', role: 'deployer' }
 
-        await expect(decisionFor(row, deployer, 'service:deploy')).resolves.toMatchObject({
+        await expect(
+            decisionFor(row, deployer, 'service:deploy')
+        ).resolves.toMatchObject({
             allowed: true,
         })
-        await expect(decisionFor(row, deployer, 'project:write')).resolves.toMatchObject({
+        await expect(
+            decisionFor(row, deployer, 'project:write')
+        ).resolves.toMatchObject({
             allowed: false,
         })
     })

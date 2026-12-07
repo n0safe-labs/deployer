@@ -18,7 +18,10 @@ export function globMatch(pattern: string, value: string): boolean {
     return globToRegExp(pattern).test(value)
 }
 
-export function matchesAny(patterns: readonly string[], value: string): boolean {
+export function matchesAny(
+    patterns: readonly string[],
+    value: string
+): boolean {
     return patterns.some((pattern) => globMatch(pattern, value))
 }
 

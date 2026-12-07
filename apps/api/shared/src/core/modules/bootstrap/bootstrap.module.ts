@@ -1,4 +1,5 @@
 import { AppLifecycle, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+
 import {
     createGlobalModule,
     effectHostProvider,
@@ -29,7 +30,13 @@ import {
     DatabaseStartupGuard,
     type DatabaseStartupGuardShape,
 } from '../database/services/database-startup-guard.service'
+import {
+    ManagedServices,
+    ManagedServicesModule,
+    type ManagedServicesShape,
+} from '../managed-services'
 import { SupervisorsModule } from '../supervision/index'
+import { SupervisorsDatabaseModule } from '../supervisors/database/database-supervisors.module'
 import { SupervisorsPlatformModule } from '../supervisors/platform/platform-supervisors.module'
 
 import { BootstrapOrchestratorService } from './bootstrap-orchestrator.service'
@@ -66,8 +73,16 @@ export const BootstrapModule = createGlobalModule({
         // Provides `DatabaseStartupGuard` and the global database tokens the service
         // injects.
         DatabaseModule,
-        // Registers the swarm overlay wiring supervisor.
+        // Parses the MANAGED_* ownership flags once for the boot pipeline.
+        ManagedServicesModule,
+        // Registers the swarm overlay wiring, ingress, Redis, managed-web, edge
+        // and node-agent supervisors.
         SupervisorsPlatformModule,
+        // Registers the global Postgres, local SQLite and database-service
+        // supervisors. The boot pipeline converges the global DB supervisor
+        // before waiting for the database; without this module that ID has no
+        // registration and the convergence is a no-op.
+        SupervisorsDatabaseModule,
         // Provides the `SupervisorOrchestrator`, which the boot pipeline uses to
         // CONVERGE THE GLOBAL POSTGRES SUPERVISOR before waiting for the database.
         // On a swarm-managed profile that supervisor is what creates the Postgres
@@ -89,7 +104,8 @@ export const BootstrapModule = createGlobalModule({
                 lifecycle: AppLifecycleShape,
                 startupGuard: DatabaseStartupGuardShape,
                 bootstrapLock: BootstrapAdvisoryLockServiceShape,
-                orchestrator: SupervisorOrchestratorShape
+                orchestrator: SupervisorOrchestratorShape,
+                managed: ManagedServicesShape
             ) =>
                 new BootstrapOrchestratorService.live({
                     pool,
@@ -99,6 +115,7 @@ export const BootstrapModule = createGlobalModule({
                     startupGuard,
                     bootstrapLock,
                     orchestrator,
+                    managed,
                 }),
             inject: [
                 GLOBAL_DATABASE_POOL,
@@ -108,6 +125,7 @@ export const BootstrapModule = createGlobalModule({
                 DatabaseStartupGuard,
                 BootstrapAdvisoryLockService,
                 SupervisorOrchestrator,
+                ManagedServices,
             ],
         },
         serviceLifecycle(BootstrapOrchestratorService),

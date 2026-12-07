@@ -3,13 +3,13 @@
 import {
     keepPreviousData,
     useMutation,
-    useQuery,
     useQueryClient,
 } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 
 import { authClient, SESSION_QUERY_KEY } from '@/lib/auth'
 import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
@@ -34,7 +34,7 @@ const authKeys = {
 } as const
 
 /** What a Better Auth client call answers: a value or an error, never a throw. */
-type AuthResult = {
+interface AuthResult {
     data?: unknown
     error?: { message?: string | undefined } | null | undefined
 }
@@ -102,7 +102,10 @@ export function useUpdateProfile() {
         label: 'Save name',
         success: 'Name saved',
         mutationFn: async (name: string) => {
-            unwrap(await authClient.updateUser({ name }), 'The name could not be saved')
+            unwrap(
+                await authClient.updateUser({ name }),
+                'The name could not be saved'
+            )
         },
         invalidate: [orpc.settings.accountGet.key(), SESSION_QUERY_KEY],
     })
@@ -125,7 +128,7 @@ export function useChangeEmail() {
     })
 }
 
-export type ChangePasswordInput = {
+export interface ChangePasswordInput {
     currentPassword: string
     newPassword: string
     revokeOtherSessions: boolean
@@ -147,7 +150,7 @@ export function useChangePassword() {
 
 // ─── Passkeys and step-up (Better Auth) ─────────────────────────────────────
 
-export type PasskeyRow = {
+export interface PasskeyRow {
     id: string
     name?: string | null
     createdAt: Date | string
@@ -180,7 +183,7 @@ export function usePasskeys() {
                 { method: 'GET' }
             )
             return pickArray<PasskeyRow>(
-                unwrap(result as AuthResult, 'Passkeys could not be read'),
+                unwrap(result, 'Passkeys could not be read'),
                 'passkeys'
             )
         },
@@ -229,8 +232,7 @@ export function useVerifyWithPasskey() {
         success: 'Verified. Critical actions are unlocked for five minutes',
         mutationFn: async () => {
             const result = (await authClient.signIn.passkey()) as
-                | AuthResult
-                | undefined
+                AuthResult | undefined
             unwrap(result, 'The passkey check did not complete')
         },
         invalidate: [orpc.settings.key()],
@@ -239,7 +241,7 @@ export function useVerifyWithPasskey() {
 
 // ─── Sessions (Better Auth) ─────────────────────────────────────────────────
 
-export type SessionRow = {
+export interface SessionRow {
     id: string
     token: string
     ipAddress?: string | null
@@ -267,7 +269,7 @@ export function useRevokeSession() {
         success: 'Device signed out',
         mutationFn: async (token: string) => {
             unwrap(
-                (await authClient.revokeSession({ token })) as AuthResult,
+                await authClient.revokeSession({ token }),
                 'The device was not signed out'
             )
         },
@@ -281,7 +283,7 @@ export function useRevokeOtherSessions() {
         success: 'Other devices signed out',
         mutationFn: async () => {
             unwrap(
-                (await authClient.revokeOtherSessions()) as AuthResult,
+                await authClient.revokeOtherSessions(),
                 'The other devices were not signed out'
             )
         },
@@ -291,7 +293,7 @@ export function useRevokeOtherSessions() {
 
 // ─── Two-factor (Better Auth) ───────────────────────────────────────────────
 
-export type TwoFactor = {
+export interface TwoFactor {
     /** The `otpauth://` address an authenticator app reads, present between start and confirm. */
     totpUri: string | null
     /** Codes shown once, right after turning it on or asking for new ones. */
@@ -334,7 +336,9 @@ export function useTwoFactor(): TwoFactor {
                 return true
             } catch (caught) {
                 setError(
-                    caught instanceof Error ? caught.message : 'The request failed'
+                    caught instanceof Error
+                        ? caught.message
+                        : 'The request failed'
                 )
                 return false
             } finally {
@@ -483,7 +487,8 @@ export function useUpdateNodeConfig() {
     return useMutationToast({
         ...orpc.settings.nodeConfigUpdate.mutationOptions(),
         label: 'Save configuration',
-        success: 'Configuration saved. Restart the service from the host to apply it',
+        success:
+            'Configuration saved. Restart the service from the host to apply it',
         invalidate: refreshNode,
     })
 }

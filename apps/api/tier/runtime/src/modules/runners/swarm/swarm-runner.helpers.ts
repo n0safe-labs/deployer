@@ -150,13 +150,9 @@ export function resolvePlacement(input: RuntimeExecutionInput): {
         // A settings constraint is explicit: keep the tenant guard from the label policy, then
         // the operator's constraints, without duplicates.
         constraints: [
-            ...new Set([
-                ...fromLabel.constraints,
-                ...declared.constraints,
-            ]),
+            ...new Set([...fromLabel.constraints, ...declared.constraints]),
         ],
-        preferences:
-            declared.strategy === 'none' ? [] : fromLabel.preferences,
+        preferences: declared.strategy === 'none' ? [] : fromLabel.preferences,
     }
 }
 

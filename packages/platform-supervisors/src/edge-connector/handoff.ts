@@ -49,9 +49,7 @@ export function encodeConnectorHandoff(spec: EdgeConnectorProcess): string {
     for (const entry of spec.env) {
         refuseLineBreak('environment entry', entry)
         if (!entry.includes('='))
-            throw new Error(
-                'Edge connector environment entry is not KEY=value'
-            )
+            throw new Error('Edge connector environment entry is not KEY=value')
         lines.push(`env:${entry}`)
     }
     return `${lines.join('\n')}\n`

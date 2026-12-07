@@ -1,5 +1,5 @@
 ---
-applyTo: "apps/api/**, apps/load-balancer/**, apps/doc/**, packages/nest/**"
+applyTo: "apps/api/**, apps/relay/**, packages/nest/**"
 description: "NestJS server patterns, structured error handling and logging conventions"
 ---
 

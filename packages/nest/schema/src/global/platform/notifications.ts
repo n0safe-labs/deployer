@@ -168,9 +168,7 @@ export const onCallSchedules = pgTable(
         createdAt: timestamp('created_at').notNull().defaultNow(),
         updatedAt: timestamp('updated_at').notNull().defaultNow(),
     },
-    (table) => [
-        index('on_call_schedules_enabled_idx').on(table.enabled),
-    ]
+    (table) => [index('on_call_schedules_enabled_idx').on(table.enabled)]
 )
 
 export const onCallScheduleMembers = pgTable(
@@ -246,14 +244,14 @@ export const notificationEscalationPolicies = pgTable(
         /** Extra passes through the step list after the first one. */
         repeatCount: integer('repeat_count').notNull().default(0),
         /** Delay after the last step before the next repeat cycle starts. */
-        repeatAfterMinutes: integer('repeat_after_minutes').notNull().default(0),
+        repeatAfterMinutes: integer('repeat_after_minutes')
+            .notNull()
+            .default(0),
         createdAt: timestamp('created_at').notNull().defaultNow(),
         updatedAt: timestamp('updated_at').notNull().defaultNow(),
     },
     (table) => [
-        index('notification_escalation_policies_enabled_idx').on(
-            table.enabled
-        ),
+        index('notification_escalation_policies_enabled_idx').on(table.enabled),
         uniqueIndex('notification_escalation_policies_default_key')
             .on(table.isDefault)
             .where(sql`${table.isDefault} = true`),
@@ -301,7 +299,9 @@ export const notificationIncidentEscalations = pgTable(
         /** The anchor incident row. One escalation per row, ever. */
         notificationIncidentId: uuid('notification_incident_id')
             .notNull()
-            .references(() => notificationIncidents.id, { onDelete: 'cascade' }),
+            .references(() => notificationIncidents.id, {
+                onDelete: 'cascade',
+            }),
         /** Snapshot: the incident row's resource key and opening event. */
         resourceKey: text('resource_key').notNull(),
         eventType: text('event_type').notNull(),
@@ -375,13 +375,7 @@ export const notificationEscalationEvents = pgTable(
         stepPosition: integer('step_position').notNull(),
         cycle: integer('cycle').notNull(),
         status: text('status', {
-            enum: [
-                'delivering',
-                'delivered',
-                'partial',
-                'failed',
-                'no_target',
-            ],
+            enum: ['delivering', 'delivered', 'partial', 'failed', 'no_target'],
         }).notNull(),
         scheduledFor: timestamp('scheduled_for', {
             withTimezone: true,
@@ -406,8 +400,6 @@ export const notificationEscalationEvents = pgTable(
             table.escalationId,
             table.createdAt
         ),
-        index('notification_escalation_events_created_idx').on(
-            table.createdAt
-        ),
+        index('notification_escalation_events_created_idx').on(table.createdAt),
     ]
 )

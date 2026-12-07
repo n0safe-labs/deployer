@@ -26,10 +26,7 @@ function windowFor(
     // use the daily series.
     const resolution: MeteringResolution = range === '7d' ? 'hour' : 'day'
     return {
-        from: floorBucket(
-            new Date(now.getTime() - days * DAY_MS),
-            resolution
-        ),
+        from: floorBucket(new Date(now.getTime() - days * DAY_MS), resolution),
         resolution,
     }
 }
@@ -69,9 +66,7 @@ export class MeteringReadService extends Context.Service<
     MeteringReadShape
 >()('runtime/MeteringReadService') {
     static readonly live = class MeteringReadServiceImpl implements MeteringReadShape {
-        read(
-            query: MeteringReadQuery
-        ): ReturnType<MeteringReadShape['read']> {
+        read(query: MeteringReadQuery): ReturnType<MeteringReadShape['read']> {
             return Effect.gen(function* () {
                 const repository = yield* MeteringRepositoryPort
                 const now = new Date()
@@ -136,9 +131,7 @@ export class MeteringReadService extends Context.Service<
                     resolution,
                     buckets,
                     totals: {
-                        cpuHours: roundUsage(
-                            toCpuHours(cpuCoreSeconds)
-                        ),
+                        cpuHours: roundUsage(toCpuHours(cpuCoreSeconds)),
                         memoryGibHours: roundUsage(
                             toMemoryGibHours(memoryByteSeconds)
                         ),

@@ -121,9 +121,7 @@ function fakeDocker(input: FakeDockerInput = {}) {
         }
         if (value === '@backup-lines') {
             return [
-                ...(input.metadataRows ?? []).map((row) =>
-                    JSON.stringify(row)
-                ),
+                ...(input.metadataRows ?? []).map((row) => JSON.stringify(row)),
                 ...metadataById.values(),
             ].join('\n')
         }
@@ -152,8 +150,7 @@ function fakeDocker(input: FakeDockerInput = {}) {
                 byContainerId.set(id, options)
                 const operation =
                     options.Labels?.['deployer.volume_backup_operation']
-                const backupId =
-                    options.Labels?.['deployer.volume_backup_id']
+                const backupId = options.Labels?.['deployer.volume_backup_id']
                 const metadataJson = options.Env?.find((entry) =>
                     entry.startsWith('METADATA_JSON=')
                 )
@@ -185,8 +182,7 @@ function fakeDocker(input: FakeDockerInput = {}) {
                 const options = byContainerId.get(id)
                 const operation =
                     options?.Labels?.['deployer.volume_backup_operation']
-                const backupId =
-                    options?.Labels?.['deployer.volume_backup_id']
+                const backupId = options?.Labels?.['deployer.volume_backup_id']
                 if (
                     operation === 'stat' &&
                     backupId !== undefined &&
@@ -1169,8 +1165,7 @@ describe('automatic volume-backup retention', () => {
                     'delete'
             )
             .map(
-                (options) =>
-                    options.Labels?.['deployer.volume_backup_id'] ?? ''
+                (options) => options.Labels?.['deployer.volume_backup_id'] ?? ''
             )
 
     const createOutputs = (listOutput: string) => [

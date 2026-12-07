@@ -6,9 +6,11 @@ import type {
     ProjectListQuery,
     ProjectListView,
     ProjectMembersView,
+    ProjectServiceRow,
     ProjectServiceView,
     ProjectVariablesView,
 } from '@deployer/bff-contracts'
+import type { ServiceListInput } from '@deployer/project-contracts'
 
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
@@ -80,7 +82,7 @@ function toDomainRow(domain: {
 class ProjectsReadServiceImpl {
     /** The project's service quota and resource defaults, straight from the owner. */
     resourceConfig(projectId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
             return yield* projects.effect.project.getResourceConfig({
                 params: { id: projectId },
@@ -89,7 +91,7 @@ class ProjectsReadServiceImpl {
     }
 
     list(query: ProjectListQuery) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const page = yield* reads.listProjects(toProjectListQuery(query))
             const view: ProjectListView = {
@@ -100,8 +102,34 @@ class ProjectsReadServiceImpl {
         })
     }
 
+    /**
+     * Services, paginated.
+     *
+     * The project service owns the filter grammar and the caller's project scope. This
+     * maps each entity to the smaller row the services table and the CLI render; the
+     * latest release is left null rather than making N extra runtime calls for a page.
+     */
+    listServices(query: ServiceListInput) {
+        return Effect.gen({ self: this }, function* () {
+            const reads = yield* ScreenReadService
+            const page = yield* reads.listServices(query)
+            const items: ProjectServiceRow[] = page.data.map((service) => ({
+                id: service.id,
+                name: service.name,
+                description: service.description,
+                type: service.type,
+                providerId: service.providerId,
+                port: service.port,
+                active: service.isActive,
+                updatedAt: iso(service.updatedAt),
+                latestRelease: null,
+            }))
+            return { data: items, meta: page.meta }
+        })
+    }
+
     detail(projectId: string, viewerId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const projects = yield* ProjectReadsPort
             const sections: Section[] = []
@@ -198,7 +226,7 @@ class ProjectsReadServiceImpl {
     }
 
     members(projectId: string, viewerId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const projects = yield* ProjectReadsPort
             const sections: Section[] = []
@@ -247,7 +275,7 @@ class ProjectsReadServiceImpl {
     }
 
     service(projectId: string, serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const projects = yield* ProjectReadsPort
             const sections: Section[] = []
@@ -262,7 +290,7 @@ class ProjectsReadServiceImpl {
             if (project === null) {
                 return yield* new ProjectNotFoundError({ projectId })
             }
-            if (service === null || service.projectId !== projectId) {
+            if (service?.projectId !== projectId) {
                 return yield* new ProjectServiceNotFoundError({
                     projectId,
                     serviceId,
@@ -410,8 +438,7 @@ class ProjectsReadServiceImpl {
     }
 
     serviceById(serviceId: string) {
-        const self = this
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
             if (service === null) {
@@ -420,12 +447,12 @@ class ProjectsReadServiceImpl {
                     serviceId,
                 })
             }
-            return yield* self.service(service.projectId, serviceId)
+            return yield* this.service(service.projectId, serviceId)
         })
     }
 
     serviceEnvironments(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const projects = yield* ProjectReadsPort
             const service = yield* reads.findService(serviceId)
@@ -454,8 +481,7 @@ class ProjectsReadServiceImpl {
     }
 
     serviceVariables(serviceId: string, environmentId: string) {
-        const self = this
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
             if (service === null) {
@@ -464,7 +490,7 @@ class ProjectsReadServiceImpl {
                     serviceId,
                 })
             }
-            return yield* self.variables(
+            return yield* this.variables(
                 service.projectId,
                 environmentId,
                 serviceId
@@ -472,12 +498,8 @@ class ProjectsReadServiceImpl {
         })
     }
 
-    variables(
-        projectId: string,
-        environmentId: string,
-        serviceId?: string
-    ) {
-        return Effect.gen(function* () {
+    variables(projectId: string, environmentId: string, serviceId?: string) {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const projects = yield* ProjectReadsPort
 
@@ -517,16 +539,16 @@ class ProjectsReadServiceImpl {
                               variable.serviceId === serviceId
                     )
                     .map((variable) => ({
-                    id: variable.id,
-                    serviceId: variable.serviceId ?? null,
-                    key: variable.key,
-                    isSecret: variable.isSecret,
-                    value: variable.isSecret ? null : variable.value,
-                    masked: variable.masked,
-                    hasValue: variable.hasValue,
-                    description: variable.description,
-                    previewOnly: variable.isPreview,
-                })),
+                        id: variable.id,
+                        serviceId: variable.serviceId ?? null,
+                        key: variable.key,
+                        isSecret: variable.isSecret,
+                        value: variable.isSecret ? null : variable.value,
+                        masked: variable.masked,
+                        hasValue: variable.hasValue,
+                        description: variable.description,
+                        previewOnly: variable.isPreview,
+                    })),
                 generatedAt: new Date().toISOString(),
             }
             return view

@@ -31,6 +31,13 @@ import {
 } from '../../edge/edge-provider.registry'
 import { CoreEdgeModule } from '../../edge/edge.module'
 import {
+    ManagedServices,
+    ManagedServicesModule,
+    deactivatedSupervisor,
+    selectManagedSupervisor,
+    type ManagedServicesShape,
+} from '../../managed-services'
+import {
     ClusterSettings,
     type ClusterSettingsShape,
 } from '../../mesh-node/cluster-settings'
@@ -87,12 +94,14 @@ export const SupervisorsPlatformModule = createGlobalModule({
         CoreEdgeModule,
         CoreReachabilityModule,
         EnvModule,
+        ManagedServicesModule,
     ],
     providers: supervisorProviders({
         token: PLATFORM_SUPERVISORS,
         inject: [
             DockerEngine,
             EnvService,
+            ManagedServices,
             SupervisorEventBus,
             HostnameService,
             IngressLanesService,
@@ -108,6 +117,7 @@ export const SupervisorsPlatformModule = createGlobalModule({
         build: (
             engine: DockerEngineShape,
             env: EnvService,
+            managed: ManagedServicesShape,
             bus: SupervisorEventBusFacade,
             hostnameService: HostnameService,
             lanes: IngressLanesServiceShape,
@@ -119,11 +129,12 @@ export const SupervisorsPlatformModule = createGlobalModule({
             edge: PublicEdgeServiceShape,
             nodeConfigs: NodeNetworkConfigRepositoryShape,
             nodeConfig: NodeConfigSnapshotShape
-        ) => [
-            makeTraefikRegistration({
+        ) => {
+            const traefik = makeTraefikRegistration({
                 engine,
                 hostnameService,
                 env,
+                managed,
                 lanes,
                 settings,
                 webTarget,
@@ -132,28 +143,37 @@ export const SupervisorsPlatformModule = createGlobalModule({
                 bus,
                 platformSecret: () =>
                     nodeConfig.current()?.platformSecret ?? null,
-            }).registration,
-            makeManagedWebRegistration({
-                engine,
-                env,
-                hostnameService,
-                platformConfig,
-                appInstances,
-                bus,
-            }),
-            makeRedisRegistration({ engine, env, bus }).registration,
-            makeSwarmAppWiringRegistration({ engine, env, bus }),
-            makeEdgeConnectorRegistration({
-                engine,
-                env,
-                lanes,
-                settings,
-                nodeConfigs,
-                edges,
-                edge,
-                bus,
-            }),
-            makeNodeAgentSwarmRegistration({ engine, env, bus }).registration,
-        ],
+            }).registration
+
+            return [
+                selectManagedSupervisor(managed, 'traefik', {
+                    deployment: deactivatedSupervisor(traefik),
+                    platform: traefik,
+                }),
+                makeManagedWebRegistration({
+                    engine,
+                    env,
+                    hostnameService,
+                    platformConfig,
+                    appInstances,
+                    bus,
+                }),
+                makeRedisRegistration({ engine, env, managed, bus })
+                    .registration,
+                makeSwarmAppWiringRegistration({ engine, env, bus }),
+                makeEdgeConnectorRegistration({
+                    engine,
+                    env,
+                    lanes,
+                    settings,
+                    nodeConfigs,
+                    edges,
+                    edge,
+                    bus,
+                }),
+                makeNodeAgentSwarmRegistration({ engine, env, bus })
+                    .registration,
+            ]
+        },
     }),
 })

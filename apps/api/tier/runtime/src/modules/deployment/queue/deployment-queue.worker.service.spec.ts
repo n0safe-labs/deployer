@@ -10,8 +10,8 @@ import type { DeploymentQueueJob } from '@deployer/contracts-entities'
 import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
 
-import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
 import { BuilderGitPort } from '../builders/builders.ports'
+import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import {
@@ -1017,17 +1017,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     describe('concurrency', () => {
-        const peerClaimedJob = {
-            id: 'queue-job-peer',
-            idempotencyKey: 'deploy:peer:1',
-            lockToken: 'lock-token-peer',
-        }
-
         it('starts ONE build for a duplicate delivery of the same idempotency key', async () => {
             // The durable queue dedupes on the key; the second claim finds nothing to claim.
             let claims = 0
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-                () => Promise.resolve(claims++ === 0 ? claimedJob : null)
+                () => (claims++ === 0 ? claimedJob : null)
             )
             deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
                 'deployer/service:dup'
@@ -1122,8 +1116,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             return peak
         }
 
-        it('runs one job at a time by default', async () => {
-            expect(await peakParallelBuilds()).toBe(1)
+        it('runs one job at a time when the cap is one', async () => {
+            expect(await peakParallelBuilds({ concurrency: 1 })).toBe(1)
         })
 
         it('runs independent services in parallel when the operator raises the cap', async () => {
@@ -1150,12 +1144,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         }
         const instance = makeWorker()
         deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-            (key: string) =>
-                Promise.resolve({
-                    ...claimedJob,
-                    id: key,
-                    idempotencyKey: key,
-                })
+            (key: string) => ({
+                ...claimedJob,
+                id: key,
+                idempotencyKey: key,
+            })
         )
         // Half the jobs fail, so the per-job failure map is exercised too.
         deploymentService.failQueueJob.mockResolvedValue({
@@ -1173,7 +1166,10 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         const fiber = Effect.runFork(instance.run())
         await Effect.runPromise(Effect.yieldNow)
         for (let index = 0; index < 20; index += 1) {
-            const job = createQueueJob(`job-many-${index}`, `key-many-${index}`)
+            const job = createQueueJob(
+                `job-many-${String(index)}`,
+                `key-many-${String(index)}`
+            )
             Queue.offerUnsafe(jobs, {
                 ...job,
                 payload: { ...job.payload, serviceId: 'service-shared' },

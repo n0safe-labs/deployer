@@ -19,7 +19,6 @@ import {
     GitlabCredentials,
     type GitlabCredentialsShape,
 } from './gitlab-credentials.service'
-
 import {
     GitlabSourceProvider,
     type GitlabSourceProviderImpl,

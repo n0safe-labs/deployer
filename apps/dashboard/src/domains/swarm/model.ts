@@ -32,7 +32,12 @@ export function parseIp(text: string): number | null {
 }
 
 export function formatIp(value: number): string {
-    return [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join('.')
+    return [
+        value >>> 24,
+        (value >>> 16) & 255,
+        (value >>> 8) & 255,
+        value & 255,
+    ].join('.')
 }
 
 /** `10.0.0.0/24` to its block; null when malformed. IPv4 only, prefix 0..32. */
@@ -77,7 +82,8 @@ export function validateSubnet(
 ): string | null {
     if (text.trim() === '') return null
     const cidr = parseCidr(text)
-    if (!cidr) return 'Enter a subnet like 10.30.0.0/24: four numbers up to 255, a slash, then the prefix length.'
+    if (!cidr)
+        return 'Enter a subnet like 10.30.0.0/24: four numbers up to 255, a slash, then the prefix length.'
     if (cidr.prefix < 8 || cidr.prefix > 29) {
         return 'Use a prefix between /8 and /29. Smaller blocks leave no room for containers.'
     }
@@ -104,13 +110,15 @@ export function validateNetworkName(
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$/.test(trimmed)) {
         return 'Use 2 to 64 letters, numbers, dots, dashes or underscores, starting with a letter or number.'
     }
-    if (existing.includes(trimmed)) return `A network named ${trimmed} already exists.`
+    if (existing.includes(trimmed))
+        return `A network named ${trimmed} already exists.`
     return null
 }
 
 // ─── Services ───────────────────────────────────────────────────────────────
 
-export type UpdateState = 'updating' | 'rolling_back' | 'completed' | 'paused' | 'none'
+export type UpdateState =
+    'updating' | 'rolling_back' | 'completed' | 'paused' | 'none'
 
 /** Replicas running as a percentage of those wanted. A service wanting none is complete. */
 export function replicaPercent(running: number, desired: number): number {
@@ -119,7 +127,11 @@ export function replicaPercent(running: number, desired: number): number {
 }
 
 /** The tone of the replica bar: orange only while the numbers are moving toward the goal. */
-export function replicaTone(running: number, desired: number, update: UpdateState): Tone {
+export function replicaTone(
+    running: number,
+    desired: number,
+    update: UpdateState
+): Tone {
     if (update === 'updating' || update === 'rolling_back') return 'motion'
     if (desired > 0 && running === 0) return 'fault'
     if (running < desired) return 'fault'
@@ -164,13 +176,22 @@ export function taskMark(state: string): { tone: Tone; word: string } {
         case 'accepted':
         case 'preparing':
         case 'starting':
-            return { tone: 'motion', word: state.charAt(0).toUpperCase() + state.slice(1) }
+            return {
+                tone: 'motion',
+                word: state.charAt(0).toUpperCase() + state.slice(1),
+            }
         case 'failed':
         case 'rejected':
-            return { tone: 'fault', word: state.charAt(0).toUpperCase() + state.slice(1) }
+            return {
+                tone: 'fault',
+                word: state.charAt(0).toUpperCase() + state.slice(1),
+            }
         case 'complete':
         case 'shutdown':
-            return { tone: 'idle', word: state.charAt(0).toUpperCase() + state.slice(1) }
+            return {
+                tone: 'idle',
+                word: state.charAt(0).toUpperCase() + state.slice(1),
+            }
         default:
             return { tone: 'idle', word: state === '' ? 'Unknown' : state }
     }
@@ -196,13 +217,24 @@ export interface Constraint {
 export function parseConstraint(text: string): Constraint | null {
     const match = /^\s*([\w.-]+)\s*(==|!=)\s*(\S.*?)\s*$/.exec(text)
     if (!match) return null
-    return { key: match[1] ?? '', operator: match[2] === '!=' ? '!=' : '==', value: match[3] ?? '' }
+    return {
+        key: match[1] ?? '',
+        operator: match[2] === '!=' ? '!=' : '==',
+        value: match[3] ?? '',
+    }
 }
 
-export function nodeMatches(node: PlacementNode, constraint: Constraint): boolean {
+export function nodeMatches(
+    node: PlacementNode,
+    constraint: Constraint
+): boolean {
     let actual: string | undefined
     if (constraint.key === 'node.role') actual = node.role ?? undefined
-    else if (constraint.key === 'node.hostname' || constraint.key === 'node.name') actual = node.name
+    else if (
+        constraint.key === 'node.hostname' ||
+        constraint.key === 'node.name'
+    )
+        actual = node.name
     else if (constraint.key.startsWith('node.labels.')) {
         actual = node.labels[constraint.key.slice('node.labels.'.length)]
     }
@@ -214,9 +246,13 @@ export function eligibleNodes(
     nodes: readonly PlacementNode[],
     constraints: readonly string[]
 ): PlacementNode[] {
-    const parsed = constraints.map(parseConstraint).filter((c): c is Constraint => c !== null)
+    const parsed = constraints
+        .map(parseConstraint)
+        .filter((c): c is Constraint => c !== null)
     return nodes.filter(
-        (node) => node.schedulable && parsed.every((constraint) => nodeMatches(node, constraint))
+        (node) =>
+            node.schedulable &&
+            parsed.every((constraint) => nodeMatches(node, constraint))
     )
 }
 
@@ -238,11 +274,20 @@ export function placementPreview(
     replicas: number
 ): Placement {
     const eligible = eligibleNodes(nodes, constraints)
-    if (eligible.length === 0) return { perNode: [], unplaced: mode === 'global' ? 0 : Math.max(0, replicas) }
+    if (eligible.length === 0)
+        return {
+            perNode: [],
+            unplaced: mode === 'global' ? 0 : Math.max(0, replicas),
+        }
     if (mode === 'global') {
-        return { perNode: eligible.map((node) => ({ node: node.name, tasks: 1 })), unplaced: 0 }
+        return {
+            perNode: eligible.map((node) => ({ node: node.name, tasks: 1 })),
+            unplaced: 0,
+        }
     }
-    const counts = new Map<string, number>(eligible.map((node) => [node.name, 0]))
+    const counts = new Map<string, number>(
+        eligible.map((node) => [node.name, 0])
+    )
     for (let index = 0; index < Math.max(0, replicas); index += 1) {
         let best = eligible[0]
         let bestCount = Infinity
@@ -257,7 +302,10 @@ export function placementPreview(
     }
     return {
         perNode: eligible
-            .map((node) => ({ node: node.name, tasks: counts.get(node.name) ?? 0 }))
+            .map((node) => ({
+                node: node.name,
+                tasks: counts.get(node.name) ?? 0,
+            }))
             .filter((entry) => entry.tasks > 0),
         unplaced: 0,
     }
@@ -312,8 +360,10 @@ export function filterEvents<T extends EngineEventLike>(
 ): T[] {
     const needle = filter.query.trim().toLowerCase()
     return events.filter((event) => {
-        if (filter.types.length > 0 && !filter.types.includes(event.type)) return false
-        if (filter.nodes.length > 0 && !filter.nodes.includes(event.node)) return false
+        if (filter.types.length > 0 && !filter.types.includes(event.type))
+            return false
+        if (filter.nodes.length > 0 && !filter.nodes.includes(event.node))
+            return false
         if (needle === '') return true
         const haystack = [
             event.type,
@@ -340,7 +390,10 @@ export function toggleValue(
 }
 
 /** The summary on a filter button: "All types", "Container", "3 types". */
-export function filterSummary(selected: readonly string[], noun: string): string {
+export function filterSummary(
+    selected: readonly string[],
+    noun: string
+): string {
     if (selected.length === 0) return `All ${noun}s`
     if (selected.length === 1) return selected[0] ?? `All ${noun}s`
     return `${String(selected.length)} ${noun}s`
@@ -352,8 +405,14 @@ export function rawEvent(event: EngineEventLike): Record<string, unknown> {
     return {
         Type: event.type,
         Action: event.action,
-        Actor: { ID: event.actor.id, Attributes: { name: event.actor.name, ...event.attributes } },
-        scope: event.type === 'service' || event.type === 'node' ? 'swarm' : 'local',
+        Actor: {
+            ID: event.actor.id,
+            Attributes: { name: event.actor.name, ...event.attributes },
+        },
+        scope:
+            event.type === 'service' || event.type === 'node'
+                ? 'swarm'
+                : 'local',
         time: Number.isNaN(ms) ? 0 : Math.floor(ms / 1000),
         timeNano: Number.isNaN(ms) ? 0 : ms * 1_000_000,
         node: event.node,
@@ -372,13 +431,15 @@ export type Severity = (typeof SEVERITIES)[number]
 export function countBySeverity(
     vulnerabilities: readonly { severity: Severity }[]
 ): Record<Severity, number> {
-    const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 }
-    for (const vulnerability of vulnerabilities) counts[vulnerability.severity] += 1
+    const counts: Record<Severity, number> = {
+        critical: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+    }
+    for (const vulnerability of vulnerabilities)
+        counts[vulnerability.severity] += 1
     return counts
-}
-
-export function severityRank(severity: Severity): number {
-    return SEVERITIES.indexOf(severity)
 }
 
 export function severityMark(severity: Severity): { tone: Tone; word: string } {

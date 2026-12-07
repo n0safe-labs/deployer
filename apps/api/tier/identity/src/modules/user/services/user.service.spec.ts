@@ -56,6 +56,7 @@ function makeRepository() {
         emailExists: vi.fn(),
         list: vi.fn(),
         count: vi.fn(),
+        listSecurity: vi.fn(),
         insert: vi.fn(),
         update: vi.fn(),
         applySecurityChange: vi.fn(),

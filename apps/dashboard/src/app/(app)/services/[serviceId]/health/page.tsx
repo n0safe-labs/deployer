@@ -1,7 +1,10 @@
 'use client'
 
-import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
-
+import type {
+    ServiceHealthContainer,
+    ServiceHealthDeployment,
+    ServiceHealthView,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     DataTable,
@@ -18,13 +21,9 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-import { ServiceFrame } from '../_components/service-frame'
+import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
 
-import type {
-    ServiceHealthContainer,
-    ServiceHealthDeployment,
-    ServiceHealthView,
-} from '@deployer/bff-contracts'
+import { ServiceFrame } from '../_components/service-frame'
 
 const NOT_SET = <span className="text-muted-foreground">Not set</span>
 
@@ -124,8 +123,8 @@ function HealthBody({
                     tone="warn"
                     title="Some of this service is not readable by you"
                 >
-                    The refused source is left out of the answer. Ask someone with
-                    access to the service to see it.
+                    The refused source is left out of the answer. Ask someone
+                    with access to the service to see it.
                 </InlineAlert>
             ) : null}
             <NotChecked sources={view.notChecked} onRetry={retry} />
@@ -191,10 +190,7 @@ function HealthBody({
             </Panel>
 
             {view.historyStored ? null : (
-                <InlineAlert
-                    tone="info"
-                    title="Check history is not stored"
-                >
+                <InlineAlert tone="info" title="Check history is not stored">
                     This platform records the configured check and each
                     container's current Docker health. It keeps no per-check
                     results, latency or uptime, so there is no trend to draw
@@ -249,7 +245,7 @@ function HealthView({ serviceId }: { serviceId: string }) {
     const query = useServiceHealth(serviceId)
 
     if (query.isPending) return <SkeletonCard lines={5} />
-    if (query.isError || query.data === undefined) {
+    if (query.isError) {
         return (
             <ReadError
                 what="the health of this service"
@@ -258,19 +254,12 @@ function HealthView({ serviceId }: { serviceId: string }) {
         )
     }
 
-    return (
-        <HealthBody
-            view={query.data}
-            retry={() => void query.refetch()}
-        />
-    )
+    return <HealthBody view={query.data} retry={() => void query.refetch()} />
 }
 
 /** The service's health check as configured, what its containers report, and recent outcomes. */
 export default function ServiceHealthPage() {
     return (
-        <ServiceFrame>
-            {({ id }) => <HealthView serviceId={id} />}
-        </ServiceFrame>
+        <ServiceFrame>{({ id }) => <HealthView serviceId={id} />}</ServiceFrame>
     )
 }

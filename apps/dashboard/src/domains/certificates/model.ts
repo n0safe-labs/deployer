@@ -35,7 +35,10 @@ export interface CertificateRow extends NetworkCertificate {
 export const DAY_MS = 86_400_000
 
 /** Whole days until `notAfter`: 0 means "less than a day left", negative means expired. */
-export function daysLeft(validUntil: string | null, now: number): number | null {
+export function daysLeft(
+    validUntil: string | null,
+    now: number
+): number | null {
     if (validUntil === null) return null
     const until = Date.parse(validUntil)
     if (Number.isNaN(until)) return null

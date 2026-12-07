@@ -16,6 +16,7 @@ import type {
     SetupInitializeInput,
     SetupStreamEvent,
 } from '@deployer/contracts-entities'
+import { InfoTip } from '@deployer/ui/components/setup/info-tip'
 import { setupQueryClient } from '@deployer/ui/components/setup/query-client'
 import { markSetupComplete } from '@deployer/ui/components/setup/setup-storage'
 import { StepIndicator } from '@deployer/ui/components/setup/step-indicator'
@@ -40,14 +41,13 @@ import {
     type SwarmParticipationDraft,
 } from '@deployer/ui/components/setup/swarm-participation-form'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
-import { InfoTip } from '@deployer/ui/components/setup/info-tip'
-import { startBlockers } from '@deployer/ui/components/setup/wizard-validation'
 import {
     ActionBar,
     EmptyActionBar,
     useWizardFooter,
     WizardFooterProvider,
 } from '@deployer/ui/components/setup/wizard-footer'
+import { startBlockers } from '@deployer/ui/components/setup/wizard-validation'
 
 type WizardStep =
     | 'mode'
@@ -427,7 +427,9 @@ function SetupWizardContent({ api, showHeader = true }: SetupWizardProps) {
         if (
             state.step !== 'mode' &&
             typeof window !== 'undefined' &&
-            !window.confirm('Start over? Everything you entered will be cleared.')
+            !window.confirm(
+                'Start over? Everything you entered will be cleared.'
+            )
         ) {
             return
         }
@@ -561,27 +563,27 @@ function SetupWizardContent({ api, showHeader = true }: SetupWizardProps) {
                 className="pointer-events-none absolute inset-x-0 -top-10 -z-10 h-72 bg-[radial-gradient(60%_100%_at_50%_0%,color-mix(in_oklab,var(--primary)_16%,transparent),transparent)]"
             />
             {showHeader ? (
-            <header className="flex shrink-0 items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <div className="bg-foreground text-background relative flex size-9 items-center justify-center rounded-lg">
-                        <Boxes className="h-4 w-4" aria-hidden="true" />
-                        <span className="bg-primary ring-background absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2" />
+                <header className="flex shrink-0 items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="bg-foreground text-background relative flex size-9 items-center justify-center rounded-lg">
+                            <Boxes className="h-4 w-4" aria-hidden="true" />
+                            <span className="bg-primary ring-background absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2" />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                            <span className="text-muted-foreground font-mono text-[10px] tracking-[0.18em] uppercase">
+                                Mesh node · commissioning
+                            </span>
+                            <h1 className="text-sm leading-tight font-semibold">
+                                First-time setup
+                            </h1>
+                        </div>
                     </div>
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-muted-foreground font-mono text-[10px] tracking-[0.18em] uppercase">
-                            Mesh node · commissioning
-                        </span>
-                        <h1 className="text-sm leading-tight font-semibold">
-                            First-time setup
-                        </h1>
-                    </div>
-                </div>
-                <div className="flex items-center gap-2">
-                    {/* Light/dark picker. Reuses the platform's shared ModeToggle so the
+                    <div className="flex items-center gap-2">
+                        {/* Light/dark picker. Reuses the platform's shared ModeToggle so the
               wizard and the app expose exactly the same control. */}
-                    <ModeToggle />
-                </div>
-            </header>
+                        <ModeToggle />
+                    </div>
+                </header>
             ) : null}
 
             <StepIndicator
@@ -593,7 +595,7 @@ function SetupWizardContent({ api, showHeader = true }: SetupWizardProps) {
             />
 
             <div className="flex min-h-0 flex-col">
-                    <WizardFooterProvider value={footer.context}>
+                <WizardFooterProvider value={footer.context}>
                     <div
                         // ONE height for every step: from the viewport (dvh follows the
                         // mobile browser bar), with a floor so it never collapses and a cap
@@ -603,182 +605,212 @@ function SetupWizardContent({ api, showHeader = true }: SetupWizardProps) {
                         // brand bar, padding, step bar, the line under the card.
                         className="border-border bg-card relative flex h-[clamp(26rem,calc(100dvh_-_16rem),42rem)] flex-col overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgba(0,0,0,0.12),0_16px_40px_-20px_rgba(0,0,0,0.4)]"
                     >
-                    <div
-                        ref={cardRef}
-                        key={state.step}
-                        className={cn(
-                            'flex min-h-0 flex-1 flex-col p-5 sm:p-7 md:p-9',
-                            'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300',
-                            inProgress ? 'overflow-hidden' : 'overflow-y-auto'
-                        )}
-                    >
-                {state.step === 'mode' ? (
-                    <>
-                        <ModeStep
-                            initialMode={state.mode}
-                            onContinue={handleModeContinue}
-                        />
-                        {/* An EXPANDABLE section rather than a step: joining a swarm is
+                        <div
+                            ref={cardRef}
+                            key={state.step}
+                            className={cn(
+                                'flex min-h-0 flex-1 flex-col p-5 sm:p-7 md:p-9',
+                                'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300',
+                                inProgress
+                                    ? 'overflow-hidden'
+                                    : 'overflow-y-auto'
+                            )}
+                        >
+                            {state.step === 'mode' ? (
+                                <>
+                                    <ModeStep
+                                        initialMode={state.mode}
+                                        onContinue={handleModeContinue}
+                                    />
+                                    {/* An EXPANDABLE section rather than a step: joining a swarm is
                 optional — a standalone node is a legitimate install — and a
                 step would force every operator through it and shift the
                 indicator on both branches. */}
-                        {meshApi ? (
-                            <details className="border-border/60 mt-7 border-t pt-5">
-                                <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm transition-colors">
-                                    Mesh network — view this node&apos;s mesh
-                                    state or join a swarm
-                                </summary>
-                                <div className="mt-4">
-                                    <MeshStep api={meshApi} />
-                                </div>
-                            </details>
-                        ) : null}
-                    </>
-                ) : null}
+                                    {meshApi ? (
+                                        <details className="border-border/60 mt-7 border-t pt-5">
+                                            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm transition-colors">
+                                                Mesh network — view this
+                                                node&apos;s mesh state or join a
+                                                swarm
+                                            </summary>
+                                            <div className="mt-4">
+                                                <MeshStep api={meshApi} />
+                                            </div>
+                                        </details>
+                                    ) : null}
+                                </>
+                            ) : null}
 
-                {state.step === 'remote-token' ? (
-                    <RemoteTokenStep
-                        initialToken={state.remote.token}
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'mode' }))
-                        }}
-                        onContinue={handleRemoteToken}
-                    />
-                ) : null}
+                            {state.step === 'remote-token' ? (
+                                <RemoteTokenStep
+                                    initialToken={state.remote.token}
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'mode',
+                                        }))
+                                    }}
+                                    onContinue={handleRemoteToken}
+                                />
+                            ) : null}
 
-                {state.step === 'join-cluster' ? (
-                    <JoinClusterStep
-                        initial={state.swarm}
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'remote-token' }))
-                        }}
-                        onContinue={handleJoinClusterContinue}
-                    />
-                ) : null}
+                            {state.step === 'join-cluster' ? (
+                                <JoinClusterStep
+                                    initial={state.swarm}
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'remote-token',
+                                        }))
+                                    }}
+                                    onContinue={handleJoinClusterContinue}
+                                />
+                            ) : null}
 
-                {state.step === 'remote-review' ? (
-                    <ReviewStep
-                        rows={reviewRows}
-                        blockers={blockers}
-                        willDo={[
-                            'This node authenticates with the join token and enters the cluster.',
-                            'It takes the role you chose and syncs the shared identity.',
-                            'Progress is shown live; you can safely reload the page.',
-                        ]}
-                        startLabel="Join the cluster"
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'join-cluster' }))
-                        }}
-                        onStart={startRemote}
-                    />
-                ) : null}
+                            {state.step === 'remote-review' ? (
+                                <ReviewStep
+                                    rows={reviewRows}
+                                    blockers={blockers}
+                                    willDo={[
+                                        'This node authenticates with the join token and enters the cluster.',
+                                        'It takes the role you chose and syncs the shared identity.',
+                                        'Progress is shown live; you can safely reload the page.',
+                                    ]}
+                                    startLabel="Join the cluster"
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'join-cluster',
+                                        }))
+                                    }}
+                                    onStart={startRemote}
+                                />
+                            ) : null}
 
-                {state.step === 'local-review' ? (
-                    <ReviewStep
-                        rows={reviewRows}
-                        blockers={blockers}
-                        willDo={[
-                            state.local.dbMode === 'managed'
-                                ? 'A managed PostgreSQL database is provisioned on this machine.'
-                                : 'The existing PostgreSQL database is checked and initialised.',
-                            'The admin account is created and this node founds the cluster.',
-                            'Progress is shown live; you can safely reload the page.',
-                        ]}
-                        startLabel="Start installation"
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'local-account' }))
-                        }}
-                        onStart={startLocal}
-                    />
-                ) : null}
+                            {state.step === 'local-review' ? (
+                                <ReviewStep
+                                    rows={reviewRows}
+                                    blockers={blockers}
+                                    willDo={[
+                                        state.local.dbMode === 'managed'
+                                            ? 'A managed PostgreSQL database is provisioned on this machine.'
+                                            : 'The existing PostgreSQL database is checked and initialised.',
+                                        'The admin account is created and this node founds the cluster.',
+                                        'Progress is shown live; you can safely reload the page.',
+                                    ]}
+                                    startLabel="Start installation"
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'local-account',
+                                        }))
+                                    }}
+                                    onStart={startLocal}
+                                />
+                            ) : null}
 
-                {state.step === 'remote-progress' ? (
-                    <>
-                        <ProgressStep
-                            api={api}
-                            events={events}
-                            reconnecting={initializeStream.reconnecting}
-                            context={
-                                { mode: 'remote' } satisfies ProgressStepContext
-                            }
-                        />
-                        {errorAlert}
-                    </>
-                ) : null}
+                            {state.step === 'remote-progress' ? (
+                                <>
+                                    <ProgressStep
+                                        api={api}
+                                        events={events}
+                                        reconnecting={
+                                            initializeStream.reconnecting
+                                        }
+                                        context={
+                                            {
+                                                mode: 'remote',
+                                            } satisfies ProgressStepContext
+                                        }
+                                    />
+                                    {errorAlert}
+                                </>
+                            ) : null}
 
-                {state.step === 'local-account' ? (
-                    <LocalAccountStep
-                        initial={{
-                            username: state.local.username,
-                            email: state.local.email,
-                            password: state.local.password,
-                        }}
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'local-database' }))
-                        }}
-                        onContinue={handleLocalAccountContinue}
-                    />
-                ) : null}
-                {state.step === 'cluster' ? (
-                    <ClusterStep
-                        initial={state.swarm}
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'mode' }))
-                        }}
-                        onContinue={handleClusterContinue}
-                    />
-                ) : null}
-                {state.step === 'local-database' ? (
-                    <LocalDatabaseStep
-                        api={api}
-                        initial={{
-                            dbMode: state.local.dbMode,
-                            dbUrl: state.local.dbUrl,
-                        }}
-                        initialManagedWeb={state.managedWeb}
-                        onBack={() => {
-                            setState((s) => ({ ...s, step: 'cluster' }))
-                        }}
-                        onContinue={handleLocalDatabaseContinue}
-                    />
-                ) : null}
+                            {state.step === 'local-account' ? (
+                                <LocalAccountStep
+                                    initial={{
+                                        username: state.local.username,
+                                        email: state.local.email,
+                                        password: state.local.password,
+                                    }}
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'local-database',
+                                        }))
+                                    }}
+                                    onContinue={handleLocalAccountContinue}
+                                />
+                            ) : null}
+                            {state.step === 'cluster' ? (
+                                <ClusterStep
+                                    initial={state.swarm}
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'mode',
+                                        }))
+                                    }}
+                                    onContinue={handleClusterContinue}
+                                />
+                            ) : null}
+                            {state.step === 'local-database' ? (
+                                <LocalDatabaseStep
+                                    api={api}
+                                    initial={{
+                                        dbMode: state.local.dbMode,
+                                        dbUrl: state.local.dbUrl,
+                                    }}
+                                    initialManagedWeb={state.managedWeb}
+                                    onBack={() => {
+                                        setState((s) => ({
+                                            ...s,
+                                            step: 'cluster',
+                                        }))
+                                    }}
+                                    onContinue={handleLocalDatabaseContinue}
+                                />
+                            ) : null}
 
-                {state.step === 'local-progress' ? (
-                    <>
-                        <ProgressStep
-                            api={api}
-                            events={events}
-                            reconnecting={initializeStream.reconnecting}
-                            context={
-                                {
-                                    mode: 'local',
-                                    username: state.local.username,
-                                    email: state.local.email,
-                                    password: state.local.password,
-                                    dbMode: state.local.dbMode,
-                                    dbUrl: state.local.dbUrl,
-                                    recovery: state.recovery,
-                                } satisfies ProgressStepContext
-                            }
-                        />
-                        {errorAlert}
-                    </>
-                ) : null}
-                    </div>
-                    {/* The pinned bar: outside the scrolling, keyed body, so it never
+                            {state.step === 'local-progress' ? (
+                                <>
+                                    <ProgressStep
+                                        api={api}
+                                        events={events}
+                                        reconnecting={
+                                            initializeStream.reconnecting
+                                        }
+                                        context={
+                                            {
+                                                mode: 'local',
+                                                username: state.local.username,
+                                                email: state.local.email,
+                                                password: state.local.password,
+                                                dbMode: state.local.dbMode,
+                                                dbUrl: state.local.dbUrl,
+                                                recovery: state.recovery,
+                                            } satisfies ProgressStepContext
+                                        }
+                                    />
+                                    {errorAlert}
+                                </>
+                            ) : null}
+                        </div>
+                        {/* The pinned bar: outside the scrolling, keyed body, so it never
                         moves or re-animates between steps. Hidden while a run streams
                         (that screen has its own Retry / Start over). */}
-                    {inProgress ? null : (
-                        <div className="border-border bg-card shrink-0 border-t px-5 py-3 sm:px-7 sm:py-4 md:px-9">
-                            {footer.view ? (
-                                <ActionBar view={footer.view} />
-                            ) : (
-                                <EmptyActionBar />
-                            )}
-                        </div>
-                    )}
+                        {inProgress ? null : (
+                            <div className="border-border bg-card shrink-0 border-t px-5 py-3 sm:px-7 sm:py-4 md:px-9">
+                                {footer.view ? (
+                                    <ActionBar view={footer.view} />
+                                ) : (
+                                    <EmptyActionBar />
+                                )}
+                            </div>
+                        )}
                     </div>
-                    </WizardFooterProvider>
+                </WizardFooterProvider>
             </div>
 
             <footer className="text-muted-foreground flex shrink-0 items-center justify-between gap-3 text-xs">

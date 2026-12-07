@@ -1,5 +1,6 @@
 import { cn } from '../lib/cn'
 import { deploymentStatus, healthStatus } from '../lib/status'
+
 import type { Tone } from '../lib/types'
 
 const TEXT: Record<Tone, string> = {
@@ -26,16 +27,34 @@ function Shape({ tone }: { tone: Tone }) {
             height={10}
             className={cn('shrink-0', TEXT[tone])}
         >
-            {tone === 'live' ? <circle cx="5" cy="5" r="4.5" fill="currentColor" /> : null}
+            {tone === 'live' ? (
+                <circle cx="5" cy="5" r="4.5" fill="currentColor" />
+            ) : null}
             {tone === 'motion' ? (
                 <>
-                    <circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                    <circle
+                        cx="5"
+                        cy="5"
+                        r="4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                    />
                     <path d="M5 1a4 4 0 0 1 0 8z" fill="currentColor" />
                 </>
             ) : null}
-            {tone === 'fault' ? <path d="M5 .5 9.75 9.5H.25z" fill="currentColor" /> : null}
+            {tone === 'fault' ? (
+                <path d="M5 .5 9.75 9.5H.25z" fill="currentColor" />
+            ) : null}
             {tone === 'idle' ? (
-                <circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <circle
+                    cx="5"
+                    cy="5"
+                    r="4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                />
             ) : null}
         </svg>
     )
@@ -107,7 +126,9 @@ export function DeploymentStatusMark({
     className?: string
 }) {
     const model = deploymentStatus(status)
-    return <StatusMark tone={model.tone} word={model.word} className={className} />
+    return (
+        <StatusMark tone={model.tone} word={model.word} className={className} />
+    )
 }
 
 /** A health string ("healthy", "draining"…) through the shared word table. */
@@ -119,5 +140,7 @@ export function HealthStatusMark({
     className?: string
 }) {
     const model = healthStatus(status)
-    return <StatusMark tone={model.tone} word={model.word} className={className} />
+    return (
+        <StatusMark tone={model.tone} word={model.word} className={className} />
+    )
 }

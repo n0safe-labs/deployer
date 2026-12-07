@@ -167,9 +167,8 @@ One inspector, mounted in the Infrastructure side panel (and reusable as a page 
 1. **Breadcrumb**: `breadcrumb(graph, id)`; each ancestor is a button that focuses it.
 2. **Header**: kind icon, label, status word + shape, the page link (`Open page`).
 3. **Facts**: `KeyValueList` from `node.meta`, plus scope and environment word.
-4. **Actions**: rendered from `domains/infra/actions.ts` — `Open page`, `Add <child>`, `Start/Stop`,
-   `Edit`, and `Delete` (preview-owned) or `Remove from this view` (a real resource whose own page
-   owns the delete). All writes go through `edits-store.ts` and are labelled preview.
+4. **Actions**: read-only. The inspector links to the node's own page (`Open page`); create,
+   rename, state and remove controls live on the entity's page, not in the graph.
 5. **What is inside**: `summarise` over the subtree.
 6. **Links**: grouped by `EDGE_GROUP` from this node's point of view, crossings marked with words
    (`Crosses environments`, `Crosses projects`, `Leaves the platform`).

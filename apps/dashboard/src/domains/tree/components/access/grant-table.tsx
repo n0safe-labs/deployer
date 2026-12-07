@@ -1,15 +1,33 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import {
+    Button,
+    Checkbox,
+    DataTable,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+    Select,
+    type ActionMenuItem,
+} from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
 
-import { Button, Checkbox, DataTable, Popover, PopoverContent, PopoverTrigger, Select, type ActionMenuItem } from '@deployer/ui/dashboard'
-
-import { describeEnvKinds, ENV_KIND_LABEL, normalizeEnvKinds, offeredRoles, roleById, type AccessRole, type GrantPatch, type ProvenGrant } from '../../access'
+import {
+    describeEnvKinds,
+    ENV_KIND_LABEL,
+    normalizeEnvKinds,
+    offeredRoles,
+    roleById,
+    type AccessRole,
+    type GrantPatch,
+    type ProvenGrant,
+} from '../../access'
 import { groupById, pathOfGroup } from '../../path'
 import { ENV_KINDS, type EnvKind, type TreeState } from '../../types'
 import { groupHref } from '../path-crumbs'
+
+import type { ReactNode } from 'react'
 
 /**
  * Everyone with access to the group, one row per grant. A row set here can be changed or removed;
@@ -47,7 +65,11 @@ function WhoCell({ row }: { row: ProvenGrant }) {
     return (
         <span className="block min-w-0">
             <span className="block truncate font-medium">{subject.label}</span>
-            <span className="text-muted-foreground block truncate text-xs">{subject.kind === 'team' ? 'Team' : (subject.detail ?? 'Person')}</span>
+            <span className="text-muted-foreground block truncate text-xs">
+                {subject.kind === 'team'
+                    ? 'Team'
+                    : (subject.detail ?? 'Person')}
+            </span>
         </span>
     )
 }
@@ -55,16 +77,26 @@ function WhoCell({ row }: { row: ProvenGrant }) {
 function RoleCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
     const role = roleById(api.roles, row.grant.roleId)
     if (!editable(row, api)) return <span>{role?.label ?? 'Unknown role'}</span>
-    const options = offeredRoles(api.roles).map((entry) => ({ value: entry.id, label: entry.label }))
-    if (role === undefined || !options.some((entry) => entry.value === role.id)) {
-        options.push({ value: row.grant.roleId, label: role === undefined ? 'Unknown role' : role.label })
+    const options = offeredRoles(api.roles).map((entry) => ({
+        value: entry.id,
+        label: entry.label,
+    }))
+    if (
+        role === undefined ||
+        !options.some((entry) => entry.value === role.id)
+    ) {
+        options.push({
+            value: row.grant.roleId,
+            label: role === undefined ? 'Unknown role' : role.label,
+        })
     }
     return (
         <Select
             aria-label={`Role of ${row.grant.subject.label}`}
             value={row.grant.roleId}
             onValueChange={(roleId) => {
-                if (roleId !== row.grant.roleId) api.onChange(row.grant, { roleId })
+                if (roleId !== row.grant.roleId)
+                    api.onChange(row.grant, { roleId })
             }}
             options={options}
         />
@@ -73,15 +105,24 @@ function RoleCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
 
 function AppliesCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
     const value = row.grant.applyToSubtree ? 'subtree' : 'here'
-    if (!editable(row, api)) return <span>{APPLIES.find((entry) => entry.value === value)?.label}</span>
+    if (!editable(row, api))
+        return (
+            <span>{APPLIES.find((entry) => entry.value === value)?.label}</span>
+        )
     return (
         <Select
             aria-label={`Where ${row.grant.subject.label} has this role`}
             value={value}
             onValueChange={(next) => {
-                if (next !== value) api.onChange(row.grant, { applyToSubtree: next === 'subtree' })
+                if (next !== value)
+                    api.onChange(row.grant, {
+                        applyToSubtree: next === 'subtree',
+                    })
             }}
-            options={APPLIES.map((entry) => ({ value: entry.value, label: entry.label }))}
+            options={APPLIES.map((entry) => ({
+                value: entry.value,
+                label: entry.label,
+            }))}
         />
     )
 }
@@ -90,7 +131,9 @@ function EnvCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
     const kinds = row.grant.envKinds
     const toggle = (kind: EnvKind, on: boolean) => {
         const current: readonly EnvKind[] = kinds ?? ENV_KINDS
-        const next = on ? [...current, kind] : current.filter((entry) => entry !== kind)
+        const next = on
+            ? [...current, kind]
+            : current.filter((entry) => entry !== kind)
         if (next.length === 0) return
         api.onChange(row.grant, { envKinds: normalizeEnvKinds(next) })
     }
@@ -99,9 +142,15 @@ function EnvCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
             {kinds === null ? (
                 <span>All environments</span>
             ) : (
-                <ul className="flex flex-wrap gap-1" aria-label={`Only in ${describeEnvKinds(kinds)}`}>
+                <ul
+                    className="flex flex-wrap gap-1"
+                    aria-label={`Only in ${describeEnvKinds(kinds)}`}
+                >
                     {kinds.map((kind) => (
-                        <li key={kind} className="border-border bg-card inline-flex h-6 items-center rounded-md border px-2 text-xs">
+                        <li
+                            key={kind}
+                            className="border-border bg-card inline-flex h-6 items-center rounded-md border px-2 text-xs"
+                        >
                             {ENV_KIND_LABEL[kind]}
                         </li>
                     ))}
@@ -110,12 +159,18 @@ function EnvCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
             {editable(row, api) ? (
                 <Popover>
                     <PopoverTrigger asChild>
-                        <Button size="sm" variant="quiet" aria-label={`Change the environments for ${row.grant.subject.label}`}>
+                        <Button
+                            size="sm"
+                            variant="quiet"
+                            aria-label={`Change the environments for ${row.grant.subject.label}`}
+                        >
                             Change
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent align="start" className="w-64 space-y-2">
-                        <p className="text-sm font-medium">Works in these environments</p>
+                        <p className="text-sm font-medium">
+                            Works in these environments
+                        </p>
                         {ENV_KINDS.map((kind) => {
                             const on = kinds === null || kinds.includes(kind)
                             return (
@@ -123,14 +178,20 @@ function EnvCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
                                     key={kind}
                                     label={ENV_KIND_LABEL[kind]}
                                     checked={on}
-                                    disabled={on && kinds !== null && kinds.length === 1}
+                                    disabled={
+                                        on &&
+                                        kinds !== null &&
+                                        kinds.length === 1
+                                    }
                                     onCheckedChange={(next) => {
                                         toggle(kind, next)
                                     }}
                                 />
                             )
                         })}
-                        <p className="text-muted-foreground text-xs">Keep at least one. All four means every environment.</p>
+                        <p className="text-muted-foreground text-xs">
+                            Keep at least one. All four means every environment.
+                        </p>
                     </PopoverContent>
                 </Popover>
             ) : null}
@@ -144,7 +205,10 @@ function FromCell({ row, api }: { row: ProvenGrant; api: GrantTableApi }) {
     return (
         <span className="block">
             <span className="block">Inherited from {name}</span>
-            <AppLink href={accessHref(api.state, row.fromGroupId)} className="text-live text-xs underline underline-offset-2">
+            <AppLink
+                href={accessHref(api.state, row.fromGroupId)}
+                className="text-live text-xs underline underline-offset-2"
+            >
                 Change it on {name}
             </AppLink>
         </span>
@@ -160,13 +224,32 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
     )
 }
 
-export function GrantTable({ rows, api }: { rows: ProvenGrant[]; api: GrantTableApi }) {
+export function GrantTable({
+    rows,
+    api,
+}: {
+    rows: ProvenGrant[]
+    api: GrantTableApi
+}) {
     const actions = (row: ProvenGrant): ActionMenuItem[] =>
         row.inherited
-            ? [{ label: `Open ${fromName(api.state, row.fromGroupId)}`, href: accessHref(api.state, row.fromGroupId) }]
+            ? [
+                  {
+                      label: `Open ${fromName(api.state, row.fromGroupId)}`,
+                      href: accessHref(api.state, row.fromGroupId),
+                  },
+              ]
             : api.readOnly
               ? []
-              : [{ label: 'Remove access', tone: 'danger', onSelect: () => { api.onRemove(row.grant) } }]
+              : [
+                    {
+                        label: 'Remove access',
+                        tone: 'danger',
+                        onSelect: () => {
+                            api.onRemove(row.grant)
+                        },
+                    },
+                ]
 
     return (
         <>
@@ -178,20 +261,51 @@ export function GrantTable({ rows, api }: { rows: ProvenGrant[]; api: GrantTable
                     minWidth={900}
                     maxHeight="none"
                     columns={[
-                        { id: 'who', header: 'Person or team', primary: true, cell: (row) => <WhoCell row={row} /> },
-                        { id: 'role', header: 'Role', className: 'min-w-40', cell: (row) => <RoleCell row={row} api={api} /> },
-                        { id: 'applies', header: 'Applies to', className: 'min-w-52', cell: (row) => <AppliesCell row={row} api={api} /> },
-                        { id: 'env', header: 'Only in', cell: (row) => <EnvCell row={row} api={api} /> },
-                        { id: 'from', header: 'From', cell: (row) => <FromCell row={row} api={api} /> },
+                        {
+                            id: 'who',
+                            header: 'Person or team',
+                            primary: true,
+                            cell: (row) => <WhoCell row={row} />,
+                        },
+                        {
+                            id: 'role',
+                            header: 'Role',
+                            className: 'min-w-40',
+                            cell: (row) => <RoleCell row={row} api={api} />,
+                        },
+                        {
+                            id: 'applies',
+                            header: 'Applies to',
+                            className: 'min-w-52',
+                            cell: (row) => <AppliesCell row={row} api={api} />,
+                        },
+                        {
+                            id: 'env',
+                            header: 'Only in',
+                            cell: (row) => <EnvCell row={row} api={api} />,
+                        },
+                        {
+                            id: 'from',
+                            header: 'From',
+                            cell: (row) => <FromCell row={row} api={api} />,
+                        },
                     ]}
                     rowActions={actions}
-                    rowActionsLabel={(row) => `Actions for ${row.grant.subject.label}`}
+                    rowActionsLabel={(row) =>
+                        `Actions for ${row.grant.subject.label}`
+                    }
                     link={AppLink}
                 />
             </div>
-            <ul className="space-y-3 md:hidden" aria-label="Who has access here">
+            <ul
+                className="space-y-3 md:hidden"
+                aria-label="Who has access here"
+            >
                 {rows.map((row) => (
-                    <li key={row.grant.id} className="border-border bg-card space-y-3 rounded-lg border p-4">
+                    <li
+                        key={row.grant.id}
+                        className="border-border bg-card space-y-3 rounded-lg border p-4"
+                    >
                         <WhoCell row={row} />
                         <Labelled label="Role">
                             <RoleCell row={row} api={api} />

@@ -57,9 +57,7 @@ if (mode === 'server') {
         socket.close()
         console.log(
             JSON.stringify(
-                from === null
-                    ? { reply: null }
-                    : { reply: MARKER, from }
+                from === null ? { reply: null } : { reply: MARKER, from }
             )
         )
     }

@@ -2,11 +2,20 @@
 
 import { useParams } from 'next/navigation'
 
-import { AppLink } from '@/lib/app-link'
-import { GithubAppIntegration, GitlabIntegration } from '@/domains/integrations/components/integration-overview'
-import { useGitProviders } from '@/domains/integrations/hooks'
+import {
+    EmptyState,
+    PageFrame,
+    PageHeader,
+    ReadError,
+    SkeletonCard,
+} from '@deployer/ui/dashboard'
 
-import { EmptyState, PageFrame, PageHeader, ReadError, SkeletonCard } from '@deployer/ui/dashboard'
+import {
+    GithubAppIntegration,
+    GitlabIntegration,
+} from '@/domains/integrations/components/integration-overview'
+import { useGitProviders } from '@/domains/integrations/hooks'
+import { AppLink } from '@/lib/app-link'
 
 /**
  * One git integration, in full: what it is, which accounts and repositories it reaches, and what
@@ -34,7 +43,10 @@ export default function GitIntegrationPage() {
         return (
             <PageFrame>
                 <PageHeader title="Integration" />
-                <ReadError what="this integration" onRetry={() => void query.refetch()} />
+                <ReadError
+                    what="this integration"
+                    onRetry={() => void query.refetch()}
+                />
             </PageFrame>
         )
     }
@@ -47,7 +59,10 @@ export default function GitIntegrationPage() {
                     title="Nothing at this address"
                     hint="This integration was deleted, or the link is old."
                     action={
-                        <AppLink href="/settings/integrations" className="underline underline-offset-2">
+                        <AppLink
+                            href="/settings/integrations"
+                            className="underline underline-offset-2"
+                        >
                             Back to Git providers
                         </AppLink>
                     }
@@ -69,7 +84,9 @@ export default function GitIntegrationPage() {
                 }
             />
             {app === undefined ? (
-                account === undefined ? null : <GitlabIntegration account={account} />
+                account === undefined ? null : (
+                    <GitlabIntegration account={account} />
+                )
             ) : (
                 <GithubAppIntegration app={app} />
             )}

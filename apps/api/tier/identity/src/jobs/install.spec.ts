@@ -200,7 +200,11 @@ describe('runInstall', () => {
 })
 
 describe('runInstall: the bootstrap lock', () => {
-    const empty: DatabaseState = { tables: [], migrated: false, adminExists: false }
+    const empty: DatabaseState = {
+        tables: [],
+        migrated: false,
+        adminExists: false,
+    }
 
     it('takes the lock before it looks at the database and releases it after the last step', async () => {
         const order: string[] = []
@@ -247,12 +251,19 @@ describe('runInstall: the bootstrap lock', () => {
 
     it('fails ensure_empty, not later, when the lock cannot be taken', async () => {
         const { ops, calls } = fakeOps(empty, {
-            lock: () => Promise.reject(new Error('Another process held the bootstrap lock')),
+            lock: () =>
+                Promise.reject(
+                    new Error('Another process held the bootstrap lock')
+                ),
         })
         const { result, events } = await run(ops)
         expect(result).toMatchObject({ ok: false, stepId: 'ensure_empty' })
         expect(calls).toEqual([])
-        expect(events.at(-1)).toMatchObject({ type: 'step', id: 'ensure_empty', status: 'failed' })
+        expect(events.at(-1)).toMatchObject({
+            type: 'step',
+            id: 'ensure_empty',
+            status: 'failed',
+        })
     })
 
     it('finishes the install on a database another process already migrated', async () => {
@@ -276,7 +287,10 @@ describe('runInstall: the bootstrap lock', () => {
 describe('describeError', () => {
     it('appends the database message that a driver hides inside the failed SQL', () => {
         const root = new Error('relation "account" already exists')
-        const wrapped = new Error('Failed query: CREATE TABLE "account" (...)', { cause: root })
+        const wrapped = new Error(
+            'Failed query: CREATE TABLE "account" (...)',
+            { cause: root }
+        )
         expect(describeError(wrapped)).toBe(
             'Failed query: CREATE TABLE "account" (...) (cause: relation "account" already exists)'
         )
@@ -287,7 +301,8 @@ describe('describeError', () => {
         const b = new Error('same', { cause: a })
         expect(describeError(b)).toBe('same')
         let deep: Error = new Error('level 0')
-        for (let i = 1; i < 10; i += 1) deep = new Error(`level ${String(i)}`, { cause: deep })
+        for (let i = 1; i < 10; i += 1)
+            deep = new Error(`level ${String(i)}`, { cause: deep })
         expect(describeError(deep).split(' <- ').length).toBeLessThanOrEqual(3)
     })
 

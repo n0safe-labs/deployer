@@ -3,14 +3,7 @@
 import { useParams, useRouter } from 'next/navigation'
 import { useState } from 'react'
 
-import { describeDevice } from '@/domains/access/format'
-import {
-    useAccessCapabilities,
-    usePerson,
-    useRevokeSession,
-} from '@/domains/access/hooks'
-import { AppLink } from '@/lib/app-link'
-
+import type { AccessSession } from '@deployer/bff-contracts'
 import {
     Breadcrumbs,
     Button,
@@ -31,14 +24,20 @@ import {
     Badge,
 } from '@deployer/ui/dashboard'
 
+import { describeDevice } from '@/domains/access/format'
+import {
+    useAccessCapabilities,
+    usePerson,
+    useRevokeSession,
+} from '@/domains/access/hooks'
+import { AppLink } from '@/lib/app-link'
+
 import {
     PersonActionDialogs,
     personActionItems,
     type PersonTarget,
 } from '../../_components/person-actions'
 import { StepUpNotice, useStepUpBlocked } from '../../_components/step-up'
-
-import type { AccessSession } from '@deployer/bff-contracts'
 
 const CRUMBS = [
     { label: 'Access', href: '/access' },
@@ -54,7 +53,9 @@ export default function PersonPage() {
     const blocked = useStepUpBlocked()
     const [target, setTarget] = useState<PersonTarget | null>(null)
     const [session, setSession] = useState<AccessSession | null>(null)
-    const revoke = useRevokeSession(() => setSession(null))
+    const revoke = useRevokeSession(() => {
+        setSession(null)
+    })
     const data = query.data
 
     if (query.isPending) {
@@ -77,7 +78,10 @@ export default function PersonPage() {
                     breadcrumbs={<Breadcrumbs link={AppLink} items={CRUMBS} />}
                 />
                 <Panel>
-                    <ReadError what="this person" onRetry={() => void query.refetch()} />
+                    <ReadError
+                        what="this person"
+                        onRetry={() => void query.refetch()}
+                    />
                 </Panel>
             </PageFrame>
         )
@@ -97,7 +101,9 @@ export default function PersonPage() {
                         hint="The account may have been deleted. Go back to the list to find who you meant."
                         action={
                             <Button asChild>
-                                <AppLink href="/access/users">Back to people</AppLink>
+                                <AppLink href="/access/users">
+                                    Back to people
+                                </AppLink>
                             </Button>
                         }
                     />
@@ -110,7 +116,9 @@ export default function PersonPage() {
         person,
         caps,
         blocked,
-        onAction: (action) => setTarget({ person, action }),
+        onAction: (action) => {
+            setTarget({ person, action })
+        },
     })
     const canRevoke = caps.can('session:revoke') && !blocked
 
@@ -147,8 +155,8 @@ export default function PersonPage() {
             />
             {person.isYou ? (
                 <InlineAlert tone="info" title="This is you">
-                    You can’t change your own role, suspend or delete yourself, or end
-                    your own session from here.
+                    You can’t change your own role, suspend or delete yourself,
+                    or end your own session from here.
                 </InlineAlert>
             ) : (
                 <StepUpNotice quiet />
@@ -164,22 +172,34 @@ export default function PersonPage() {
                 <KeyValueList
                     items={[
                         { label: 'Role', value: person.roleLabel ?? undefined },
-                        { label: 'Stored role name', value: person.role ?? undefined, mono: true },
+                        {
+                            label: 'Stored role name',
+                            value: person.role ?? undefined,
+                            mono: true,
+                        },
                         {
                             label: 'Rank',
-                            value: data.role ? String(data.role.rank) : undefined,
+                            value: data.role
+                                ? String(data.role.rank)
+                                : undefined,
                         },
                         {
                             label: 'Email',
-                            value: person.emailVerified ? 'Verified' : 'Not verified',
+                            value: person.emailVerified
+                                ? 'Verified'
+                                : 'Not verified',
                         },
-                        { label: 'Joined', value: <Time value={person.createdAt} /> },
+                        {
+                            label: 'Joined',
+                            value: <Time value={person.createdAt} />,
+                        },
                     ]}
                 />
                 {data.role ? (
                     <div className="mt-4 space-y-2">
                         <p className="font-medium">
-                            What this role allows ({String(data.role.permissions.length)})
+                            What this role allows (
+                            {String(data.role.permissions.length)})
                         </p>
                         {data.role.permissions.length === 0 ? (
                             <p className="text-muted-foreground">
@@ -197,8 +217,8 @@ export default function PersonPage() {
                     </div>
                 ) : data.notChecked.includes('roles') ? null : (
                     <p className="text-muted-foreground mt-4">
-                        The role catalogue has no role named {person.role ?? 'none'}, so
-                        what it allows is unknown.
+                        The role catalogue has no role named{' '}
+                        {person.role ?? 'none'}, so what it allows is unknown.
                     </p>
                 )}
             </Panel>
@@ -217,8 +237,12 @@ export default function PersonPage() {
                             cell: (row) => (
                                 <span className="flex items-center gap-2">
                                     {describeDevice(row.device)}
-                                    {row.isCurrent ? <Badge>This session</Badge> : null}
-                                    {row.impersonated ? <Badge>Impersonated</Badge> : null}
+                                    {row.isCurrent ? (
+                                        <Badge>This session</Badge>
+                                    ) : null}
+                                    {row.impersonated ? (
+                                        <Badge>Impersonated</Badge>
+                                    ) : null}
                                 </span>
                             ),
                         },
@@ -264,11 +288,15 @@ export default function PersonPage() {
                                       label: 'Revoke session',
                                       tone: 'danger',
                                       disabled: !canRevoke,
-                                      onSelect: () => setSession(row),
+                                      onSelect: () => {
+                                          setSession(row)
+                                      },
                                   },
                               ]
                     }
-                    rowActionsLabel={(row) => `Actions for the session on ${describeDevice(row.device)}`}
+                    rowActionsLabel={(row) =>
+                        `Actions for the session on ${describeDevice(row.device)}`
+                    }
                     toolbar={<p className="font-medium">Sessions</p>}
                 />
             ) : (
@@ -315,7 +343,9 @@ export default function PersonPage() {
                                 key={entry.id}
                                 className="flex items-center justify-between gap-4 px-4 py-2"
                             >
-                                <span className="font-mono text-xs">{entry.action}</span>
+                                <span className="font-mono text-xs">
+                                    {entry.action}
+                                </span>
                                 <Time
                                     value={entry.createdAt}
                                     className="text-muted-foreground text-xs"
@@ -328,7 +358,9 @@ export default function PersonPage() {
 
             <PersonActionDialogs
                 target={target}
-                onClose={() => setTarget(null)}
+                onClose={() => {
+                    setTarget(null)
+                }}
                 onRemoved={() => {
                     setTarget(null)
                     router.push('/access/users')

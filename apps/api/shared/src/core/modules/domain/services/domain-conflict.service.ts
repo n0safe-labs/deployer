@@ -1,8 +1,8 @@
 import { Context, Effect } from 'effect'
 
-import type { DatabasePort, StorageFailure } from '../../database/storage'
 import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 
+import type { DatabasePort, StorageFailure } from '../../database/storage'
 import type {
     SubdomainAvailabilityResult,
     SubdomainValidationResult,

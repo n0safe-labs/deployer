@@ -96,7 +96,7 @@ export class ConfigRepoGit extends Context.Service<
         constructor(
             readonly root: string,
             readonly remoteUrl: string | null,
-            readonly branch: string = 'main'
+            readonly branch = 'main'
         ) {}
 
         private git(args: readonly string[]) {
@@ -167,7 +167,7 @@ export class ConfigRepoGit extends Context.Service<
                                     'clone',
                                     '--branch',
                                     this.branch,
-                                    this.remoteUrl as string,
+                                    this.remoteUrl!,
                                     this.root,
                                 ],
                                 { env: GIT_ENV }

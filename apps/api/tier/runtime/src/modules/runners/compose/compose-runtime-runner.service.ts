@@ -17,22 +17,19 @@ import {
 
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { resolveContainerImage } from '../base/container-image.guard'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
-import { resolveContainerImage } from '../base/container-image.guard'
-
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
-import {
-    executeLocalCompose,
-    localComposeMode,
-} from './local-compose-realizer'
+
 import {
     buildPodComposeModel,
     podConfigDirectory,
     writePodConfigFiles,
 } from './compose-pod'
+import { executeLocalCompose, localComposeMode } from './local-compose-realizer'
 
 import type {
     DeploymentRuntimeRunner,
@@ -132,7 +129,8 @@ export class ComposeRuntimeRunner extends Context.Service<
                     deployment.deploymentId
                 )
                 const sidecars = input.runtimeRunnerOptions?.sidecars ?? []
-                const configFiles = input.runtimeRunnerOptions?.configFiles ?? []
+                const configFiles =
+                    input.runtimeRunnerOptions?.configFiles ?? []
                 const podMode = sidecars.length > 0 || configFiles.length > 0
 
                 let parsed: ComposeModel
@@ -158,8 +156,7 @@ export class ComposeRuntimeRunner extends Context.Service<
                             configFiles
                         )
                     )
-                    const startupCommand =
-                        input.executorOptions?.startupCommand
+                    const startupCommand = input.executorOptions?.startupCommand
                     parsed = yield* Effect.try({
                         try: () =>
                             buildPodComposeModel({
@@ -262,17 +259,17 @@ export class ComposeRuntimeRunner extends Context.Service<
                         (service as { build?: unknown }).build !== undefined
                             ? Effect.void
                             : docker.images
-                                  .exists(service.image ?? '')
+                                  .exists(service.image)
                                   .pipe(
                                       Effect.flatMap((present) =>
                                           present
                                               ? Effect.void
                                               : docker.images
-                                                    .pull(service.image ?? '')
+                                                    .pull(service.image)
                                                     .pipe(
                                                         Effect.catch((error) =>
                                                             Effect.logWarning(
-                                                                `Could not pull ${service.image ?? ''}: ${String(error)}`
+                                                                `Could not pull ${service.image}: ${String(error)}`
                                                             )
                                                         )
                                                     )
@@ -283,13 +280,13 @@ export class ComposeRuntimeRunner extends Context.Service<
                 yield* Effect.forEach(
                     resolved.services,
                     (service) =>
-                        docker.images.exists(service.image ?? '').pipe(
+                        docker.images.exists(service.image).pipe(
                             Effect.flatMap((present) =>
                                 present
                                     ? Effect.void
                                     : Effect.fail(
                                           new RuntimeInvalid({
-                                              reason: `Compose service '${service.name}' has no image: expected '${service.image ?? ''}' from the build. Build-only services must be built before the stack is realized`,
+                                              reason: `Compose service '${service.name}' has no image: expected '${service.image}' from the build. Build-only services must be built before the stack is realized`,
                                           })
                                       )
                             )
@@ -324,10 +321,6 @@ export class ComposeRuntimeRunner extends Context.Service<
                     serviceId: string | null
                     taskIds: string[]
                 }
-                let applied: {
-                    createdServices: string[]
-                    updatedServices: string[]
-                }
                 let serviceNames: string[]
                 let converged: Converged[]
                 let primaryImage: string
@@ -338,40 +331,34 @@ export class ComposeRuntimeRunner extends Context.Service<
                     const network =
                         (process.env.DEPLOYER_RUNTIME_NETWORK ?? '').trim() !==
                         ''
-                            ? (process.env.DEPLOYER_RUNTIME_NETWORK ?? '').trim()
+                            ? (
+                                  process.env.DEPLOYER_RUNTIME_NETWORK ?? ''
+                              ).trim()
                             : platformOverlayForPrefix(
                                   process.env.DEPLOYER_PREFIX
                               )
-                    const local = yield* executeLocalCompose(
-                        docker,
-                        resolved,
-                        {
-                            projectId,
-                            deploymentId: deployment.deploymentId,
-                            serviceId: deployment.serviceId,
-                            environment:
-                                deployment.environment ?? 'production',
-                            network,
-                            primaryName: podMode
-                                ? 'primary'
-                                : (resolved.services[0]?.name ?? null),
-                            healthGate: { maxRetries, retryIntervalMs },
-                            ...(input.runtimeRunnerOptions?.deploymentStrategy ===
-                            undefined
-                                ? {}
-                                : {
-                                      strategy: input.runtimeRunnerOptions
+                    const local = yield* executeLocalCompose(docker, resolved, {
+                        projectId,
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                        environment: deployment.environment ?? 'production',
+                        network,
+                        primaryName: podMode
+                            ? 'primary'
+                            : (resolved.services[0]?.name ?? null),
+                        healthGate: { maxRetries, retryIntervalMs },
+                        ...(input.runtimeRunnerOptions?.deploymentStrategy ===
+                        undefined
+                            ? {}
+                            : {
+                                  strategy:
+                                      input.runtimeRunnerOptions
                                           .deploymentStrategy,
-                                  }),
-                        }
-                    )
+                              }),
+                    })
                     serviceNames = local.services.map(
                         (service) => service.serviceName
                     )
-                    applied = {
-                        createdServices: serviceNames,
-                        updatedServices: [],
-                    }
                     converged = local.services.map((service) => ({
                         serviceName: service.serviceName,
                         serviceId: service.containerId,
@@ -380,11 +367,9 @@ export class ComposeRuntimeRunner extends Context.Service<
                     primaryImage =
                         resolved.services.find(
                             (service) =>
-                                service.name ===
-                                local.services[0]?.serviceName
+                                service.name === local.services[0]?.serviceName
                         )?.image ?? ''
-                    primaryContainerName =
-                        local.primary?.containerName ?? ''
+                    primaryContainerName = local.primary?.containerName ?? ''
                     primaryContainerId = local.primary?.containerId ?? ''
                 } else {
                     const plan = yield* realizer.realizeCompose(resolved, {
@@ -392,7 +377,8 @@ export class ComposeRuntimeRunner extends Context.Service<
                         deploymentId: deployment.deploymentId,
                     })
                     const reachable = yield* attachPlatformOverlay(docker, plan)
-                    applied = yield* realizer.executeComposePlan(reachable)
+                    const applied =
+                        yield* realizer.executeComposePlan(reachable)
                     serviceNames = [
                         ...applied.createdServices,
                         ...applied.updatedServices,
@@ -410,8 +396,7 @@ export class ComposeRuntimeRunner extends Context.Service<
                             ),
                         { concurrency: 'unbounded' }
                     )
-                    primaryImage =
-                        reachable.services[0]?.spec.image ?? ''
+                    primaryImage = reachable.services[0]?.spec.image ?? ''
                     primaryContainerName = serviceNames[0] ?? ''
                     primaryContainerId = converged[0]?.serviceId ?? ''
                 }
@@ -421,7 +406,7 @@ export class ComposeRuntimeRunner extends Context.Service<
                 // DEPLOY-005: a digest-pinned compose image records its digest; a mutable tag has none.
                 const composeImageDigest = imageDigestFromReference(image)
                 yield* Effect.logInfo(
-                    `Compose stack for project ${projectId} converged: ${serviceNames.length} service(s)`
+                    `Compose stack for project ${projectId} converged: ${String(serviceNames.length)} service(s)`
                 )
 
                 // Same label-based statement the swarm runner makes: the Traefik
@@ -432,7 +417,7 @@ export class ComposeRuntimeRunner extends Context.Service<
                         configId: `compose-${projectId}`,
                         configName: `compose-${projectId}`,
                         action: 'labels_applied',
-                        message: `Compose stack services carry deployer labels (${serviceNames.length})`,
+                        message: `Compose stack services carry deployer labels (${String(serviceNames.length)})`,
                         syncedAt: verifiedAt as string | null,
                     },
                     healthSummary: converged.map((service) => ({
@@ -531,15 +516,15 @@ function attachPlatformOverlay(
                 : platformOverlayForPrefix(process.env.DEPLOYER_PREFIX)
         if (configuredNetwork === '') {
             yield* docker.networks.ensureOverlay({
-            name: platformOverlay,
-            driver: 'overlay',
-            attachable: true,
-            ingress: false,
-            labels: {
-                'deployer.managed': 'true',
-                'deployer.platform': 'true',
-            },
-            enableIpv6: false,
+                name: platformOverlay,
+                driver: 'overlay',
+                attachable: true,
+                ingress: false,
+                labels: {
+                    'deployer.managed': 'true',
+                    'deployer.platform': 'true',
+                },
+                enableIpv6: false,
             })
         }
         return {

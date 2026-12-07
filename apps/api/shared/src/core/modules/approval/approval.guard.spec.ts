@@ -1,8 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { actionHash } from '@deployer/auth/server'
 import { ForbiddenError } from '@n0safe-labs/errors'
+
+import { actionHash } from '@deployer/auth/server'
 import { approvalContract } from '@deployer/identity-contracts'
 
 import { verifySystemActorClaim } from '../auth/system-actor/system-actor'

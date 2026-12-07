@@ -2,12 +2,7 @@
 
 import { useState } from 'react'
 
-import { useDismiss, useInbox, useMarkSeen, useSnooze } from '@/domains/inbox/hooks'
-import { AppLink } from '@/lib/app-link'
-import { humanizeStamps } from '@/lib/humanize'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { InboxItem } from '@deployer/bff-contracts'
 import {
     Badge,
     ConfirmDialog,
@@ -18,6 +13,7 @@ import {
     PageHeader,
     Pagination,
     ReadError,
+    SearchInput,
     clampOffset,
     SegmentedControl,
     Select,
@@ -27,8 +23,18 @@ import {
     Button,
 } from '@deployer/ui/dashboard'
 
+import {
+    useDismiss,
+    useInbox,
+    useMarkSeen,
+    useSnooze,
+} from '@/domains/inbox/hooks'
+import { AppLink } from '@/lib/app-link'
+import { humanizeStamps } from '@/lib/humanize'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { ApprovalSheet } from './_components/approval-sheet'
-import { InboxTabs } from './_components/inbox-tabs'
 import {
     KINDS,
     kindFilterLabel,
@@ -38,12 +44,12 @@ import {
     snoozeUntil,
     sourceWords,
 } from './_components/inbox-model'
-
-import type { InboxItem } from '@deployer/bff-contracts'
+import { InboxTabs } from './_components/inbox-tabs'
 
 const STATES = ['open', 'snoozed', 'dismissed'] as const
 
 const LIST = {
+    q: param.string(),
     state: param.oneOf(STATES, 'open'),
     kind: param.oneOf(KINDS, 'all'),
     approval: param.string(),
@@ -67,7 +73,7 @@ const STATE_COPY = {
 } as const
 
 export default function InboxPage() {
-    const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
+    const { state, set } = useUrlState(LIST, { resetKeys: ['offset'] })
     const query = useInbox(state.state)
     const markSeen = useMarkSeen()
     const snooze = useSnooze()
@@ -77,7 +83,15 @@ export default function InboxPage() {
     const data = query.data
     const retry = () => void query.refetch()
     const all = data?.items ?? []
-    const rows = state.kind === 'all' ? all : all.filter((row) => row.kind === state.kind)
+    const needle = state.q.trim().toLowerCase()
+    const rows = all.filter(
+        (row) =>
+            (state.kind === 'all' || row.kind === state.kind) &&
+            (needle === '' ||
+                row.title.toLowerCase().includes(needle) ||
+                row.detail.toLowerCase().includes(needle) ||
+                humanizeStamps(row.detail).toLowerCase().includes(needle))
+    )
     const offset = clampOffset(state.offset, state.limit, rows.length)
     const page = rows.slice(offset, offset + state.limit)
     const unseen = all.filter((row) => row.seenAt === null).length
@@ -130,7 +144,9 @@ export default function InboxPage() {
                             variant="secondary"
                             loading={markSeen.pending}
                             disabled={unseen === 0}
-                            title={unseen === 0 ? 'Nothing new to mark' : undefined}
+                            title={
+                                unseen === 0 ? 'Nothing new to mark' : undefined
+                            }
                             onClick={() => {
                                 markSeen.mutate({})
                             }}
@@ -144,7 +160,8 @@ export default function InboxPage() {
 
             {data && unread.length > 0 && rows.length > 0 ? (
                 <NotChecked sources={unread} onRetry={retry}>
-                    Rows from these sources may be missing. The rows below came from the sources that answered.
+                    Rows from these sources may be missing. The rows below came
+                    from the sources that answered.
                 </NotChecked>
             ) : null}
 
@@ -159,10 +176,14 @@ export default function InboxPage() {
                         primary: true,
                         cell: (row) => (
                             <span className="flex flex-wrap items-center gap-2">
-                                <AppLink href={row.to} className="font-medium hover:underline">
+                                <AppLink
+                                    href={row.to}
+                                    className="font-medium hover:underline"
+                                >
                                     {row.title}
                                 </AppLink>
-                                {row.seenAt === null && state.state === 'open' ? (
+                                {row.seenAt === null &&
+                                state.state === 'open' ? (
                                     <Badge>New</Badge>
                                 ) : null}
                                 {row.snoozedUntil !== null ? (
@@ -176,7 +197,9 @@ export default function InboxPage() {
                     {
                         id: 'severity',
                         header: 'Severity',
-                        cell: (row) => <StatusMark {...severityMark(row.severity)} />,
+                        cell: (row) => (
+                            <StatusMark {...severityMark(row.severity)} />
+                        ),
                     },
                     {
                         id: 'kind',
@@ -189,7 +212,9 @@ export default function InboxPage() {
                         header: 'Detail',
                         hideBelow: 'lg',
                         cell: (row) => (
-                            <span className="text-muted-foreground line-clamp-2">{humanizeStamps(row.detail)}</span>
+                            <span className="text-muted-foreground line-clamp-2">
+                                {humanizeStamps(row.detail)}
+                            </span>
                         ),
                     },
                     {
@@ -202,6 +227,16 @@ export default function InboxPage() {
                 ]}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
+                        <SearchInput
+                            className="max-w-xs"
+                            aria-label="Search inbox rows"
+                            placeholder="Search title or detail"
+                            value={state.q}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
+                            debounceMs={250}
+                        />
                         <SegmentedControl
                             aria-label="Show"
                             value={state.state}
@@ -236,19 +271,37 @@ export default function InboxPage() {
                 notChecked={
                     data && rows.length === 0 && unread.length > 0 ? (
                         <NotChecked sources={unread} onRetry={retry}>
-                            No rows came from the sources that answered, and the sources above could
-                            not be read. The inbox may not be empty.
+                            No rows came from the sources that answered, and the
+                            sources above could not be read. The inbox may not
+                            be empty.
                         </NotChecked>
                     ) : undefined
                 }
                 empty={
-                    state.kind === 'all' ? (
+                    state.kind === 'all' &&
+                    (needle === '' || all.length === 0) ? (
                         <EmptyState {...STATE_COPY[state.state]} />
                     ) : (
                         <EmptyState
-                            title="No rows of this kind"
-                            hint="Change the kind to see the rest of the queue."
-                            action={<Button onClick={reset}>Clear filters</Button>}
+                            title={
+                                needle === ''
+                                    ? 'No rows of this kind'
+                                    : 'No row matches this search'
+                            }
+                            hint={
+                                needle === ''
+                                    ? 'Change the kind to see the rest of the queue.'
+                                    : 'Search titles and details, or clear the search to see the rest of the queue.'
+                            }
+                            action={
+                                <Button
+                                    onClick={() => {
+                                        set({ q: '', kind: 'all' })
+                                    }}
+                                >
+                                    Clear filters
+                                </Button>
+                            }
                         />
                     )
                 }
@@ -283,7 +336,9 @@ export default function InboxPage() {
                 pending={dismiss.pending}
                 onConfirm={async () => {
                     if (dismissing) {
-                        await dismiss.mutateAsync({ fingerprint: dismissing.fingerprint })
+                        await dismiss.mutateAsync({
+                            fingerprint: dismissing.fingerprint,
+                        })
                     }
                 }}
             />

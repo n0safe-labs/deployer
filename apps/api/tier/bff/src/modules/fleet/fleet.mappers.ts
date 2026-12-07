@@ -3,6 +3,11 @@ import type {
     FleetContainer,
     FleetContainerAction,
     FleetEngineEvent,
+    FleetImageScanEvent,
+    FleetImageScanFinding,
+    FleetImageScanHistoryEntry,
+    FleetImageScanScannerResult,
+    FleetImageScanSummary,
     FleetNetwork,
     FleetNode,
     FleetNodeAction,
@@ -125,11 +130,7 @@ function presenceOf(input: {
         input.registryId === input.localId
     )
         return 'this-node'
-    if (
-        input.registryId !== null &&
-        input.liveIds !== null &&
-        input.liveIds.has(input.registryId)
-    )
+    if (input.registryId !== null && input.liveIds?.has(input.registryId))
         return 'online'
     const seen =
         input.lastSeenAt === null ? Number.NaN : Date.parse(input.lastSeenAt)
@@ -288,11 +289,14 @@ export function buildFleetNodes(input: BuildNodesInput): FleetNode[] {
         input.members === null
             ? null
             : new Set(input.members.map((member) => member.nodeId))
-    const localId = input.members?.find((member) => member.local)?.nodeId ?? null
+    const localId =
+        input.members?.find((member) => member.local)?.nodeId ?? null
     const memberById = new Map(
         (input.members ?? []).map((member) => [member.nodeId, member])
     )
-    const managers = engine.filter((node) => node.swarmRole === 'manager').length
+    const managers = engine.filter(
+        (node) => node.swarmRole === 'manager'
+    ).length
 
     const make = (
         server: RegistryServer | null,
@@ -357,11 +361,7 @@ export function buildFleetNodes(input: BuildNodesInput): FleetNode[] {
             actions:
                 node === null || scheduling === null || role === null
                     ? []
-                    : nodeActions(
-                          { role, scheduling },
-                          managers,
-                          moving
-                      ),
+                    : nodeActions({ role, scheduling }, managers, moving),
         }
     }
 
@@ -516,9 +516,10 @@ function nodeNamesOf(
  * The engine's update status, flattened. Docker reports `rollback_started` and
  * `rollback_completed` separately; a paused rollback is still a paused update to an operator.
  */
-export function swarmUpdateState(
-    status: SwarmServiceSource['updateStatus']
-): { state: FleetSwarmService['updateState']; message: string | null } {
+export function swarmUpdateState(status: SwarmServiceSource['updateStatus']): {
+    state: FleetSwarmService['updateState']
+    message: string | null
+} {
     const state = status?.state ?? ''
     const message =
         status?.message == null || status.message === '' ? null : status.message
@@ -583,7 +584,9 @@ export function toFleetSwarmService(
             task.state !== 'shutdown' &&
             task.state !== 'complete'
         if (live && task.nodeId !== null) {
-            runningNodes.add(nodeNames.get(task.nodeId) ?? task.nodeId.slice(0, 12))
+            runningNodes.add(
+                nodeNames.get(task.nodeId) ?? task.nodeId.slice(0, 12)
+            )
         }
         // A failed task the engine still wants is the failure worth counting; the kept
         // failures of a replaced slot are history, not the service's current state.
@@ -676,7 +679,8 @@ export function toFleetNetwork(
         attachments: network.containerIds
             .map((containerId) => ({
                 id: containerId,
-                name: containerNames.get(containerId) ?? containerId.slice(0, 12),
+                name:
+                    containerNames.get(containerId) ?? containerId.slice(0, 12),
                 containerId,
             }))
             .sort((a, b) => a.name.localeCompare(b.name)),
@@ -704,10 +708,206 @@ export function toFleetEngineEvent(entry: ActivitySource): FleetEngineEvent {
         source: entry.source,
         action: entry.action,
         actorId: entry.actorId,
-        actorName: entry.actorAttributes['name'] ?? null,
+        actorName: entry.actorAttributes.name ?? null,
         status: entry.status,
         severity: entry.severity,
         message: entry.message,
         attributes: { ...entry.actorAttributes },
+    }
+}
+
+// ─── Image security scan, as the image-scan panel renders it ────────────────
+
+export type ScanScannerSource = {
+    scanner: FleetImageScanScannerResult['scanner']
+    status: FleetImageScanScannerResult['status']
+    findingsCount: number
+    durationMs: number | null
+    executedAt: string
+    error: string | null
+}
+
+export type ScanFindingSource = {
+    id: string
+    severity: FleetImageScanFinding['severity']
+    packageName: string
+    currentVersion: string
+    fixedVersion: string | null
+    description: string
+}
+
+export type ScanSummarySource = {
+    cached: boolean
+    scannedAt: string
+    totalFindings: number
+    scanners: readonly ScanScannerSource[]
+    layerEfficiency: {
+        estimatedWastedBytes: number | null
+        estimatedWastedPercent: number | null
+        efficiencyScore: number | null
+        notes: readonly string[]
+    } | null
+}
+
+export type ScanEventSource = {
+    imageId: string
+    timestamp: string
+    type: FleetImageScanEvent['type']
+    stage: FleetImageScanEvent['stage']
+    scanner: FleetImageScanEvent['scanner']
+    message: string
+    progress: number | null
+    logLine: string | null
+    scannerResult?: ScanScannerSource | null
+    scanSummary?: ScanSummarySource | null
+    vulnerabilities?: readonly ScanFindingSource[]
+}
+
+/** An oRPC typed error is a denial when the service refused the caller, not when it failed. */
+export function isScanDenied(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) {
+        return false
+    }
+    const code = (error as { readonly code?: unknown }).code
+    return code === 'FORBIDDEN' || code === 'UNAUTHORIZED'
+}
+
+export function toFleetImageScanFinding(
+    finding: ScanFindingSource
+): FleetImageScanFinding {
+    return {
+        id: finding.id,
+        severity: finding.severity,
+        packageName: finding.packageName,
+        installed: finding.currentVersion,
+        fixedIn: finding.fixedVersion,
+        title: finding.description,
+    }
+}
+
+export function toFleetImageScanScannerResult(
+    result: ScanScannerSource
+): FleetImageScanScannerResult {
+    return {
+        scanner: result.scanner,
+        status: result.status,
+        findings: result.findingsCount,
+        durationMs: result.durationMs,
+        executedAt: result.executedAt,
+        error: result.error,
+    }
+}
+
+export function toFleetImageScanSummary(
+    summary: ScanSummarySource
+): FleetImageScanSummary {
+    return {
+        cached: summary.cached,
+        scannedAt: summary.scannedAt,
+        totalFindings: summary.totalFindings,
+        scanners: summary.scanners.map(toFleetImageScanScannerResult),
+        layerEfficiency:
+            summary.layerEfficiency === null
+                ? null
+                : {
+                      wastedBytes: summary.layerEfficiency.estimatedWastedBytes,
+                      wastedPercent:
+                          summary.layerEfficiency.estimatedWastedPercent,
+                      score: summary.layerEfficiency.efficiencyScore,
+                      notes: [...summary.layerEfficiency.notes],
+                  },
+    }
+}
+
+/**
+ * One runtime scan event in the panel's vocabulary. The runtime keeps a summary and
+ * the findings on the `complete` event, so nothing is fabricated for the events in between.
+ */
+export function toFleetImageScanEvent(
+    event: ScanEventSource
+): FleetImageScanEvent {
+    return {
+        imageId: event.imageId,
+        type: event.type,
+        stage: event.stage,
+        progress: event.progress,
+        message: event.message,
+        scanner: event.scanner,
+        logLine: event.logLine,
+        at: event.timestamp,
+        scannerResult:
+            event.scannerResult === undefined || event.scannerResult === null
+                ? null
+                : toFleetImageScanScannerResult(event.scannerResult),
+        summary:
+            event.scanSummary === undefined || event.scanSummary === null
+                ? null
+                : toFleetImageScanSummary(event.scanSummary),
+        findings: (event.vulnerabilities ?? []).map(toFleetImageScanFinding),
+        notChecked: [],
+        denied: [],
+    }
+}
+
+/**
+ * A scan that could not be read or run. It is emitted as a normal event so the panel
+ * can tell "denied" and "not checked" apart from a scan that finished with no findings.
+ */
+export function toFleetImageScanUnavailableEvent(input: {
+    imageId: string
+    at: string
+    message: string
+    logLine: string | null
+    denied: boolean
+}): FleetImageScanEvent {
+    return {
+        imageId: input.imageId,
+        type: 'error',
+        stage: 'error',
+        progress: null,
+        message: input.message,
+        scanner: null,
+        logLine: input.logLine,
+        at: input.at,
+        scannerResult: null,
+        summary: null,
+        findings: [],
+        notChecked: input.denied ? [] : ['scan'],
+        denied: input.denied ? ['scan'] : [],
+    }
+}
+
+export type ScanHistorySource = {
+    id: string
+    imageId: string
+    scanHash: string
+    scanStatus: 'completed' | 'error'
+    scannedAt: string
+    /** The stored summary has no cache flag: a history row is the scan that ran. */
+    summary: Omit<ScanSummarySource, 'cached'> | null
+    findings: readonly ScanFindingSource[]
+}
+
+/**
+ * One stored scan in the history table's vocabulary. The row is never marked `cached`:
+ * that flag describes a stream replaying its current scan, not a stored historical scan.
+ */
+export function toFleetImageScanHistoryEntry(
+    source: ScanHistorySource
+): FleetImageScanHistoryEntry {
+    return {
+        id: source.id,
+        imageId: source.imageId,
+        scanHash: source.scanHash,
+        status: source.scanStatus,
+        scannedAt: source.scannedAt,
+        summary:
+            source.summary === null
+                ? null
+                : toFleetImageScanSummary({
+                      ...source.summary,
+                      cached: false,
+                  }),
+        findings: source.findings.map(toFleetImageScanFinding),
     }
 }

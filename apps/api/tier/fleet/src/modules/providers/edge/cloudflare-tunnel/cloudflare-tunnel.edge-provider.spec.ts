@@ -1,8 +1,9 @@
 import { Cause, Context, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { PublicLane } from '@deployer/contracts-entities/entities/ingress/index'
 import { provideTo } from '@n0safe-labs/effect-core'
+
+import type { PublicLane } from '@deployer/contracts-entities/entities/ingress/index'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { EdgeContext } from '@deployer/shared/core/modules/edge/edge-provider'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
@@ -11,14 +12,15 @@ import {
     type EdgeStateStoreShape,
 } from '@deployer/shared/core/modules/edge/edge-state.store'
 
-import {
-    CloudflareTunnelService,
-    type CloudflareTunnelServiceShape,
-} from '../../dns/cloudflare/services/cloudflare-tunnel.service'
+import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     CloudflareDomainService,
     type CloudflareDomainServiceShape,
 } from '../../dns/cloudflare/services/cloudflare-domain.service'
+import {
+    CloudflareTunnelService,
+    type CloudflareTunnelServiceShape,
+} from '../../dns/cloudflare/services/cloudflare-tunnel.service'
 
 import { CloudflaredSettings } from './cloudflare-tunnel.edge-ports'
 import {
@@ -26,7 +28,6 @@ import {
     CloudflareTunnelEdge,
     edgeProviderOver,
 } from './cloudflare-tunnel.edge-provider'
-import { FleetInvalid } from '../../../../core/fleet.errors'
 
 const lane = (account: string, domain = 'apps.example.com'): PublicLane => ({
     provider: CLOUDFLARE_TUNNEL_EDGE_ID,
@@ -214,8 +215,7 @@ describe('CloudflareTunnelEdge', () => {
                 nameservers: [],
                 delegation: [],
                 managedByDeployer: false,
-                detail:
-                    'example.com is a zone in this account; a second-level wildcard cannot be certified without Enterprise or ACM.',
+                detail: 'example.com is a zone in this account; a second-level wildcard cannot be certified without Enterprise or ACM.',
             })
         )
 
@@ -237,8 +237,7 @@ describe('CloudflareTunnelEdge', () => {
                 nameservers: [],
                 delegation: [],
                 managedByDeployer: false,
-                detail:
-                    'Neither nowhere.example.invalid nor example.invalid is a zone in this Cloudflare account.',
+                detail: 'Neither nowhere.example.invalid nor example.invalid is a zone in this Cloudflare account.',
             })
         )
 
@@ -369,8 +368,8 @@ describe('CloudflareTunnelEdge', () => {
 
         const boom = new Error('cloudflare down')
         const failing = setup()
-        vi.mocked(failing.tunnels.createTunnel).mockImplementationOnce(
-            () => Effect.fail(boom) as never
+        vi.mocked(failing.tunnels.createTunnel).mockImplementationOnce(() =>
+            Effect.fail(boom)
         )
         const exit = await Effect.runPromiseExit(
             failing.provider.provision(ctx(lane('acc-1')))

@@ -19,7 +19,7 @@ import {
     PlatformEnvPort,
     PlatformHostnamesPort,
     PlatformRefresherPort,
-    SupervisorsPort,
+    ManagedWebSupervisorPort,
 } from '../platform.ports'
 
 import { PlatformManagedWebService } from './platform-managed-web.service'
@@ -47,10 +47,8 @@ describe('PlatformManagedWebService', () => {
     let apps: { listTunnelCapableApps: ReturnType<typeof vi.fn> }
     let refresher: { refresh: ReturnType<typeof vi.fn> }
     let supervisor: {
-        id: string
-        getStateSnapshot: unknown
-        getHealth: unknown
-        ensureDesiredState: unknown
+        state: () => ReturnType<typeof Effect.succeed>
+        converge: () => ReturnType<typeof Effect.sync>
     }
     const ensured = vi.fn()
     let service: ReturnType<
@@ -90,12 +88,16 @@ describe('PlatformManagedWebService', () => {
         }
         refresher = { refresh: vi.fn() }
         supervisor = {
-            id: 'managed-web',
-            getStateSnapshot: Effect.succeed({ state: 'running' }),
-            getHealth: Effect.succeed({ healthy: true, detail: 'ok' }),
-            ensureDesiredState: Effect.sync(() => {
-                ensured()
-            }),
+            state: () =>
+                Effect.succeed({
+                    state: 'running',
+                    healthy: true,
+                    detail: 'ok',
+                }),
+            converge: () =>
+                Effect.sync(() => {
+                    ensured()
+                }),
         }
         // The fakes need nothing from the context beyond what is provided here, so the leftover
         // requirements of the Cloudflare services are discharged.
@@ -113,9 +115,10 @@ describe('PlatformManagedWebService', () => {
                         PlatformConfigPort,
                         platformConfig as never
                     ),
-                    Effect.provideService(SupervisorsPort, {
-                        list: () => [supervisor],
-                    } as never),
+                    Effect.provideService(
+                        ManagedWebSupervisorPort,
+                        supervisor as never
+                    ),
                     Effect.provideService(
                         CloudflareTunnelService,
                         tunnel as unknown as CloudflareTunnelServiceShape
@@ -130,13 +133,6 @@ describe('PlatformManagedWebService', () => {
                     )
                 ) as Effect.Effect<unknown>
         )
-    })
-
-    // `getIdentifier()` is read at module load, so rebind the fake supervisor to whatever it returns.
-    beforeEach(async () => {
-        const { PLATFORM_MANAGED_WEB_SUPERVISOR_ID } =
-            await import('@deployer/platform-supervisors')
-        supervisor.id = PLATFORM_MANAGED_WEB_SUPERVISOR_ID
     })
 
     it('reports the console state from the config, the hostname and the supervisor', async () => {

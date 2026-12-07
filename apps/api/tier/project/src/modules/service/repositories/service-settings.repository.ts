@@ -1,16 +1,14 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { services } from '@deployer/nest-schema/global/project/deployment'
 import {
     groupBlueprints,
     groupSettingAllows,
     groupSettings,
     groups,
 } from '@deployer/nest-schema/global/project/group'
-import {
-    serviceSettings,
-} from '@deployer/nest-schema/global/project/service-settings'
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
 
 import { attempt } from '@/modules/project/project-effects'
 
@@ -124,7 +122,11 @@ export class ServiceSettingsRepository extends Context.Service<
                     const lineage: { id: string; name: string }[] = []
                     let current = service.groupId
                     const seen = new Set<string>()
-                    while (current !== null && !seen.has(current) && lineage.length < 32) {
+                    while (
+                        current !== null &&
+                        !seen.has(current) &&
+                        lineage.length < 32
+                    ) {
                         seen.add(current)
                         const [row] = await db
                             .select({
@@ -178,20 +180,29 @@ export class ServiceSettingsRepository extends Context.Service<
                                   })
                                   .from(groupSettingAllows)
                                   .where(
-                                      inArray(groupSettingAllows.groupId, groupIds)
+                                      inArray(
+                                          groupSettingAllows.groupId,
+                                          groupIds
+                                      )
                                   )
 
-                    const [blueprint] = service.groupId === null
-                        ? []
-                        : await db
-                              .select({
-                                  stack: groupBlueprints.stack,
-                                  primitive: groupBlueprints.primitive,
-                                  runnerKind: groupBlueprints.runnerKind,
-                              })
-                              .from(groupBlueprints)
-                              .where(eq(groupBlueprints.groupId, service.groupId))
-                              .limit(1)
+                    const [blueprint] =
+                        service.groupId === null
+                            ? []
+                            : await db
+                                  .select({
+                                      stack: groupBlueprints.stack,
+                                      primitive: groupBlueprints.primitive,
+                                      runnerKind: groupBlueprints.runnerKind,
+                                  })
+                                  .from(groupBlueprints)
+                                  .where(
+                                      eq(
+                                          groupBlueprints.groupId,
+                                          service.groupId
+                                      )
+                                  )
+                                  .limit(1)
 
                     const valueRows = await db
                         .select({
@@ -230,14 +241,12 @@ export class ServiceSettingsRepository extends Context.Service<
                                     depth: group?.depth ?? 0,
                                 }
                             }),
-                        allows: allowRows
-                            .filter(byEnv(envKind))
-                            .map((row) => ({
-                                key: row.key,
-                                allow: row.allow,
-                                envKind: row.envKind,
-                                depth: byGroupId.get(row.groupId)?.depth ?? 0,
-                            })),
+                        allows: allowRows.filter(byEnv(envKind)).map((row) => ({
+                            key: row.key,
+                            allow: row.allow,
+                            envKind: row.envKind,
+                            depth: byGroupId.get(row.groupId)?.depth ?? 0,
+                        })),
                         values: valueRows,
                         maxVersion: valueRows.reduce(
                             (highest, row) => Math.max(highest, row.version),
@@ -266,7 +275,10 @@ export class ServiceSettingsRepository extends Context.Service<
                                 .from(serviceSettings)
                                 .where(
                                     and(
-                                        eq(serviceSettings.serviceId, serviceId),
+                                        eq(
+                                            serviceSettings.serviceId,
+                                            serviceId
+                                        ),
                                         eq(serviceSettings.key, key),
                                         envKind === null
                                             ? isNull(serviceSettings.envKind)
@@ -301,7 +313,10 @@ export class ServiceSettingsRepository extends Context.Service<
                                 .delete(serviceSettings)
                                 .where(
                                     and(
-                                        eq(serviceSettings.serviceId, serviceId),
+                                        eq(
+                                            serviceSettings.serviceId,
+                                            serviceId
+                                        ),
                                         eq(serviceSettings.key, key),
                                         envKind === null
                                             ? isNull(serviceSettings.envKind)

@@ -12,10 +12,6 @@ import { toRegistryConfig } from '@deployer/docker'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
@@ -25,19 +21,24 @@ import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-c
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
 
-import type { StaticSiteBuildInput } from './base/builder-strategy.interface'
+import { buildCacheRefs, createCommitImageTag } from './build-cache'
 import { BuilderRegistry } from './builder-registry.service'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
     BuildCacheProbePort,
 } from './builders.ports'
-import { buildCacheRefs, createCommitImageTag } from './build-cache'
-import { registryPushConfig } from './registry-config'
 import {
     detectBuilder,
     type BuilderSelection,
 } from './detect/builder-detection'
+import { registryPushConfig } from './registry-config'
+
+import type { StaticSiteBuildInput } from './base/builder-strategy.interface'
+import type {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 
 /** Nothing in the checkout names a builder; the reason names the signal families it looked for. */
 const NO_BUILDABLE_SIGNAL =
@@ -104,8 +105,7 @@ export type BuildArtifactInput = {
      * log and on the sealed manifest without leaving a floating Promise behind a build.
      */
     onBuilderSelected?:
-        | ((selection: BuilderSelection) => Effect.Effect<void, never>)
-        | undefined
+        ((selection: BuilderSelection) => Effect.Effect<void>) | undefined
     /** Aborts the build (cancel, lost lease). */
     signal?: AbortSignal | undefined
 }

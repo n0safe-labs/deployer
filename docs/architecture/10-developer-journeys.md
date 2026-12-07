@@ -4,14 +4,15 @@
 > **Answers:** what a developer actually does, day to day, in each dev profile —
 > with real commands and real expectations.
 
-Three dev profiles exist. They differ in **who owns the platform processes**,
-which is the only thing that matters for the developer's mental model.
+Two local dev profiles and the production stack exist. They differ in **who owns
+the platform processes**, which is the only thing that matters for the developer's
+mental model.
 
 | Profile | Command | Who owns platform services | Use when |
 |---|---|---|---|
 | **plain dev** | `bun --bun run dev` | **compose** | every day; fastest loop |
-| **dev-supervised** | `docker build -f infra/docker/compose/docker-compose.dev-supervised.yml` | **the platform** (swarm) | exercising the production flow locally |
 | **local** | `bun --bun run dev:local` | **turbo, on your machine** | debugging a service in a real debugger |
+| **prod** | `bun --bun run prod` (`docker-compose.prod.yml`) | **the platform** (swarm) | exercising the production flow locally |
 
 ---
 
@@ -75,7 +76,7 @@ $ bun --bun run dev:api:run    # shell inside the container
 ### Adding a service
 
 1. Add the row to `service-catalog.ts` (name + port offset).
-2. Scaffold `apps/api/services/<name>/` ([05](./05-service-anatomy.md)).
+2. Scaffold `apps/api/tier/<name>/` ([05](./05-service-anatomy.md)).
 3. Compose picks it up from the catalog-generated entry.
 
 Nothing else: the BFF finds it by name, ports come from the offset.
@@ -98,58 +99,62 @@ $ bun --bun run dev:down:volumes      # stop + delete the database (fresh instal
 
 ---
 
-## 10.2 Journey B — dev-supervised (production flow, local images)
+## 10.2 Journey B — prod (production flow, local images)
 
-**What it is:** compose's only jobs are (1) **build the images** and (2) **run
-the CLI's start flow**. Compose manages *no* platform services — no global-db, no
-redis, no traefik, no api container. Once the flow runs, **the platform supervises
-itself**, exactly as in production. The only difference from prod is `APP_DEPS_MODE`
-and the image tags.
+**What it is:** the production compose stack. Compose's only jobs are (1) **build
+the images** and (2) **run the boot authority**. Compose manages *no* platform
+services — no global-db, no redis, no traefik, no `svc-*` container. Once the
+flow runs, **the platform supervises itself**, exactly as it does on a real node.
+This is also the stack to use when you want to exercise the supervised/swarm
+start path locally.
 
 ```console
-$ docker compose -f infra/docker/compose/docker-compose.dev-supervised.yml up --build
+$ docker compose -f infra/docker/compose/docker-compose.prod.yml up --build
 ```
 
 ```console
-→ build-api          image built  deployer-api:dev
-→ build-web          image built  deployer-web:dev
-→ build-svc-node-agent   image built  deployer-svc-node-agent:dev
-→ build-doc          image built  deployer-doc:dev
+→ build-svc-bff          image built  deployer-svc-bff:local
+→ build-svc-health       image built  deployer-svc-health:local
+→ build-svc-identity     image built  deployer-svc-identity:local
+→ build-svc-project      image built  deployer-svc-project:local
+→ build-svc-fleet        image built  deployer-svc-fleet:local
+→ build-svc-runtime      image built  deployer-svc-runtime:local
+→ build-svc-node-agent   image built  deployer-svc-node-agent:1.0.0
+→ build-svc-web          image built  deployer-web:local
 
-→ platform           running the production start flow (SETUP_MODE=prod)
+→ svc-orchestrator       running the production start flow (SETUP_MODE=prod)
 
-  → swarm            founded on this machine
+  → node-agent           started before the swarm (host network + WireGuard)
+  → swarm                founded on this machine
   → node registered
-  → global-db        scheduled   (swarm service)
-  → redis            scheduled
-  → traefik          scheduled
-  → migrations       applied
-  → svc-* / bff      scheduled   (swarm services)
-  → web              scheduled
+  → global-db            scheduled   (swarm service)
+  → redis                scheduled
+  → traefik              scheduled
+  → migrations           applied
+  → svc-* / bff          scheduled   (swarm services)
 
-  Platform is up.
-
-  Reach it on        http://localhost:8080            (the entry port)
-  Status             deployer status
+  Setup is reachable, the gate opens after onboarding.
 ```
 
 ### What the developer learns here
 
-- **boot ordering** — the swarm converges, then services are scheduled in
-  dependency order; a wrong order shows up here as a failed task, not a silent
-  hang;
+- **boot ordering** — the agent and the swarm converge, then services are
+  scheduled in dependency order; a wrong order shows up here as a failed task,
+  not a silent hang;
 - **task rescheduling** — kill a task, watch the swarm move it and Traefik
   re-resolve by service name with no config change ([07](./07-swarm-runtime.md));
 - **healthchecks** — a service with a bad healthcheck is replaced, which is
   visible here and invisible in plain dev;
 - **the real ingress** — routes are served by the BFF over HTTP
-  ([06](./06-networking-and-dns.md) §6.4), so a route bug reproduces locally.
+  ([06](./06-networking-and-dns.md) §6.4), so a route bug reproduces locally;
+- **the pre-Swarm agent** — `node-agent` is started by the orchestrator before
+  the swarm is founded, because the swarm binds the mesh address it creates.
 
 ### Rebuilding one app
 
 ```console
-$ docker compose -f infra/docker/compose/docker-compose.dev-supervised.yml build build-api
-$ docker service update --force deployer-api
+$ docker compose -f infra/docker/compose/docker-compose.prod.yml build build-svc-bff
+$ docker service update --force deployer-svc-bff
 ```
 
 ### When to use it
@@ -186,8 +191,8 @@ the same offsets, so a running plain-dev stack will collide.
 ```text
 I want the fastest edit→see loop ................ plain dev
 I need a debugger ............................... local
-I am touching boot/supervisors/ingress .......... dev-supervised
-I am reproducing a prod-only bug ................ dev-supervised
+I am touching boot/supervisors/ingress .......... prod
+I am reproducing a prod-only bug ................ prod
 ```
 
 ---

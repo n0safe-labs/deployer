@@ -4,10 +4,7 @@ import { dirname } from 'node:path'
 import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
-import {
-    runPromiseUnwrapped,
-    runSyncUnwrapped,
-} from '@n0safe-labs/effect-core'
+import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
@@ -69,9 +66,7 @@ class SetupPreflightServiceImpl {
                 // Inside a container the hostname is its short id: it lets the
                 // probe tell this stack's own containers from strangers.
                 selfContainerId: hostname(),
-                dataPath: dirname(
-                    this.env.get('NODE_LOCAL_DB_PATH') ?? '/app/data/local.db'
-                ),
+                dataPath: dirname(this.env.get('NODE_LOCAL_DB_PATH')),
                 now: new Date(),
             })
         )

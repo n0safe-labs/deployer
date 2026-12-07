@@ -47,6 +47,14 @@ function memoryEngine() {
     const engine: DockerEngineShape = {
         inspectContainer: (name) =>
             Effect.succeed(containers.get(name) ?? null),
+        listContainers: () => Effect.succeed([]),
+        containerLogs: () =>
+            Effect.succeed(
+                (async function* () {
+                    /* empty */
+                })()
+            ),
+        swarmNodeId: () => Effect.succeed(null),
         createContainer: (name, spec) =>
             Effect.sync(() => {
                 counts.created += 1

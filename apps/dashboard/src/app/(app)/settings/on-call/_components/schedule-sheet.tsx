@@ -3,9 +3,6 @@
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 
-import { useCreateSchedule, useUpdateSchedule } from '@/domains/on-call/hooks'
-import { WEEKDAYS } from '@/domains/on-call/model'
-
 import type { OnCallSchedule, OnCallUser } from '@deployer/bff-contracts'
 import {
     Button,
@@ -16,6 +13,9 @@ import {
     Switch,
     TextInput,
 } from '@deployer/ui/dashboard'
+
+import { useCreateSchedule, useUpdateSchedule } from '@/domains/on-call/hooks'
+import { WEEKDAYS } from '@/domains/on-call/model'
 
 /**
  * Add or edit one weekly rotation.
@@ -75,7 +75,7 @@ export function ScheduleSheet({
         })
     }
 
-    const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
         event.preventDefault()
         const payload = {
             name: name.trim(),
@@ -111,7 +111,9 @@ export function ScheduleSheet({
                 <Field label="Name" required>
                     <TextInput
                         value={name}
-                        onChange={(event) => setName(event.target.value)}
+                        onChange={(event) => {
+                            setName(event.target.value)
+                        }}
                         placeholder="Primary on-call"
                         autoComplete="off"
                     />
@@ -123,7 +125,9 @@ export function ScheduleSheet({
                 >
                     <TextInput
                         value={timezone}
-                        onChange={(event) => setTimezone(event.target.value)}
+                        onChange={(event) => {
+                            setTimezone(event.target.value)
+                        }}
                         placeholder="UTC"
                         autoComplete="off"
                     />
@@ -136,9 +140,9 @@ export function ScheduleSheet({
                     <TextInput
                         type="date"
                         value={rotationAnchor}
-                        onChange={(event) =>
+                        onChange={(event) => {
                             setRotationAnchor(event.target.value)
-                        }
+                        }}
                     />
                 </Field>
                 <Field label="Handoff weekday" required>
@@ -155,7 +159,9 @@ export function ScheduleSheet({
                     <TextInput
                         type="time"
                         value={handoffTime}
-                        onChange={(event) => setHandoffTime(event.target.value)}
+                        onChange={(event) => {
+                            setHandoffTime(event.target.value)
+                        }}
                     />
                 </Field>
                 <Field
@@ -236,7 +242,9 @@ export function ScheduleSheet({
                                             className="px-2"
                                             aria-label={`Move ${user?.name ?? userId} earlier`}
                                             disabled={index === 0}
-                                            onClick={() => move(index, -1)}
+                                            onClick={() => {
+                                                move(index, -1)
+                                            }}
                                         >
                                             <ArrowUp aria-hidden />
                                         </Button>
@@ -249,7 +257,9 @@ export function ScheduleSheet({
                                             disabled={
                                                 index === memberIds.length - 1
                                             }
-                                            onClick={() => move(index, 1)}
+                                            onClick={() => {
+                                                move(index, 1)
+                                            }}
                                         >
                                             <ArrowDown aria-hidden />
                                         </Button>
@@ -259,13 +269,13 @@ export function ScheduleSheet({
                                             variant="quiet"
                                             className="px-2"
                                             aria-label={`Remove ${user?.name ?? userId}`}
-                                            onClick={() =>
+                                            onClick={() => {
                                                 setMemberIds((current) =>
                                                     current.filter(
                                                         (id) => id !== userId
                                                     )
                                                 )
-                                            }
+                                            }}
                                         >
                                             <X aria-hidden />
                                         </Button>

@@ -2,13 +2,18 @@
 
 import { useMemo } from 'react'
 
-import { generatedRoutes, type GeneratedRoute } from '@/domains/tree/traefik'
+import type {
+    NetworkLane,
+    NetworkLaneRecord,
+    NetworkTunnelAccount,
+    NetworkTunnels,
+} from '@deployer/bff-contracts'
+
 import { rootGroup } from '@/domains/tree/path'
 import { useTree } from '@/domains/tree/store'
+import { generatedRoutes, type GeneratedRoute } from '@/domains/tree/traefik'
 
 import { useNetworkOverview, useNetworkTunnels } from '../hooks'
-
-import type { NetworkLane, NetworkLaneRecord, NetworkTunnelAccount, NetworkTunnels } from '@deployer/bff-contracts'
 
 export interface ProviderTunnels {
     /** The account this page is about; null while loading, when it cannot run tunnels or does not exist. */
@@ -39,14 +44,21 @@ export function useProviderTunnels(providerId: string): ProviderTunnels {
     const { state } = useTree()
 
     const data = tunnels.data
-    const account = data?.accounts.find((entry) => entry.providerId === providerId) ?? null
-    const excluded = data?.excluded.find((entry) => entry.providerId === providerId) ?? null
+    const account =
+        data?.accounts.find((entry) => entry.providerId === providerId) ?? null
+    const excluded =
+        data?.excluded.find((entry) => entry.providerId === providerId) ?? null
 
     const root = rootGroup(state)
-    const routes = useMemo(() => (root === undefined ? [] : generatedRoutes(state, root.id)), [state, root])
+    const routes = useMemo(
+        () => (root === undefined ? [] : generatedRoutes(state, root.id)),
+        [state, root]
+    )
 
     const lanesNotChecked =
-        overview.data === undefined ? !overview.isPending : overview.data.notChecked.includes('ingress')
+        overview.data === undefined
+            ? !overview.isPending
+            : overview.data.notChecked.includes('ingress')
 
     return {
         account,
@@ -59,8 +71,11 @@ export function useProviderTunnels(providerId: string): ProviderTunnels {
             void tunnels.refetch()
             void overview.refetch()
         },
-        lane: overview.data?.lanes.find((entry) => entry.key === 'public') ?? null,
-        lanesNotChecked: lanesNotChecked || (data?.notChecked.includes('ingress') ?? false),
+        lane:
+            overview.data?.lanes.find((entry) => entry.key === 'public') ??
+            null,
+        lanesNotChecked:
+            lanesNotChecked || (data?.notChecked.includes('ingress') ?? false),
         laneRecords: overview.data?.laneRecords ?? [],
         routes,
     }

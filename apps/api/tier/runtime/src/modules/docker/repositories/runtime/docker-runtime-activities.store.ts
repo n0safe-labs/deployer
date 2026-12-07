@@ -36,7 +36,7 @@ export class DockerRuntimeActivitiesStore extends Context.Service<
     DockerRuntimeActivitiesStoreShape
 >()('runtime/DockerRuntimeActivitiesStore') {
     static readonly live = class DockerRuntimeActivitiesStoreImpl implements DockerRuntimeActivitiesStoreShape {
-        insert = (record) =>
+        insert = (record: ReturnType<typeof buildRuntimeActivityRecord>) =>
             Effect.flatMap(RuntimeDb, (database) =>
                 database.use(async (db) => {
                     await db
@@ -48,7 +48,7 @@ export class DockerRuntimeActivitiesStore extends Context.Service<
                 })
             )
 
-        listRecent = (limit) =>
+        listRecent = (limit: number) =>
             Effect.flatMap(RuntimeDb, (database) =>
                 database.use((db) =>
                     db
@@ -59,7 +59,7 @@ export class DockerRuntimeActivitiesStore extends Context.Service<
                 )
             )
 
-        findById = (id) =>
+        findById = (id: string) =>
             Effect.flatMap(RuntimeDb, (database) =>
                 database.use((db) =>
                     db

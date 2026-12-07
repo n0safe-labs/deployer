@@ -2,14 +2,7 @@
 
 import { useState } from 'react'
 
-import {
-    useDisableManagedWebTunnel,
-    useEnableManagedWebTunnel,
-    useRestartManagedWeb,
-    useSetManagedWebOrigin,
-    useToggleManagedWeb,
-} from '@/domains/settings/hooks'
-
+import type { SettingManagedWeb } from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
@@ -24,10 +17,16 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { reachPoints, webStatus } from './web-model'
 import { HostnamePicker } from '@/domains/network/hostname-picker'
+import {
+    useDisableManagedWebTunnel,
+    useEnableManagedWebTunnel,
+    useRestartManagedWeb,
+    useSetManagedWebOrigin,
+    useToggleManagedWeb,
+} from '@/domains/settings/hooks'
 
-import type { SettingManagedWeb } from '@deployer/bff-contracts'
+import { reachPoints, webStatus } from './web-model'
 
 function OriginSheet({
     open,
@@ -65,7 +64,11 @@ function OriginSheet({
             onSubmit={form.submit((values) => {
                 save.mutate(
                     { origin: values.origin.trim() },
-                    { onSuccess: () => onOpenChange(false) }
+                    {
+                        onSuccess: () => {
+                            onOpenChange(false)
+                        },
+                    }
                 )
             })}
             error={save.error ? errorMessage(save.error) : undefined}
@@ -180,7 +183,9 @@ export function WebPanel({ state }: { state: SettingManagedWeb }) {
                     items={[
                         {
                             label: 'Reconciler',
-                            value: state.supervisorState ?? 'No supervisor registered',
+                            value:
+                                state.supervisorState ??
+                                'No supervisor registered',
                         },
                         {
                             label: 'Health',
@@ -201,8 +206,8 @@ export function WebPanel({ state }: { state: SettingManagedWeb }) {
 
                 {locked ? (
                     <p className="text-muted-foreground">
-                        Its lifecycle belongs to the compose stack, so these controls are
-                        turned off here.
+                        Its lifecycle belongs to the compose stack, so these
+                        controls are turned off here.
                     </p>
                 ) : null}
 

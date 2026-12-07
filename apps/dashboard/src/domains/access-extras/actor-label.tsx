@@ -1,8 +1,8 @@
 'use client'
 
-import { AppLink } from '@/lib/app-link'
-
 import { cn, MonoId } from '@deployer/ui/dashboard'
+
+import { AppLink } from '@/lib/app-link'
 
 import { useActorNames } from './hooks'
 
@@ -31,7 +31,9 @@ export function ActorLabelView({
                 </AppLink>
             )}
             {showEmail && view.email !== null ? (
-                <span className="text-muted-foreground truncate text-xs">{view.email}</span>
+                <span className="text-muted-foreground truncate text-xs">
+                    {view.email}
+                </span>
             ) : null}
         </span>
     )
@@ -62,7 +64,9 @@ export function ActorLabel({
                 showEmail={showEmail}
                 {...(className === undefined ? {} : { className })}
             />
-            {showId && actor.id !== null ? <MonoId value={actor.id} short /> : null}
+            {showId && actor.id !== null ? (
+                <MonoId value={actor.id} short />
+            ) : null}
         </span>
     )
 }

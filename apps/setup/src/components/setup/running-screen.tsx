@@ -23,10 +23,7 @@ import {
 import { signInWithEmail } from '@/lib/setup/auth'
 import { markSetupComplete } from '@/lib/setup/complete'
 import { getErrorMessage } from '@/lib/setup/errors'
-import {
-    retryHandover,
-    usePostSetupDestination,
-} from '@/lib/setup/hooks'
+import { retryHandover, usePostSetupDestination } from '@/lib/setup/hooks'
 import { resolvePostSetupRedirect } from '@/lib/setup/redirect-target'
 import { isInFlight, type PhaseSnapshot } from '@/lib/setup/surface'
 import {
@@ -154,17 +151,21 @@ export function RunningScreen({
 
             {mine ? null : (
                 <InlineAlert tone="info" title="Setup is already running">
-                    It was started from another browser or tab, and you are watching it live.
-                    Starting it again is blocked until it finishes or fails.
-                    {phase?.detail ? <span className="block">{phase.detail}</span> : null}
+                    It was started from another browser or tab, and you are
+                    watching it live. Starting it again is blocked until it
+                    finishes or fails.
+                    {phase?.detail ? (
+                        <span className="block">{phase.detail}</span>
+                    ) : null}
                 </InlineAlert>
             )}
 
             {reconnectAttempt > 0 && failure === null && !serverDone ? (
                 <InlineAlert tone="warn" title="Reconnecting to setup">
-                    The connection dropped (attempt {reconnectAttempt}). This is expected while the
-                    cluster ingress takes over the entry port. Your progress is kept, and the steps
-                    update as soon as the connection is back.
+                    The connection dropped (attempt {reconnectAttempt}). This is
+                    expected while the cluster ingress takes over the entry
+                    port. Your progress is kept, and the steps update as soon as
+                    the connection is back.
                 </InlineAlert>
             ) : null}
 
@@ -173,7 +174,11 @@ export function RunningScreen({
                     tone="danger"
                     title="Stopped watching setup"
                     action={
-                        <Button size="sm" iconStart={<RefreshCw aria-hidden />} onClick={onReconnect}>
+                        <Button
+                            size="sm"
+                            iconStart={<RefreshCw aria-hidden />}
+                            onClick={onReconnect}
+                        >
                             Reconnect
                         </Button>
                     }
@@ -184,13 +189,18 @@ export function RunningScreen({
 
             <Panel
                 title="Steps"
-                meta={total > 0 ? `${String(done)} of ${String(total)} reported done` : undefined}
+                meta={
+                    total > 0
+                        ? `${String(done)} of ${String(total)} reported done`
+                        : undefined
+                }
             >
                 {total === 0 ? (
                     <div className="flex items-center gap-3 px-4 py-6">
                         <Spinner label="Waiting for setup" />
                         <p className="text-muted-foreground">
-                            Waiting for the setup service to report its first step.
+                            Waiting for the setup service to report its first
+                            step.
                         </p>
                     </div>
                 ) : (
@@ -199,10 +209,17 @@ export function RunningScreen({
                             <ProgressBar
                                 value={(done / total) * 100}
                                 label="Install steps reported done"
-                                tone={failure !== null ? 'fault' : serverDone ? 'live' : 'motion'}
+                                tone={
+                                    failure !== null
+                                        ? 'fault'
+                                        : serverDone
+                                          ? 'live'
+                                          : 'motion'
+                                }
                             />
                             <p className="text-muted-foreground mt-1.5">
-                                Counts the steps announced so far; more can appear as setup moves on.
+                                Counts the steps announced so far; more can
+                                appear as setup moves on.
                             </p>
                         </div>
                         <TaskList tasks={tasks} />
@@ -214,7 +231,11 @@ export function RunningScreen({
                 <FailureNotice
                     message={failure}
                     onRetry={onRetry}
-                    onStartOver={onStartOver && !isInFlight(phase?.phase) ? onStartOver : null}
+                    onStartOver={
+                        onStartOver && !isInFlight(phase?.phase)
+                            ? onStartOver
+                            : null
+                    }
                 />
             ) : serverDone ? (
                 <FinalVerification
@@ -234,7 +255,11 @@ export function RunningScreen({
                     meta={`${String(logLines.length)} lines`}
                     defaultOpen={failure !== null}
                 >
-                    <LogViewer label="Setup output" lines={logLines} height="min(50dvh, 360px)" />
+                    <LogViewer
+                        label="Setup output"
+                        lines={logLines}
+                        height="min(50dvh, 360px)"
+                    />
                 </Disclosure>
             ) : null}
         </PageFrame>
@@ -281,10 +306,18 @@ function FailureNotice({
     return (
         <InlineAlert tone="danger" title="Setup stopped">
             <div className="space-y-3">
-                <CodeBlock code={message} label="Error message" wrap maxHeight="10rem" />
+                <CodeBlock
+                    code={message}
+                    label="Error message"
+                    wrap
+                    maxHeight="10rem"
+                />
                 <p>
-                    Nothing was torn down, so the failed step can simply run again.
-                    {onRetry ? ' You can also run the whole install again with the same answers.' : ''}
+                    Nothing was torn down, so the failed step can simply run
+                    again.
+                    {onRetry
+                        ? ' You can also run the whole install again with the same answers.'
+                        : ''}
                 </p>
                 <div className="flex flex-wrap gap-2">
                     <Button
@@ -297,7 +330,9 @@ function FailureNotice({
                     >
                         Retry the failed step
                     </Button>
-                    {onRetry ? <Button onClick={onRetry}>Run the install again</Button> : null}
+                    {onRetry ? (
+                        <Button onClick={onRetry}>Run the install again</Button>
+                    ) : null}
                     {onStartOver ? (
                         <Button variant="quiet" onClick={onStartOver}>
                             Change my answers
@@ -341,14 +376,21 @@ function FinalVerification({
                 {verification.passed ? (
                     <>
                         <StatusMark tone="live" word="Everything answers" />
-                        <ContinueButton strategy={strategy} identity={identity} />
+                        <ContinueButton
+                            strategy={strategy}
+                            identity={identity}
+                        />
                     </>
                 ) : verification.failed ? (
                     <>
-                        <InlineAlert tone="danger" title="The platform is not answering yet">
-                            Setup finished, but a check above has not passed. The ingress may still be
-                            loading its routes, or this browser may not be able to resolve the
-                            platform’s hostnames.
+                        <InlineAlert
+                            tone="danger"
+                            title="The platform is not answering yet"
+                        >
+                            Setup finished, but a check above has not passed.
+                            The ingress may still be loading its routes, or this
+                            browser may not be able to resolve the platform’s
+                            hostnames.
                         </InlineAlert>
                         <div className="flex flex-wrap gap-2">
                             <Button
@@ -370,14 +412,17 @@ function FinalVerification({
                             )}
                         </div>
                         {continueAnyway ? (
-                            <ContinueButton strategy={strategy} identity={identity} />
+                            <ContinueButton
+                                strategy={strategy}
+                                identity={identity}
+                            />
                         ) : null}
                     </>
                 ) : (
                     <p className="text-muted-foreground">
-                        Waiting for the platform to answer. The check gives up after{' '}
-                        {String(VERIFICATION_DEADLINE_MS / 1000)} seconds ({verification.remainingSeconds}{' '}
-                        left).
+                        Waiting for the platform to answer. The check gives up
+                        after {String(VERIFICATION_DEADLINE_MS / 1000)} seconds
+                        ({verification.remainingSeconds} left).
                     </p>
                 )}
             </div>
@@ -431,23 +476,28 @@ function ContinueButton({
                     void go()
                 }}
             >
-                {signingIn ? 'Signing in' : isDashboard ? 'Continue to the dashboard' : 'Finish setup'}
+                {signingIn
+                    ? 'Signing in'
+                    : isDashboard
+                      ? 'Continue to the dashboard'
+                      : 'Finish setup'}
             </Button>
             {strategy === 'local' && identity === null ? (
                 <p className="text-muted-foreground">
-                    Sign in with the admin account you created. This tab reloaded, so it no longer
-                    holds the password.
+                    Sign in with the admin account you created. This tab
+                    reloaded, so it no longer holds the password.
                 </p>
             ) : null}
             {destination.data !== undefined && !isDashboard ? (
                 <p className="text-muted-foreground">
-                    No dashboard is running, so you will land on the API console, where you can enable
-                    one.
+                    No dashboard is running, so you will land on the API
+                    console, where you can enable one.
                 </p>
             ) : null}
             {error === null ? null : (
                 <InlineAlert tone="danger" title="Could not sign in">
-                    {error}. Your account exists; sign in from the dashboard instead.
+                    {error}. Your account exists; sign in from the dashboard
+                    instead.
                 </InlineAlert>
             )}
         </div>

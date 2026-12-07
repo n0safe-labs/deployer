@@ -11,7 +11,7 @@ import {
     type FormSpec,
 } from './form-spec'
 
-type Values = {
+interface Values {
     kind: 'application' | 'worker' | 'database'
     source: 'git' | 'image'
     repository: string
@@ -20,7 +20,13 @@ type Values = {
 }
 
 const spec: FormSpec<Values> = {
-    initial: { kind: 'application', source: 'git', repository: '', image: '', port: '' },
+    initial: {
+        kind: 'application',
+        source: 'git',
+        repository: '',
+        image: '',
+        port: '',
+    },
     fields: [
         { key: 'kind' },
         { key: 'source', visible: (v) => v.kind !== 'database' },
@@ -58,20 +64,32 @@ describe('form spec visibility', () => {
     })
 
     it('a worker has no port', () => {
-        expect(visibleKeys(spec, at({ kind: 'worker' }))).toEqual(['kind', 'source', 'repository'])
-        expect(payloadOf(spec, at({ kind: 'worker', port: '3000' }))).not.toHaveProperty('port')
+        expect(visibleKeys(spec, at({ kind: 'worker' }))).toEqual([
+            'kind',
+            'source',
+            'repository',
+        ])
+        expect(
+            payloadOf(spec, at({ kind: 'worker', port: '3000' }))
+        ).not.toHaveProperty('port')
     })
 })
 
 describe('normalizeForm', () => {
     it('clears fields that stopped existing, so stale values cannot be resubmitted', () => {
-        const typed = at({ source: 'git', repository: 'https://github.com/acme/api', port: '3000' })
+        const typed = at({
+            source: 'git',
+            repository: 'https://github.com/acme/api',
+            port: '3000',
+        })
         const asImage: Values = { ...typed, source: 'image' }
         normalizeForm(spec, asImage)
         expect(normalizeForm(spec, asImage).repository).toBe('')
-        const asWorker = normalizeForm(spec, { ...typed, kind: 'worker' } as Values)
-        expect(asWorker.port).toBe('')
-        expect(asWorker.repository).toBe('https://github.com/acme/api')
+        const asWorker: Values = { ...typed, kind: 'worker' }
+        expect(normalizeForm(spec, asWorker).port).toBe('')
+        expect(normalizeForm(spec, asWorker).repository).toBe(
+            'https://github.com/acme/api'
+        )
     })
 })
 

@@ -31,8 +31,10 @@
     },
     "dependencies": {
         "@deployer/contracts-entities": "*",
+        "@deployer/fleet-contracts": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
+        "@deployer/runtime-contracts": "*",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
         "@orpc/shared": "catalog:orpc",

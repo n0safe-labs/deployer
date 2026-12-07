@@ -1,6 +1,6 @@
 import z from 'zod/v4'
 
-import { standard } from '@deployer/orpc-utils'
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
  * The PUBLIC preview gateway. It is the only unauthenticated surface of the
@@ -44,10 +44,9 @@ const stateOps = standard.zod(
 export const previewGatewayStateContract = stateOps
     .read()
     .path('/preview/state')
-    .input((b) =>
-        b.params(z.object({})).query(previewGatewayStateInputSchema)
-    )
+    .input((b) => b.params(z.object({})).query(previewGatewayStateInputSchema))
     .output(previewGatewayStateOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const previewGatewayWakeInputSchema = z.object({
@@ -72,8 +71,7 @@ const wakeOps = standard.zod(
 export const previewGatewayWakeContract = wakeOps
     .create()
     .path('/preview/wake')
-    .input((b) =>
-        b.params(z.object({})).body(previewGatewayWakeInputSchema)
-    )
+    .input((b) => b.params(z.object({})).body(previewGatewayWakeInputSchema))
     .output(previewGatewayWakeOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react'
 
+import { isSettable } from '@deployer/capabilities'
+import type { SettingSpec } from '@deployer/capabilities'
 import {
     Badge,
     Button,
@@ -13,13 +15,23 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { isSettable } from '@deployer/capabilities'
+import { textValue } from '@/lib/text'
 
 import {
     usePatchServiceSettings,
     usePreviewSettings,
     useServiceSettings,
 } from '../hooks'
+import {
+    buildSettingsPatch,
+    formRows,
+    isCleanPatch,
+    issuesByKey,
+    type FormRow,
+    type SettingsDraft,
+    type SettingsIssue,
+} from '../model'
+
 import { JsonLane } from './json-lane'
 import { NumberField } from './number-field'
 import {
@@ -28,17 +40,6 @@ import {
     MultiSelectEditor,
     RowsEditor,
 } from './structured-editors'
-
-import {
-    buildSettingsPatch,
-    formRows,
-    isCleanPatch,
-    issuesByKey,
-    type FormRow,
-    type SettingsDraft,
-} from '../model'
-
-import type { SettingSpec } from '@deployer/capabilities'
 
 /** The environment kinds the read model accepts (`20b-settings-ux.md` §1). */
 const ENVIRONMENTS = [
@@ -74,7 +75,7 @@ function Control({
 }: {
     row: FormRow
     value: unknown
-    onChange: (next: unknown | null) => void
+    onChange: (next: unknown) => void
 }) {
     const spec: SettingSpec = row.spec
     const disabled = isDisabled(row)
@@ -84,7 +85,11 @@ function Control({
         return (
             <div className="bg-muted/40 flex items-center justify-between gap-3 rounded-md border px-3 py-2">
                 <span className="font-mono text-sm">
-                    {row.set ? String(value ?? '—') : 'Not set'}
+                    {row.set
+                        ? value === undefined || value === null
+                            ? '—'
+                            : textValue(value)
+                        : 'Not set'}
                 </span>
                 <Badge>
                     {row.locked
@@ -100,7 +105,9 @@ function Control({
             return (
                 <Switch
                     checked={value === true}
-                    onCheckedChange={(next) => onChange(next)}
+                    onCheckedChange={(next) => {
+                        onChange(next)
+                    }}
                     label={spec.label}
                 />
             )
@@ -108,13 +115,13 @@ function Control({
             return (
                 <Select
                     value={typeof value === 'string' ? value : undefined}
-                    onValueChange={(next) => onChange(next)}
+                    onValueChange={(next) => {
+                        onChange(next)
+                    }}
                     options={control.options.map((option) => ({
                         value: option.value,
                         label: option.label ?? option.value,
-                        ...(option.disabled === true
-                            ? { disabled: true }
-                            : {}),
+                        ...(option.disabled === true ? { disabled: true } : {}),
                     }))}
                 />
             )
@@ -144,14 +151,18 @@ function Control({
                 <RowsEditor
                     control={control}
                     value={value}
-                    onChange={(next) => onChange(next)}
+                    onChange={(next) => {
+                        onChange(next)
+                    }}
                 />
             )
         case 'map':
             return (
                 <MapEditor
                     value={value}
-                    onChange={(next) => onChange(next)}
+                    onChange={(next) => {
+                        onChange(next)
+                    }}
                 />
             )
         case 'list':
@@ -159,7 +170,9 @@ function Control({
                 <ListEditor
                     control={control}
                     value={value}
-                    onChange={(next) => onChange(next)}
+                    onChange={(next) => {
+                        onChange(next)
+                    }}
                 />
             )
         case 'multiselect':
@@ -167,20 +180,28 @@ function Control({
                 <MultiSelectEditor
                     control={control}
                     value={value}
-                    onChange={(next) => onChange(next)}
+                    onChange={(next) => {
+                        onChange(next)
+                    }}
                 />
             )
         case 'union':
             return (
-                <InlineAlert tone="info" title="Variant editor not in this slice">
-                    This value is shown read-only until its variant editor lands.
+                <InlineAlert
+                    tone="info"
+                    title="Variant editor not in this slice"
+                >
+                    This value is shown read-only until its variant editor
+                    lands.
                 </InlineAlert>
             )
         case 'secret':
             return (
                 <TextInput
                     value={typeof value === 'string' ? value : ''}
-                    onChange={(event) => onChange(event.target.value)}
+                    onChange={(event) => {
+                        onChange(event.target.value)
+                    }}
                     placeholder="Set a new value"
                     mono
                 />
@@ -189,15 +210,14 @@ function Control({
         default:
             return (
                 <TextInput
-                    value={value === undefined || value === null ? '' : String(value)}
-                    onChange={(event) => onChange(event.target.value)}
-                    {...(control.kind === 'text' && control.mono === true
-                        ? { mono: true }
-                        : {})}
-                    {...(control.kind === 'text' &&
-                    control.placeholder !== undefined
-                        ? { placeholder: control.placeholder }
-                        : {})}
+                    value={textValue(value)}
+                    onChange={(event) => {
+                        onChange(event.target.value)
+                    }}
+                    {...(control.mono === true ? { mono: true } : {})}
+                    {...(control.placeholder === undefined
+                        ? {}
+                        : { placeholder: control.placeholder })}
                 />
             )
     }
@@ -218,8 +238,11 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
     const [jsonSeed, setJsonSeed] = useState<Record<string, unknown>>({})
 
     const view = query.data
-    const rows = useMemo(() => (view === undefined ? [] : formRows(view)), [view])
-    const issues = useMemo(
+    const rows = useMemo(
+        () => (view === undefined ? [] : formRows(view)),
+        [view]
+    )
+    const issues = useMemo<ReadonlyMap<string, SettingsIssue[]>>(
         () => (view === undefined ? new Map() : issuesByKey(view)),
         [view]
     )
@@ -230,11 +253,7 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                 : buildSettingsPatch(view, draft),
         [view, draft]
     )
-    const save = usePatchServiceSettings(
-        serviceId,
-        environmentKind,
-        view?.etag
-    )
+    const save = usePatchServiceSettings(serviceId, environmentKind, view?.etag)
     const preview = usePreviewSettings(serviceId, environmentKind)
     const impact = preview.data
 
@@ -259,13 +278,17 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
         sections.set(row.spec.section, list)
     }
 
-    const setValue = (key: string, next: unknown | null) =>
+    const setValue = (key: string, next: unknown) => {
         setDraft((current) => ({ ...current, [key]: next }))
+    }
 
     return (
         <div className="space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-3">
-                <Field label="Scope" hint="Changes here apply to this service only.">
+                <Field
+                    label="Scope"
+                    hint="Changes here apply to this service only."
+                >
                     <Select
                         value={environment}
                         onValueChange={(next) => {
@@ -300,14 +323,18 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                     <Button
                         variant="secondary"
                         disabled={isCleanPatch(patch) || preview.isPending}
-                        onClick={() => preview.mutate(patch)}
+                        onClick={() => {
+                            preview.mutate(patch)
+                        }}
                     >
                         Preview impact
                     </Button>
                     <Button
                         variant="secondary"
                         disabled={isCleanPatch(patch)}
-                        onClick={() => setDraft({})}
+                        onClick={() => {
+                            setDraft({})
+                        }}
                     >
                         Reset
                     </Button>
@@ -318,14 +345,17 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                         onClick={() => {
                             void save
                                 .mutateAsync(patch)
-                                .then(() => setDraft({}))
+                                .then(() => {
+                                    setDraft({})
+                                })
                                 .catch(() => {
                                     // The toast names the refusal; the draft stays.
                                 })
                         }}
                     >
-                        Save {Object.keys(patch.set).length + patch.unset.length > 0
-                            ? `(${Object.keys(patch.set).length + patch.unset.length})`
+                        Save{' '}
+                        {Object.keys(patch.set).length + patch.unset.length > 0
+                            ? `(${String(Object.keys(patch.set).length + patch.unset.length)})`
                             : ''}
                     </Button>
                 </div>
@@ -338,13 +368,13 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                         seed={jsonSeed}
                         onChange={(values) => {
                             if (values === null) return
-                            setDraft(values as SettingsDraft)
+                            setDraft(values)
                         }}
                     />
                 </div>
             ) : null}
 
-            {impact === undefined || impact === null ? null : (
+            {impact === undefined ? null : (
                 <Panel title="What this change does" padded>
                     <ul className="space-y-2">
                         {impact.items.map((item, index) => (
@@ -378,48 +408,67 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                 </InlineAlert>
             ) : null}
 
-            {jsonLane ? null : [...sections.entries()].map(([section, sectionRows]) => (
-                <Panel
-                    key={section}
-                    title={SECTION_LABEL[section] ?? section}
-                    padded
-                >
-                    <div className="space-y-4">
-                        {sectionRows.map((row) => {
-                            const rowIssues = issues.get(row.key) ?? []
-                            return (
-                                <Field
-                                    key={row.key}
-                                    label={row.spec.label}
-                                    hint={row.spec.hint}
-                                    error={rowIssues[0]?.message}
-                                    group={row.spec.control.kind === 'boolean'}
-                                >
-                                    <div className="flex flex-col gap-2">
-                                        {isSettable(row.spec) ? null : (
-                                            <span className="text-muted-foreground text-xs">
-                                                Not configurable yet: {row.spec.binding.reason ?? 'nothing reads it'}
-                                            </span>
-                                        )}
-                                        {isSettable(row.spec) ? <Control
-                                            row={row}
-                                            value={valueOf(row, draft)}
-                                            onChange={(next) =>
-                                                setValue(row.key, next)
-                                            }
-                                        /> : null}
-                                        {row.set && row.source !== null ? (
-                                            <span className="text-muted-foreground text-xs">
-                                                From {row.sourceLabel ?? row.source}
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                </Field>
-                            )
-                        })}
-                    </div>
-                </Panel>
-            ))}
+            {jsonLane
+                ? null
+                : [...sections.entries()].map(([section, sectionRows]) => (
+                      <Panel
+                          key={section}
+                          title={SECTION_LABEL[section] ?? section}
+                          padded
+                      >
+                          <div className="space-y-4">
+                              {sectionRows.map((row) => {
+                                  const rowIssues = issues.get(row.key) ?? []
+                                  return (
+                                      <Field
+                                          key={row.key}
+                                          label={row.spec.label}
+                                          hint={row.spec.hint}
+                                          error={rowIssues[0]?.message}
+                                          group={
+                                              row.spec.control.kind ===
+                                              'boolean'
+                                          }
+                                      >
+                                          <div className="flex flex-col gap-2">
+                                              {isSettable(row.spec) ? null : (
+                                                  <span className="text-muted-foreground text-xs">
+                                                      Not configurable yet:{' '}
+                                                      {row.spec.binding
+                                                          .reason ??
+                                                          'nothing reads it'}
+                                                  </span>
+                                              )}
+                                              {isSettable(row.spec) ? (
+                                                  <Control
+                                                      row={row}
+                                                      value={valueOf(
+                                                          row,
+                                                          draft
+                                                      )}
+                                                      onChange={(next) => {
+                                                          setValue(
+                                                              row.key,
+                                                              next
+                                                          )
+                                                      }}
+                                                  />
+                                              ) : null}
+                                              {row.set &&
+                                              row.source !== null ? (
+                                                  <span className="text-muted-foreground text-xs">
+                                                      From{' '}
+                                                      {row.sourceLabel ??
+                                                          row.source}
+                                                  </span>
+                                              ) : null}
+                                          </div>
+                                      </Field>
+                                  )
+                              })}
+                          </div>
+                      </Panel>
+                  ))}
         </div>
     )
 }

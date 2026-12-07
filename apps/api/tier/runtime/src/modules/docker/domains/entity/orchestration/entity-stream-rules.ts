@@ -2,13 +2,14 @@
  * The rules of the `docker.entity` event stream: which docker events a subscription wants, which of them remove an
  * entity, how an event becomes a chunk, and the small cache fingerprints. Pure, so they are tested on plain events.
  */
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     dockerEntityStreamChunkSchema,
     type DockerEntityKind,
     type DockerEntityStreamChunk,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 export const ENTITY_KINDS: readonly DockerEntityKind[] = [
     'container',

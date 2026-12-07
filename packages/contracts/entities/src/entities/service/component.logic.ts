@@ -120,7 +120,7 @@ export function providerFromHost(host: string): ComponentProvider {
     if (host === 'registry.gitlab.com') return 'gitlab-registry'
     if (host.includes('.dkr.ecr.')) return 'ecr'
     if (/(^|\.)(gcr\.io|pkg\.dev)$/.test(host)) return 'gar'
-    if (host.endsWith(".azurecr.io")) return 'acr'
+    if (host.endsWith('.azurecr.io')) return 'acr'
     return 'registry-url'
 }
 

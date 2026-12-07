@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
+import { LocalDatabase, type LocalDatabaseShape } from '@deployer/node-state'
 import type { PersistedSetupState, RuntimeMode } from '@deployer/orchestrator'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
@@ -11,6 +12,9 @@ import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-
 import { ApiServiceProvisioner } from '../provisioning/api-service-provisioner.service'
 import { ProvisioningService } from '../provisioning/provisioning.service'
 import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner.service'
+import { UpgradeCoordinator } from '../upgrade/upgrade-coordinator.service'
+import { UpgradeController } from '../upgrade/upgrade.controller'
+import { UpgradeRepository } from '../upgrade/upgrade.repository'
 
 import { OrchestratorController } from './orchestrator.controller'
 import {
@@ -51,11 +55,38 @@ export class OrchestratorDomainModule extends createModuleContext(
         // The domain runs in its own Nest context, so the modules its providers
         // inject are imported here rather than relying on the host's graph.
         imports: [EnvModule],
-        controllers: [OrchestratorController],
+        controllers: [OrchestratorController, UpgradeController],
         // The setup handover is in this process now, so it calls these two
         // services directly instead of POSTing to `/orchestrator/handover`.
-        exports: [OrchestratorService, SetupCompletionService],
+        exports: [
+            OrchestratorService,
+            SetupCompletionService,
+            UpgradeCoordinator,
+        ],
         providers: [
+            {
+                provide: UpgradeRepository,
+                useFactory: (database: LocalDatabaseShape) =>
+                    new UpgradeRepository.live(database),
+                inject: [LocalDatabase],
+            },
+            {
+                provide: UpgradeCoordinator,
+                useFactory: (
+                    ...deps: ConstructorParameters<
+                        typeof UpgradeCoordinator.live
+                    >
+                ) => new UpgradeCoordinator.live(...deps),
+                inject: [
+                    UpgradeRepository,
+                    LocalNodeConfig,
+                    EnvService,
+                    DockerEngine,
+                    OrchestratorService,
+                    ProvisioningService,
+                    PlatformServicesService,
+                ],
+            },
             {
                 provide: OrchestratorService,
                 useFactory: (nodeConfig: LocalNodeConfig['Service']) =>
@@ -134,5 +165,6 @@ export class OrchestratorDomainModule extends createModuleContext(
     OrchestratorService,
     ProvisioningService,
     SetupCompletionService,
-    PlatformServicesService
+    PlatformServicesService,
+    UpgradeCoordinator
 ) {}

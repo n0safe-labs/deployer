@@ -44,9 +44,6 @@ function commonAncestor(a: string, b: string): string {
 
 const config: NextConfig = {
     reactStrictMode: true,
-    typescript: {
-        ignoreBuildErrors: true,
-    },
     experimental: {
         turbopackRustReactCompiler: true,
         // Turbopack filesystem cache — persists compilation work under `.next`

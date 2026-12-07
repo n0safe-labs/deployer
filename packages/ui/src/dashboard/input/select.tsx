@@ -2,12 +2,13 @@
 
 import { Check, ChevronDown } from 'lucide-react'
 import { Select as SelectPrimitive } from 'radix-ui'
-import type { ReactNode } from 'react'
 
 import { cn } from '../lib/cn'
 
 import { CONTROL } from './control-styles'
 import { fieldProps, useFieldControl } from './field-context'
+
+import type { ReactNode } from 'react'
 
 export interface SelectOption {
     /** Must not be an empty string (Radix reserves it for "nothing selected"). */
@@ -75,7 +76,10 @@ export function Select({
                     <SelectPrimitive.Value placeholder={placeholder} />
                 </span>
                 <SelectPrimitive.Icon asChild>
-                    <ChevronDown aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                    <ChevronDown
+                        aria-hidden
+                        className="text-muted-foreground size-4 shrink-0"
+                    />
                 </SelectPrimitive.Icon>
             </SelectPrimitive.Trigger>
             <SelectPrimitive.Portal>
@@ -98,7 +102,9 @@ export function Select({
                                         <Check aria-hidden className="size-4" />
                                     </SelectPrimitive.ItemIndicator>
                                 </span>
-                                <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                                <SelectPrimitive.ItemText>
+                                    {option.label}
+                                </SelectPrimitive.ItemText>
                                 {option.description ? (
                                     <span className="text-muted-foreground text-xs">
                                         {option.description}

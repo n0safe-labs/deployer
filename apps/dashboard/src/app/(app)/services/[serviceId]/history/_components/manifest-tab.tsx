@@ -4,16 +4,6 @@ import { Download } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import {
-    useApplyManifest,
-    useDeclaredManifest,
-} from '@/domains/service-config/hooks'
-import {
-    checkManifest,
-    diffStats,
-    lineDiff,
-} from '@/domains/service-config/model'
-
-import {
     Button,
     CodeBlock,
     Field,
@@ -25,6 +15,16 @@ import {
     Switch,
     Textarea,
 } from '@deployer/ui/dashboard'
+
+import {
+    useApplyManifest,
+    useDeclaredManifest,
+} from '@/domains/service-config/hooks'
+import {
+    checkManifest,
+    diffStats,
+    lineDiff,
+} from '@/domains/service-config/model'
 
 import { DiffView, diffSummary } from './diff-view'
 
@@ -62,7 +62,10 @@ export function ManifestTab({
         return manifest.isPending ? (
             <SkeletonCard lines={10} />
         ) : (
-            <ReadError what="the manifest" onRetry={() => void manifest.refetch()} />
+            <ReadError
+                what="the manifest"
+                onRetry={() => void manifest.refetch()}
+            />
         )
     }
 
@@ -85,7 +88,12 @@ export function ManifestTab({
                 }
                 padded
             >
-                <CodeBlock label="Declared manifest" code={declared} maxHeight="26rem" />
+                <CodeBlock
+                    label="Declared manifest"
+                    code={declared}
+                    lang="yaml"
+                    maxHeight="26rem"
+                />
             </Panel>
 
             <Panel
@@ -119,16 +127,24 @@ export function ManifestTab({
                                     onCheckedChange={setFull}
                                 />
                             </div>
-                            <DiffView lines={plan} label="Plan: changes if this manifest is applied" full={full} />
+                            <DiffView
+                                lines={plan}
+                                label="Plan: changes if this manifest is applied"
+                                full={full}
+                            />
                             {problem ? (
-                                <InlineAlert tone="danger" title="This manifest cannot be applied">
+                                <InlineAlert
+                                    tone="danger"
+                                    title="This manifest cannot be applied"
+                                >
                                     {problem}
                                 </InlineAlert>
                             ) : null}
                         </div>
                     ) : (
                         <p className="text-muted-foreground text-sm">
-                            The edited manifest matches the declared one. Change a line to see a plan.
+                            The edited manifest matches the declared one. Change
+                            a line to see a plan.
                         </p>
                     )}
 
@@ -158,8 +174,9 @@ export function ManifestTab({
                         </Button>
                     </div>
                     <p className="text-muted-foreground text-sm">
-                        Applying updates the project from this file. The Build and Runtime forms do
-                        not read an edited manifest back yet.
+                        Applying updates the project from this file. The Build
+                        and Runtime forms do not read an edited manifest back
+                        yet.
                     </p>
                 </div>
             </Panel>

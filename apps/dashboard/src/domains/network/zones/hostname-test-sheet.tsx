@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, type ReactNode } from 'react'
 
+import type {
+    NetworkHostnameCheck,
+    NetworkDnsRecord,
+} from '@deployer/bff-contracts'
 import {
     Button,
     InlineAlert,
@@ -13,21 +17,24 @@ import {
     Time,
     errorMessage,
 } from '@deployer/ui/dashboard'
+import type { KeyValueItem } from '@deployer/ui/dashboard'
 
 import { useCheckHostname } from '../hooks'
-
-import type { NetworkHostnameCheck, NetworkDnsRecord } from '@deployer/bff-contracts'
-import type { KeyValueItem } from '@deployer/ui/dashboard'
 
 /** The types whose name can be looked up and answered over HTTP. */
 const TESTABLE: ReadonlySet<string> = new Set(['A', 'AAAA', 'CNAME'])
 
-function verdict(check: NetworkHostnameCheck, expected: string | null): { tone: 'live' | 'fault' | 'idle'; word: string; line: string } {
+function verdict(
+    check: NetworkHostnameCheck,
+    expected: string | null
+): { tone: 'live' | 'fault' | 'idle'; word: string; line: string } {
     if (check.outcome === 'notChecked') {
         return {
             tone: 'idle',
             word: 'Not checked',
-            line: check.detail ?? 'The check could not run, so nothing is known about this name.',
+            line:
+                check.detail ??
+                'The check could not run, so nothing is known about this name.',
         }
     }
     if (check.resolvedIps.length === 0) {
@@ -65,12 +72,22 @@ function verdict(check: NetworkHostnameCheck, expected: string | null): { tone: 
  * Test one record's name: where it resolves, whether that matches the record, and whether HTTP
  * answers. A check that could not run says so; it is never drawn as a pass.
  */
-export function HostnameTestSheet({ record, onClose }: { record: NetworkDnsRecord; onClose: () => void }) {
+export function HostnameTestSheet({
+    record,
+    onClose,
+}: {
+    record: NetworkDnsRecord
+    onClose: () => void
+}) {
     const check = useCheckHostname()
-    const expected = record.type === 'A' || record.type === 'AAAA' ? record.content : null
+    const expected =
+        record.type === 'A' || record.type === 'AAAA' ? record.content : null
     const { mutate } = check
     const run = useCallback(() => {
-        mutate({ domain: record.name, ...(expected === null ? {} : { expectedIp: expected }) })
+        mutate({
+            domain: record.name,
+            ...(expected === null ? {} : { expectedIp: expected }),
+        })
     }, [mutate, record.name, expected])
 
     useEffect(() => {
@@ -84,7 +101,7 @@ export function HostnameTestSheet({ record, onClose }: { record: NetworkDnsRecor
     if (check.isError) {
         body = (
             <InlineAlert tone="warn" title="The check did not run">
-                {check.error === null ? 'The check could not be made.' : errorMessage(check.error)}
+                {errorMessage(check.error)}
             </InlineAlert>
         )
     } else if (data === undefined || shown === null) {
@@ -103,7 +120,9 @@ export function HostnameTestSheet({ record, onClose }: { record: NetworkDnsRecor
                     data.resolvedIps.length === 0 ? (
                         'No address'
                     ) : (
-                        <span className="font-mono break-all">{data.resolvedIps.join(', ')}</span>
+                        <span className="font-mono break-all">
+                            {data.resolvedIps.join(', ')}
+                        </span>
                     ),
                 hidden: data.outcome === 'notChecked',
             },
@@ -127,7 +146,11 @@ export function HostnameTestSheet({ record, onClose }: { record: NetworkDnsRecor
                           : 'Nothing answered',
                 hidden: data.httpReachable === null,
             },
-            { label: 'Detail', value: data.detail, hidden: data.detail === null },
+            {
+                label: 'Detail',
+                value: data.detail,
+                hidden: data.detail === null,
+            },
             { label: 'Checked', value: <Time value={data.checkedAt} /> },
         ]
         body = (
@@ -152,7 +175,11 @@ export function HostnameTestSheet({ record, onClose }: { record: NetworkDnsRecor
                 footer={
                     <>
                         <Button onClick={onClose}>Close</Button>
-                        <Button variant="primary" loading={check.isPending} onClick={run}>
+                        <Button
+                            variant="primary"
+                            loading={check.isPending}
+                            onClick={run}
+                        >
                             Check again
                         </Button>
                     </>

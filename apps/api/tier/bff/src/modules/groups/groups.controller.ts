@@ -6,6 +6,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 
 const DELEGATED =
@@ -47,11 +48,26 @@ export class GroupsController {
                 const projects = yield* ProjectReadsPort
                 const reads = yield* ProjectsReadService
                 const tree = yield* projects.effect.group.tree({})
-                const byId = new Map(tree.groups.map((group) => [group.id, group]))
+                const byId = new Map(
+                    tree.groups.map((group) => [group.id, group])
+                )
                 let group = byId.get(input.params.groupId)
-                while (group !== undefined && group.projectId === null) group = group.parentId === null ? undefined : byId.get(group.parentId)
-                if (group === undefined || group.projectId === null) return { domains: [] }
-                const detail = yield* reads.detail(group.projectId, context.auth.requireAuth().user.id)
+                // `undefined` must exit; `undefined === null` is false, so an
+                // optional chain would silently keep walking a missing group.
+                // eslint-disable-next-line @typescript-eslint/prefer-optional-chain
+                while (group !== undefined && group.projectId === null) {
+                    group =
+                        group.parentId === null
+                            ? undefined
+                            : byId.get(group.parentId)
+                }
+                // eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- `undefined` is not a null project.
+                if (group === undefined || group.projectId === null)
+                    return { domains: [] }
+                const detail = yield* reads.detail(
+                    group.projectId,
+                    context.auth.requireAuth().user.id
+                )
                 return { domains: detail.domains }
             })
     }
@@ -96,7 +112,10 @@ export class GroupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const projects = yield* ProjectReadsPort
-                return yield* projects.effect.group.update({ params: input.params, body: input.body })
+                return yield* projects.effect.group.update({
+                    params: input.params,
+                    body: input.body,
+                })
             })
     }
 
@@ -107,7 +126,9 @@ export class GroupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const projects = yield* ProjectReadsPort
-                return yield* projects.effect.group.remove({ params: input.params })
+                return yield* projects.effect.group.remove({
+                    params: input.params,
+                })
             })
     }
 
@@ -129,7 +150,9 @@ export class GroupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const projects = yield* ProjectReadsPort
-                return yield* projects.effect.group.resetSetting({ params: input.params })
+                return yield* projects.effect.group.resetSetting({
+                    params: input.params,
+                })
             })
     }
 
@@ -151,7 +174,10 @@ export class GroupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const projects = yield* ProjectReadsPort
-                return yield* projects.effect.group.updateEnvironment({ params: input.params, body: input.body })
+                return yield* projects.effect.group.updateEnvironment({
+                    params: input.params,
+                    body: input.body,
+                })
             })
     }
 
@@ -162,7 +188,9 @@ export class GroupsController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const projects = yield* ProjectReadsPort
-                return yield* projects.effect.group.removeEnvironment({ params: input.params })
+                return yield* projects.effect.group.removeEnvironment({
+                    params: input.params,
+                })
             })
     }
 
@@ -211,11 +239,9 @@ export class GroupsController {
                 return yield* projects.effect.group.dependencies.add({
                     params: { groupId: input.params.groupId },
                     body: {
-                        dependsOnGroupId:
-                            input.body?.dependsOnGroupId ?? null,
-                        dependsOnServiceId:
-                            input.body?.dependsOnServiceId ?? null,
-                        isRequired: input.body?.isRequired ?? true,
+                        dependsOnGroupId: input.body.dependsOnGroupId,
+                        dependsOnServiceId: input.body.dependsOnServiceId,
+                        isRequired: input.body.isRequired,
                     },
                 })
             })
@@ -276,16 +302,13 @@ export class GroupsController {
                 return yield* projects.effect.group.settings.patch({
                     params: { groupId: input.params.groupId },
                     body: {
-                        set: (input.body?.set ?? {}) as Record<
-                            string,
-                            unknown
-                        >,
-                        unset: input.body?.unset ?? [],
-                        enforced: input.body?.enforced ?? false,
-                        ...(input.body?.envKind === undefined
+                        set: input.body.set,
+                        unset: input.body.unset,
+                        enforced: input.body.enforced,
+                        ...(input.body.envKind === undefined
                             ? {}
                             : { envKind: input.body.envKind }),
-                        ...(input.body?.expectedEtag === undefined
+                        ...(input.body.expectedEtag === undefined
                             ? {}
                             : { expectedEtag: input.body.expectedEtag }),
                     },
@@ -302,7 +325,7 @@ export class GroupsController {
                 const projects = yield* ProjectReadsPort
                 return yield* projects.effect.group.settings.explain({
                     params: { groupId: input.params.groupId },
-                    query: { key: input.query?.key ?? '' },
+                    query: { key: input.query.key },
                 })
             })
     }

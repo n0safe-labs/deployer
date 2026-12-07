@@ -45,14 +45,8 @@ import {
     type NodeNetworkConfigRepositoryShape,
 } from '../reachability/repositories/node-network-config.repository'
 
-import {
-    AGENT_IMAGE_SETTING,
-    agentImageSettingSchema,
-} from './agent-rollout'
-import {
-    ClusterSettings,
-    type ClusterSettingsShape,
-} from './cluster-settings'
+import { AGENT_IMAGE_SETTING, agentImageSettingSchema } from './agent-rollout'
+import { ClusterSettings, type ClusterSettingsShape } from './cluster-settings'
 
 export type NodeAgentBootstrapShape = ServiceLifecycleShape & {
     /** Ensure the node's agent once; resolves with what happened. Never fails: every step is best-effort and logged. */
@@ -318,12 +312,13 @@ export class NodeAgentBootstrap extends Context.Service<
                 const info = yield* this.docker.containers
                     .inspect(NODE_AGENT_CONTAINER_NAME)
                     .pipe(Effect.catchCause(() => Effect.succeed(null)))
-                if (info === null || !info.State.Running) return
+                if (!info?.State.Running) return
                 // A container that just started is still opening its socket: that is a boot, not a hang.
                 const startedAt = Date.parse(info.State.StartedAt)
                 if (
                     !Number.isFinite(startedAt) ||
-                    now - startedAt < NodeAgentBootstrapImpl.RESTART_EVERY_MS / 2
+                    now - startedAt <
+                        NodeAgentBootstrapImpl.RESTART_EVERY_MS / 2
                 )
                     return
 
@@ -344,7 +339,9 @@ export class NodeAgentBootstrap extends Context.Service<
         /** This node's own roster labels: what the API published about it, as the agent stores them. */
         private selfLabels(): Effect.Effect<Record<string, string>> {
             return Effect.promise(() => this.door.view()).pipe(
-                Effect.map((view) => (view === null ? {} : { ...view.self.labels })),
+                Effect.map((view) =>
+                    view === null ? {} : { ...view.self.labels }
+                ),
                 Effect.catchCause(() => Effect.succeed({}))
             )
         }
@@ -360,9 +357,7 @@ export class NodeAgentBootstrap extends Context.Service<
         run(): Effect.Effect<void> {
             return this.supervise().pipe(
                 Effect.repeat(
-                    Schedule.spaced(
-                        NodeAgentBootstrapImpl.SUPERVISE_EVERY_MS
-                    )
+                    Schedule.spaced(NodeAgentBootstrapImpl.SUPERVISE_EVERY_MS)
                 ),
                 Effect.asVoid
             )
@@ -377,7 +372,8 @@ export class NodeAgentBootstrap extends Context.Service<
             env: EnvService,
             nodeConfig: NodeConfigRepositoryShape,
             cluster: ClusterSettingsShape,
-            nodeNetworkConfigs: NodeNetworkConfigRepositoryShape | null | undefined
+            nodeNetworkConfigs:
+                NodeNetworkConfigRepositoryShape | null | undefined
         ) =>
             new NodeAgentBootstrap.live(
                 docker,

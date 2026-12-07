@@ -1,44 +1,113 @@
 'use client'
 
-import { Box, Database, FileText, Layers, LayoutTemplate, MoreHorizontal } from 'lucide-react'
+import {
+    Box,
+    Database,
+    FileText,
+    Layers,
+    LayoutTemplate,
+    MoreHorizontal,
+} from 'lucide-react'
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-import { useSourceConnections } from '@/domains/source/hooks'
+import {
+    Button,
+    Checkbox,
+    cn,
+    Field,
+    InlineAlert,
+    SegmentedControl,
+    Select,
+    Textarea,
+    TextInput,
+} from '@deployer/ui/dashboard'
+
 import { useGithubBranches, useGithubRepos } from '@/domains/integrations/hooks'
-import { bestDetection, messageOf, splitRepository } from '@/domains/source/detect'
-import { defaultBuild, emptySource, sourceFromImage } from '@/domains/source/model'
-import { findTemplate, TEMPLATES, validateVariable, type TemplateEntry, type TemplateService } from '@/domains/templates/mock-data'
+import {
+    bestDetection,
+    messageOf,
+    splitRepository,
+} from '@/domains/source/detect'
+import { useSourceConnections } from '@/domains/source/hooks'
+import {
+    defaultBuild,
+    emptySource,
+    sourceFromImage,
+} from '@/domains/source/model'
+import { useTemplates } from '@/domains/templates/hooks'
+import type { TemplateEntry, TemplateService } from '@/domains/templates/model'
+import { AppLink } from '@/lib/app-link'
 import { orpcClient } from '@/lib/orpc'
 
-import { Button, Checkbox, cn, Field, InlineAlert, SegmentedControl, Select, Textarea, TextInput } from '@deployer/ui/dashboard'
-
-import { composeServicesFromDetection, parseCompose, planFromDetection, planSplit, type PlannedComponent } from '../../compose'
-import { composeSourceFrom, snapshotOfCompose, type ComposeSnapshot, type ComposeSource } from '../../compose-source'
-import { freshName, newDraft, type ComponentDraft, type LinkDraft } from '../../create-draft'
+import {
+    composeServicesFromDetection,
+    parseCompose,
+    planFromDetection,
+    planSplit,
+    type PlannedComponent,
+} from '../../compose'
+import {
+    composeSourceFrom,
+    snapshotOfCompose,
+    type ComposeSnapshot,
+    type ComposeSource,
+} from '../../compose-source'
+import {
+    freshName,
+    newDraft,
+    type ComponentDraft,
+    type LinkDraft,
+} from '../../create-draft'
 import { profileFor, STACKS, type PortDraftSeed } from '../../primitive-profile'
-import { PRIMITIVE_GROUP_LABEL, PRIMITIVES, primitiveInfo, type Primitive, type PrimitiveGroup } from '../../types'
+import {
+    PRIMITIVE_GROUP_LABEL,
+    PRIMITIVES,
+    primitiveInfo,
+    type Primitive,
+    type PrimitiveGroup,
+} from '../../types'
 
 /** What the person chose on the first screen. The sheet turns it into component drafts. */
 export type Launch =
     | { kind: 'app' }
     | { kind: 'stack'; stackId: string }
-    | { kind: 'template'; templateId?: string; values?: Record<string, string> }
-    | { kind: 'compose'; components: PlannedComponent[]; compose?: ComposeSource; links?: LinkDraft[] }
+    | { kind: 'template'; template?: TemplateEntry }
+    | {
+          kind: 'compose'
+          components: PlannedComponent[]
+          compose?: ComposeSource
+          links?: LinkDraft[]
+      }
     | { kind: 'primitive'; primitive: Primitive; preset?: string }
 
-const DATABASE_QUICK: readonly { label: string; primitive: Primitive; preset: string }[] = [
+const DATABASE_QUICK: readonly {
+    label: string
+    primitive: Primitive
+    preset: string
+}[] = [
     { label: 'PostgreSQL', primitive: 'database', preset: 'postgres' },
     { label: 'MySQL', primitive: 'database', preset: 'mysql' },
     { label: 'MongoDB', primitive: 'database', preset: 'mongo' },
     { label: 'Redis', primitive: 'cache', preset: 'redis' },
 ]
 
-const GROUP_ORDER: readonly PrimitiveGroup[] = ['serve', 'run', 'data', 'support', 'edge']
+const GROUP_ORDER: readonly PrimitiveGroup[] = [
+    'serve',
+    'run',
+    'data',
+    'support',
+    'edge',
+]
 
-const HTTP_PORTS = new Set([80, 443, 2368, 3000, 5678, 8000, 8001, 8080, 8123, 8888, 9000])
+const HTTP_PORTS = new Set([
+    80, 443, 2368, 3000, 5678, 8000, 8001, 8080, 8123, 8888, 9000,
+])
 
-const PRESET_BY_IMAGE: readonly { match: RegExp; primitive: Primitive; preset: string }[] = [
+const PRESET_BY_IMAGE: readonly {
+    match: RegExp
+    primitive: Primitive
+    preset: string
+}[] = [
     { match: /^postgres/, primitive: 'database', preset: 'postgres' },
     { match: /^mysql/, primitive: 'database', preset: 'mysql' },
     { match: /^mariadb/, primitive: 'database', preset: 'mariadb' },
@@ -59,11 +128,16 @@ const PRESET_BY_IMAGE: readonly { match: RegExp; primitive: Primitive; preset: s
  * service (Redis is a cache, MinIO object storage); the template's category decides
  * an application.
  */
-function templatePrimitive(template: TemplateEntry, service: TemplateService): Primitive {
-    if (service.kind === 'worker') return 'worker'
+function templatePrimitive(
+    template: TemplateEntry,
+    service: TemplateService
+): Primitive {
     const image = service.image.trim().toLowerCase()
     if (service.kind === 'database') {
-        return PRESET_BY_IMAGE.find((entry) => entry.match.test(image))?.primitive ?? 'database'
+        return (
+            PRESET_BY_IMAGE.find((entry) => entry.match.test(image))
+                ?.primitive ?? 'database'
+        )
     }
     switch (template.category) {
         case 'api':
@@ -82,43 +156,89 @@ function templatePrimitive(template: TemplateEntry, service: TemplateService): P
 }
 
 function presetForImage(primitive: Primitive, image: string): string | null {
-    const found = PRESET_BY_IMAGE.find((entry) => entry.primitive === primitive && entry.match.test(image.trim().toLowerCase()))
+    const found = PRESET_BY_IMAGE.find(
+        (entry) =>
+            entry.primitive === primitive &&
+            entry.match.test(image.trim().toLowerCase())
+    )
     if (found !== undefined) return found.preset
-    return profileFor(primitive).presets.some((entry) => entry.value === 'other') ? 'other' : null
+    return profileFor(primitive).presets.some(
+        (entry) => entry.value === 'other'
+    )
+        ? 'other'
+        : null
 }
 
-/** Templates whose application is built from the repository named by REPOSITORY_URL. */
-function templateBuildsFromRepo(template: TemplateEntry, service: TemplateService): boolean {
-    if (!template.variables.some((variable) => variable.key === 'REPOSITORY_URL')) return false
-    return service.kind === 'application' || service.image.trim() === 'Built from your repository'
-}
-
-/** The source a template service runs: its image, or the repository its REPOSITORY_URL names. */
-function templateSource(template: TemplateEntry, service: TemplateService, values: Record<string, string> | undefined) {
-    if (templateBuildsFromRepo(template, service)) return { ...emptySource('git-url'), location: (values?.REPOSITORY_URL ?? '').trim() }
+/** The source a template service runs: the prebuilt image the stored template carries. */
+function templateSource(service: TemplateService) {
     return sourceFromImage(service.image.trim())
 }
 
-function templatePorts(service: TemplateService, primitive: Primitive, seeded: readonly PortDraftSeed[], composite: boolean): PortDraftSeed[] {
+function templatePorts(
+    service: TemplateService,
+    primitive: Primitive,
+    seeded: readonly PortDraftSeed[],
+    composite: boolean
+): PortDraftSeed[] {
     if (service.port === null) return []
-    const match = profileFor(primitive).ports.find((port) => port.number === service.port) ?? seeded.find((port) => port.number === service.port)
-    const protocol = seeded.find((port) => port.number === service.port)?.protocol ?? (HTTP_PORTS.has(service.port) ? 'http' : 'tcp')
-    return [{ number: service.port, name: match?.name ?? 'http', protocol, exposure: service.exposed ? 'public' : composite ? 'service' : 'project', publishedAs: null }]
+    const match =
+        profileFor(primitive).ports.find(
+            (port) => port.number === service.port
+        ) ?? seeded.find((port) => port.number === service.port)
+    const protocol =
+        seeded.find((port) => port.number === service.port)?.protocol ??
+        (HTTP_PORTS.has(service.port) ? 'http' : 'tcp')
+    // The stored template names a port but not its reach. An unreported exposure keeps the
+    // primitive's own default instead of claiming a public route the template never declared.
+    const primitiveExposure =
+        seeded.find((port) => port.number === service.port)?.exposure ??
+        (composite ? 'service' : 'project')
+    const exposure =
+        service.exposed === null
+            ? primitiveExposure
+            : service.exposed
+              ? 'public'
+              : composite
+                ? 'service'
+                : 'project'
+    return [
+        {
+            number: service.port,
+            name: match?.name ?? 'http',
+            protocol,
+            exposure,
+            publishedAs: null,
+        },
+    ]
 }
 
-function draftsFromTemplate(template: TemplateEntry, values: Record<string, string> | undefined): ComponentDraft[] {
+function draftsFromTemplate(template: TemplateEntry): ComponentDraft[] {
     const composite = template.services.length > 1
     return template.services.map((service) => {
         const primitive = templatePrimitive(template, service)
         const preset = presetForImage(primitive, service.image)
-        const base = newDraft(primitive, composite ? service.name : 'main', composite, preset ?? undefined)
+        const base = newDraft(
+            primitive,
+            composite ? service.name : 'main',
+            composite,
+            preset ?? undefined
+        )
         const config = { ...base.config }
-        if (service.storageGb !== null && 'storageGiB' in config) config.storageGiB = String(service.storageGb)
+        if (service.storageGb !== null && 'storageGiB' in config)
+            config.storageGiB = String(service.storageGb)
         return {
             ...base,
-            source: templateSource(template, service, values),
-            build: template.build === 'dockerfile' ? { ...defaultBuild(), builder: 'dockerfile' as const } : template.build === 'nixpacks' ? { ...defaultBuild(), builder: 'nixpacks' as const } : defaultBuild(),
-            runner: { ...base.runner, cpu: String(service.cpu), memory: `${String(service.memoryMb)}m` },
+            source: templateSource(service),
+            runner: {
+                ...base.runner,
+                ...(service.command.trim() === ''
+                    ? {}
+                    : { command: service.command }),
+                ...(service.cpu === null ? {} : { cpu: String(service.cpu) }),
+                ...(service.memoryMb === null
+                    ? {}
+                    : { memory: `${String(service.memoryMb)}m` }),
+            },
             ports: templatePorts(service, primitive, base.ports, composite),
             config,
         }
@@ -132,10 +252,10 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
     switch (launch.kind) {
         case 'app':
             return [newDraft('webapp', 'main', false)]
-        case 'template': {
-            const template = launch.templateId === undefined ? undefined : findTemplate(launch.templateId)
-            return template === undefined ? [] : draftsFromTemplate(template, launch.values)
-        }
+        case 'template':
+            return launch.template === undefined
+                ? []
+                : draftsFromTemplate(launch.template)
         case 'primitive':
             return [newDraft(launch.primitive, 'main', false, launch.preset)]
         case 'stack': {
@@ -155,7 +275,11 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
             return launch.components.map((planned) => {
                 const name = freshName(planned.primitive, taken, planned.name)
                 taken.push(name)
-                const base = newDraft(planned.primitive, composite ? name : 'main', composite)
+                const base = newDraft(
+                    planned.primitive,
+                    composite ? name : 'main',
+                    composite
+                )
                 // A service the compose file BUILDS comes from the repository the file came from;
                 // one it only names an image for is pulled as that image.
                 const builds = repo !== undefined && planned.build !== null
@@ -165,17 +289,36 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
                           connectionId: repo.appId,
                           location: `${repo.owner}/${repo.repo}`,
                           refType: 'branch' as const,
-                          ref: repo.branch.trim() === '' ? 'main' : repo.branch.trim(),
+                          ref:
+                              repo.branch.trim() === ''
+                                  ? 'main'
+                                  : repo.branch.trim(),
                           rootDirectory: planned.build ?? '',
                       }
-                    : planned.image === null || planned.image === '' ? base.source : sourceFromImage(planned.image)
+                    : planned.image === null || planned.image === ''
+                      ? base.source
+                      : sourceFromImage(planned.image)
                 return {
                     ...base,
                     source,
-                    build: builds ? { ...defaultBuild(), builder: 'dockerfile' as const, dockerfilePath: planned.dockerfile ?? 'Dockerfile', context: '.' } : base.build,
+                    build: builds
+                        ? {
+                              ...defaultBuild(),
+                              builder: 'dockerfile' as const,
+                              dockerfilePath:
+                                  planned.dockerfile ?? 'Dockerfile',
+                              context: '.',
+                          }
+                        : base.build,
                     runner: { ...base.runner, command: planned.command ?? '' },
                     replicas: String(planned.replicas),
-                    ports: planned.ports.map((port) => ({ number: port.number, name: port.name, protocol: port.protocol, exposure: port.exposure, publishedAs: port.publishedAs })),
+                    ports: planned.ports.map((port) => ({
+                        number: port.number,
+                        name: port.name,
+                        protocol: port.protocol,
+                        exposure: port.exposure,
+                        publishedAs: port.publishedAs,
+                    })),
                 }
             })
         }
@@ -185,7 +328,11 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
 /** A quiet word on a launch choice: what it needs here ("needs a git host"), or "ready". */
 function NeedBadge({ text }: { text: string | undefined }) {
     if (text === undefined) return null
-    return <span className="border-border text-muted-foreground inline-flex h-5 items-center rounded-md border px-1.5 text-xs whitespace-nowrap">{text}</span>
+    return (
+        <span className="border-border text-muted-foreground inline-flex h-5 items-center rounded-md border px-1.5 text-xs whitespace-nowrap">
+            {text}
+        </span>
+    )
 }
 
 /** What each launch choice needs in the chosen group, from readiness. Missing while it is still being read. */
@@ -195,14 +342,44 @@ export interface LaunchBadges {
     database?: string
 }
 
-function Choice({ icon: Icon, title, hint, onClick, highlighted = false, badge, children }: { icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; title: string; hint: string; onClick: () => void; highlighted?: boolean; badge?: string | undefined; children?: ReactNode }) {
+function Choice({
+    icon: Icon,
+    title,
+    hint,
+    onClick,
+    highlighted = false,
+    badge,
+    children,
+}: {
+    icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+    title: string
+    hint: string
+    onClick: () => void
+    highlighted?: boolean
+    badge?: string | undefined
+    children?: ReactNode
+}) {
     return (
-        <div className={cn('border-border bg-card flex flex-col rounded-lg border', highlighted && 'border-primary')}>
-            <button type="button" onClick={onClick} className="hover:bg-muted flex flex-1 items-start gap-3 rounded-lg p-4 text-left">
-                <Icon aria-hidden className="text-muted-foreground mt-0.5 size-5 shrink-0" />
+        <div
+            className={cn(
+                'border-border bg-card flex flex-col rounded-lg border',
+                highlighted && 'border-primary'
+            )}
+        >
+            <button
+                type="button"
+                onClick={onClick}
+                className="hover:bg-muted flex flex-1 items-start gap-3 rounded-lg p-4 text-left"
+            >
+                <Icon
+                    aria-hidden
+                    className="text-muted-foreground mt-0.5 size-5 shrink-0"
+                />
                 <span className="min-w-0 space-y-1">
                     <span className="block font-medium">{title}</span>
-                    <span className="text-muted-foreground block text-sm">{hint}</span>
+                    <span className="text-muted-foreground block text-sm">
+                        {hint}
+                    </span>
                     <NeedBadge text={badge} />
                 </span>
             </button>
@@ -213,72 +390,104 @@ function Choice({ icon: Icon, title, hint, onClick, highlighted = false, badge, 
 
 function TemplateChooser({ onPick }: { onPick: (launch: Launch) => void }) {
     const [templateId, setTemplateId] = useState('')
-    const [values, setValues] = useState<Record<string, string>>({})
-    const template = templateId === '' ? undefined : findTemplate(templateId)
-    const repository = template?.variables.find((variable) => variable.key === 'REPOSITORY_URL')
-    const repositoryValue = values.REPOSITORY_URL ?? ''
-    const repositoryProblem = repository === undefined ? undefined : validateVariable(repository, repositoryValue)
-    const otherRequired = template?.variables.filter((variable) => variable.required && variable.generated !== true && variable.key !== 'REPOSITORY_URL') ?? []
+    const templates = useTemplates()
+    const entries = templates.data ?? []
+    const template = entries.find((entry) => entry.id === templateId)
+    const variableKeys =
+        template?.variables.map((variable) => variable.key) ?? []
 
     return (
         <section aria-label="Template" className="space-y-3">
-            <h3 className="font-display text-lg font-semibold">Pick a template</h3>
-            <ul className="grid gap-2 sm:grid-cols-2">
-                {TEMPLATES.map((entry) => (
-                    <li key={entry.id}>
-                        <button
-                            type="button"
-                            aria-pressed={entry.id === templateId}
-                            onClick={() => {
-                                setTemplateId(entry.id)
-                                setValues({})
-                            }}
-                            className={cn('border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left', entry.id === templateId && 'border-primary')}
-                        >
-                            <span className="block font-medium">{entry.name}</span>
-                            <span className="text-muted-foreground block text-sm">{entry.description}</span>
-                            <span className="text-muted-foreground mt-1 block text-xs">
-                                {entry.services.map((service) => service.name).join(', ')} · v{entry.version}
-                            </span>
-                        </button>
-                    </li>
-                ))}
-            </ul>
+            <h3 className="font-display text-lg font-semibold">
+                Pick a template
+            </h3>
+            {templates.isPending ? (
+                <p className="text-muted-foreground text-sm">
+                    Reading the template catalogue…
+                </p>
+            ) : null}
+            {templates.error === null ? null : (
+                <InlineAlert
+                    tone="warn"
+                    title="The template catalogue could not be read"
+                >
+                    {messageOf(
+                        templates.error,
+                        'The API did not answer. Try again in a moment.'
+                    )}
+                </InlineAlert>
+            )}
+            {!templates.isPending &&
+            templates.error === null &&
+            entries.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    The platform has no active template this form can read.
+                </p>
+            ) : null}
+            {entries.length === 0 ? null : (
+                <ul className="grid gap-2 sm:grid-cols-2">
+                    {entries.map((entry) => (
+                        <li key={entry.id}>
+                            <button
+                                type="button"
+                                aria-pressed={entry.id === templateId}
+                                onClick={() => {
+                                    setTemplateId(entry.id)
+                                }}
+                                className={cn(
+                                    'border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left',
+                                    entry.id === templateId && 'border-primary'
+                                )}
+                            >
+                                <span className="block font-medium">
+                                    {entry.name}
+                                </span>
+                                <span className="text-muted-foreground block text-sm">
+                                    {entry.description === ''
+                                        ? 'No description reported.'
+                                        : entry.description}
+                                </span>
+                                <span className="text-muted-foreground mt-1 block text-xs">
+                                    {entry.services
+                                        .map((service) => service.name)
+                                        .join(', ')}{' '}
+                                    · v{entry.version}
+                                </span>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
 
             {template === undefined ? null : (
                 <div className="border-border bg-card space-y-3 rounded-lg border p-4">
-                    <p className="text-muted-foreground text-sm">{template.about}</p>
+                    <p className="text-muted-foreground text-sm">
+                        {template.about === ''
+                            ? 'No description reported.'
+                            : template.about}
+                    </p>
                     <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">
                         {template.services.map((service) => (
                             <li key={service.name}>
                                 {service.name}: {service.image}
-                                {service.port === null ? '' : `, port ${String(service.port)}`}
+                                {service.port === null
+                                    ? ', no port reported'
+                                    : `, port ${String(service.port)}`}
                             </li>
                         ))}
                     </ul>
-                    {repository === undefined ? null : (
-                        <Field label={repository.label} hint={repository.description} required>
-                            <TextInput
-                                value={repositoryValue}
-                                onChange={(event) => {
-                                    setValues({ REPOSITORY_URL: event.target.value })
-                                }}
-                                placeholder="https://github.com/acme/app"
-                                autoComplete="off"
-                            />
-                            {repositoryValue.trim() !== '' && repositoryProblem !== undefined ? <InlineAlert tone="warn">{repositoryProblem}</InlineAlert> : null}
-                        </Field>
-                    )}
-                    {otherRequired.length === 0 ? null : (
+                    {variableKeys.length === 0 ? null : (
                         <p className="text-muted-foreground text-sm">
-                            Set {otherRequired.map((variable) => variable.key).join(', ')} on the service&apos;s variables after it is created.
+                            The template declares {variableKeys.join(', ')}.
+                            This form creates the service from the image and
+                            does not copy them; set them on the service&apos;s
+                            variables after it is created.
                         </p>
                     )}
                     <Button
                         type="button"
-                        disabled={repository !== undefined && (repositoryValue.trim() === '' || repositoryProblem !== undefined)}
                         onClick={() => {
-                            onPick({ kind: 'template', templateId: template.id, values })
+                            onPick({ kind: 'template', template })
                         }}
                     >
                         Use {template.name}
@@ -293,18 +502,40 @@ function TemplateChooser({ onPick }: { onPick: (launch: Launch) => void }) {
  * The first screen: a few short choices, not a form. These are ways to start; once the service
  * exists, everything about it is a setting, finished later on its own page.
  */
-export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) => void; badges?: LaunchBadges }) {
+export function LaunchStep({
+    onPick,
+    badges = {},
+}: {
+    onPick: (launch: Launch) => void
+    badges?: LaunchBadges
+}) {
     const [stacksOpen, setStacksOpen] = useState(false)
     const [templatesOpen, setTemplatesOpen] = useState(false)
     const [moreOpen, setMoreOpen] = useState(false)
     const [composeOpen, setComposeOpen] = useState(false)
-    const [composeMode, setComposeMode] = useState<'paste' | 'repository'>('paste')
+    const [composeMode, setComposeMode] = useState<'paste' | 'repository'>(
+        'paste'
+    )
     const [composeText, setComposeText] = useState('')
     const [composeError, setComposeError] = useState<string | null>(null)
-    const [composeProposal, setComposeProposal] = useState<{ components: PlannedComponent[]; bindings: { consumer: string; provider: string; envVar: string | null }[]; warnings: string[]; snapshot: ComposeSnapshot; path: string } | null>(null)
-    const [composeCandidates, setComposeCandidates] = useState<{ path: string; kind: string; serviceCount?: number }[]>([])
+    const [composeProposal, setComposeProposal] = useState<{
+        components: PlannedComponent[]
+        bindings: {
+            consumer: string
+            provider: string
+            envVar: string | null
+        }[]
+        warnings: string[]
+        snapshot: ComposeSnapshot
+        path: string
+    } | null>(null)
+    const [composeCandidates, setComposeCandidates] = useState<
+        { path: string; kind: string; serviceCount?: number }[]
+    >([])
     const [composePath, setComposePath] = useState('')
-    const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+    const [selected, setSelected] = useState<ReadonlySet<string>>(
+        () => new Set()
+    )
     const [accountId, setAccountId] = useState('')
     const [repository, setRepository] = useState('')
     const [branch, setBranch] = useState('')
@@ -313,13 +544,22 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
     const { connections } = useSourceConnections()
     const accounts = connections.filter((entry) => entry.kind === 'github')
     const location = splitRepository(repository)
-    const repos = useGithubRepos(accountId === '' ? null : accountId, accountId !== '')
-    const branches = useGithubBranches(accountId === '' ? null : accountId, location.owner, location.repo, accountId !== '' && location.repo !== '')
+    const repos = useGithubRepos(
+        accountId === '' ? null : accountId,
+        accountId !== ''
+    )
+    const branches = useGithubBranches(
+        accountId === '' ? null : accountId,
+        location.owner,
+        location.repo,
+        accountId !== '' && location.repo !== ''
+    )
 
     // The one connected account is the account, as everywhere else in the form.
     useEffect(() => {
         if (accountId !== '' || accounts.length !== 1) return
         const only = accounts[0]
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the only connected account becomes the selection once accounts load
         if (only !== undefined) setAccountId(only.id)
     }, [accountId, accounts])
 
@@ -327,7 +567,9 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
         setRepository(fullName)
         setComposeProposal(null)
         setComposeError(null)
-        const chosen = repos.data?.repos.find((entry) => entry.fullName === fullName)
+        const chosen = repos.data?.repos.find(
+            (entry) => entry.fullName === fullName
+        )
         setBranch(chosen?.defaultBranch ?? '')
     }
 
@@ -358,14 +600,25 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
         const wiring = planSplit(parsed, { type: 'split' })
         const components = plan.services[0]?.components ?? []
         if (components.length === 0) {
-            setComposeError('The file declares no service the platform can read. Check the services section.')
+            setComposeError(
+                'The file declares no service the platform can read. Check the services section.'
+            )
             return
         }
         setComposeProposal({
             components,
-            bindings: wiring.bindings.map((binding) => ({ consumer: binding.consumer, provider: binding.provider, envVar: binding.envVar })),
+            bindings: wiring.bindings.map((binding) => ({
+                consumer: binding.consumer,
+                provider: binding.provider,
+                envVar: binding.envVar,
+            })),
             warnings: plan.warnings,
-            snapshot: snapshotOfCompose('compose.yaml', parsed.services, parsed.namedVolumes, parsed.networks),
+            snapshot: snapshotOfCompose(
+                'compose.yaml',
+                parsed.services,
+                parsed.namedVolumes,
+                parsed.networks
+            ),
             path: 'compose.yaml',
         })
         setSelected(new Set(components.map((entry) => entry.name)))
@@ -386,15 +639,25 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
         setComposeProposal(null)
         try {
             const data = await orpcClient.integrations.githubDetect({
-                params: { id: accountId, owner: location.owner, repo: location.repo },
+                params: {
+                    id: accountId,
+                    owner: location.owner,
+                    repo: location.repo,
+                },
                 query: {
                     ...(branch.trim() === '' ? {} : { ref: branch.trim() }),
-                    ...(options.composeFile === undefined || options.composeFile === '' ? {} : { composeFile: options.composeFile }),
+                    ...(options.composeFile === undefined ||
+                    options.composeFile === ''
+                        ? {}
+                        : { composeFile: options.composeFile }),
                 },
             })
             const best = bestDetection(data)
             const config = best?.config
-            if (config === undefined || (config.composeServices ?? []).length === 0) {
+            if (
+                config === undefined ||
+                (config.composeServices ?? []).length === 0
+            ) {
                 setComposeCandidates(config?.composeCandidates ?? [])
                 setComposeError(
                     best?.builderId === 'docker_compose'
@@ -404,33 +667,48 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                 return
             }
             const services = composeServicesFromDetection(config)
-            const path = config.composeFile ?? options.composeFile ?? 'compose.yaml'
-            const coverage = planFromDetection(config, { type: 'single', name: 'main' })
+            const path =
+                config.composeFile ?? options.composeFile ?? 'compose.yaml'
+            const coverage = planFromDetection(config, {
+                type: 'single',
+                name: 'main',
+            })
             const wiring = planFromDetection(config, { type: 'split' })
             const components = coverage.plan.services[0]?.components ?? []
             setComposeCandidates(config.composeCandidates ?? [])
             setComposePath(path)
             setComposeProposal({
                 components,
-                bindings: wiring.plan.bindings.map((binding) => ({ consumer: binding.consumer, provider: binding.provider, envVar: binding.envVar })),
+                bindings: wiring.plan.bindings.map((binding) => ({
+                    consumer: binding.consumer,
+                    provider: binding.provider,
+                    envVar: binding.envVar,
+                })),
                 warnings: coverage.plan.warnings,
                 snapshot: snapshotOfCompose(path, services),
                 path,
             })
             setSelected(new Set(components.map((entry) => entry.name)))
         } catch (error) {
-            setComposeError(messageOf(error, 'The repository could not be read.'))
+            setComposeError(
+                messageOf(error, 'The repository could not be read.')
+            )
         } finally {
             setReading(false)
         }
     }
 
-    const selectedComponents = composeProposal?.components.filter((entry) => selected.has(entry.name)) ?? []
+    const selectedComponents =
+        composeProposal?.components.filter((entry) =>
+            selected.has(entry.name)
+        ) ?? []
 
     const useCompose = () => {
         if (composeProposal === null || selectedComponents.length === 0) return
         const compose =
-            composeMode === 'repository' && accountId !== '' && location.repo !== ''
+            composeMode === 'repository' &&
+            accountId !== '' &&
+            location.repo !== ''
                 ? composeSourceFrom({
                       appId: accountId,
                       owner: location.owner,
@@ -443,7 +721,11 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
         // The file's own dependencies become the wires, so the imported service starts from what
         // the compose author declared instead of a guess from the primitives.
         const links: LinkDraft[] = composeProposal.bindings
-            .filter((binding) => selected.has(binding.consumer) && selected.has(binding.provider))
+            .filter(
+                (binding) =>
+                    selected.has(binding.consumer) &&
+                    selected.has(binding.provider)
+            )
             .map((binding, index) => ({
                 key: `compose-${String(index)}`,
                 from: binding.consumer,
@@ -451,9 +733,17 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                 alias: binding.provider,
                 envVar: binding.envVar ?? '',
                 enabled: true,
-                why: binding.envVar === null ? 'The compose file declares the dependency.' : `${binding.envVar} points at ${binding.provider}.`,
+                why:
+                    binding.envVar === null
+                        ? 'The compose file declares the dependency.'
+                        : `${binding.envVar} points at ${binding.provider}.`,
             }))
-        onPick({ kind: 'compose', components: selectedComponents, links, ...(compose === undefined ? {} : { compose }) })
+        onPick({
+            kind: 'compose',
+            components: selectedComponents,
+            links,
+            ...(compose === undefined ? {} : { compose }),
+        })
     }
 
     return (
@@ -499,19 +789,28 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
 
             {stacksOpen ? (
                 <section aria-label="Combinations" className="space-y-2">
-                    <h3 className="font-display text-lg font-semibold">Pick a combination</h3>
+                    <h3 className="font-display text-lg font-semibold">
+                        Pick a combination
+                    </h3>
                     <ul className="grid gap-2 sm:grid-cols-2">
                         {STACKS.map((stack) => (
                             <li key={stack.id}>
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        onPick({ kind: 'stack', stackId: stack.id })
+                                        onPick({
+                                            kind: 'stack',
+                                            stackId: stack.id,
+                                        })
                                     }}
                                     className="border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left"
                                 >
-                                    <span className="block font-medium">{stack.label}</span>
-                                    <span className="text-muted-foreground block text-sm">{stack.hint}</span>
+                                    <span className="block font-medium">
+                                        {stack.label}
+                                    </span>
+                                    <span className="text-muted-foreground block text-sm">
+                                        {stack.hint}
+                                    </span>
                                 </button>
                             </li>
                         ))}
@@ -525,7 +824,9 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                         aria-label="Where the compose file comes from"
                         value={composeMode}
                         onValueChange={(next) => {
-                            setComposeMode(next === 'repository' ? 'repository' : 'paste')
+                            setComposeMode(
+                                next === 'repository' ? 'repository' : 'paste'
+                            )
                             setComposeProposal(null)
                             setComposeError(null)
                         }}
@@ -537,12 +838,17 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
 
                     {composeMode === 'paste' ? (
                         <>
-                            <Field label="Compose file" hint="Paste the text of your docker-compose.yml. A pasted file is read now; it cannot be watched for changes later.">
+                            <Field
+                                label="Compose file"
+                                hint="Paste the text of your docker-compose.yml. A pasted file is read now; it cannot be watched for changes later."
+                            >
                                 <Textarea
                                     value={composeText}
                                     mono
                                     rows={8}
-                                    placeholder={'services:\n  web:\n    image: ghcr.io/acme/web:latest\n    ports:\n      - "3000:3000"'}
+                                    placeholder={
+                                        'services:\n  web:\n    image: ghcr.io/acme/web:latest\n    ports:\n      - "3000:3000"'
+                                    }
                                     onChange={(event) => {
                                         setComposeText(event.target.value)
                                         setComposeProposal(null)
@@ -550,24 +856,38 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                                     }}
                                 />
                             </Field>
-                            <Button disabled={composeText.trim() === ''} onClick={readPasted}>
+                            <Button
+                                disabled={composeText.trim() === ''}
+                                onClick={readPasted}
+                            >
                                 Read the file
                             </Button>
                         </>
                     ) : accounts.length === 0 ? (
                         <InlineAlert tone="warn" title="No GitHub account">
                             Connect a GitHub app in{' '}
-                            <AppLink href="/settings/integrations" className="underline">
+                            <AppLink
+                                href="/settings/integrations"
+                                className="underline"
+                            >
                                 Integrations
                             </AppLink>{' '}
-                            so the compose file can be read from its repository and watched for changes.
+                            so the compose file can be read from its repository
+                            and watched for changes.
                         </InlineAlert>
                     ) : (
                         <div className="space-y-4">
                             <div className="grid gap-4 sm:grid-cols-2">
-                                <Field label="Account" hint="The GitHub app or token that can read the repository.">
+                                <Field
+                                    label="Account"
+                                    hint="The GitHub app or token that can read the repository."
+                                >
                                     <Select
-                                        value={accountId === '' ? undefined : accountId}
+                                        value={
+                                            accountId === ''
+                                                ? undefined
+                                                : accountId
+                                        }
                                         onValueChange={(next) => {
                                             setAccountId(next)
                                             setRepository('')
@@ -576,64 +896,140 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                                             setComposeError(null)
                                         }}
                                         placeholder="Choose an account"
-                                        options={accounts.map((entry) => ({ value: entry.id, label: entry.name, description: entry.detail }))}
+                                        options={accounts.map((entry) => ({
+                                            value: entry.id,
+                                            label: entry.name,
+                                            description: entry.detail,
+                                        }))}
                                     />
                                 </Field>
-                                <Field label="Repository" hint="The repository that holds the compose file.">
-                                    {repos.data !== undefined && repos.data.repos.length > 0 ? (
+                                <Field
+                                    label="Repository"
+                                    hint="The repository that holds the compose file."
+                                >
+                                    {repos.data !== undefined &&
+                                    repos.data.repos.length > 0 ? (
                                         <Select
-                                            value={repository === '' ? undefined : repository}
+                                            value={
+                                                repository === ''
+                                                    ? undefined
+                                                    : repository
+                                            }
                                             onValueChange={chooseRepository}
                                             placeholder="Choose a repository"
-                                            options={repos.data.repos.map((entry) => ({
-                                                value: entry.fullName,
-                                                label: entry.fullName,
-                                                description: `${entry.private ? 'Private' : 'Public'} · ${entry.defaultBranch}`,
-                                            }))}
+                                            options={repos.data.repos.map(
+                                                (entry) => ({
+                                                    value: entry.fullName,
+                                                    label: entry.fullName,
+                                                    description: `${entry.private ? 'Private' : 'Public'} · ${entry.defaultBranch}`,
+                                                })
+                                            )}
                                         />
                                     ) : (
-                                        <TextInput value={repository} onChange={(event) => { setRepository(event.target.value.trim()); setBranch(''); setComposeProposal(null); setComposeError(null) }} placeholder="acme/api" mono autoComplete="off" />
+                                        <TextInput
+                                            value={repository}
+                                            onChange={(event) => {
+                                                setRepository(
+                                                    event.target.value.trim()
+                                                )
+                                                setBranch('')
+                                                setComposeProposal(null)
+                                                setComposeError(null)
+                                            }}
+                                            placeholder="acme/api"
+                                            mono
+                                            autoComplete="off"
+                                        />
                                     )}
                                 </Field>
                             </div>
                             <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-                                <Field label="Branch" hint="The file is read at this branch and watched there.">
-                                    {branches.data !== undefined && branches.data.branches.length > 0 ? (
+                                <Field
+                                    label="Branch"
+                                    hint="The file is read at this branch and watched there."
+                                >
+                                    {branches.data !== undefined &&
+                                    branches.data.branches.length > 0 ? (
                                         <Select
-                                            value={branch === '' ? undefined : branch}
+                                            value={
+                                                branch === ''
+                                                    ? undefined
+                                                    : branch
+                                            }
                                             onValueChange={chooseBranch}
                                             placeholder="The repository’s default branch"
-                                            options={branches.data.branches.map((entry) => ({ value: entry.name, label: entry.name }))}
+                                            options={branches.data.branches.map(
+                                                (entry) => ({
+                                                    value: entry.name,
+                                                    label: entry.name,
+                                                })
+                                            )}
                                         />
                                     ) : (
-                                        <TextInput value={branch} onChange={(event) => { chooseBranch(event.target.value.trim()) }} placeholder="main" mono autoComplete="off" />
+                                        <TextInput
+                                            value={branch}
+                                            onChange={(event) => {
+                                                chooseBranch(
+                                                    event.target.value.trim()
+                                                )
+                                            }}
+                                            placeholder="main"
+                                            mono
+                                            autoComplete="off"
+                                        />
                                     )}
                                 </Field>
                                 <div className="flex items-end pb-1">
-                                    <Button loading={reading} disabled={accountId === '' || location.repo === ''} onClick={() => { void readRepository() }}>
+                                    <Button
+                                        loading={reading}
+                                        disabled={
+                                            accountId === '' ||
+                                            location.repo === ''
+                                        }
+                                        onClick={() => {
+                                            void readRepository()
+                                        }}
+                                    >
                                         Read the compose file
                                     </Button>
                                 </div>
                             </div>
                             {repos.error !== null ? (
-                                <InlineAlert tone="warn" title="The repositories could not be listed">
-                                    {messageOf(repos.error, 'GitHub did not answer. Type the repository above.')}
+                                <InlineAlert
+                                    tone="warn"
+                                    title="The repositories could not be listed"
+                                >
+                                    {messageOf(
+                                        repos.error,
+                                        'GitHub did not answer. Type the repository above.'
+                                    )}
                                 </InlineAlert>
                             ) : null}
                             {composeCandidates.length > 1 ? (
-                                <Field label="Compose file" hint="The repository has several compose files. The one read is selected.">
+                                <Field
+                                    label="Compose file"
+                                    hint="The repository has several compose files. The one read is selected."
+                                >
                                     <Select
-                                        value={composePath === '' ? undefined : composePath}
+                                        value={
+                                            composePath === ''
+                                                ? undefined
+                                                : composePath
+                                        }
                                         onValueChange={(path) => {
                                             setComposePath(path)
-                                            void readRepository({ composeFile: path })
+                                            void readRepository({
+                                                composeFile: path,
+                                            })
                                         }}
                                         placeholder="Choose a compose file"
-                                        options={composeCandidates.map((entry) => ({
-                                            value: entry.path,
-                                            label: entry.path,
-                                            description: `${entry.kind}${entry.serviceCount === undefined ? '' : ` · ${String(entry.serviceCount)} services`}`,
-                                        }))}
+                                        options={composeCandidates.map(
+                                            (entry) => ({
+                                                value: entry.path,
+                                                label: entry.path,
+                                                description: `${entry.kind}${entry.serviceCount === undefined ? '' : ` · ${String(entry.serviceCount)} services`}`,
+                                            })
+                                        )}
                                     />
                                 </Field>
                             ) : null}
@@ -641,7 +1037,10 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                     )}
 
                     {composeError !== null ? (
-                        <InlineAlert tone="warn" title="The file could not be read">
+                        <InlineAlert
+                            tone="warn"
+                            title="The file could not be read"
+                        >
                             {composeError}
                         </InlineAlert>
                     ) : null}
@@ -654,25 +1053,51 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                                 </InlineAlert>
                             ))}
                             <p className="text-sm">
-                                Found {composeProposal.components.length} compose {composeProposal.components.length === 1 ? 'service' : 'services'} in{' '}
-                                <span className="font-mono">{composeProposal.path}</span>. Choose which ones become components of this service.
+                                Found {composeProposal.components.length}{' '}
+                                compose{' '}
+                                {composeProposal.components.length === 1
+                                    ? 'service'
+                                    : 'services'}{' '}
+                                in{' '}
+                                <span className="font-mono">
+                                    {composeProposal.path}
+                                </span>
+                                . Choose which ones become components of this
+                                service.
                             </p>
                             <ul className="divide-border divide-y rounded-lg border">
                                 {composeProposal.components.map((component) => (
-                                    <li key={component.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+                                    <li
+                                        key={component.name}
+                                        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2"
+                                    >
                                         <Checkbox
-                                            checked={selected.has(component.name)}
-                                            onCheckedChange={() => { toggleComponent(component.name) }}
+                                            checked={selected.has(
+                                                component.name
+                                            )}
+                                            onCheckedChange={() => {
+                                                toggleComponent(component.name)
+                                            }}
                                             label={
                                                 <span>
                                                     {component.name}{' '}
-                                                    <span className="text-muted-foreground">({primitiveInfo(component.primitive).label.toLowerCase()})</span>
+                                                    <span className="text-muted-foreground">
+                                                        (
+                                                        {primitiveInfo(
+                                                            component.primitive
+                                                        ).label.toLowerCase()}
+                                                        )
+                                                    </span>
                                                 </span>
                                             }
                                         />
                                         <span className="text-muted-foreground font-mono text-xs">
-                                            {component.image ?? component.build ?? 'build from the repository'}
-                                            {component.ports.length === 0 ? '' : ` · ${component.ports.map((port) => `${port.name} ${String(port.number)}`).join(', ')}`}
+                                            {component.image ??
+                                                component.build ??
+                                                'build from the repository'}
+                                            {component.ports.length === 0
+                                                ? ''
+                                                : ` · ${component.ports.map((port) => `${port.name} ${String(port.number)}`).join(', ')}`}
                                         </span>
                                     </li>
                                 ))}
@@ -681,17 +1106,31 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                                 <p className="text-muted-foreground text-xs">
                                     Connections the file declares:{' '}
                                     {composeProposal.bindings
-                                        .map((binding) => `${binding.consumer} → ${binding.provider}${binding.envVar === null ? '' : ` (${binding.envVar})`}`)
+                                        .map(
+                                            (binding) =>
+                                                `${binding.consumer} → ${binding.provider}${binding.envVar === null ? '' : ` (${binding.envVar})`}`
+                                        )
                                         .join(', ')}
                                     .
                                 </p>
                             )}
                             {selectedComponents.length === 0 ? (
-                                <InlineAlert tone="warn">Choose at least one compose service to continue.</InlineAlert>
+                                <InlineAlert tone="warn">
+                                    Choose at least one compose service to
+                                    continue.
+                                </InlineAlert>
                             ) : null}
                             <div className="flex flex-wrap items-center gap-3">
-                                <Button variant="primary" disabled={selectedComponents.length === 0} onClick={useCompose}>
-                                    Use {String(selectedComponents.length)} {selectedComponents.length === 1 ? 'component' : 'components'} as one service
+                                <Button
+                                    variant="primary"
+                                    disabled={selectedComponents.length === 0}
+                                    onClick={useCompose}
+                                >
+                                    Use {String(selectedComponents.length)}{' '}
+                                    {selectedComponents.length === 1
+                                        ? 'component'
+                                        : 'components'}{' '}
+                                    as one service
                                 </Button>
                                 <span className="text-muted-foreground text-xs">
                                     {composeMode === 'repository'
@@ -700,7 +1139,10 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                                 </span>
                             </div>
                             <p className="text-muted-foreground text-xs">
-                                They start as components of one service. To give each its own copies, routes and releases, split the service from its Components tab after creating it.
+                                They start as components of one service. To give
+                                each its own copies, routes and releases, split
+                                the service from its Components tab after
+                                creating it.
                             </p>
                         </div>
                     )}
@@ -718,7 +1160,11 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                         <Button
                             key={entry.label}
                             onClick={() => {
-                                onPick({ kind: 'primitive', primitive: entry.primitive, preset: entry.preset })
+                                onPick({
+                                    kind: 'primitive',
+                                    primitive: entry.primitive,
+                                    preset: entry.preset,
+                                })
                             }}
                         >
                             {entry.label}
@@ -741,19 +1187,30 @@ export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) =
                 <section aria-label="More types" className="space-y-4">
                     {GROUP_ORDER.map((group) => (
                         <div key={group} className="space-y-2">
-                            <h3 className="text-muted-foreground text-sm font-medium">{PRIMITIVE_GROUP_LABEL[group]}</h3>
+                            <h3 className="text-muted-foreground text-sm font-medium">
+                                {PRIMITIVE_GROUP_LABEL[group]}
+                            </h3>
                             <ul className="grid gap-2 sm:grid-cols-2">
-                                {PRIMITIVES.filter((entry) => entry.group === group).map((entry) => (
+                                {PRIMITIVES.filter(
+                                    (entry) => entry.group === group
+                                ).map((entry) => (
                                     <li key={entry.value}>
                                         <button
                                             type="button"
                                             onClick={() => {
-                                                onPick({ kind: 'primitive', primitive: entry.value })
+                                                onPick({
+                                                    kind: 'primitive',
+                                                    primitive: entry.value,
+                                                })
                                             }}
                                             className="border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left"
                                         >
-                                            <span className="block font-medium">{entry.label}</span>
-                                            <span className="text-muted-foreground block text-sm">{entry.hint}</span>
+                                            <span className="block font-medium">
+                                                {entry.label}
+                                            </span>
+                                            <span className="text-muted-foreground block text-sm">
+                                                {entry.hint}
+                                            </span>
                                         </button>
                                     </li>
                                 ))}

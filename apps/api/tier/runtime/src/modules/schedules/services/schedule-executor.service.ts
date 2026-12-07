@@ -106,8 +106,7 @@ function readSwarmTaskOutcome(
 
     const state = task.Status.State
     const containerStatus = task.Status.ContainerStatus as unknown as
-        | { ExitCode?: unknown; ContainerID?: unknown }
-        | undefined
+        { ExitCode?: unknown; ContainerID?: unknown } | undefined
     const recorded =
         typeof containerStatus?.ExitCode === 'number' &&
         Number.isInteger(containerStatus.ExitCode)

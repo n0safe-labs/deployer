@@ -53,11 +53,7 @@ const STEPS = [
 export type InstallTimelineStepId = (typeof STEPS)[number]['id']
 
 type TimelineStatus =
-    | 'pending'
-    | 'in_progress'
-    | 'completed'
-    | 'failed'
-    | 'skipped'
+    'pending' | 'in_progress' | 'completed' | 'failed' | 'skipped'
 
 /** Same bound as `OrchestrationStreamService.log`. */
 const MAX_LOG_LINES = 500

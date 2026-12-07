@@ -34,7 +34,10 @@ describe('fleet labels', () => {
     })
 
     it('marks an offline node as a fault by word and tone', () => {
-        expect(presenceMark('offline')).toEqual({ tone: 'fault', word: 'Offline' })
+        expect(presenceMark('offline')).toEqual({
+            tone: 'fault',
+            word: 'Offline',
+        })
     })
 
     it('reports an unhealthy container before its run state', () => {
@@ -43,7 +46,11 @@ describe('fleet labels', () => {
     })
 
     it('does not claim a task count it did not read', () => {
-        expect(nodeActionConsequence('drain', 'alpha', null)).toContain('not checked')
-        expect(nodeActionConsequence('drain', 'alpha', 2)).toContain('2 running tasks')
+        expect(nodeActionConsequence('drain', 'alpha', null)).toContain(
+            'not checked'
+        )
+        expect(nodeActionConsequence('drain', 'alpha', 2)).toContain(
+            '2 running tasks'
+        )
     })
 })

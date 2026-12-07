@@ -54,7 +54,7 @@ export class PlatformAuditController {
             .use(accessRequired(PlatformAudit.can('read')))
             .effect(function* ({ input }) {
                 const audit = yield* PlatformAuditService
-                return yield* audit.export(input)
+                return yield* audit.export(input.query)
             })
     }
 }

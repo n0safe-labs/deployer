@@ -2,11 +2,11 @@
 
 import { Bell, Menu, Search, X } from 'lucide-react'
 
+import { Button, IconButton, Logo, Shortcut } from '@deployer/ui/dashboard'
+
 import { useInbox } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
 import { INBOX } from '@/lib/nav'
-
-import { Button, IconButton, Logo, Shortcut } from '@deployer/ui/dashboard'
 
 import { ThemeToggle } from './theme-toggle'
 
@@ -53,7 +53,9 @@ export function ShellHeader({
         <header className="bg-background/90 border-border sticky top-0 z-30 flex h-12 items-center gap-2 border-b px-4 backdrop-blur sm:px-8">
             <div className="flex items-center gap-2 md:hidden">
                 <IconButton
-                    aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+                    aria-label={
+                        navOpen ? 'Close navigation' : 'Open navigation'
+                    }
                     aria-expanded={navOpen}
                     tooltip={false}
                     onClick={onToggleNav}

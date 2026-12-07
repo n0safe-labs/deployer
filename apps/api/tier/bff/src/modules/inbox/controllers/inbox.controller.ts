@@ -2,11 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
-import {
-    accessDelegated,
-    accessSelf,
-    procedure,
-} from '@deployer/nest-effect'
+import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 

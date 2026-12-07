@@ -20,6 +20,7 @@ import {
     type WorkloadArtifacts,
     type SettingLayerId,
 } from '@deployer/capabilities'
+import type { SettingSpec } from '@deployer/capabilities'
 import {
     SETTING_SPECS,
     SETTING_SPEC_BY_KEY,
@@ -36,8 +37,6 @@ import {
     ServiceSettingsRepository,
     type ServiceSettingsContext,
 } from '../repositories/service-settings.repository'
-
-import type { SettingSpec } from '@deployer/capabilities'
 
 /** One key in the read model. A secret reports presence only. */
 export type ServiceSettingView = {
@@ -133,8 +132,10 @@ const factsOf = (
     runner: context.blueprint?.runnerKind ?? 'swarm',
     builder: context.service?.builderId ?? 'dockerfile',
     stack: context.blueprint?.stack ?? null,
-    primitive: (context.blueprint?.primitive ?? 'api') as CapabilityFacts['primitive'],
-    environmentKind: (environmentKind ?? 'production') as CapabilityFacts['environmentKind'],
+    primitive: (context.blueprint?.primitive ??
+        'api') as CapabilityFacts['primitive'],
+    environmentKind: (environmentKind ??
+        'production') as CapabilityFacts['environmentKind'],
     swarm: (context.blueprint?.runnerKind ?? 'swarm') === 'swarm',
     tls: true,
     traefikVersion: '3.6',
@@ -167,9 +168,7 @@ function layersOf(
     >()
     for (const row of context.allows) {
         const at = allowsByDepth.get(row.depth) ?? {}
-        at[row.key] = row.allow as NonNullable<
-            SettingLayer['allows']
-        >[string]
+        at[row.key] = row.allow as NonNullable<SettingLayer['allows']>[string]
         allowsByDepth.set(row.depth, at)
     }
     const depths = [
@@ -204,15 +203,15 @@ function layersOf(
                 ? {}
                 : { levelId: rows[0].groupId }),
             values,
-            enforced: rows
-                .filter((row) => row.enforced)
-                .map((row) => row.key),
+            enforced: rows.filter((row) => row.enforced).map((row) => row.key),
             ...(allows === undefined ? {} : { allows }),
         }
     })
 
     const service: Record<string, MaybeValue> = {}
-    for (const row of context.values.filter((entry) => entry.envKind === null)) {
+    for (const row of context.values.filter(
+        (entry) => entry.envKind === null
+    )) {
         service[row.key] = row.value as MaybeValue
     }
     const environment: Record<string, MaybeValue> = {}
@@ -293,7 +292,7 @@ function viewOf(
             visible,
             ...(disabledReason === undefined ? {} : { disabledReason }),
             set,
-            ...(set ? { value: entry?.value } : {}),
+            ...(set ? { value: entry.value } : {}),
             secret: false,
             source: entry?.source ?? null,
             ...(entry?.sourceLabel === undefined
@@ -328,8 +327,7 @@ function enforcedFor(
         .sort(
             (left, right) =>
                 right.depth - left.depth ||
-                Number(right.envKind !== null) -
-                    Number(left.envKind !== null)
+                Number(right.envKind !== null) - Number(left.envKind !== null)
         )
     const nearest = enforced[0]
     return nearest === undefined
@@ -350,9 +348,9 @@ function artifactsOf(
     facts: CapabilityFacts
 ): WorkloadArtifacts {
     const asNumber = (key: string): number | undefined =>
-        typeof values[key] === 'number' ? (values[key] as number) : undefined
+        typeof values[key] === 'number' ? values[key] : undefined
     const asString = (key: string): string | undefined =>
-        typeof values[key] === 'string' ? (values[key] as string) : undefined
+        typeof values[key] === 'string' ? values[key] : undefined
     const startCommand = asString('runtime.startCommand')
     return {
         runner: facts.runner,
@@ -378,14 +376,16 @@ function artifactsOf(
                       ...(asString('runtime.health.path') === undefined
                           ? {}
                           : { path: asString('runtime.health.path') }),
-                      ...(asNumber('runtime.health.intervalSeconds') === undefined
+                      ...(asNumber('runtime.health.intervalSeconds') ===
+                      undefined
                           ? {}
                           : {
                                 intervalSeconds: asNumber(
                                     'runtime.health.intervalSeconds'
                                 ),
                             }),
-                      ...(asNumber('runtime.health.timeoutSeconds') === undefined
+                      ...(asNumber('runtime.health.timeoutSeconds') ===
+                      undefined
                           ? {}
                           : {
                                 timeoutSeconds: asNumber(
@@ -413,7 +413,10 @@ export class ServiceSettingsService extends Context.Service<
             const environmentKind = options.environmentKind ?? null
             return Effect.gen(function* () {
                 const repository = yield* ServiceSettingsRepository
-                const context = yield* repository.read(serviceId, environmentKind)
+                const context = yield* repository.read(
+                    serviceId,
+                    environmentKind
+                )
                 if (context.service === null) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
@@ -432,7 +435,10 @@ export class ServiceSettingsService extends Context.Service<
             const environmentKind = options.environmentKind ?? null
             return Effect.gen(function* () {
                 const repository = yield* ServiceSettingsRepository
-                const context = yield* repository.read(serviceId, environmentKind)
+                const context = yield* repository.read(
+                    serviceId,
+                    environmentKind
+                )
                 if (context.service === null) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
@@ -532,7 +538,11 @@ export class ServiceSettingsService extends Context.Service<
                         .map((item) => item.path),
                     notices: [],
                     readyToSave: blocked.length === 0,
-                    impactHash: canonicalJson({ before, after: currentValues, facts }),
+                    impactHash: canonicalJson({
+                        before,
+                        after: currentValues,
+                        facts,
+                    }),
                     truncated: false,
                 }
             })
@@ -546,7 +556,10 @@ export class ServiceSettingsService extends Context.Service<
             const environmentKind = options.environmentKind ?? null
             return Effect.gen(function* () {
                 const repository = yield* ServiceSettingsRepository
-                const context = yield* repository.read(serviceId, environmentKind)
+                const context = yield* repository.read(
+                    serviceId,
+                    environmentKind
+                )
                 if (context.service === null) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
@@ -586,7 +599,10 @@ export class ServiceSettingsService extends Context.Service<
             const environmentKind = options.environmentKind ?? null
             return Effect.gen(function* () {
                 const repository = yield* ServiceSettingsRepository
-                const context = yield* repository.read(serviceId, environmentKind)
+                const context = yield* repository.read(
+                    serviceId,
+                    environmentKind
+                )
                 if (context.service === null) {
                     return yield* Effect.fail(
                         new ProjectInvalid({
@@ -601,8 +617,7 @@ export class ServiceSettingsService extends Context.Service<
                 ) {
                     return yield* Effect.fail(
                         new ProjectConflict({
-                            reason:
-                                'These settings changed since you loaded them; reload before saving.',
+                            reason: 'These settings changed since you loaded them; reload before saving.',
                         })
                     )
                 }
@@ -661,7 +676,10 @@ export class ServiceSettingsService extends Context.Service<
                     )
                 }
 
-                for (const key of [...Object.keys(options.set), ...options.unset]) {
+                for (const key of [
+                    ...Object.keys(options.set),
+                    ...options.unset,
+                ]) {
                     const enforced = enforcedFor(context, key, environmentKind)
                     if (enforced === null) continue
                     const nextValue = proposed[key]

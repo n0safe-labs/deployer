@@ -1,9 +1,5 @@
 'use client'
 
-import { ExposurePanel, DoorsPanel, DnsSummary, HostnameCheckPanel, JoinPathsPanel, MeshPanel } from '@/domains/network/lane-panels'
-import { LaneRegister } from '@/domains/network/lane-register'
-import { useNetworkOverview } from '@/domains/network/hooks'
-
 import {
     NotChecked,
     PageFrame,
@@ -12,6 +8,17 @@ import {
     SkeletonCard,
     Stack,
 } from '@deployer/ui/dashboard'
+
+import { useNetworkOverview } from '@/domains/network/hooks'
+import {
+    ExposurePanel,
+    DoorsPanel,
+    DnsSummary,
+    HostnameCheckPanel,
+    JoinPathsPanel,
+    MeshPanel,
+} from '@/domains/network/lane-panels'
+import { LaneRegister } from '@/domains/network/lane-register'
 
 /**
  * Network, the lanes: every way into the stack. One always-on loopback lane, one opt-in mesh lane
@@ -29,7 +36,10 @@ export default function NetworkPage() {
             />
             {overview === undefined ? (
                 query.isError ? (
-                    <ReadError what="the lanes" onRetry={() => void query.refetch()} />
+                    <ReadError
+                        what="the lanes"
+                        onRetry={() => void query.refetch()}
+                    />
                 ) : (
                     <Stack gap={4}>
                         <SkeletonCard lines={4} />
@@ -38,17 +48,25 @@ export default function NetworkPage() {
                 )
             ) : overview.notChecked.includes('ingress') ? (
                 <>
-                    <NotChecked sources={['the lanes']} onRetry={() => void query.refetch()}>
-                        The lanes could not be read, so their state, the exposure and the doors are not
-                        shown. Nothing below is a statement that a lane is off.
+                    <NotChecked
+                        sources={['the lanes']}
+                        onRetry={() => void query.refetch()}
+                    >
+                        The lanes could not be read, so their state, the
+                        exposure and the doors are not shown. Nothing below is a
+                        statement that a lane is off.
                     </NotChecked>
                     <HostnameCheckPanel />
                 </>
             ) : (
                 <>
                     {query.isError ? (
-                        <NotChecked sources={['the latest lanes']} onRetry={() => void query.refetch()}>
-                            The last refresh failed. What is shown may be out of date.
+                        <NotChecked
+                            sources={['the latest lanes']}
+                            onRetry={() => void query.refetch()}
+                        >
+                            The last refresh failed. What is shown may be out of
+                            date.
                         </NotChecked>
                     ) : null}
                     <LaneRegister overview={overview} />

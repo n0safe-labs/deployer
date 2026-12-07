@@ -56,11 +56,12 @@ export function planLaneDnsRecords(
         meshAddresses: readonly string[]
     }
 ): LaneDnsRecordPlan[] {
-    const plans: LaneDnsRecordPlan[] = (
+    const plans: LaneDnsRecordPlan[] =
         // A paused lane keeps its provider but serves nothing: its names are withdrawn
         // (a record pointing at a tunnel with no route is a false green everywhere).
-        publicLaneServing(lanes) ? inputs.publicEdgeRecords : []
-    ).map((record) => ({ ...record, lane: 'public' }))
+        (publicLaneServing(lanes) ? inputs.publicEdgeRecords : []).map(
+            (record) => ({ ...record, lane: 'public' })
+        )
     const publicNames = new Set(plans.map((plan) => plan.name.toLowerCase()))
     const privateName = `*.${lanes.private.domain}`
     if (

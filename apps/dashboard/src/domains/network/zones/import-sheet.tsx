@@ -1,10 +1,7 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
-
 import { useQueryClient } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
+import { useMemo, useState, type ReactNode } from 'react'
 
 import {
     Button,
@@ -20,6 +17,8 @@ import {
     notify,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
+
+import { orpc, orpcClient } from '@/lib/orpc'
 
 import { readFileText } from './download'
 import { parseImport, type ImportFormat } from './import-parse'
@@ -80,14 +79,24 @@ export function ImportSheet({
     const [fileProblem, setFileProblem] = useState<string | null>(null)
 
     const existing = all.data?.records ?? null
-    const existingUsable = all.data !== undefined && all.data.complete
+    const existingUsable = all.data?.complete
 
     const parsed = useMemo(
-        () => (checked === null ? null : parseImport(checked, zoneName, format === 'auto' ? undefined : format)),
+        () =>
+            checked === null
+                ? null
+                : parseImport(
+                      checked,
+                      zoneName,
+                      format === 'auto' ? undefined : format
+                  ),
         [checked, format, zoneName]
     )
     const plan = useMemo(
-        () => (parsed === null || existing === null ? null : planImport(parsed.rows, existing)),
+        () =>
+            parsed === null || existing === null
+                ? null
+                : planImport(parsed.rows, existing),
         [parsed, existing]
     )
     const counts = plan === null ? null : chosenCounts(plan, choices)
@@ -120,7 +129,11 @@ export function ImportSheet({
                 setResults((current) => ({ ...current, [step.key]: 'working' }))
                 try {
                     if (step.kind === 'create') {
-                        await orpcClient.network.createDnsRecord({ providerId, zoneId, ...step.body })
+                        await orpcClient.network.createDnsRecord({
+                            providerId,
+                            zoneId,
+                            ...step.body,
+                        })
                     } else {
                         await orpcClient.network.updateDnsRecord({
                             providerId,
@@ -130,10 +143,16 @@ export function ImportSheet({
                         })
                     }
                     ok += 1
-                    setResults((current) => ({ ...current, [step.key]: 'done' }))
+                    setResults((current) => ({
+                        ...current,
+                        [step.key]: 'done',
+                    }))
                 } catch (error) {
                     failed.push(`${step.label} (${errorMessage(error)})`)
-                    setResults((current) => ({ ...current, [step.key]: 'failed' }))
+                    setResults((current) => ({
+                        ...current,
+                        [step.key]: 'failed',
+                    }))
                     stopped = true
                     break
                 }
@@ -141,9 +160,13 @@ export function ImportSheet({
             setApplying(false)
             setApplied(true)
             setFailures(failed)
-            void queryClient.invalidateQueries({ queryKey: [orpc.network.key()] })
+            void queryClient.invalidateQueries({
+                queryKey: [orpc.network.key()],
+            })
             if (failed.length === 0) {
-                notify.success(`Imported ${String(ok)} ${ok === 1 ? 'record' : 'records'} into ${zoneName}`)
+                notify.success(
+                    `Imported ${String(ok)} ${ok === 1 ? 'record' : 'records'} into ${zoneName}`
+                )
             } else {
                 notify.failure(
                     `Imported ${String(ok)} of ${String(queue.length)} records`,
@@ -161,7 +184,11 @@ export function ImportSheet({
             header: 'Line',
             align: 'end',
             width: '4.5rem',
-            cell: (row) => <span className="text-muted-foreground font-mono text-xs">{String(row.line)}</span>,
+            cell: (row) => (
+                <span className="text-muted-foreground font-mono text-xs">
+                    {String(row.line)}
+                </span>
+            ),
         },
         {
             id: 'record',
@@ -170,10 +197,14 @@ export function ImportSheet({
             cell: (row) => (
                 <div className="space-y-0.5">
                     <span className="font-mono text-sm break-all">
-                        {row.type === '' ? row.content : `${row.type} ${row.name}`}
+                        {row.type === ''
+                            ? row.content
+                            : `${row.type} ${row.name}`}
                     </span>
                     {row.type === '' ? null : (
-                        <span className="text-muted-foreground block font-mono text-xs break-all">{row.content}</span>
+                        <span className="text-muted-foreground block font-mono text-xs break-all">
+                            {row.content}
+                        </span>
                     )}
                 </div>
             ),
@@ -185,15 +216,32 @@ export function ImportSheet({
                 const state = results[row.key]
                 if (state === undefined) {
                     return (
-                        <span className={row.action === 'invalid' ? 'text-fault text-sm' : 'text-sm'}>
+                        <span
+                            className={
+                                row.action === 'invalid'
+                                    ? 'text-fault text-sm'
+                                    : 'text-sm'
+                            }
+                        >
                             {ACTION_WORD[row.action]}
                         </span>
                     )
                 }
-                if (state === 'working') return <span className="text-muted-foreground text-sm">Writing</span>
-                if (state === 'done') return <span className="text-live text-sm">Written</span>
-                if (state === 'failed') return <span className="text-fault text-sm">Failed</span>
-                return <span className="text-muted-foreground text-sm">Not applied</span>
+                if (state === 'working')
+                    return (
+                        <span className="text-muted-foreground text-sm">
+                            Writing
+                        </span>
+                    )
+                if (state === 'done')
+                    return <span className="text-live text-sm">Written</span>
+                if (state === 'failed')
+                    return <span className="text-fault text-sm">Failed</span>
+                return (
+                    <span className="text-muted-foreground text-sm">
+                        Not applied
+                    </span>
+                )
             },
         },
         {
@@ -202,16 +250,28 @@ export function ImportSheet({
             cell: (row) =>
                 row.action === 'conflict' ? (
                     <div className="flex flex-col gap-1">
-                        <span className="text-muted-foreground text-xs">{row.reason}</span>
+                        <span className="text-muted-foreground text-xs">
+                            {row.reason}
+                        </span>
                         <Select
                             aria-label={`What to do with line ${String(row.line)}`}
                             value={choices[row.key] ?? 'skip'}
                             onValueChange={(next) => {
-                                setChoices((current) => ({ ...current, [row.key]: next === 'replace' ? 'replace' : 'skip' }))
+                                setChoices((current) => ({
+                                    ...current,
+                                    [row.key]:
+                                        next === 'replace' ? 'replace' : 'skip',
+                                }))
                             }}
                             options={[
-                                { value: 'skip', label: 'Keep the existing record' },
-                                { value: 'replace', label: 'Replace it with this line' },
+                                {
+                                    value: 'skip',
+                                    label: 'Keep the existing record',
+                                },
+                                {
+                                    value: 'replace',
+                                    label: 'Replace it with this line',
+                                },
                             ]}
                             disabled={applying || applied}
                             className="w-60"
@@ -219,7 +279,7 @@ export function ImportSheet({
                     </div>
                 ) : (
                     <span className="text-muted-foreground text-sm">
-                        {row.note ?? row.reason ?? (row.action === 'create' ? 'Added' : '')}
+                        {row.reason}
                     </span>
                 ),
         },
@@ -237,7 +297,11 @@ export function ImportSheet({
         footer = (
             <>
                 <Button onClick={onClose}>Cancel</Button>
-                <Button variant="primary" disabled={input.trim() === ''} onClick={check}>
+                <Button
+                    variant="primary"
+                    disabled={input.trim() === ''}
+                    onClick={check}
+                >
                     Check the records
                 </Button>
             </>
@@ -260,7 +324,9 @@ export function ImportSheet({
                     loading={applying}
                     onClick={apply}
                 >
-                    {toWrite === 0 ? 'Nothing to apply' : `Apply ${String(toWrite)} ${toWrite === 1 ? 'change' : 'changes'}`}
+                    {toWrite === 0
+                        ? 'Nothing to apply'
+                        : `Apply ${String(toWrite)} ${toWrite === 1 ? 'change' : 'changes'}`}
                 </Button>
             </>
         )
@@ -293,7 +359,9 @@ export function ImportSheet({
                                 mono
                                 rows={10}
                                 spellCheck={false}
-                                placeholder={'type,name,content,ttl,proxied\nA,@,203.0.113.10,auto,false'}
+                                placeholder={
+                                    'type,name,content,ttl,proxied\nA,@,203.0.113.10,auto,false'
+                                }
                                 disabled={applying}
                             />
                         </Field>
@@ -317,39 +385,63 @@ export function ImportSheet({
                                 }}
                             />
                             {fileProblem === null ? null : (
-                                <InlineAlert tone="warn" title="The file could not be read">
+                                <InlineAlert
+                                    tone="warn"
+                                    title="The file could not be read"
+                                >
                                     {fileProblem}
                                 </InlineAlert>
                             )}
                         </div>
-                        <Field label="Format" hint="Detection reads the first line: a header with commas is CSV.">
+                        <Field
+                            label="Format"
+                            hint="Detection reads the first line: a header with commas is CSV."
+                        >
                             <Select
                                 value={format}
                                 onValueChange={(next) => {
-                                    const chosen = FORMATS.find((entry) => entry.value === next)
-                                    if (chosen !== undefined) setFormat(chosen.value)
+                                    const chosen = FORMATS.find(
+                                        (entry) => entry.value === next
+                                    )
+                                    if (chosen !== undefined)
+                                        setFormat(chosen.value)
                                 }}
-                                options={FORMATS.map((entry) => ({ value: entry.value, label: entry.label }))}
+                                options={FORMATS.map((entry) => ({
+                                    value: entry.value,
+                                    label: entry.label,
+                                }))}
                             />
                         </Field>
                         <p className="text-muted-foreground text-sm">
-                            Types this platform does not write (MX, SRV, CAA and the rest) are listed and skipped, never written
+                            Types this platform does not write (MX, SRV, CAA and
+                            the rest) are listed and skipped, never written
                             over.
                         </p>
                     </div>
                 ) : (
                     <div className="space-y-4">
                         {all.isError ? (
-                            <InlineAlert tone="danger" title="The zone’s records could not be read">
-                                A duplicate cannot be spotted without them, so nothing can be imported right now.{' '}
+                            <InlineAlert
+                                tone="danger"
+                                title="The zone’s records could not be read"
+                            >
+                                A duplicate cannot be spotted without them, so
+                                nothing can be imported right now.{' '}
                                 {errorMessage(all.error)}
                             </InlineAlert>
                         ) : readingExisting ? (
-                            <p className="text-muted-foreground text-sm" role="status">
-                                Reading the zone’s records to spot what already exists
+                            <p
+                                className="text-muted-foreground text-sm"
+                                role="status"
+                            >
+                                Reading the zone’s records to spot what already
+                                exists
                             </p>
-                        ) : all.data !== undefined && !all.data.complete ? (
-                            <InlineAlert tone="warn" title="Only part of the zone was read">
+                        ) : !all.data.complete ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="Only part of the zone was read"
+                            >
                                 {all.data.failure ??
                                     'The zone holds more records than were read, so a duplicate could be missed. Nothing can be imported until the whole zone is read.'}
                             </InlineAlert>
@@ -357,7 +449,10 @@ export function ImportSheet({
 
                         {plan === null || counts === null ? null : (
                             <>
-                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm" role="status">
+                                <div
+                                    className="flex flex-wrap gap-x-4 gap-y-1 text-sm"
+                                    role="status"
+                                >
                                     <span>{`${String(counts.create)} to create`}</span>
                                     <span>{`${String(counts.replace)} to replace`}</span>
                                     <span>{`${String(counts.skip)} skipped`}</span>
@@ -366,8 +461,12 @@ export function ImportSheet({
                                     <span className="text-muted-foreground">{`Read as ${parsed?.format === 'csv' ? 'CSV' : 'zone-file lines'}`}</span>
                                 </div>
                                 {counts.invalid > 0 ? (
-                                    <InlineAlert tone="warn" title={`${String(counts.invalid)} lines cannot be used`}>
-                                        They are named below with the reason. The rest can still be applied.
+                                    <InlineAlert
+                                        tone="warn"
+                                        title={`${String(counts.invalid)} lines cannot be used`}
+                                    >
+                                        They are named below with the reason.
+                                        The rest can still be applied.
                                     </InlineAlert>
                                 ) : null}
                                 <DataTable<PlanRow>
@@ -379,7 +478,8 @@ export function ImportSheet({
                                     minWidth={620}
                                     empty={
                                         <p className="text-muted-foreground p-4 text-sm">
-                                            The text had no lines that read as records.
+                                            The text had no lines that read as
+                                            records.
                                         </p>
                                     }
                                 />
@@ -388,11 +488,18 @@ export function ImportSheet({
 
                         {applied ? (
                             failures.length === 0 ? (
-                                <InlineAlert tone="info" title="Every line was written">
-                                    The zone on screen updates when the records are read again.
+                                <InlineAlert
+                                    tone="info"
+                                    title="Every line was written"
+                                >
+                                    The zone on screen updates when the records
+                                    are read again.
                                 </InlineAlert>
                             ) : (
-                                <InlineAlert tone="danger" title="Stopped at a provider error">
+                                <InlineAlert
+                                    tone="danger"
+                                    title="Stopped at a provider error"
+                                >
                                     {`${failures.join('; ')}. The lines marked Not applied were not written; fix the error and import them again.`}
                                 </InlineAlert>
                             )

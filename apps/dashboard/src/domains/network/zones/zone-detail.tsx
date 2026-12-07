@@ -52,12 +52,19 @@ export function ZoneDetail({
             ) : data === undefined ? (
                 <ReadError what="this zone" onRetry={retry} />
             ) : data.notChecked.includes('zones') ? (
-                <CouldNotRead what="zones" detail={data.detail} onRetry={retry} />
+                <CouldNotRead
+                    what="zones"
+                    detail={data.detail}
+                    onRetry={retry}
+                />
             ) : zone === undefined ? (
                 <Missing
                     what="zone with this id in this account"
                     hint="It was removed, or the link is from another account. Open the account’s zones to see what it serves."
-                    action={{ label: 'Open all zones', href: providerHref(providerId, 'zones') }}
+                    action={{
+                        label: 'Open all zones',
+                        href: providerHref(providerId, 'zones'),
+                    }}
                 />
             ) : (
                 <>

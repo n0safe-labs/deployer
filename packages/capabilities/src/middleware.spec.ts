@@ -24,7 +24,9 @@ describe('middleware kinds', () => {
                 customRequestHeaders: { 'X-Forwarded-For': '1.2.3.4' },
             })
         ).toEqual([
-            expect.objectContaining({ path: 'customRequestHeaders.X-Forwarded-For' }),
+            expect.objectContaining({
+                path: 'customRequestHeaders.X-Forwarded-For',
+            }),
         ])
     })
 
@@ -44,7 +46,9 @@ describe('middleware kinds', () => {
     })
 
     it('requires at least one prefix to strip', () => {
-        expect(validateMiddleware('stripPrefix', { prefixes: [] })).not.toEqual([])
+        expect(validateMiddleware('stripPrefix', { prefixes: [] })).not.toEqual(
+            []
+        )
     })
 
     it('refuses a downgrade to http', () => {
@@ -88,9 +92,9 @@ describe('middleware kinds', () => {
             },
         })
 
-        expect(
-            renderMiddleware('grpcWeb', { allowOrigins: ['*'] })
-        ).toEqual({ grpcWeb: { allowOrigins: ['*'] } })
+        expect(renderMiddleware('grpcWeb', { allowOrigins: ['*'] })).toEqual({
+            grpcWeb: { allowOrigins: ['*'] },
+        })
     })
 
     it('refuses the wildcard origin with credentials', () => {
@@ -99,9 +103,7 @@ describe('middleware kinds', () => {
                 allowedOrigins: ['*'],
                 allowCredentials: true,
             })
-        ).toEqual([
-            expect.objectContaining({ path: 'allowedOrigins' }),
-        ])
+        ).toEqual([expect.objectContaining({ path: 'allowedOrigins' })])
     })
 
     it('routes by regex: redirect, path rewrite and prefix', () => {
@@ -149,9 +151,7 @@ describe('middleware kinds', () => {
                 regex: '^/old/(.*)',
                 replacement: 'http://example.dev/$1',
             })
-        ).toEqual([
-            expect.objectContaining({ path: 'replacement' }),
-        ])
+        ).toEqual([expect.objectContaining({ path: 'replacement' })])
     })
 
     it('refuses a prefix that would produce a double slash or escape the root', () => {
@@ -180,9 +180,7 @@ describe('middleware kinds', () => {
                 maxRequestBodyBytes: 1_000,
                 memRequestBodyBytes: 4_000,
             })
-        ).toEqual([
-            expect.objectContaining({ path: 'memRequestBodyBytes' }),
-        ])
+        ).toEqual([expect.objectContaining({ path: 'memRequestBodyBytes' })])
         // 0 means unlimited, so a memory cap beside it is never contradictory.
         expect(
             validateMiddleware('buffering', {
@@ -192,7 +190,8 @@ describe('middleware kinds', () => {
         ).toEqual([])
     })
 
-    it('refuses an http or private forward-auth target and always trusts the header', () => {        expect(
+    it('refuses an http or private forward-auth target and always trusts the header', () => {
+        expect(
             validateMiddleware('forwardAuth', {
                 address: 'http://auth.internal/verify',
                 trustForwardHeader: true,
@@ -224,15 +223,16 @@ describe('middleware kinds', () => {
         for (const kind of kinds) {
             expect(kind.configSchema).toMatchObject({ type: 'object' })
         }
-        expect(kinds.find((kind) => kind.id === 'redirectRegex')?.configSchema)
-            .toMatchObject({
-                type: 'object',
-                properties: {
-                    regex: { type: 'string' },
-                    replacement: { type: 'string' },
-                },
-                required: expect.arrayContaining(['regex', 'replacement']),
-            })
+        expect(
+            kinds.find((kind) => kind.id === 'redirectRegex')?.configSchema
+        ).toMatchObject({
+            type: 'object',
+            properties: {
+                regex: { type: 'string' },
+                replacement: { type: 'string' },
+            },
+            required: expect.arrayContaining(['regex', 'replacement']),
+        })
     })
 
     it('deep-merges a delta so overriding one header keeps the others', () => {
@@ -276,7 +276,9 @@ describe('middleware kinds', () => {
                         {
                             definitionId: 'd1',
                             position: 1,
-                            overrides: { customResponseHeaders: { 'X-B': '2' } },
+                            overrides: {
+                                customResponseHeaders: { 'X-B': '2' },
+                            },
                             enabled: true,
                         },
                     ],

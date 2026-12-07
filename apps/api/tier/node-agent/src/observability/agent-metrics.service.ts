@@ -28,8 +28,7 @@ export const AUDIT_COUNTERS = {
     'node.configure': 'audit_node_configure',
 } as const satisfies Record<RosterEventKind, string>
 
-export type AuditCounter =
-    (typeof AUDIT_COUNTERS)[keyof typeof AUDIT_COUNTERS]
+export type AuditCounter = (typeof AUDIT_COUNTERS)[keyof typeof AUDIT_COUNTERS]
 
 export type MetricCounter = AuditCounter
 
@@ -59,7 +58,7 @@ export class AgentMetrics extends Context.Service<
     AgentMetricsShape
 >()('node-agent/AgentMetrics') {
     static readonly live = class AgentMetricsImpl implements AgentMetricsShape {
-        private readonly counters: { -readonly [K in MetricCounter]: number } = {
+        private readonly counters: Record<MetricCounter, number> = {
             ...ZERO,
         }
 

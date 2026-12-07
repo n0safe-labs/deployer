@@ -27,28 +27,37 @@ export function NetworkTopology({
 }) {
     const titleId = useId()
     const descId = useId()
-    const drawn = useMemo(() => networks.filter((network) => network.driver !== 'host'), [networks])
+    const drawn = useMemo(
+        () => networks.filter((network) => network.driver !== 'host'),
+        [networks]
+    )
     const members = useMemo(() => {
         const names = new Set<string>()
         for (const network of networks) {
-            for (const attachment of network.attachments) names.add(attachment.name)
+            for (const attachment of network.attachments)
+                names.add(attachment.name)
         }
         return [...names].sort()
     }, [networks])
 
-    const step = members.length === 0 ? 0 : (WIDTH - LEFT - RIGHT) / members.length
+    const step =
+        members.length === 0 ? 0 : (WIDTH - LEFT - RIGHT) / members.length
     const xOf = (index: number) => LEFT + step * index + step / 2
     const yOf = (index: number) => TOP + index * BAND + BAND / 2
     const height = TOP + Math.max(1, drawn.length) * BAND + 16
 
     const summary = `${String(members.length)} containers across ${String(drawn.length)} networks. ${drawn
-        .map((network) => `${network.name}: ${String(network.attachmentCount)} attached`)
+        .map(
+            (network) =>
+                `${network.name}: ${String(network.attachmentCount)} attached`
+        )
         .join('; ')}.`
 
     if (drawn.length === 0 || members.length === 0) {
         return (
             <p className="text-muted-foreground px-4 py-6 text-sm">
-                Nothing to draw yet. Containers appear here once they attach to a network.
+                Nothing to draw yet. Containers appear here once they attach to
+                a network.
             </p>
         )
     }
@@ -62,7 +71,9 @@ export function NetworkTopology({
                 className="min-w-[640px] w-full"
             >
                 <title id={titleId}>Network topology</title>
-                <desc id={descId}>{summary} Use the table to inspect a network.</desc>
+                <desc id={descId}>
+                    {summary} Use the table to inspect a network.
+                </desc>
 
                 {drawn.map((network, row) => {
                     const active = selected === network.name
@@ -70,7 +81,9 @@ export function NetworkTopology({
                         <g
                             key={network.id}
                             className="cursor-pointer"
-                            onClick={() => onSelect(network.name)}
+                            onClick={() => {
+                                onSelect(network.name)
+                            }}
                         >
                             <rect
                                 x={0}
@@ -78,7 +91,11 @@ export function NetworkTopology({
                                 width={WIDTH}
                                 height={BAND - 8}
                                 rx={8}
-                                className={active ? 'fill-muted stroke-primary' : 'fill-muted stroke-border'}
+                                className={
+                                    active
+                                        ? 'fill-muted stroke-primary'
+                                        : 'fill-muted stroke-border'
+                                }
                                 strokeWidth={active ? 2 : 1}
                             />
                             <text
@@ -87,9 +104,16 @@ export function NetworkTopology({
                                 className="fill-foreground text-[13px]"
                                 style={{ fontWeight: active ? 600 : 400 }}
                             >
-                                {network.name.length > 18 ? `${network.name.slice(0, 17)}…` : network.name}
+                                {network.name.length > 18
+                                    ? `${network.name.slice(0, 17)}…`
+                                    : network.name}
                             </text>
-                            <text x={LEFT - 12} y={yOf(row) + 4} textAnchor="end" className="fill-muted-foreground text-[12px]">
+                            <text
+                                x={LEFT - 12}
+                                y={yOf(row) + 4}
+                                textAnchor="end"
+                                className="fill-muted-foreground text-[12px]"
+                            >
                                 {network.driver}
                             </text>
                         </g>
@@ -99,7 +123,9 @@ export function NetworkTopology({
                 {members.map((member, column) => {
                     const rows = drawn
                         .map((network, row) =>
-                            network.attachments.some((attachment) => attachment.name === member)
+                            network.attachments.some(
+                                (attachment) => attachment.name === member
+                            )
                                 ? row
                                 : -1
                         )
@@ -113,9 +139,13 @@ export function NetworkTopology({
                                 transform={`translate(${String(x)} ${String(TOP - 10)}) rotate(-35)`}
                                 className="fill-foreground text-[12px]"
                             >
-                                {member.length > 16 ? `${member.slice(0, 15)}…` : member}
+                                {member.length > 16
+                                    ? `${member.slice(0, 15)}…`
+                                    : member}
                             </text>
-                            {first !== undefined && last !== undefined && first !== last ? (
+                            {first !== undefined &&
+                            last !== undefined &&
+                            first !== last ? (
                                 <line
                                     x1={x}
                                     x2={x}

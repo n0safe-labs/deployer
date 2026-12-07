@@ -8,7 +8,10 @@
  * The dashboard mirrors this rule in `apps/dashboard/src/domains/tree/settings.ts`; the two are
  * kept identical by the same fixtures in both specs.
  */
-export function containsSettingValue(inherited: unknown, next: unknown): boolean {
+export function containsSettingValue(
+    inherited: unknown,
+    next: unknown
+): boolean {
     if (Array.isArray(inherited)) {
         return (
             Array.isArray(next) &&
@@ -18,11 +21,7 @@ export function containsSettingValue(inherited: unknown, next: unknown): boolean
         )
     }
     if (typeof inherited === 'object' && inherited !== null) {
-        if (
-            typeof next !== 'object' ||
-            next === null ||
-            Array.isArray(next)
-        )
+        if (typeof next !== 'object' || next === null || Array.isArray(next))
             return false
         return Object.entries(inherited).every(([key, value]) =>
             sameValue(value, (next as Record<string, unknown>)[key])

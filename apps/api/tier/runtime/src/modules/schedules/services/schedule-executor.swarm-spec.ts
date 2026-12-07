@@ -1,9 +1,5 @@
-
 import type { SwarmServiceSpecInput } from '@deployer/contracts-entities'
-import {
-    toDockerServiceSpec,
-    type SwarmServicesShape,
-} from '@deployer/docker'
+import { toDockerServiceSpec, type SwarmServicesShape } from '@deployer/docker'
 
 import type {
     ScheduleContainerPlan,
@@ -81,10 +77,7 @@ export function buildScheduleSwarmServiceSpec(
         // declares is the shell line a container runs, which is `Args` — exact
         // parity with the local path's `Cmd`.
         command: [],
-        args:
-            step.command === null
-                ? []
-                : ['/bin/sh', '-lc', step.command],
+        args: step.command === null ? [] : ['/bin/sh', '-lc', step.command],
         labels: serviceLabels,
         containerLabels: {
             ...plan.labels,

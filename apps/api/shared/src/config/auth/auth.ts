@@ -2,18 +2,19 @@ import { randomBytes } from 'node:crypto'
 
 import { Logger } from '@nestjs/common'
 
+import { getErrorMessage } from '@n0safe-labs/errors'
+
 import type { AuthAuditEvent, AuthAuditSink } from '@deployer/auth/audit'
 import { betterAuthFactory } from '@deployer/auth/server'
-import * as authSchema from '@deployer/nest-schema/global/identity/auth'
-import { getErrorMessage } from '@n0safe-labs/errors'
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+import * as authSchema from '@deployer/nest-schema/global/identity/auth'
 
 import { makeMailSink } from './mail-sink'
 import { drizzleStepUpSink, makeHasStepUp } from './step-up-sink'
 
 import type { EnvService } from '../env/env.module'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { AnyRelations } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 
 /** A string env value, or nothing: the schema's optional keys widen to a union through `EnvService`. */
 const optionalString = (value: unknown): string | undefined =>

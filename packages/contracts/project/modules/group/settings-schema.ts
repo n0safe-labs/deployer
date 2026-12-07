@@ -8,9 +8,21 @@ import z from 'zod/v4'
  * needs no dashboard release.
  */
 
-export const groupEnvKindSchema = z.enum(['production', 'staging', 'development', 'custom'])
+export const groupEnvKindSchema = z.enum([
+    'production',
+    'staging',
+    'development',
+    'custom',
+])
 
-export const settingProviderKindSchema = z.enum(['dns', 'registry', 'git', 'secrets', 'notification', 'certificate'])
+export const settingProviderKindSchema = z.enum([
+    'dns',
+    'registry',
+    'git',
+    'secrets',
+    'notification',
+    'certificate',
+])
 export type SettingProviderKind = z.output<typeof settingProviderKindSchema>
 
 export const settingSectionIdSchema = z.enum([
@@ -28,13 +40,24 @@ export const settingSectionIdSchema = z.enum([
     'access',
     'operations',
     'ownership',
+    'statusPage',
 ])
 export type SettingSectionId = z.output<typeof settingSectionIdSchema>
 
 export const settingKeyModeSchema = z.enum(['override', 'merge', 'default'])
 export type SettingKeyMode = z.output<typeof settingKeyModeSchema>
 
-export const settingTextFormatSchema = z.enum(['domain', 'hostname', 'url-pattern', 'cidr', 'email', 'slug', 'env-name', 'label'])
+export const settingTextFormatSchema = z.enum([
+    'domain',
+    'hostname',
+    'url-pattern',
+    'cidr',
+    'email',
+    'slug',
+    'env-name',
+    'label',
+    'text',
+])
 
 export const schemaOptionSchema = z.object({
     value: z.string(),
@@ -44,8 +67,14 @@ export const schemaOptionSchema = z.object({
 export type SchemaOptionView = z.output<typeof schemaOptionSchema>
 
 export const optionSourceSchema = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('static'), options: z.array(schemaOptionSchema) }),
-    z.object({ kind: z.literal('provider'), provider: settingProviderKindSchema }),
+    z.object({
+        kind: z.literal('static'),
+        options: z.array(schemaOptionSchema),
+    }),
+    z.object({
+        kind: z.literal('provider'),
+        provider: settingProviderKindSchema,
+    }),
     z.object({ kind: z.literal('environment-kinds') }),
     z.object({ kind: z.literal('environments') }),
     z.object({ kind: z.literal('preview-baselines') }),
@@ -56,9 +85,17 @@ export const optionSourceSchema = z.discriminatedUnion('kind', [
 export type OptionSourceView = z.output<typeof optionSourceSchema>
 
 export const settingControlSchema = z.discriminatedUnion('type', [
-    z.object({ type: z.literal('toggle'), onLabel: z.string().optional(), offLabel: z.string().optional() }),
+    z.object({
+        type: z.literal('toggle'),
+        onLabel: z.string().optional(),
+        offLabel: z.string().optional(),
+    }),
     z.object({ type: z.literal('select'), source: optionSourceSchema }),
-    z.object({ type: z.literal('multiselect'), source: optionSourceSchema, max: z.number().optional() }),
+    z.object({
+        type: z.literal('multiselect'),
+        source: optionSourceSchema,
+        max: z.number().optional(),
+    }),
     z.object({
         type: z.literal('number'),
         min: z.number().optional(),
@@ -100,27 +137,65 @@ export type SettingConditionView =
     | { all: SettingConditionView[] }
     | { any: SettingConditionView[] }
     | { not: SettingConditionView }
-    | { op: 'set' | 'unset'; scope: 'self' | 'ancestors' | 'descendants'; key: string }
-    | { op: 'eq' | 'ne'; scope: 'self' | 'ancestors' | 'descendants'; key: string; value: string | number | boolean | string[] | Record<string, string> }
-    | { op: 'in'; scope: 'self' | 'ancestors' | 'descendants'; key: string; values: string[] }
-    | { op: 'has-environment'; kind?: 'production' | 'staging' | 'development' | 'custom' }
+    | {
+          op: 'set' | 'unset'
+          scope: 'self' | 'ancestors' | 'descendants'
+          key: string
+      }
+    | {
+          op: 'eq' | 'ne'
+          scope: 'self' | 'ancestors' | 'descendants'
+          key: string
+          value: string | number | boolean | string[] | Record<string, string>
+      }
+    | {
+          op: 'in'
+          scope: 'self' | 'ancestors' | 'descendants'
+          key: string
+          values: string[]
+      }
+    | {
+          op: 'has-environment'
+          kind?: 'production' | 'staging' | 'development' | 'custom'
+      }
     | { op: 'is-group'; value: boolean }
     | { op: 'has-provider'; provider: SettingProviderKind }
 
 const conditionScopeSchema = z.enum(['self', 'ancestors', 'descendants'])
 
-export const settingConditionSchema: z.ZodType<SettingConditionView> = z.lazy(() =>
-    z.union([
-        z.object({ all: z.array(settingConditionSchema) }),
-        z.object({ any: z.array(settingConditionSchema) }),
-        z.object({ not: settingConditionSchema }),
-        z.object({ op: z.enum(['set', 'unset']), scope: conditionScopeSchema, key: z.string() }),
-        z.object({ op: z.enum(['eq', 'ne']), scope: conditionScopeSchema, key: z.string(), value: conditionValueSchema }),
-        z.object({ op: z.literal('in'), scope: conditionScopeSchema, key: z.string(), values: z.array(z.string()) }),
-        z.object({ op: z.literal('has-environment'), kind: groupEnvKindSchema.optional() }),
-        z.object({ op: z.literal('is-group'), value: z.boolean() }),
-        z.object({ op: z.literal('has-provider'), provider: settingProviderKindSchema }),
-    ])
+export const settingConditionSchema: z.ZodType<SettingConditionView> = z.lazy(
+    () =>
+        z.union([
+            z.object({ all: z.array(settingConditionSchema) }),
+            z.object({ any: z.array(settingConditionSchema) }),
+            z.object({ not: settingConditionSchema }),
+            z.object({
+                op: z.enum(['set', 'unset']),
+                scope: conditionScopeSchema,
+                key: z.string(),
+            }),
+            z.object({
+                op: z.enum(['eq', 'ne']),
+                scope: conditionScopeSchema,
+                key: z.string(),
+                value: conditionValueSchema,
+            }),
+            z.object({
+                op: z.literal('in'),
+                scope: conditionScopeSchema,
+                key: z.string(),
+                values: z.array(z.string()),
+            }),
+            z.object({
+                op: z.literal('has-environment'),
+                kind: groupEnvKindSchema.optional(),
+            }),
+            z.object({ op: z.literal('is-group'), value: z.boolean() }),
+            z.object({
+                op: z.literal('has-provider'),
+                provider: settingProviderKindSchema,
+            }),
+        ])
 )
 
 export const settingOptionRuleSchema = z.object({

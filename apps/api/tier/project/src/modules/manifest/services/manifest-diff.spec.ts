@@ -51,7 +51,7 @@ function lockFor(manifest: DeployerManifest): ManifestLock {
     return {
         managed: true,
         manifestHash: hashManifest(manifest),
-        manifest: manifest as unknown as Record<string, unknown>,
+        manifest: manifest,
         resolvedConfig: resolveManifestConfig(manifest),
         appliedAt: '2026-11-17T00:00:00.000Z',
         appliedBy: 'user-1',
@@ -89,7 +89,9 @@ function convergedState(manifest: DeployerManifest): ManifestState {
         services: manifest.services.map((service, index) => ({
             id: `service-${index}`,
             name: service.name,
-            groupId: service.group ? (groupIdByName.get(service.group) ?? null) : null,
+            groupId: service.group
+                ? (groupIdByName.get(service.group) ?? null)
+                : null,
             type: service.type,
             description: service.description ?? null,
             providerId: service.provider.id,
@@ -317,7 +319,11 @@ describe('diff', () => {
             context(manifest)
         )
         expect(diff.view.dynamicEnvironment).toEqual([
-            { service: 'api', key: 'API_URL', template: '${deployer.PUBLIC_URL}' },
+            {
+                service: 'api',
+                key: 'API_URL',
+                template: '${deployer.PUBLIC_URL}',
+            },
             {
                 service: 'api',
                 key: 'BACKEND',

@@ -15,6 +15,11 @@ import { useTree } from '../../store'
 export function useNetworkSummary(groupId: string): NetworkSummary {
     const { state } = useTree()
     const { context, isPending } = useSchemaContext()
-    const dnsProviderConnected = isPending ? undefined : context.providers.dns.length > 0
-    return useMemo(() => networkSummary(state, groupId, { dnsProviderConnected }), [state, groupId, dnsProviderConnected])
+    const dnsProviderConnected = isPending
+        ? undefined
+        : context.providers.dns.length > 0
+    return useMemo(
+        () => networkSummary(state, groupId, { dnsProviderConnected }),
+        [state, groupId, dnsProviderConnected]
+    )
 }

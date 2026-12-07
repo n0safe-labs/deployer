@@ -56,7 +56,7 @@ import {
 } from './agent-link-factory.service'
 import { AuditTrail } from './audit-trail.service'
 import { MeshDirectory } from './directory.service'
-import { RosterAuthority } from './roster-authority.service'
+import { MeshClock } from './mesh-clock.service'
 import {
     NodeAgents,
     type KnownAgent,
@@ -64,9 +64,10 @@ import {
 } from './node-agents.service'
 import { NodeIdentity } from './node-identity.service'
 import { PendingSeeds } from './pending-seeds.service'
+import { RosterAuthority } from './roster-authority.service'
 import { RosterCheckpoints } from './roster-checkpoints.service'
 import { SettingSigner } from './setting-signer.service'
-import { MeshClock } from './mesh-clock.service'
+
 import type { MeshDirectoryRepository } from '../repositories/directory.repository'
 
 export type SeedResult = {
@@ -158,93 +159,81 @@ export type RosterGossipShape = {
     >
 }
 
-const view: () => Effect.Effect<MeshRosterView, AgentStoreError, GossipDeps> = Effect.fn(
-    'RosterGossip.view'
-)(function* () {
-    const directory = yield* MeshDirectory
-    const agents = yield* NodeAgents
-    const self = yield* NodeIdentity
-    const advertised = yield* AdvertisedAddress
-    const store = yield* AgentStore
-    const labels = yield* NodeLabels
-    const credential = yield* SwarmCredential
-    const signer = yield* SettingSigner
-    const clock = yield* MeshClock
+const view: () => Effect.Effect<MeshRosterView, AgentStoreError, GossipDeps> =
+    Effect.fn('RosterGossip.view')(function* () {
+        const directory = yield* MeshDirectory
+        const agents = yield* NodeAgents
+        const self = yield* NodeIdentity
+        const advertised = yield* AdvertisedAddress
+        const store = yield* AgentStore
+        const labels = yield* NodeLabels
+        const credential = yield* SwarmCredential
+        const signer = yield* SettingSigner
+        const clock = yield* MeshClock
 
-    const blocked = yield* readBlocked(store)
-    // NET-075: this member's own admission, published so every peer can expire it against its own clock.
-    const own = yield* readAdmission(store)
-    const selfAdmission =
-        own === null
-            ? undefined
-            : {
-                  kind: own.kind,
-                  scope: [...own.scope],
-                  issuedAt: own.issuedAt,
-                  expiresAt: own.expiresAt,
-                  issuer: own.issuer,
-              }
-    const selfLabels = yield* readLabels(labels)
-    const replicas = (yield* directory.snapshot()).map((record) => ({
-        ...record,
-        keys: [...record.keys],
-    }))
-    // NET-072: a member this agent has never heard from directly is not "active": its `lastSeenAt` is absent, so the
-    // dashboard can say "not heard from" instead of reporting every listed member as fresh forever.
-    const known: MeshRosterView['agents'] = []
-    for (const agent of yield* agents.known()) {
-        if (
-            blocked.has(agent.nodeId) ||
-            // NET-075: an expired guest is not a member any more. The same filter runs on ingest, so this is the
-            // read side of one rule rather than a second policy.
-            !admissionActive(agent.admission, clock.now())
-        ) {
-            continue
+        const blocked = yield* readBlocked(store)
+        // NET-075: this member's own admission, published so every peer can expire it against its own clock.
+        const own = yield* readAdmission(store)
+        const selfAdmission =
+            own === null
+                ? undefined
+                : {
+                      kind: own.kind,
+                      scope: [...own.scope],
+                      issuedAt: own.issuedAt,
+                      expiresAt: own.expiresAt,
+                      issuer: own.issuer,
+                  }
+        const selfLabels = yield* readLabels(labels)
+        const replicas = (yield* directory.snapshot()).map((record) => ({
+            ...record,
+            keys: [...record.keys],
+        }))
+        // NET-072: a member this agent has never heard from directly is not "active": its `lastSeenAt` is absent, so the
+        // dashboard can say "not heard from" instead of reporting every listed member as fresh forever.
+        const known: MeshRosterView['agents'] = []
+        for (const agent of yield* agents.known()) {
+            if (
+                blocked.has(agent.nodeId) ||
+                // NET-075: an expired guest is not a member any more. The same filter runs on ingest, so this is the
+                // read side of one rule rather than a second policy.
+                !admissionActive(agent.admission, clock.now())
+            ) {
+                continue
+            }
+            const lastSeenAt = yield* agents.seenAt(agent.nodeId)
+            known.push({
+                nodeId: agent.nodeId,
+                address: agent.address,
+                overlay: agent.overlay,
+                labels: agent.labels,
+                signingKey: agent.signingKey,
+                freshLinks: agent.freshLinks,
+                admission: agent.admission,
+                ...(lastSeenAt === undefined ? {} : { lastSeenAt }),
+            })
         }
-        const lastSeenAt = yield* agents.seenAt(agent.nodeId)
-        known.push({
-            nodeId: agent.nodeId,
-            address: agent.address,
-            overlay: agent.overlay,
-            labels: agent.labels,
-            signingKey: agent.signingKey,
-            freshLinks: agent.freshLinks,
-            admission: agent.admission,
-            ...(lastSeenAt === undefined ? {} : { lastSeenAt }),
-        })
-    }
-    // The overlay identity is written by the WireGuard pass; an agent that has not run one (or has no keys) advertises none
-    // and still takes part in the mesh by address.
-    const overlay = parseOverlaySelf(
-        yield* readSecret(store, OVERLAY_SELF_SECRET)
-    )
-    // The relay's candidate fact: which peers this node had a fresh handshake with at its last overlay pass (NET-073).
-    const freshLinks = parseFreshLinks(
-        yield* readSecret(store, RELAY_FRESH_LINKS_SECRET)
-    )
-    // NET-007: `MESH_ROSTER_SECRETS=local` keeps credential-bearing settings on the node that received them.
-    const settings = (yield* readSettings(store)).filter(
-        (setting) =>
-            !rosterSecretsKeepLocal() || !isSecretSettingKey(setting.key)
-    )
-    // F-01: the public half of this node's setting key travels with every view, so a receiver can verify what it signed.
-    const signingKey = yield* signer.publicKey()
-    // NET-076: sign the state this node has converged on, and carry it. A joiner verifies it against `signingKey`, then
-    // uses it as a fence against a backdated setting. `refresh` signs only when the attested state changed.
-    const checkpoint = yield* (yield* RosterCheckpoints).refresh()
-    return {
-        from: {
-            nodeId: self.nodeId,
-            address: advertised.address,
-            overlay,
-            labels: selfLabels,
-            signingKey,
-            freshLinks,
-            admission: selfAdmission,
-        },
-        replicas,
-        agents: [
-            {
+        // The overlay identity is written by the WireGuard pass; an agent that has not run one (or has no keys) advertises none
+        // and still takes part in the mesh by address.
+        const overlay = parseOverlaySelf(
+            yield* readSecret(store, OVERLAY_SELF_SECRET)
+        )
+        // The relay's candidate fact: which peers this node had a fresh handshake with at its last overlay pass (NET-073).
+        const freshLinks = parseFreshLinks(
+            yield* readSecret(store, RELAY_FRESH_LINKS_SECRET)
+        )
+        // NET-007: `MESH_ROSTER_SECRETS=local` keeps credential-bearing settings on the node that received them.
+        const settings = (yield* readSettings(store)).filter(
+            (setting) =>
+                !rosterSecretsKeepLocal() || !isSecretSettingKey(setting.key)
+        )
+        // F-01: the public half of this node's setting key travels with every view, so a receiver can verify what it signed.
+        const signingKey = yield* signer.publicKey()
+        // NET-076: sign the state this node has converged on, and carry it. A joiner verifies it against `signingKey`, then
+        // uses it as a fence against a backdated setting. `refresh` signs only when the attested state changed.
+        const checkpoint = yield* (yield* RosterCheckpoints).refresh()
+        return {
+            from: {
                 nodeId: self.nodeId,
                 address: advertised.address,
                 overlay,
@@ -252,32 +241,43 @@ const view: () => Effect.Effect<MeshRosterView, AgentStoreError, GossipDeps> = E
                 signingKey,
                 freshLinks,
                 admission: selfAdmission,
-                // This node owes itself no exchange: it is the one answering.
-                lastSeenAt: clock.now(),
             },
-            ...known,
-        ],
-        // A local store hiccup must not stop gossip: the node keeps the settings it already had, and the next round retries.
-        settings: [...settings],
-        // F-11: the roster's blocks ride the same channel. Tombstones are published too, so an unblock reaches a member
-        // that was never told of the block it lifts.
-        blocks: (yield* readBlocks(store)).map((entry) => ({
-            ...entry,
-            approvedBy: [...entry.approvedBy],
-        })),
-        // NET-078: the audit trail rides the same channel, bounded to the newest window so a view stays a payload.
-        events: newestEvents(yield* readEvents(store)),
-        // F-10: the join tokens this node refuses — revoked by an operator, or spent by a first redemption — so a replay
-        // is refused by the whole swarm, not only by the member that saw it first.
-        joinTokenRejections: [
-            ...(yield* readJoinTokenRejections(store, clock.now())),
-        ],
-        // When this agent installed its credential: a peer behind it fetches `roster.credential` and converges.
-        credentialEpoch: credential.epoch(),
-        // NET-076: the signed checkpoint of the state above, so a joiner can verify this view rather than trust it.
-        checkpoint,
-    } satisfies MeshRosterView
-})
+            replicas,
+            agents: [
+                {
+                    nodeId: self.nodeId,
+                    address: advertised.address,
+                    overlay,
+                    labels: selfLabels,
+                    signingKey,
+                    freshLinks,
+                    admission: selfAdmission,
+                    // This node owes itself no exchange: it is the one answering.
+                    lastSeenAt: clock.now(),
+                },
+                ...known,
+            ],
+            // A local store hiccup must not stop gossip: the node keeps the settings it already had, and the next round retries.
+            settings: [...settings],
+            // F-11: the roster's blocks ride the same channel. Tombstones are published too, so an unblock reaches a member
+            // that was never told of the block it lifts.
+            blocks: (yield* readBlocks(store)).map((entry) => ({
+                ...entry,
+                approvedBy: [...entry.approvedBy],
+            })),
+            // NET-078: the audit trail rides the same channel, bounded to the newest window so a view stays a payload.
+            events: newestEvents(yield* readEvents(store)),
+            // F-10: the join tokens this node refuses — revoked by an operator, or spent by a first redemption — so a replay
+            // is refused by the whole swarm, not only by the member that saw it first.
+            joinTokenRejections: [
+                ...(yield* readJoinTokenRejections(store, clock.now())),
+            ],
+            // When this agent installed its credential: a peer behind it fetches `roster.credential` and converges.
+            credentialEpoch: credential.epoch(),
+            // NET-076: the signed checkpoint of the state above, so a joiner can verify this view rather than trust it.
+            checkpoint,
+        } satisfies MeshRosterView
+    })
 
 /** Takes in a peer's view: its replicas, and every agent it knows of that this one does not. */
 const absorb = Effect.fn('RosterGossip.absorb')(function* (
@@ -330,9 +330,9 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
             )
         )
     }
-    yield* store.pruneJoinTokenRejections(clock.now()).pipe(
-        Effect.catch(() => Effect.void)
-    )
+    yield* store
+        .pruneJoinTokenRejections(clock.now())
+        .pipe(Effect.catch(() => Effect.void))
 
     const changed = yield* directory.merge(
         incoming.replicas.filter((replica) => !blocked.has(replica.nodeId))
@@ -374,9 +374,7 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
     }
     rosterKeys.set(
         self.nodeId,
-        yield* signer
-            .publicKey()
-            .pipe(Effect.catch(() => Effect.succeed('')))
+        yield* signer.publicKey().pipe(Effect.catch(() => Effect.succeed('')))
     )
     const keyOf = (nodeId: string) => rosterKeys.get(nodeId) ?? null
 
@@ -638,31 +636,37 @@ const exchangeOver = (
     },
     peer: string
 ) =>
-    withSpan('gossip.exchange', { 'peer.node': peer }, Effect.gen(function* () {
-        const settings = yield* GossipSettings
-        const ours = yield* view()
-        const headers = yield* traceHeaders({})
-        const theirs = yield* Effect.tryPromise({
-            try: () =>
-                link.call(EXCHANGE_PATH, ours, {
-                    context: { headers },
-                }) as Promise<MeshRosterView>,
-            catch: (error) =>
-                error instanceof ORPCError ? error : new Error(String(error)),
-        }).pipe(Effect.timeout(settings.callTimeoutMs))
-        return yield* absorb(theirs)
-    }).pipe(
-        Effect.map((changed): number | undefined => changed),
-        Effect.catch((error) =>
-            Effect.sync(() => {
-                warnPeerOnce(
-                    peer,
-                    error instanceof Error ? error.message : String(error)
-                )
-                return undefined
-            })
+    withSpan(
+        'gossip.exchange',
+        { 'peer.node': peer },
+        Effect.gen(function* () {
+            const settings = yield* GossipSettings
+            const ours = yield* view()
+            const headers = yield* traceHeaders({})
+            const theirs = yield* Effect.tryPromise({
+                try: () =>
+                    link.call(EXCHANGE_PATH, ours, {
+                        context: { headers },
+                    }) as Promise<MeshRosterView>,
+                catch: (error) =>
+                    error instanceof ORPCError
+                        ? error
+                        : new Error(String(error)),
+            }).pipe(Effect.timeout(settings.callTimeoutMs))
+            return yield* absorb(theirs)
+        }).pipe(
+            Effect.map((changed): number | undefined => changed),
+            Effect.catch((error) =>
+                Effect.sync(() => {
+                    warnPeerOnce(
+                        peer,
+                        error instanceof Error ? error.message : String(error)
+                    )
+                    return undefined
+                })
+            )
         )
-    ))
+    )
 
 /**
  * The credential a peer is on, adopted when its epoch is ahead. Best effort and bounded: a peer that stalls, or a store
@@ -990,7 +994,10 @@ export class RosterGossip extends Context.Service<
                 const now = clock.now()
 
                 const known = yield* agents.known()
-                const byNode = new Map<string, MeshAdmissionsOutput['admissions'][number]>()
+                const byNode = new Map<
+                    string,
+                    MeshAdmissionsOutput['admissions'][number]
+                >()
                 const own = yield* readAdmission(store)
                 if (own !== null) {
                     byNode.set(own.nodeId, {
@@ -1020,18 +1027,19 @@ export class RosterGossip extends Context.Service<
 
                 // An expiry is a fact about the admission, not a row someone had to write: derive it here so the trail
                 // shows a guest ending even if this node was offline at the deadline.
-                const events: MeshAdmissionsOutput['events'] = (yield* readEvents(
-                    store
-                ))
-                    .filter((event) => ADMISSION_EVENT_KINDS.has(event.kind))
-                    .map((event) => ({
-                        at: event.issuedAt,
-                        action: event.kind.slice(
-                            'admission.'.length
-                        ) as MeshAdmissionsOutput['events'][number]['action'],
-                        subject: event.subject,
-                        actor: event.actor,
-                    }))
+                const events: MeshAdmissionsOutput['events'] =
+                    (yield* readEvents(store))
+                        .filter((event) =>
+                            ADMISSION_EVENT_KINDS.has(event.kind)
+                        )
+                        .map((event) => ({
+                            at: event.issuedAt,
+                            action: event.kind.slice(
+                                'admission.'.length
+                            ) as MeshAdmissionsOutput['events'][number]['action'],
+                            subject: event.subject,
+                            actor: event.actor,
+                        }))
                 for (const admission of admissions) {
                     if (
                         admission.expiresAt !== null &&

@@ -2,20 +2,14 @@
 
 import { useState } from 'react'
 
-import { PasswordInput } from '@/components/password-input'
-import { formatMemoryMb } from '@/domains/fleet/labels'
-import {
-    useCreateCloudAccount,
-    useCreateCloudServer,
-    useDeleteCloudAccount,
-    useDestroyCloudServer,
-    useProvisioningOptions,
-    useProvisioningOverview,
-    useReconcileCloudServers,
-    useUpdateCloudAccount,
-    useValidateCloudAccount,
-} from '@/domains/fleet/provision-hooks'
-
+import type {
+    CloudAccountView,
+    CloudAccountValidation,
+    CloudJoinReadiness,
+    CloudProvider,
+    CloudServerStatus,
+    CloudServerView,
+} from '@deployer/bff-contracts'
 import {
     Button,
     ConfirmDialog,
@@ -40,16 +34,21 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { FleetTabs } from '../_components/fleet-tabs'
+import { PasswordInput } from '@/components/password-input'
+import { formatMemoryMb } from '@/domains/fleet/labels'
+import {
+    useCreateCloudAccount,
+    useCreateCloudServer,
+    useDeleteCloudAccount,
+    useDestroyCloudServer,
+    useProvisioningOptions,
+    useProvisioningOverview,
+    useReconcileCloudServers,
+    useUpdateCloudAccount,
+    useValidateCloudAccount,
+} from '@/domains/fleet/provision-hooks'
 
-import type {
-    CloudAccountView,
-    CloudAccountValidation,
-    CloudJoinReadiness,
-    CloudProvider,
-    CloudServerStatus,
-    CloudServerView,
-} from '@deployer/bff-contracts'
+import { FleetTabs } from '../_components/fleet-tabs'
 
 const PROVIDERS: { value: CloudProvider; label: string }[] = [
     { value: 'hetzner', label: 'Hetzner Cloud' },
@@ -156,9 +155,9 @@ function AccountSheet({
                 <Field label="Provider" required>
                     <Select
                         value={form.values.provider}
-                        onValueChange={(provider) =>
+                        onValueChange={(provider) => {
                             form.set('provider', provider as CloudProvider)
-                        }
+                        }}
                         options={PROVIDERS}
                     />
                 </Field>
@@ -193,7 +192,9 @@ function AccountSheet({
             <Field label="State">
                 <Select
                     value={form.values.state}
-                    onValueChange={(state) => form.set('state', state)}
+                    onValueChange={(state) => {
+                        form.set('state', state)
+                    }}
                     options={[
                         { value: 'active', label: 'Active' },
                         { value: 'disabled', label: 'Disabled' },
@@ -326,7 +327,7 @@ function CreateServerSheet({
                 error={form.error('region')}
                 required
                 hint={
-                    data?.notChecked.includes('regions') === true
+                    data?.notChecked.includes('regions')
                         ? 'Regions could not be read from the provider.'
                         : undefined
                 }
@@ -345,14 +346,16 @@ function CreateServerSheet({
                 error={form.error('size')}
                 required
                 hint={
-                    data?.notChecked.includes('sizes') === true
+                    data?.notChecked.includes('sizes')
                         ? 'Sizes could not be read from the provider.'
                         : undefined
                 }
             >
                 <Select
                     value={form.values.size}
-                    onValueChange={(size) => form.set('size', size)}
+                    onValueChange={(size) => {
+                        form.set('size', size)
+                    }}
                     options={sizes.map((size) => ({
                         value: size.id,
                         label: `${size.name} — ${String(size.cpu)} vCPU, ${formatMemoryMb(size.memoryMb)}, ${String(size.diskGb)} GB`,
@@ -364,14 +367,16 @@ function CreateServerSheet({
                 error={form.error('image')}
                 required
                 hint={
-                    data?.notChecked.includes('images') === true
+                    data?.notChecked.includes('images')
                         ? 'Images could not be read from the provider.'
                         : undefined
                 }
             >
                 <Select
                     value={form.values.image}
-                    onValueChange={(image) => form.set('image', image)}
+                    onValueChange={(image) => {
+                        form.set('image', image)
+                    }}
                     options={images.map((image) => ({
                         value: image.id,
                         label: image.description ?? image.name,
@@ -427,7 +432,9 @@ export default function FleetProvisionPage() {
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
                             variant="secondary"
-                            onClick={() => reconcile.mutate()}
+                            onClick={() => {
+                                reconcile.mutate()
+                            }}
                             disabled={
                                 reconcile.pending || accounts.length === 0
                             }
@@ -436,7 +443,9 @@ export default function FleetProvisionPage() {
                         </Button>
                         <Button
                             variant="primary"
-                            onClick={() => setAccountSheet(null)}
+                            onClick={() => {
+                                setAccountSheet(null)
+                            }}
                         >
                             Add account
                         </Button>
@@ -573,7 +582,9 @@ export default function FleetProvisionPage() {
                     <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => setAccountSheet(null)}
+                        onClick={() => {
+                            setAccountSheet(null)
+                        }}
                     >
                         Add account
                     </Button>
@@ -586,7 +597,9 @@ export default function FleetProvisionPage() {
                         action={
                             <Button
                                 variant="primary"
-                                onClick={() => setAccountSheet(null)}
+                                onClick={() => {
+                                    setAccountSheet(null)
+                                }}
                             >
                                 Add account
                             </Button>
@@ -598,23 +611,28 @@ export default function FleetProvisionPage() {
                         label: 'Test token',
                         onSelect: () => {
                             validate.mutate(account.id, {
-                                onSuccess: (probe) =>
+                                onSuccess: (probe) => {
                                     setProbes((all) => ({
                                         ...all,
                                         [account.id]: probe,
-                                    })),
+                                    }))
+                                },
                             })
                         },
                     },
                     {
                         label: 'Edit account',
-                        onSelect: () => setAccountSheet(account),
+                        onSelect: () => {
+                            setAccountSheet(account)
+                        },
                     },
                     {
                         label: 'Delete account',
                         tone: 'danger' as const,
                         separatorBefore: true,
-                        onSelect: () => setDoomedAccount(account),
+                        onSelect: () => {
+                            setDoomedAccount(account)
+                        },
                     },
                 ]}
                 rowActionsLabel={(account) => `Actions for ${account.label}`}
@@ -646,10 +664,7 @@ export default function FleetProvisionPage() {
                         header: 'Status',
                         cell: (server) => (
                             <span className="flex flex-col gap-0.5">
-                                <StatusMark
-                                    {...(SERVER_STATUS[server.status] ??
-                                        SERVER_STATUS.requested)}
-                                />
+                                <StatusMark {...SERVER_STATUS[server.status]} />
                                 {server.lastError === null ? null : (
                                     <span className="text-destructive max-w-72 text-xs">
                                         {server.lastError}
@@ -707,7 +722,9 @@ export default function FleetProvisionPage() {
                     <Button
                         variant="primary"
                         size="sm"
-                        onClick={() => setServerSheet(true)}
+                        onClick={() => {
+                            setServerSheet(true)
+                        }}
                         disabled={accounts.length === 0}
                     >
                         Create server
@@ -726,14 +743,18 @@ export default function FleetProvisionPage() {
                             accounts.length === 0 ? (
                                 <Button
                                     variant="primary"
-                                    onClick={() => setAccountSheet(null)}
+                                    onClick={() => {
+                                        setAccountSheet(null)
+                                    }}
                                 >
                                     Add account
                                 </Button>
                             ) : (
                                 <Button
                                     variant="primary"
-                                    onClick={() => setServerSheet(true)}
+                                    onClick={() => {
+                                        setServerSheet(true)
+                                    }}
                                 >
                                     Create server
                                 </Button>
@@ -748,7 +769,9 @@ export default function FleetProvisionPage() {
                               {
                                   label: 'Destroy server',
                                   tone: 'danger' as const,
-                                  onSelect: () => setDoomedServer(server),
+                                  onSelect: () => {
+                                      setDoomedServer(server)
+                                  },
                               },
                           ]
                 }
@@ -759,14 +782,18 @@ export default function FleetProvisionPage() {
                 <AccountSheet
                     key={accountSheet?.id ?? 'new'}
                     account={accountSheet}
-                    onClose={() => setAccountSheet(undefined)}
+                    onClose={() => {
+                        setAccountSheet(undefined)
+                    }}
                 />
             ) : null}
             {serverSheet ? (
                 <CreateServerSheet
                     accounts={accounts}
                     joinReadiness={joinReadiness}
-                    onClose={() => setServerSheet(false)}
+                    onClose={() => {
+                        setServerSheet(false)
+                    }}
                 />
             ) : null}
             <ConfirmDialog

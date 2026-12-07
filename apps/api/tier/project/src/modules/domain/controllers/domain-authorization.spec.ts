@@ -238,12 +238,12 @@ const call = (route: Route, role: string | undefined) =>
 
 describe('domain request authorization (NET-098)', () => {
     it('declares access on every procedure and covers each one here', () => {
-        expect(
-            auditController(projectController, 'domain').undeclared
-        ).toEqual([])
-        expect(
-            auditController(serviceController, 'domain').undeclared
-        ).toEqual([])
+        expect(auditController(projectController, 'domain').undeclared).toEqual(
+            []
+        )
+        expect(auditController(serviceController, 'domain').undeclared).toEqual(
+            []
+        )
         expect(routes.map((route) => route.path).sort()).toEqual(
             [
                 ...auditController(projectController, 'domain').declared,

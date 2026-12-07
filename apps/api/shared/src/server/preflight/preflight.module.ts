@@ -100,9 +100,9 @@ export class PreflightModule {
                                         'dependency checks have not run yet'
                                     )
                                 }
-                                const failing = formatPreflightReport(report).filter(
-                                    (line) => line.startsWith('✗')
-                                )
+                                const failing = formatPreflightReport(
+                                    report
+                                ).filter((line) => line.startsWith('✗'))
                                 return Promise.resolve(
                                     failing.length === 0
                                         ? null

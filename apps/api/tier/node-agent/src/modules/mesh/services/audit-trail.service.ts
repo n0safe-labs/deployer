@@ -6,10 +6,7 @@ import {
     type RosterEventKind,
 } from '@deployer/node-agent-contracts'
 
-import {
-    AgentStore,
-    type AgentStoreError,
-} from '../../../local/agent-store'
+import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import {
     auditCheckpointOf,
     auditEventHash,
@@ -35,7 +32,9 @@ export type AuditTrailShape = {
      * Appends the next entry to this node's chain: sequence after its own last entry, linked to its hash, signed with the
      * key this node already signs its roster settings with (F-01), so one identity covers both.
      */
-    readonly append: (entry: AuditEntryInput) => Effect.Effect<
+    readonly append: (
+        entry: AuditEntryInput
+    ) => Effect.Effect<
         MeshRosterEvent,
         { readonly operation: string },
         AgentStore | NodeIdentity | SettingSigner
@@ -72,10 +71,9 @@ const unreadable = (): ReturnType<typeof verifyAuditTrail> => ({
 })
 
 /** The audit trail this node holds, appended locally and filled in by gossip. */
-export class AuditTrail extends Context.Service<
-    AuditTrail,
-    AuditTrailShape
->()('node-agent/AuditTrail') {
+export class AuditTrail extends Context.Service<AuditTrail, AuditTrailShape>()(
+    'node-agent/AuditTrail'
+) {
     static readonly live = class AuditTrailImpl implements AuditTrailShape {
         append(entry: AuditEntryInput) {
             return Effect.gen(function* () {
@@ -86,8 +84,7 @@ export class AuditTrail extends Context.Service<
                 const mine = (yield* store.events()).filter(
                     (event) => event.actor === self.nodeId
                 )
-                const last: MeshRosterEvent | undefined =
-                    mine[mine.length - 1]
+                const last: MeshRosterEvent | undefined = mine[mine.length - 1]
                 const body: AuditEntryBody = {
                     actor: self.nodeId,
                     seq: (last?.seq ?? 0) + 1,

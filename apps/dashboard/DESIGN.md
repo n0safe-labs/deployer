@@ -23,21 +23,21 @@ a state, and a time. The whole product is organised around that: the home screen
 is **the Board**, a live list of what is rolling out and what just left. It is
 the one memorable element; everything else is deliberately quiet.
 
-Orange means *in motion*. Nothing else is orange.
+Orange means _in motion_. Nothing else is orange.
 
 ## Tokens
 
 ### Colour — shipping-yard, not SaaS
 
-| Name        | Hex       | Role |
-|-------------|-----------|------|
-| Concrete    | `#E8EBE6` | page background (cool grey-green, not cream) |
-| Paper       | `#F7F8F5` | surfaces and the Board |
-| Ink         | `#16201D` | text, the sidebar |
-| Container   | `#1E6B61` | primary action, "live" |
-| Safety      | `#E8590C` | in motion — building, rolling out, draining |
-| Hazard      | `#C8312A` | failed, blocked |
-| Tarp        | `#8A948F` | secondary text, rules (≥4.5:1 on Paper) |
+| Name      | Hex       | Role                                         |
+| --------- | --------- | -------------------------------------------- |
+| Concrete  | `#E8EBE6` | page background (cool grey-green, not cream) |
+| Paper     | `#F7F8F5` | surfaces and the Board                       |
+| Ink       | `#16201D` | text, the sidebar                            |
+| Container | `#1E6B61` | primary action, "live"                       |
+| Safety    | `#E8590C` | in motion — building, rolling out, draining  |
+| Hazard    | `#C8312A` | failed, blocked                              |
+| Tarp      | `#8A948F` | secondary text, rules (≥4.5:1 on Paper)      |
 
 Dark theme inverts surfaces (Ink page, `#1D2A26` surfaces), keeps the same three
 signal colours at adjusted lightness. Status is never colour alone: every state
@@ -77,15 +77,15 @@ Left-aligned everywhere; numbers right-aligned in tables.
 
 ## Information architecture — 14 sections become 7
 
-| Dashboard      | Replaces                                   |
-|----------------|--------------------------------------------|
-| Board          | Command center, Operations, Analytics      |
-| Projects       | Projects, Services, project detail         |
-| Releases       | Deployments, previews, approvals           |
-| Fleet          | Nodes, Docker, mesh                        |
-| Network        | Lanes, DNS, reachability                   |
-| Access         | Users, roles, invitations, API keys        |
-| Settings       | Account, secrets, integrations, platform   |
+| Dashboard | Replaces                                 |
+| --------- | ---------------------------------------- |
+| Board     | Command center, Operations, Analytics    |
+| Projects  | Projects, Services, project detail       |
+| Releases  | Deployments, previews, approvals         |
+| Fleet     | Nodes, Docker, mesh                      |
+| Network   | Lanes, DNS, reachability                 |
+| Access    | Users, roles, invitations, API keys      |
+| Settings  | Account, secrets, integrations, platform |
 
 A service lives inside its project (`/projects/:p/services/:s`) with tabs
 Releases · Logs · Config. No page is reachable only through a sidebar entry that
@@ -117,7 +117,7 @@ tracked uppercase labels, mono for every small label, Inter/Geist.
   page and the container/safety/hazard set, which comes from the subject (the
   yard, the signage), and made dark a derived theme, not the identity.
 - **Changed:** the Board is not skeuomorphic. No split-flap animation, no fake
-  LEDs — only the *structure* of a departure board (fixed columns, one line per
+  LEDs — only the _structure_ of a departure board (fixed columns, one line per
   event). Everywhere else it is plain tables and forms.
 - **Changed:** removed the stat-card row. Counts live next to the thing they
   count (a service count beside "Projects"), not in a decorative strip.

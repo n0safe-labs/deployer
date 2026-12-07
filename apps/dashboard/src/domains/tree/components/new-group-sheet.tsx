@@ -3,11 +3,24 @@
 import { Box, Folder, FolderPlus, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
-import { Badge, cn, Field, FormSheet, InlineAlert, Textarea, TextInput } from '@deployer/ui/dashboard'
+import {
+    Badge,
+    cn,
+    Field,
+    FormSheet,
+    InlineAlert,
+    Textarea,
+    TextInput,
+} from '@deployer/ui/dashboard'
 
 import { visibleEnvironments } from '../environments'
 import { pathOfGroup, rootGroup, slugOf } from '../path'
-import { createGroup, createGroupProblem, declareEnvironment, setSetting } from '../state'
+import {
+    createGroup,
+    createGroupProblem,
+    declareEnvironment,
+    setSetting,
+} from '../state'
 import { useTree } from '../store'
 import { ROOT_ID, type TreeState } from '../types'
 
@@ -51,19 +64,35 @@ const PRESETS: readonly Preset[] = [
  * Create the group, then write the plain settings and environments the chosen preset promises, in
  * one state change. A preset is a one-time starting point: nothing remembers it afterwards.
  */
-function withPreset(current: TreeState, parent: string, name: string, description: string, preset: PresetId): TreeState {
+function withPreset(
+    current: TreeState,
+    parent: string,
+    name: string,
+    description: string,
+    preset: PresetId
+): TreeState {
     let next = createGroup(current, parent, name, description)
     if (preset === 'plain' || next === current) return next
     const slug = slugOf(name)
-    const made = next.groups.find((group) => group.parentId === parent && group.slug === slug)
+    const made = next.groups.find(
+        (group) => group.parentId === parent && group.slug === slug
+    )
     if (made === undefined) return next
     if (preset === 'product') {
         // Production only, and only when the group sees no environment already: it normally
         // uses the ones above. Staging and the rest are added by hand, never preset.
         if (visibleEnvironments(next, made.id).length === 0) {
-            next = declareEnvironment(next, made.id, { name: 'production', kind: 'production', tier: 'production', order: 0 })
+            next = declareEnvironment(next, made.id, {
+                name: 'production',
+                kind: 'production',
+                tier: 'production',
+                order: 0,
+            })
         }
-        next = setSetting(next, made.id, 'releases.approvals', true, { enforced: false, envKind: 'production' })
+        next = setSetting(next, made.id, 'releases.approvals', true, {
+            enforced: false,
+            envKind: 'production',
+        })
     }
     next = setSetting(next, made.id, 'ownership.tier', 'standard')
     return next
@@ -100,6 +129,7 @@ export function NewGroupSheet({
 
     useEffect(() => {
         if (open) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the form resets when the sheet opens
             setParent(initialParent)
             setName('')
             setDescription('')
@@ -117,9 +147,16 @@ export function NewGroupSheet({
     function submit() {
         setTouched(true)
         if (problem !== null) return
-        apply((current) => withPreset(current, parent, name, description.trim(), preset), `Created group ${name.trim()}`)
+        apply(
+            (current) =>
+                withPreset(current, parent, name, description.trim(), preset),
+            `Created group ${name.trim()}`
+        )
         onOpenChange(false)
-        onCreated?.(`${parentPath}/${slug}`, preset === 'product' ? 'settings' : 'contents')
+        onCreated?.(
+            `${parentPath}/${slug}`,
+            preset === 'product' ? 'settings' : 'contents'
+        )
     }
 
     return (
@@ -137,7 +174,10 @@ export function NewGroupSheet({
         >
             <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">Start from</legend>
-                <p className="text-muted-foreground mb-2 text-sm">Sets a few settings once. You can change every one of them afterwards on the group&apos;s Settings tab.</p>
+                <p className="text-muted-foreground mb-2 text-sm">
+                    Sets a few settings once. You can change every one of them
+                    afterwards on the group&apos;s Settings tab.
+                </p>
                 {PRESETS.map((entry) => (
                     <label
                         key={entry.id}
@@ -156,20 +196,32 @@ export function NewGroupSheet({
                             }}
                             className="sr-only"
                         />
-                        <span className="text-muted-foreground mt-0.5">{entry.icon}</span>
+                        <span className="text-muted-foreground mt-0.5">
+                            {entry.icon}
+                        </span>
                         <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-2 font-medium">
                                 {entry.title}
-                                {preset === entry.id ? <Badge>Selected</Badge> : null}
+                                {preset === entry.id ? (
+                                    <Badge>Selected</Badge>
+                                ) : null}
                             </span>
-                            <span className="text-muted-foreground block text-sm">{entry.description}</span>
-                            <span className="text-muted-foreground mt-1 block text-xs">{entry.sets}</span>
+                            <span className="text-muted-foreground block text-sm">
+                                {entry.description}
+                            </span>
+                            <span className="text-muted-foreground mt-1 block text-xs">
+                                {entry.sets}
+                            </span>
                         </span>
                     </label>
                 ))}
             </fieldset>
 
-            <Field label="Name" error={showProblem ? (problem ?? undefined) : undefined} required>
+            <Field
+                label="Name"
+                error={showProblem ? (problem ?? undefined) : undefined}
+                required
+            >
                 <TextInput
                     value={name}
                     onChange={(event) => {
@@ -179,16 +231,27 @@ export function NewGroupSheet({
                     placeholder="Storefront"
                 />
             </Field>
-            <div className="border-border bg-muted space-y-1 rounded-lg border px-3 py-2 text-sm" aria-live="polite">
+            <div
+                className="border-border bg-muted space-y-1 rounded-lg border px-3 py-2 text-sm"
+                aria-live="polite"
+            >
                 <p className="text-muted-foreground text-xs">Its address</p>
                 <p className="font-mono break-all">
-                    {parentPath}/{slug === '' ? <span className="text-muted-foreground">name</span> : slug}
+                    {parentPath}/
+                    {slug === '' ? (
+                        <span className="text-muted-foreground">name</span>
+                    ) : (
+                        slug
+                    )}
                 </p>
             </div>
 
             <div className="space-y-2">
                 <div className="border-border flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm">
-                    <FolderPlus aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                    <FolderPlus
+                        aria-hidden
+                        className="text-muted-foreground size-4 shrink-0"
+                    />
                     <span>
                         Inside <span className="font-mono">{parentPath}</span>
                     </span>
@@ -203,7 +266,13 @@ export function NewGroupSheet({
                         {changing ? 'Done' : 'Change'}
                     </button>
                 </div>
-                {changing ? <GroupPicker value={parent} onChange={setParent} aria-label="Parent group" /> : null}
+                {changing ? (
+                    <GroupPicker
+                        value={parent}
+                        onChange={setParent}
+                        aria-label="Parent group"
+                    />
+                ) : null}
             </div>
 
             <Field label="Description" optional>
@@ -216,7 +285,9 @@ export function NewGroupSheet({
             </Field>
             {parent === rootId ? (
                 <InlineAlert tone="info">
-                    Groups are saved on the platform, so everyone who can open the tree sees this one. A real project appears as its own group.
+                    Groups are saved on the platform, so everyone who can open
+                    the tree sees this one. A real project appears as its own
+                    group.
                 </InlineAlert>
             ) : null}
         </FormSheet>

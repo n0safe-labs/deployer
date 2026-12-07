@@ -25,10 +25,6 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
-import { useTree } from '@/domains/tree/store'
 import {
     useCreateIngressRoute,
     useDeleteIngressRoute,
@@ -48,6 +44,9 @@ import {
     type RouteMethod,
     type SplitBackend,
 } from '@/domains/ingress/routes-model'
+import { useTree } from '@/domains/tree/store'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const PROTOCOLS = [
     { value: 'http', label: 'HTTP' },
@@ -99,7 +98,9 @@ export default function RoutesPage() {
                 actions={
                     <Button
                         variant="primary"
-                        onClick={() => setView({ sel: 'new' })}
+                        onClick={() => {
+                            setView({ sel: 'new' })
+                        }}
                     >
                         New route
                     </Button>
@@ -107,67 +108,83 @@ export default function RoutesPage() {
             />
 
             {routes.isError ? (
-                <ReadError what="the routes" onRetry={() => void routes.refetch()} />
+                <ReadError
+                    what="the routes"
+                    onRetry={() => void routes.refetch()}
+                />
             ) : (
-            <Panel
-                title="Routes"
-                meta={routes.data?.items.length ?? undefined}
-                padded
-            >
-                {routes.isLoading ? (
-                    <p className="text-muted-foreground text-sm">Loading…</p>
-                ) : (routes.data?.items.length ?? 0) === 0 && !creating ? (
-                    <EmptyState
-                        title="No routes yet"
-                        hint="A route names the host to serve and the service, split or chain behind it."
-                        action={
-                            <Button onClick={() => setView({ sel: 'new' })}>
-                                New route
-                            </Button>
-                        }
-                    />
-                ) : (
-                    <Stack gap={2}>
-                        {(routes.data?.items ?? []).map((route) => (
-                            <button
-                                key={route.id}
-                                type="button"
-                                onClick={() => setView({ sel: route.id })}
-                                className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
-                                    route.id === selectedId
-                                        ? 'bg-muted'
-                                        : 'hover:bg-muted/50'
-                                }`}
-                            >
-                                <span className="min-w-0">
-                                    <span className="font-medium">
-                                        {route.name}
+                <Panel
+                    title="Routes"
+                    meta={routes.data?.items.length ?? undefined}
+                    padded
+                >
+                    {routes.isLoading ? (
+                        <p className="text-muted-foreground text-sm">
+                            Loading…
+                        </p>
+                    ) : (routes.data?.items.length ?? 0) === 0 && !creating ? (
+                        <EmptyState
+                            title="No routes yet"
+                            hint="A route names the host to serve and the service, split or chain behind it."
+                            action={
+                                <Button
+                                    onClick={() => {
+                                        setView({ sel: 'new' })
+                                    }}
+                                >
+                                    New route
+                                </Button>
+                            }
+                        />
+                    ) : (
+                        <Stack gap={2}>
+                            {(routes.data?.items ?? []).map((route) => (
+                                <button
+                                    key={route.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setView({ sel: route.id })
+                                    }}
+                                    className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
+                                        route.id === selectedId
+                                            ? 'bg-muted'
+                                            : 'hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <span className="min-w-0">
+                                        <span className="font-medium">
+                                            {route.name}
+                                        </span>
+                                        <span className="text-muted-foreground ml-2 text-sm">
+                                            {route.serviceName}
+                                        </span>
+                                        <span className="text-muted-foreground block text-xs">
+                                            {route.matcher.hosts.join(', ')}
+                                        </span>
                                     </span>
-                                    <span className="text-muted-foreground ml-2 text-sm">
-                                        {route.serviceName}
-                                    </span>
-                                    <span className="text-muted-foreground block text-xs">
-                                        {route.matcher.hosts.join(', ')}
-                                    </span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-2">
-                                    <Badge>{route.protocol}</Badge>
-                                    {route.split === null ? null : (
+                                    <span className="flex shrink-0 items-center gap-2">
+                                        <Badge>{route.protocol}</Badge>
+                                        {route.split === null ? null : (
+                                            <Badge>
+                                                {route.split.backends.length}{' '}
+                                                split
+                                            </Badge>
+                                        )}
                                         <Badge>
-                                            {route.split.backends.length} split
+                                            {route.chains.length} chain
+                                            {route.chains.length === 1
+                                                ? ''
+                                                : 's'}
                                         </Badge>
-                                    )}
-                                    <Badge>
-                                        {route.chains.length} chain
-                                        {route.chains.length === 1 ? '' : 's'}
-                                    </Badge>
-                                    {route.enabled ? null : <Badge>Off</Badge>}
-                                </span>
-                            </button>
-                        ))}
-                    </Stack>
-                )}
-            </Panel>
+                                        {route.enabled ? null : (
+                                            <Badge>Off</Badge>
+                                        )}
+                                    </span>
+                                </button>
+                            ))}
+                        </Stack>
+                    )}
+                </Panel>
             )}
 
             {creating || selected !== undefined ? (
@@ -175,8 +192,12 @@ export default function RoutesPage() {
                     key={editorKey}
                     route={selected}
                     chains={chains.data?.items ?? []}
-                    onDone={(id) => setView({ sel: id ?? '' })}
-                    onCancel={() => setView({ sel: '' })}
+                    onDone={(id) => {
+                        setView({ sel: id ?? '' })
+                    }}
+                    onCancel={() => {
+                        setView({ sel: '' })
+                    }}
                 />
             ) : null}
         </PageFrame>
@@ -195,9 +216,21 @@ function RouteEditor({
     onCancel: () => void
 }) {
     const tree = useTree()
-    const create = useCreateIngressRoute({ onDone: () => onDone(null) })
-    const update = useUpdateIngressRoute({ onDone: () => onDone(route?.id ?? null) })
-    const remove = useDeleteIngressRoute({ onDone: () => onDone(null) })
+    const create = useCreateIngressRoute({
+        onDone: () => {
+            onDone(null)
+        },
+    })
+    const update = useUpdateIngressRoute({
+        onDone: () => {
+            onDone(route?.id ?? null)
+        },
+    })
+    const remove = useDeleteIngressRoute({
+        onDone: () => {
+            onDone(null)
+        },
+    })
     const [doomed, setDoomed] = useState(false)
 
     const [name, setName] = useState(route?.name ?? '')
@@ -215,7 +248,7 @@ function RouteEditor({
         route?.matcher.pathPrefix ?? ''
     )
     const [methods, setMethods] = useState<RouteMethod[]>(
-        (route?.matcher.methods ?? []) as RouteMethod[]
+        route?.matcher.methods ?? []
     )
     const [headers, setHeaders] = useState(
         headersText(route?.matcher.headers ?? {})
@@ -229,7 +262,9 @@ function RouteEditor({
     const [tls, setTls] = useState(route?.tls ?? 'inherit')
     const [visibility, setVisibility] = useState(route?.visibility ?? 'public')
     const [enabled, setEnabled] = useState(route?.enabled ?? true)
-    const [useSplit, setUseSplit] = useState(route?.split !== null && route?.split !== undefined)
+    const [useSplit, setUseSplit] = useState(
+        route?.split !== null && route?.split !== undefined
+    )
     const [backends, setBackends] = useState<SplitBackend[]>(
         route?.split?.backends ?? EMPTY_SPLIT
     )
@@ -242,12 +277,11 @@ function RouteEditor({
     }))
 
     const parsedPort = external ? null : Number.parseInt(port, 10)
-    const portValid =
-        external
-            ? /^https?:\/\/[^\s]+$/.test(externalUrl.trim())
-            : Number.isInteger(parsedPort) &&
-              (parsedPort ?? 0) >= 1 &&
-              (parsedPort ?? 0) <= 65535
+    const portValid = external
+        ? /^https?:\/\/[^\s]+$/.test(externalUrl.trim())
+        : Number.isInteger(parsedPort) &&
+          (parsedPort ?? 0) >= 1 &&
+          (parsedPort ?? 0) <= 65535
     const total = splitTotal(backends)
     const splitReady =
         !useSplit ||
@@ -294,7 +328,7 @@ function RouteEditor({
                 serviceId,
                 port: parsedPort,
                 externalUrl: external ? externalUrl.trim() : null,
-                protocol: protocol as 'http' | 'https' | 'udp',
+                protocol: protocol,
                 matcher,
                 priority: priorityValue,
                 chains: udp ? [] : chainIds,
@@ -326,7 +360,9 @@ function RouteEditor({
     return (
         <Panel
             title={route === undefined ? 'New route' : route.name}
-            meta={route === undefined ? undefined : `v${String(route.rowVersion)}`}
+            meta={
+                route === undefined ? undefined : `v${String(route.rowVersion)}`
+            }
             actions={
                 <div className="flex items-center gap-2">
                     <Button variant="quiet" onClick={onCancel}>
@@ -348,7 +384,9 @@ function RouteEditor({
                     <Field label="Name" required>
                         <TextInput
                             value={name}
-                            onChange={(event) => setName(event.target.value)}
+                            onChange={(event) => {
+                                setName(event.target.value)
+                            }}
                             placeholder="api-web"
                         />
                     </Field>
@@ -370,9 +408,9 @@ function RouteEditor({
                         <Field label="Origin URL" required>
                             <TextInput
                                 value={externalUrl}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setExternalUrl(event.target.value)
-                                }
+                                }}
                                 placeholder="https://static.example.com"
                                 mono
                             />
@@ -406,7 +444,9 @@ function RouteEditor({
                                 type="number"
                                 inputMode="numeric"
                                 value={port}
-                                onChange={(event) => setPort(event.target.value)}
+                                onChange={(event) => {
+                                    setPort(event.target.value)
+                                }}
                             />
                         </Field>
                     )}
@@ -420,9 +460,9 @@ function RouteEditor({
                     >
                         <Select
                             value={protocol}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setProtocol(next as typeof protocol)
-                            }
+                            }}
                             options={PROTOCOLS}
                             disabled={route?.protocol === 'udp'}
                         />
@@ -430,9 +470,9 @@ function RouteEditor({
                     <Field label="Visibility">
                         <Select
                             value={visibility}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setVisibility(next as typeof visibility)
-                            }
+                            }}
                             options={VISIBILITY}
                         />
                     </Field>
@@ -445,7 +485,9 @@ function RouteEditor({
                             type="number"
                             inputMode="numeric"
                             value={priority}
-                            onChange={(event) => setPriority(event.target.value)}
+                            onChange={(event) => {
+                                setPriority(event.target.value)
+                            }}
                         />
                     </Field>
                 </div>
@@ -453,7 +495,9 @@ function RouteEditor({
                 <Field label="Hosts" hint="One host per line." required>
                     <Textarea
                         value={hosts}
-                        onChange={(event) => setHosts(event.target.value)}
+                        onChange={(event) => {
+                            setHosts(event.target.value)
+                        }}
                         rows={Math.max(2, parseHosts(hosts).length)}
                         placeholder="api.example.com"
                     />
@@ -461,8 +505,8 @@ function RouteEditor({
 
                 {udp ? (
                     <p className="text-muted-foreground text-sm">
-                        A UDP route publishes an entrypoint-only router: no path,
-                        methods, headers, chains or TLS.
+                        A UDP route publishes an entrypoint-only router: no
+                        path, methods, headers, chains or TLS.
                     </p>
                 ) : (
                     <>
@@ -474,31 +518,34 @@ function RouteEditor({
                             >
                                 <TextInput
                                     value={pathPrefix}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setPathPrefix(event.target.value)
-                                    }
+                                    }}
                                     placeholder="/api"
                                 />
                             </Field>
                             <Field label="TLS">
                                 <Select
                                     value={tls}
-                                    onValueChange={(next) =>
+                                    onValueChange={(next) => {
                                         setTls(next as typeof tls)
-                                    }
+                                    }}
                                     options={TLS_MODES}
                                 />
                             </Field>
                         </div>
 
-                        <Field label="Methods" hint="Empty matches every method.">
+                        <Field
+                            label="Methods"
+                            hint="Empty matches every method."
+                        >
                             <div className="flex flex-wrap gap-4">
                                 {ROUTE_METHODS.map((method) => (
                                     <Checkbox
                                         key={method}
                                         label={method}
                                         checked={methods.includes(method)}
-                                        onCheckedChange={(checked) =>
+                                        onCheckedChange={(checked) => {
                                             setMethods((current) =>
                                                 checked
                                                     ? [...current, method]
@@ -507,7 +554,7 @@ function RouteEditor({
                                                               entry !== method
                                                       )
                                             )
-                                        }
+                                        }}
                                     />
                                 ))}
                             </div>
@@ -520,9 +567,9 @@ function RouteEditor({
                         >
                             <Textarea
                                 value={headers}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setHeaders(event.target.value)
-                                }
+                                }}
                                 rows={Math.max(
                                     2,
                                     Object.keys(parseHeaders(headers)).length
@@ -546,15 +593,16 @@ function RouteEditor({
                                         label={chain.name}
                                         description={`${String(chain.entries.length)} entr${chain.entries.length === 1 ? 'y' : 'ies'}`}
                                         checked={chainIds.includes(chain.id)}
-                                        onCheckedChange={(checked) =>
+                                        onCheckedChange={(checked) => {
                                             setChainIds((current) =>
                                                 checked
                                                     ? [...current, chain.id]
                                                     : current.filter(
-                                                          (id) => id !== chain.id
+                                                          (id) =>
+                                                              id !== chain.id
                                                       )
                                             )
-                                        }
+                                        }}
                                     />
                                 ))}
                             </div>
@@ -606,18 +654,19 @@ function RouteEditor({
                                     <Field label="Service">
                                         <Select
                                             value={backend.serviceId}
-                                            onValueChange={(next) =>
+                                            onValueChange={(next) => {
                                                 setBackends((current) =>
                                                     current.map((item, at) =>
                                                         at === index
                                                             ? {
                                                                   ...item,
-                                                                  serviceId: next,
+                                                                  serviceId:
+                                                                      next,
                                                               }
                                                             : item
                                                     )
                                                 )
-                                            }
+                                            }}
                                             options={serviceOptions}
                                             placeholder="Choose a service…"
                                         />
@@ -627,14 +676,15 @@ function RouteEditor({
                                             type="number"
                                             inputMode="numeric"
                                             value={String(backend.port)}
-                                            onChange={(event) =>
+                                            onChange={(event) => {
                                                 setBackends((current) =>
                                                     current.map((item, at) =>
                                                         at === index
                                                             ? {
                                                                   ...item,
                                                                   port: Number.parseInt(
-                                                                      event.target
+                                                                      event
+                                                                          .target
                                                                           .value,
                                                                       10
                                                                   ),
@@ -642,7 +692,7 @@ function RouteEditor({
                                                             : item
                                                     )
                                                 )
-                                            }
+                                            }}
                                         />
                                     </Field>
                                     <Field label="Weight">
@@ -650,14 +700,15 @@ function RouteEditor({
                                             type="number"
                                             inputMode="numeric"
                                             value={String(backend.weight)}
-                                            onChange={(event) =>
+                                            onChange={(event) => {
                                                 setBackends((current) =>
                                                     current.map((item, at) =>
                                                         at === index
                                                             ? {
                                                                   ...item,
                                                                   weight: Number.parseInt(
-                                                                      event.target
+                                                                      event
+                                                                          .target
                                                                           .value,
                                                                       10
                                                                   ),
@@ -665,7 +716,7 @@ function RouteEditor({
                                                             : item
                                                     )
                                                 )
-                                            }
+                                            }}
                                         />
                                     </Field>
                                     <div className="flex items-end">
@@ -673,13 +724,13 @@ function RouteEditor({
                                             size="sm"
                                             variant="quiet"
                                             disabled={backends.length <= 2}
-                                            onClick={() =>
+                                            onClick={() => {
                                                 setBackends((current) =>
                                                     current.filter(
                                                         (_, at) => at !== index
                                                     )
                                                 )
-                                            }
+                                            }}
                                         >
                                             Remove
                                         </Button>
@@ -691,7 +742,7 @@ function RouteEditor({
                                     size="sm"
                                     variant="quiet"
                                     disabled={backends.length >= 8}
-                                    onClick={() =>
+                                    onClick={() => {
                                         setBackends((current) => [
                                             ...current,
                                             {
@@ -700,7 +751,7 @@ function RouteEditor({
                                                 weight: 1,
                                             },
                                         ])
-                                    }
+                                    }}
                                 >
                                     Add backend
                                 </Button>
@@ -719,7 +770,9 @@ function RouteEditor({
                         <Button
                             variant="danger"
                             loading={remove.pending}
-                            onClick={() => setDoomed(true)}
+                            onClick={() => {
+                                setDoomed(true)
+                            }}
                         >
                             Delete route
                         </Button>

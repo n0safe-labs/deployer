@@ -214,7 +214,7 @@ describe('DockerRuntimeRunner', () => {
     })
 
     it('normalizes local storage rootPath to absolute host bind and ensures directory exists', async () => {
-        const relativeRootPath = `./storage/local-manual-${Date.now()}`
+        const relativeRootPath = `./storage/local-manual-${String(Date.now())}`
 
         await run(
             service.executeRuntime({
@@ -796,8 +796,12 @@ describe('DockerRuntimeRunner', () => {
         // stopped, so every previous version kept running (CPU and port leak).
         containers.list.mockReturnValue(
             Effect.succeed([
-                { Id: 'previous-container', Names: ['/old'], State: 'running' },
-                { Id: 'container-123', Names: ['/new'], State: 'running' },
+                {
+                    Id: 'previous-container',
+                    Names: ['/old'],
+                    State: 'running',
+                    Labels: { 'deployer.managed': 'true' },
+                },
             ])
         )
 

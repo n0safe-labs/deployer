@@ -1,6 +1,6 @@
 import type { SettingManagedWeb } from '@deployer/bff-contracts'
 
-export type WebStatus = {
+export interface WebStatus {
     tone: 'live' | 'motion' | 'fault' | 'idle'
     word: string
 }
@@ -13,7 +13,8 @@ export type WebStatus = {
  * unknown rather than assumed fine.
  */
 export function webStatus(state: SettingManagedWeb): WebStatus {
-    if (state.external) return { tone: 'idle', word: 'Managed outside this platform' }
+    if (state.external)
+        return { tone: 'idle', word: 'Managed outside this platform' }
     if (!state.enabled) return { tone: 'idle', word: 'Off' }
     if (state.supervisorState === 'converging') {
         return { tone: 'motion', word: 'Converging' }
@@ -21,7 +22,8 @@ export function webStatus(state: SettingManagedWeb): WebStatus {
     if (state.healthy === false || state.supervisorState === 'degraded') {
         return { tone: 'fault', word: 'Unhealthy' }
     }
-    if (state.healthy === null) return { tone: 'idle', word: 'Running, health unknown' }
+    if (state.healthy === null)
+        return { tone: 'idle', word: 'Running, health unknown' }
     return { tone: 'live', word: 'Running' }
 }
 

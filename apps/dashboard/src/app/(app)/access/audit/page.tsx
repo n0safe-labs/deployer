@@ -3,37 +3,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
-import { auditExportFilename } from '@/domains/access/format'
-import {
-    useAccessCapabilities,
-    useAuditExport,
-    useAuditLog,
-} from '@/domains/access/hooks'
-import { ActorLabelView } from '@/domains/access-extras/actor-label'
-import { useActorNames } from '@/domains/access-extras/hooks'
-import {
-    ACTION_GROUP_LABEL,
-    ACTION_GROUPS,
-    auditToCsv,
-    auditToJson,
-    deriveChanges,
-    exportFilename,
-    filterAudit,
-    hasViewFilters,
-    OUTCOMES,
-    parseSavedFilters,
-    RANGES,
-    rangeBounds,
-    RESOURCE_LABEL,
-    RESOURCE_TYPES,
-    upsertSavedFilter,
-    type ChangeLine,
-    type SavedFilter,
-} from '@/domains/access-extras/model'
-import { PreviewBadge } from '@/mocks/preview-note'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { AccessAuditEntry } from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
@@ -61,7 +31,33 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import type { AccessAuditEntry } from '@deployer/bff-contracts'
+import { auditExportFilename } from '@/domains/access/format'
+import {
+    useAccessCapabilities,
+    useAuditExport,
+    useAuditLog,
+} from '@/domains/access/hooks'
+import { ActorLabelView } from '@/domains/access-extras/actor-label'
+import { useActorNames } from '@/domains/access-extras/hooks'
+import {
+    ACTION_GROUP_LABEL,
+    ACTION_GROUPS,
+    auditToCsv,
+    auditToJson,
+    exportFilename,
+    filterAudit,
+    hasViewFilters,
+    OUTCOMES,
+    parseSavedFilters,
+    RANGES,
+    rangeBounds,
+    RESOURCE_LABEL,
+    RESOURCE_TYPES,
+    upsertSavedFilter,
+    type SavedFilter,
+} from '@/domains/access-extras/model'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const FILTERS = {
     action: param.string(),
@@ -112,13 +108,6 @@ function download(content: string, filename: string, mime: string) {
     URL.revokeObjectURL(url)
 }
 
-const HIDDEN_WORD = 'Hidden: may hold a secret'
-
-function ChangeValue({ value }: { value: string | null }) {
-    if (value === null) return <span className="text-muted-foreground">—</span>
-    return <span>{value === '[hidden]' ? HIDDEN_WORD : value}</span>
-}
-
 export default function AuditPage() {
     const { state, set, reset } = useUrlState(FILTERS)
     const caps = useAccessCapabilities()
@@ -131,11 +120,16 @@ export default function AuditPage() {
     const [open, setOpen] = useState<AccessAuditEntry | null>(null)
     const [saved, setSaved] = useState<SavedFilter[]>([])
     const [savedName, setSavedName] = useState('')
-    const exporter = useAuditExport((result) =>
-        download(result.csv, auditExportFilename(new Date()), 'text/csv;charset=utf-8')
-    )
+    const exporter = useAuditExport((result) => {
+        download(
+            result.csv,
+            auditExportFilename(new Date()),
+            'text/csv;charset=utf-8'
+        )
+    })
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after mount so the server and first client render agree
         setSaved(readSaved())
     }, [])
 
@@ -150,18 +144,20 @@ export default function AuditPage() {
             outcome: state.outcome,
             bounds: rangeBounds(state.range, new Date(), state.from, state.to),
         }),
-        [state.group, state.resource, state.outcome, state.range, state.from, state.to]
+        [
+            state.group,
+            state.resource,
+            state.outcome,
+            state.range,
+            state.from,
+            state.to,
+        ]
     )
     const rows = useMemo(() => filterAudit(loaded, view), [loaded, view])
     const serverFiltered =
         state.action !== '' || state.actorId !== '' || state.targetId !== ''
     const viewFiltered = hasViewFilters(view)
     const filtered = serverFiltered || viewFiltered
-
-    const changes = useMemo<ChangeLine[]>(
-        () => (open === null ? [] : deriveChanges(open.action, open.detail)),
-        [open]
-    )
 
     if (caps.known && !caps.can('audit:read')) {
         return (
@@ -184,7 +180,12 @@ export default function AuditPage() {
             description: person.email,
         })),
         ...(state.actorId !== '' && !actorKnown
-            ? [{ value: state.actorId, label: `Unlisted id ${state.actorId.slice(0, 8)}` }]
+            ? [
+                  {
+                      value: state.actorId,
+                      label: `Unlisted id ${state.actorId.slice(0, 8)}`,
+                  },
+              ]
             : []),
     ]
     const canPickActor = people.length > 0
@@ -239,7 +240,9 @@ export default function AuditPage() {
                             <button
                                 type="button"
                                 className="text-left hover:underline"
-                                onClick={() => setOpen(row)}
+                                onClick={() => {
+                                    setOpen(row)
+                                }}
                             >
                                 {row.sentence}
                             </button>
@@ -258,7 +261,9 @@ export default function AuditPage() {
                         header: 'Action',
                         hideBelow: 'md',
                         cell: (row) => (
-                            <span className="font-mono text-xs">{row.action}</span>
+                            <span className="font-mono text-xs">
+                                {row.action}
+                            </span>
                         ),
                     },
                     {
@@ -281,11 +286,16 @@ export default function AuditPage() {
                 toolbar={
                     <div className="space-y-3">
                         <div className="flex flex-wrap items-end gap-3">
-                            <Field label="Action" hint="Exact name, such as role-change.">
+                            <Field
+                                label="Action"
+                                hint="Exact name, such as role-change."
+                            >
                                 <SearchInput
                                     className="w-48"
                                     value={state.action}
-                                    onValueChange={(action) => set({ action })}
+                                    onValueChange={(action) => {
+                                        set({ action })
+                                    }}
                                     debounceMs={300}
                                 />
                             </Field>
@@ -300,10 +310,19 @@ export default function AuditPage() {
                                 {canPickActor ? (
                                     <div className="w-52">
                                         <Select
-                                            value={state.actorId === '' ? 'anyone' : state.actorId}
-                                            onValueChange={(actorId) =>
-                                                set({ actorId: actorId === 'anyone' ? '' : actorId })
+                                            value={
+                                                state.actorId === ''
+                                                    ? 'anyone'
+                                                    : state.actorId
                                             }
+                                            onValueChange={(actorId) => {
+                                                set({
+                                                    actorId:
+                                                        actorId === 'anyone'
+                                                            ? ''
+                                                            : actorId,
+                                                })
+                                            }}
                                             options={actorOptions}
                                         />
                                     </div>
@@ -311,7 +330,9 @@ export default function AuditPage() {
                                     <SearchInput
                                         className="w-52"
                                         value={state.actorId}
-                                        onValueChange={(actorId) => set({ actorId })}
+                                        onValueChange={(actorId) => {
+                                            set({ actorId })
+                                        }}
                                         debounceMs={300}
                                     />
                                 )}
@@ -320,17 +341,25 @@ export default function AuditPage() {
                                 <SearchInput
                                     className="w-48"
                                     value={state.targetId}
-                                    onValueChange={(targetId) => set({ targetId })}
+                                    onValueChange={(targetId) => {
+                                        set({ targetId })
+                                    }}
                                     debounceMs={300}
                                 />
                             </Field>
-                            <Field label="Kind of change" hint="Shown events only.">
+                            <Field
+                                label="Kind of change"
+                                hint="Shown events only."
+                            >
                                 <div className="w-44">
                                     <Select
                                         value={state.group}
                                         onValueChange={(group) => {
-                                            const next = ACTION_GROUPS.find((entry) => entry === group)
-                                            if (next !== undefined) set({ group: next })
+                                            const next = ACTION_GROUPS.find(
+                                                (entry) => entry === group
+                                            )
+                                            if (next !== undefined)
+                                                set({ group: next })
                                         }}
                                         options={ACTION_GROUPS.map((group) => ({
                                             value: group,
@@ -347,12 +376,15 @@ export default function AuditPage() {
                                             const next = RESOURCE_TYPES.find(
                                                 (entry) => entry === resource
                                             )
-                                            if (next !== undefined) set({ resource: next })
+                                            if (next !== undefined)
+                                                set({ resource: next })
                                         }}
-                                        options={RESOURCE_TYPES.map((resource) => ({
-                                            value: resource,
-                                            label: RESOURCE_LABEL[resource],
-                                        }))}
+                                        options={RESOURCE_TYPES.map(
+                                            (resource) => ({
+                                                value: resource,
+                                                label: RESOURCE_LABEL[resource],
+                                            })
+                                        )}
                                     />
                                 </div>
                             </Field>
@@ -363,8 +395,11 @@ export default function AuditPage() {
                                     aria-label="Outcome"
                                     value={state.outcome}
                                     onValueChange={(outcome) => {
-                                        const next = OUTCOMES.find((entry) => entry === outcome)
-                                        if (next !== undefined) set({ outcome: next })
+                                        const next = OUTCOMES.find(
+                                            (entry) => entry === outcome
+                                        )
+                                        if (next !== undefined)
+                                            set({ outcome: next })
                                     }}
                                     options={[
                                         { value: 'all', label: 'All' },
@@ -378,8 +413,11 @@ export default function AuditPage() {
                                     aria-label="Date range"
                                     value={state.range}
                                     onValueChange={(range) => {
-                                        const next = RANGES.find((entry) => entry === range)
-                                        if (next !== undefined) set({ range: next })
+                                        const next = RANGES.find(
+                                            (entry) => entry === range
+                                        )
+                                        if (next !== undefined)
+                                            set({ range: next })
                                     }}
                                     options={RANGES.map((range) => ({
                                         value: range,
@@ -394,8 +432,14 @@ export default function AuditPage() {
                                             type="date"
                                             className="w-40"
                                             value={state.from}
-                                            {...(state.to === '' ? {} : { max: state.to })}
-                                            onChange={(event) => set({ from: event.target.value })}
+                                            {...(state.to === ''
+                                                ? {}
+                                                : { max: state.to })}
+                                            onChange={(event) => {
+                                                set({
+                                                    from: event.target.value,
+                                                })
+                                            }}
                                         />
                                     </Field>
                                     <Field label="To">
@@ -403,8 +447,12 @@ export default function AuditPage() {
                                             type="date"
                                             className="w-40"
                                             value={state.to}
-                                            {...(state.from === '' ? {} : { min: state.from })}
-                                            onChange={(event) => set({ to: event.target.value })}
+                                            {...(state.from === ''
+                                                ? {}
+                                                : { min: state.from })}
+                                            onChange={(event) => {
+                                                set({ to: event.target.value })
+                                            }}
                                         />
                                     </Field>
                                 </>
@@ -414,15 +462,21 @@ export default function AuditPage() {
                                     <PopoverTrigger asChild>
                                         <Button>
                                             Saved filters
-                                            {saved.length > 0 ? ` (${String(saved.length)})` : ''}
+                                            {saved.length > 0
+                                                ? ` (${String(saved.length)})`
+                                                : ''}
                                         </Button>
                                     </PopoverTrigger>
-                                    <PopoverContent align="end" className="w-80">
+                                    <PopoverContent
+                                        align="end"
+                                        className="w-80"
+                                    >
                                         <div className="space-y-3">
                                             {saved.length === 0 ? (
                                                 <p className="text-muted-foreground text-sm">
-                                                    Nothing saved yet. Set the filters, name them and
-                                                    save: they stay in this browser.
+                                                    Nothing saved yet. Set the
+                                                    filters, name them and save:
+                                                    they stay in this browser.
                                                 </p>
                                             ) : (
                                                 <ul className="space-y-1">
@@ -435,15 +489,25 @@ export default function AuditPage() {
                                                                 variant="quiet"
                                                                 size="sm"
                                                                 className="min-w-0 flex-1 justify-start"
-                                                                onClick={() => set({ ...entry.values })}
+                                                                onClick={() => {
+                                                                    set({
+                                                                        ...entry.values,
+                                                                    })
+                                                                }}
                                                             >
-                                                                <span className="truncate">{entry.name}</span>
+                                                                <span className="truncate">
+                                                                    {entry.name}
+                                                                </span>
                                                             </Button>
                                                             <IconButton
                                                                 aria-label={`Delete the saved filter ${entry.name}`}
                                                                 size="sm"
                                                                 variant="quiet"
-                                                                onClick={() => removeSaved(entry.name)}
+                                                                onClick={() => {
+                                                                    removeSaved(
+                                                                        entry.name
+                                                                    )
+                                                                }}
                                                             >
                                                                 <X aria-hidden="true" />
                                                             </IconButton>
@@ -463,19 +527,28 @@ export default function AuditPage() {
                                                         value={savedName}
                                                         maxLength={40}
                                                         autoComplete="off"
-                                                        onChange={(event) => setSavedName(event.target.value)}
+                                                        onChange={(event) => {
+                                                            setSavedName(
+                                                                event.target
+                                                                    .value
+                                                            )
+                                                        }}
                                                     />
                                                 </Field>
                                                 <Button
                                                     type="submit"
                                                     variant="secondary"
-                                                    disabled={savedName.trim() === '' || !filtered}
+                                                    disabled={
+                                                        savedName.trim() ===
+                                                            '' || !filtered
+                                                    }
                                                 >
                                                     Save current filters
                                                 </Button>
                                                 {!filtered ? (
                                                     <p className="text-muted-foreground text-xs">
-                                                        Set at least one filter to save it.
+                                                        Set at least one filter
+                                                        to save it.
                                                     </p>
                                                 ) : null}
                                             </form>
@@ -485,22 +558,35 @@ export default function AuditPage() {
                                 {caps.can('audit:export') ? (
                                     <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
-                                            <Button loading={exporter.pending}>Export</Button>
+                                            <Button loading={exporter.pending}>
+                                                Export
+                                            </Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="end">
                                             <DropdownMenuItem
-                                                disabled={!csvFromServer && exportRows.length === 0}
+                                                disabled={
+                                                    !csvFromServer &&
+                                                    exportRows.length === 0
+                                                }
                                                 onSelect={() => {
                                                     if (csvFromServer) {
                                                         exporter.mutate({
                                                             action: state.action,
-                                                            actorId: state.actorId,
-                                                            targetId: state.targetId,
+                                                            actorId:
+                                                                state.actorId,
+                                                            targetId:
+                                                                state.targetId,
                                                         })
                                                     } else {
                                                         download(
-                                                            auditToCsv(exportRows, names.directory),
-                                                            exportFilename(new Date(), 'csv'),
+                                                            auditToCsv(
+                                                                exportRows,
+                                                                names.directory
+                                                            ),
+                                                            exportFilename(
+                                                                new Date(),
+                                                                'csv'
+                                                            ),
                                                             'text/csv;charset=utf-8'
                                                         )
                                                     }
@@ -509,14 +595,22 @@ export default function AuditPage() {
                                                 {csvLabel}
                                             </DropdownMenuItem>
                                             <DropdownMenuItem
-                                                disabled={exportRows.length === 0}
-                                                onSelect={() =>
+                                                disabled={
+                                                    exportRows.length === 0
+                                                }
+                                                onSelect={() => {
                                                     download(
-                                                        auditToJson(exportRows, names.directory),
-                                                        exportFilename(new Date(), 'json'),
+                                                        auditToJson(
+                                                            exportRows,
+                                                            names.directory
+                                                        ),
+                                                        exportFilename(
+                                                            new Date(),
+                                                            'json'
+                                                        ),
                                                         'application/json;charset=utf-8'
                                                     )
-                                                }
+                                                }}
                                             >
                                                 {`JSON, the ${String(exportRows.length)} events shown`}
                                             </DropdownMenuItem>
@@ -527,18 +621,20 @@ export default function AuditPage() {
                         </div>
                         {viewFiltered ? (
                             <p className="text-muted-foreground text-sm">
-                                Kind, resource, outcome and date filter the events loaded so far
-                                ({String(loaded.length)}). Load older events to search further back.
+                                Kind, resource, outcome and date filter the
+                                events loaded so far ({String(loaded.length)}).
+                                Load older events to search further back.
                             </p>
                         ) : null}
                         {names.failed ? (
                             <p className="text-muted-foreground text-sm">
-                                People could not be listed, so actors show as the log recorded them.
+                                People could not be listed, so actors show as
+                                the log recorded them.
                             </p>
                         ) : names.partial ? (
                             <p className="text-muted-foreground text-sm">
-                                Only the first 100 people could be named; later accounts show as
-                                recorded.
+                                Only the first 100 people could be named; later
+                                accounts show as recorded.
                             </p>
                         ) : null}
                     </div>
@@ -563,11 +659,15 @@ export default function AuditPage() {
                             }
                             action={
                                 <div className="flex flex-wrap justify-center gap-2">
-                                    <Button onClick={reset}>Clear filters</Button>
+                                    <Button onClick={reset}>
+                                        Clear filters
+                                    </Button>
                                     {query.hasNextPage ? (
                                         <Button
                                             loading={query.isFetchingNextPage}
-                                            onClick={() => void query.fetchNextPage()}
+                                            onClick={() =>
+                                                void query.fetchNextPage()
+                                            }
                                         >
                                             Load older events
                                         </Button>
@@ -624,103 +724,82 @@ export default function AuditPage() {
                                         value: (
                                             <span className="flex flex-wrap items-center gap-2">
                                                 <ActorLabelView
-                                                    view={names.resolve(open.actor)}
+                                                    view={names.resolve(
+                                                        open.actor
+                                                    )}
                                                     showEmail
                                                 />
-                                                {open.actor.id === null ? null : (
-                                                    <MonoId value={open.actor.id} short />
+                                                {open.actor.id ===
+                                                null ? null : (
+                                                    <MonoId
+                                                        value={open.actor.id}
+                                                        short
+                                                    />
                                                 )}
                                             </span>
                                         ),
                                     },
                                     {
                                         label: 'When',
-                                        value: <Time value={open.createdAt} mode="absolute" />,
+                                        value: (
+                                            <Time
+                                                value={open.createdAt}
+                                                mode="absolute"
+                                            />
+                                        ),
                                     },
                                     {
                                         label: 'Result',
                                         value:
                                             open.result === 'success' ? (
-                                                <StatusMark tone="live" word="Done" />
+                                                <StatusMark
+                                                    tone="live"
+                                                    word="Done"
+                                                />
                                             ) : (
-                                                <StatusMark tone="fault" word="Refused" />
+                                                <StatusMark
+                                                    tone="fault"
+                                                    word="Refused"
+                                                />
                                             ),
                                     },
-                                    { label: 'Action', value: open.action, mono: true },
+                                    {
+                                        label: 'Action',
+                                        value: open.action,
+                                        mono: true,
+                                    },
                                     {
                                         label: 'Target',
                                         value: (() => {
-                                            const target = names.resolveTarget(open.targetId)
-                                            return target === null || open.targetId === null ? undefined : (
+                                            const target = names.resolveTarget(
+                                                open.targetId
+                                            )
+                                            return target === null ||
+                                                open.targetId ===
+                                                    null ? undefined : (
                                                 <span className="flex flex-wrap items-center gap-2">
-                                                    <ActorLabelView view={target} showEmail />
-                                                    <MonoId value={open.targetId} short />
+                                                    <ActorLabelView
+                                                        view={target}
+                                                        showEmail
+                                                    />
+                                                    <MonoId
+                                                        value={open.targetId}
+                                                        short
+                                                    />
                                                 </span>
                                             )
                                         })(),
                                     },
-                                    { label: 'Address', value: open.ip ?? undefined },
-                                    { label: 'Client', value: open.userAgent ?? undefined },
+                                    {
+                                        label: 'Address',
+                                        value: open.ip ?? undefined,
+                                    },
+                                    {
+                                        label: 'Client',
+                                        value: open.userAgent ?? undefined,
+                                    },
                                 ]}
                             />
-                            <section className="space-y-2" aria-labelledby="audit-changes">
-                                <div className="flex items-center gap-2">
-                                    <h3 id="audit-changes" className="font-medium">
-                                        What changed
-                                    </h3>
-                                    {changes.some((line) => !line.recorded) ? (
-                                        <PreviewBadge />
-                                    ) : null}
-                                </div>
-                                {changes.length === 0 ? (
-                                    <p className="text-muted-foreground">
-                                        No further detail was recorded.
-                                    </p>
-                                ) : (
-                                    <>
-                                        <DataTable
-                                            caption="Values before and after the event"
-                                            rows={changes}
-                                            getRowId={(line) => line.key}
-                                            minWidth={360}
-                                            maxHeight="none"
-                                            columns={[
-                                                {
-                                                    id: 'field',
-                                                    header: 'Field',
-                                                    primary: true,
-                                                    cell: (line) => (
-                                                        <span className="font-mono text-xs">
-                                                            {line.key}
-                                                        </span>
-                                                    ),
-                                                },
-                                                {
-                                                    id: 'before',
-                                                    header: 'Before',
-                                                    cell: (line) => (
-                                                        <ChangeValue value={line.before} />
-                                                    ),
-                                                },
-                                                {
-                                                    id: 'after',
-                                                    header: 'After',
-                                                    cell: (line) => (
-                                                        <ChangeValue value={line.after} />
-                                                    ),
-                                                },
-                                            ]}
-                                        />
-                                        {changes.some((line) => !line.recorded) ? (
-                                            <p className="text-muted-foreground text-sm">
-                                                The log keeps one value per field, not both sides of a
-                                                change. A dash means the screen has no value to show
-                                                for that side.
-                                            </p>
-                                        ) : null}
-                                    </>
-                                )}
-                            </section>
                         </div>
                     )}
                 </SheetContent>

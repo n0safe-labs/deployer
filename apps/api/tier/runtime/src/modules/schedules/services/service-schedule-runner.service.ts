@@ -7,11 +7,6 @@ import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notificat
 import { SwarmCluster } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
-import { RunnerEnvPort } from '../../runners/runners.ports'
-import {
-    RegistryCredentials,
-    type RegistryCredentialsRequirements,
-} from '../../runners/registry-credentials.service'
 import {
     resolveBuildInputs,
     resolveDeploymentRequest,
@@ -19,20 +14,24 @@ import {
     type SavedServiceConfig,
 } from '../../deployment/services/deployment-request-resolution'
 import { applySettingsToSavedService } from '../../deployment/services/settings-to-service-config'
-
-import { ScheduleDeploymentPort } from '../schedule.ports'
+import {
+    RegistryCredentials,
+    type RegistryCredentialsRequirements,
+} from '../../runners/registry-credentials.service'
+import { RunnerEnvPort } from '../../runners/runners.ports'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
     type ServiceScheduleRepositoryRequirements,
     type ServiceScheduleRun,
 } from '../repositories/service-schedule.repository'
+import { ScheduleDeploymentPort } from '../schedule.ports'
 
-import { ScheduleExecutor } from './schedule-executor.service'
 import {
     buildScheduleContainerPlan,
     type SchedulePlanResult,
 } from './schedule-executor.plan'
+import { ScheduleExecutor } from './schedule-executor.service'
 
 export type ServiceScheduleRunnerShape = {
     /**
@@ -162,7 +161,7 @@ export class ServiceScheduleRunner extends Context.Service<
 
                 // The registry rows the operator saved are the last word over the legacy
                 // columns; applying them here is what makes a saved setting reach a job.
-                const storedSettings = seed.settings
+                const storedSettings = seed.settings ?? {}
                 const storedService: SavedServiceConfig =
                     Object.keys(storedSettings).length === 0
                         ? seed.service
@@ -171,10 +170,17 @@ export class ServiceScheduleRunner extends Context.Service<
                               unset: [],
                           })
 
+                const requestedEnvironment =
+                    environment === null
+                        ? 'production'
+                        : environment.kind === 'preview'
+                          ? 'preview'
+                          : environment.type
                 let settings: ResolvedDeploymentSettings
                 try {
                     settings = resolveDeploymentRequest({
                         service: storedService,
+                        environment: requestedEnvironment,
                     })
                 } catch (error) {
                     return {
@@ -187,12 +193,6 @@ export class ServiceScheduleRunner extends Context.Service<
                     }
                 }
 
-                const requestedEnvironment =
-                    environment === null
-                        ? 'production'
-                        : environment.kind === 'preview'
-                          ? 'preview'
-                          : environment.type
                 environmentName = requestedEnvironment
                 const resolved = yield* accessor.resolveForDeployment({
                     serviceId: schedule.serviceId,

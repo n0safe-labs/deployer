@@ -244,26 +244,30 @@ export class ClusterSettings extends Context.Service<
             return this.lift<NodeDoorWriteResult | null>('written', () =>
                 this.door.writeSetting(key, value, expectedRevision)
             ).pipe(
-                Effect.flatMap((result): Effect.Effect<
-                    void,
-                    ClusterSettingsUnavailable | ClusterSettingsConflict
-                > => {
-                    if (result === null) {
+                Effect.flatMap(
+                    (
+                        result
+                    ): Effect.Effect<
+                        void,
+                        ClusterSettingsUnavailable | ClusterSettingsConflict
+                    > => {
+                        if (result === null) {
+                            return Effect.fail(
+                                new ClusterSettingsUnavailable({
+                                    operation: `no mesh agent on this node — cluster setting ${key} was not written`,
+                                })
+                            )
+                        }
+                        if (result.applied) return Effect.void
                         return Effect.fail(
-                            new ClusterSettingsUnavailable({
-                                operation: `no mesh agent on this node — cluster setting ${key} was not written`,
+                            new ClusterSettingsConflict({
+                                key,
+                                expectedRevision,
+                                current: this.decodeCurrent(result.current),
                             })
                         )
                     }
-                    if (result.applied) return Effect.void
-                    return Effect.fail(
-                        new ClusterSettingsConflict({
-                            key,
-                            expectedRevision,
-                            current: this.decodeCurrent(result.current),
-                        })
-                    )
-                })
+                )
             )
         }
     }

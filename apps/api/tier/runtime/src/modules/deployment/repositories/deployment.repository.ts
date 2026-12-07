@@ -20,6 +20,8 @@ import {
 } from 'drizzle-orm'
 import { Cause, Effect, Exit } from 'effect'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     deploymentStreamSchema,
     type DeploymentStream,
@@ -34,11 +36,6 @@ import { resolveNodeId } from '@deployer/env'
 import { resourceOwnershipIndex } from '@deployer/nest-schema/global/fleet/cluster'
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
 import {
-    groupSettings,
-    groups,
-} from '@deployer/nest-schema/global/project/group'
-import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
-import {
     projects,
     projectCollaborators,
     serviceDependencies,
@@ -50,6 +47,11 @@ import {
     serviceEnvironments,
 } from '@deployer/nest-schema/global/project/environment'
 import {
+    groupSettings,
+    groups,
+} from '@deployer/nest-schema/global/project/group'
+import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
+import {
     deployments,
     deploymentApprovals,
     deploymentLogs,
@@ -58,15 +60,15 @@ import {
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+import type {
+    DeploymentApproval,
+    DeploymentApprovalStatus,
+} from '@deployer/runtime-contracts/modules/deployment/approval'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type {
     DeploymentHealthProbe,
     DeploymentTriggerSource,
 } from '@deployer/runtime-contracts/modules/deployment/crud'
-import type {
-    DeploymentApproval,
-    DeploymentApprovalStatus,
-} from '@deployer/runtime-contracts/modules/deployment/approval'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
 import {
@@ -82,7 +84,6 @@ import {
     decodeKeysetCursor,
     encodeKeysetCursor,
 } from '@deployer/shared/core/utils/keyset-cursor.utils'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
@@ -1229,8 +1230,8 @@ export class DeploymentRepository {
         groupName: string | null
         groupId: string | null
         projectSettings: Record<string, unknown> | null
-        /** The service's own registry values (service scope), applied before resolving. */
-        settings: Record<string, unknown>
+        /** The service's own registry values (service scope), applied before resolving. Absent on legacy/fake seeds. */
+        settings?: Record<string, unknown> | undefined
         service: {
             /** The service's name, for the deployment's builtin variables. */
             name: string
@@ -1435,7 +1436,7 @@ export class DeploymentRepository {
                 environmentVariableScopes:
                     row.environmentVariableScopes ?? null,
                 resourceLimits: row.resourceLimits ?? null,
-                replicas: row.replicas ?? null,
+                replicas: row.replicas,
                 restartPolicy: row.restartPolicy ?? null,
                 processes: row.processes ?? null,
                 portMappings: row.portMappings ?? null,
@@ -1854,7 +1855,7 @@ export class DeploymentRepository {
             .from(projects)
             .where(eq(projects.id, projectId))
             .limit(1)
-        if (!project || project.ownerId !== userId) return false
+        if (project?.ownerId !== userId) return false
         const [members] = await db
             .select({ count: count() })
             .from(projectCollaborators)

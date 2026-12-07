@@ -91,7 +91,9 @@ export function shortId(id: string, length = 8): string {
 
 /** "Rename project" -> "rename project". Only the first letter: names keep their capitals. */
 export function lowerFirst(text: string): string {
-    return text.length === 0 ? text : text.charAt(0).toLowerCase() + text.slice(1)
+    return text.length === 0
+        ? text
+        : text.charAt(0).toLowerCase() + text.slice(1)
 }
 
 /** "ada.lovelace@example.com" -> "AL", "Ada Lovelace" -> "AL", "ada" -> "AD". */

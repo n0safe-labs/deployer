@@ -4,18 +4,18 @@ import { from } from 'rxjs'
 
 import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
 
+import { authzBootReadiness } from '../../core/authz/boot-invariant'
 import { GLOBAL_DATABASE_POOL } from '../../core/modules/database/database-connection'
 import { LocalEventOutboxDispatcherService } from '../../core/modules/events/outbox/local-event-outbox-dispatcher.service'
-import { authzBootReadiness } from '../../core/authz/boot-invariant'
 
 import {
     HealthRegistry,
     type HealthIndicatorEntry,
 } from './health-registry.service'
 import { HealthTransitionSubscriber } from './health-transition-subscriber'
-import { indicatorFor } from './indicators/indicator-result'
 import { DatabaseHealthIndicator } from './indicators/database.indicator'
 import { DiskHealthIndicator } from './indicators/disk.indicator'
+import { indicatorFor } from './indicators/indicator-result'
 import { MemoryHealthIndicator } from './indicators/memory.indicator'
 import { MigrationsHealthIndicator } from './indicators/migrations.indicator'
 import { RedisHealthIndicator } from './indicators/redis.indicator'

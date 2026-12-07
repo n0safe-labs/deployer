@@ -1,9 +1,12 @@
+import type {
+    NetworkDnsRecord,
+    NetworkDnsRecordType,
+} from '@deployer/bff-contracts'
+
 import { sameContent } from '../records'
 
 import { MANAGED_REASON, type ParsedRow } from './import-parse'
 import { normalizeHost } from './zone-model'
-
-import type { NetworkDnsRecord, NetworkDnsRecordType } from '@deployer/bff-contracts'
 
 /**
  * What importing parsed lines would do, given the records the zone holds now.
@@ -133,13 +136,20 @@ export function planImport(
         }
         const name = normalizeHost(row.name)
         const inFile = seen.get(name) ?? []
-        const here = existing.filter((record) => normalizeHost(record.name) === name)
+        const here = existing.filter(
+            (record) => normalizeHost(record.name) === name
+        )
         const remember = () => {
-            seen.set(name, [...inFile, { type: row.type, content: row.content, line: row.line }])
+            seen.set(name, [
+                ...inFile,
+                { type: row.type, content: row.content, line: row.line },
+            ])
         }
 
         const repeat = inFile.find(
-            (entry) => entry.type === row.type && sameContent(entry.content, row.content)
+            (entry) =>
+                entry.type === row.type &&
+                sameContent(entry.content, row.content)
         )
         if (repeat !== undefined) {
             push({
@@ -154,7 +164,11 @@ export function planImport(
         // A CNAME cannot share its name with any other record, in the file or in the zone.
         const otherInFile =
             row.type === 'CNAME'
-                ? inFile.find((entry) => entry.type !== 'CNAME' || !sameContent(entry.content, row.content))
+                ? inFile.find(
+                      (entry) =>
+                          entry.type !== 'CNAME' ||
+                          !sameContent(entry.content, row.content)
+                  )
                 : inFile.find((entry) => entry.type === 'CNAME')
         if (otherInFile !== undefined) {
             push({
@@ -186,7 +200,9 @@ export function planImport(
         }
 
         const sameType = here.filter((record) => record.type === row.type)
-        const exact = sameType.find((record) => sameContent(record.content, row.content))
+        const exact = sameType.find((record) =>
+            sameContent(record.content, row.content)
+        )
         if (exact !== undefined) {
             remember()
             push({
@@ -198,7 +214,9 @@ export function planImport(
             continue
         }
 
-        const target = sameType.find((record) => record.editable && !claimed.has(record.id))
+        const target = sameType.find(
+            (record) => record.editable && !claimed.has(record.id)
+        )
         remember()
         if (target !== undefined) {
             claimed.add(target.id)
@@ -217,7 +235,9 @@ export function planImport(
             replaces: undefined,
             note:
                 base.note ??
-                (sameType.length > 0 ? 'The name then answers with both values' : undefined),
+                (sameType.length > 0
+                    ? 'The name then answers with both values'
+                    : undefined),
         })
     }
 
@@ -229,7 +249,8 @@ export function effectiveAction(
     row: PlanRow,
     choices: Readonly<Record<string, ConflictChoice | undefined>>
 ): 'create' | 'replace' | 'skip' | 'invalid' | 'managed' {
-    if (row.action === 'conflict') return choices[row.key] === 'replace' ? 'replace' : 'skip'
+    if (row.action === 'conflict')
+        return choices[row.key] === 'replace' ? 'replace' : 'skip'
     return row.action
 }
 
@@ -237,7 +258,13 @@ export function effectiveAction(
 export function chosenCounts(
     plan: ImportPlan,
     choices: Readonly<Record<string, ConflictChoice | undefined>>
-): { create: number; replace: number; skip: number; invalid: number; managed: number } {
+): {
+    create: number
+    replace: number
+    skip: number
+    invalid: number
+    managed: number
+} {
     const counts = { create: 0, replace: 0, skip: 0, invalid: 0, managed: 0 }
     for (const row of plan.rows) counts[effectiveAction(row, choices)] += 1
     return counts
@@ -252,7 +279,9 @@ export function importSteps(
     for (const row of plan.rows) {
         const action = effectiveAction(row, choices)
         if (action !== 'create' && action !== 'replace') continue
-        const type = (['A', 'AAAA', 'CNAME', 'TXT'] as const).find((entry) => entry === row.type)
+        const type = (['A', 'AAAA', 'CNAME', 'TXT'] as const).find(
+            (entry) => entry === row.type
+        )
         if (type === undefined) continue
         steps.push({
             key: row.key,

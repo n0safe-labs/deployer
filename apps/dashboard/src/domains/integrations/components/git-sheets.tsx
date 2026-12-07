@@ -1,5 +1,6 @@
 'use client'
 
+import type { IntegrationGithubApp } from '@deployer/bff-contracts'
 import {
     errorMessage,
     Field,
@@ -17,10 +18,12 @@ import {
     useUpdateGithubApp,
 } from '../hooks'
 
-import type { IntegrationGithubApp } from '@deployer/bff-contracts'
+interface SheetProps {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}
 
-type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void }
-
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
 type AppValues = {
     name: string
     appId: string
@@ -130,6 +133,7 @@ export function AddGithubAppSheet({ open, onOpenChange }: SheetProps) {
     )
 }
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
 type TokenValues = { name: string; token: string }
 
 /** Add a personal access token as a GitHub provider. */
@@ -294,6 +298,7 @@ export function EditGithubAppSheet({
     )
 }
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
 type GitlabValues = {
     name: string
     url: string

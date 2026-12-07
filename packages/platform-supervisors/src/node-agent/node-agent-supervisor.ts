@@ -144,32 +144,30 @@ export function makeNodeAgentSwarmSupervisor({
     const stopHostContainer = (
         host: { readonly running: boolean } | null
     ): Effect.Effect<void> =>
-        host === null || !host.running
+        !host?.running
             ? Effect.void
-            : engine.containers
-                  .stop(NODE_AGENT_CONTAINER_NAME)
-                  .pipe(
-                      Effect.tap(() =>
-                          Effect.sync(() => {
-                              logger.log(
-                                  `Stopped the host ${NODE_AGENT_CONTAINER_NAME} container — its port is now the task's to bind`
-                              )
-                          })
-                      ),
-                      Effect.catch((error) =>
-                          Effect.sync(() => {
-                              logger.warn(
-                                  `Host ${NODE_AGENT_CONTAINER_NAME} container not stopped (${error instanceof Error ? error.message : String(error)}) — it and the swarm task would fight for the node's port`
-                              )
-                          })
-                      )
+            : engine.containers.stop(NODE_AGENT_CONTAINER_NAME).pipe(
+                  Effect.tap(() =>
+                      Effect.sync(() => {
+                          logger.log(
+                              `Stopped the host ${NODE_AGENT_CONTAINER_NAME} container — its port is now the task's to bind`
+                          )
+                      })
+                  ),
+                  Effect.catch((error) =>
+                      Effect.sync(() => {
+                          logger.warn(
+                              `Host ${NODE_AGENT_CONTAINER_NAME} container not stopped (${error instanceof Error ? error.message : String(error)}) — it and the swarm task would fight for the node's port`
+                          )
+                      })
                   )
+              )
 
     /** Give the node back its agent when the replacement did not come up. Idempotent, best effort. */
     const startHostContainer = (
         host: { readonly running: boolean } | null
     ): Effect.Effect<void> =>
-        host === null || host.running
+        host === null
             ? Effect.void
             : engine.containers.start(NODE_AGENT_CONTAINER_NAME).pipe(
                   Effect.tap(() =>
@@ -293,8 +291,7 @@ export function makeNodeAgentSwarmSupervisor({
                     return yield* Effect.fail(
                         new SupervisedResourceUnavailable({
                             resource: `mesh agent task on this node ('${spec.name}')`,
-                            reason:
-                                'the task did not run within the budget — the host agent container was restarted so the node keeps its agent, and the next attempt retries the switch',
+                            reason: 'the task did not run within the budget — the host agent container was restarted so the node keeps its agent, and the next attempt retries the switch',
                         })
                     )
                 }

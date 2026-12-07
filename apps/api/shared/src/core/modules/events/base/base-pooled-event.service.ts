@@ -1,9 +1,10 @@
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     type EventContracts,
     type EventInput,
     type EventOutput,
 } from '@deployer/events'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { BaseEventService } from './base-event.service'
 

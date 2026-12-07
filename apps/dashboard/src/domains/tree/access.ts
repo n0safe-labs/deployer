@@ -101,7 +101,9 @@ export const ENV_KIND_LABEL: Readonly<Record<EnvKind, string>> = {
  * One canonical form: in declaration order, no repeats, and all four kinds is the same as "every
  * environment kind" (null). An empty list stays empty so a form can refuse it.
  */
-export function normalizeEnvKinds(kinds: readonly EnvKind[] | null): EnvKind[] | null {
+export function normalizeEnvKinds(
+    kinds: readonly EnvKind[] | null
+): EnvKind[] | null {
     if (kinds === null) return null
     const picked = ENV_KINDS.filter((kind) => kinds.includes(kind))
     return picked.length === ENV_KINDS.length ? null : picked
@@ -116,7 +118,9 @@ function unionEnvKinds(all: readonly (EnvKind[] | null)[]): EnvKind[] | null {
 
 /** "All environments" or "Staging, Development". */
 export function describeEnvKinds(kinds: readonly EnvKind[] | null): string {
-    return kinds === null ? 'All environments' : kinds.map((kind) => ENV_KIND_LABEL[kind]).join(', ')
+    return kinds === null
+        ? 'All environments'
+        : kinds.map((kind) => ENV_KIND_LABEL[kind]).join(', ')
 }
 
 // ── roles ────────────────────────────────────────────────────────────────────
@@ -127,18 +131,28 @@ export function describeEnvKinds(kinds: readonly EnvKind[] | null): string {
  * roles, and a future `group` scope) are offered. A role whose scope is not stated is offered.
  */
 export function roleOfferedForGroup(role: AccessRole): boolean {
-    return role.scope === undefined || role.scope === 'group' || role.scope === 'project' || role.scope === 'service'
+    return (
+        role.scope === undefined ||
+        role.scope === 'group' ||
+        role.scope === 'project' ||
+        role.scope === 'service'
+    )
 }
 
 export function offeredRoles(roles: readonly AccessRole[]): AccessRole[] {
-    return roles.filter(roleOfferedForGroup).sort((a, b) => b.rank - a.rank || a.label.localeCompare(b.label))
+    return roles
+        .filter(roleOfferedForGroup)
+        .sort((a, b) => b.rank - a.rank || a.label.localeCompare(b.label))
 }
 
 export function isOwnerRole(role: AccessRole | undefined): boolean {
-    return role !== undefined && role.name === 'owner'
+    return role?.name === 'owner'
 }
 
-export function roleById(roles: readonly AccessRole[], id: string): AccessRole | undefined {
+export function roleById(
+    roles: readonly AccessRole[],
+    id: string
+): AccessRole | undefined {
     return roles.find((entry) => entry.id === id)
 }
 
@@ -148,21 +162,31 @@ export function permissionResource(permission: string): string {
 }
 
 /** Permissions grouped by resource, both lists sorted. */
-export function permissionsByResource(permissions: readonly string[]): { resource: string; permissions: string[] }[] {
+export function permissionsByResource(
+    permissions: readonly string[]
+): { resource: string; permissions: string[] }[] {
     const map = new Map<string, string[]>()
     for (const permission of [...permissions].sort()) {
         const resource = permissionResource(permission)
         map.set(resource, [...(map.get(resource) ?? []), permission])
     }
-    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([resource, list]) => ({ resource, permissions: list }))
+    return [...map.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([resource, list]) => ({ resource, permissions: list }))
 }
 
 // ── which grants reach a node ────────────────────────────────────────────────
 
-function reaches(grant: GroupGrant, state: TreeState, ownGroupId: string): boolean {
+function reaches(
+    grant: GroupGrant,
+    state: TreeState,
+    ownGroupId: string
+): boolean {
     if (grant.groupId === ownGroupId) return true
     if (!grant.applyToSubtree) return false
-    return ancestorChain(state, ownGroupId).some((group) => group.id === grant.groupId)
+    return ancestorChain(state, ownGroupId).some(
+        (group) => group.id === grant.groupId
+    )
 }
 
 /**
@@ -170,18 +194,34 @@ function reaches(grant: GroupGrant, state: TreeState, ownGroupId: string): boole
  * so on up), oldest first within a group. A grant on an ancestor reaches only when its subtree
  * flag is on; a grant on the node's own group always does.
  */
-export function grantsFor(grants: readonly GroupGrant[], state: TreeState, nodeId: string): ProvenGrant[] {
+export function grantsFor(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    nodeId: string
+): ProvenGrant[] {
     const own = groupOfNode(state, nodeId)
     if (own === null) return []
     const chain = ancestorChain(state, own)
-    const depth = (groupId: string) => chain.findIndex((group) => group.id === groupId)
+    const depth = (groupId: string) =>
+        chain.findIndex((group) => group.id === groupId)
     return grants
         .filter((grant) => reaches(grant, state, own))
-        .sort((a, b) => depth(b.groupId) - depth(a.groupId) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-        .map((grant) => ({ grant, fromGroupId: grant.groupId, inherited: grant.groupId !== own }))
+        .sort(
+            (a, b) =>
+                depth(b.groupId) - depth(a.groupId) ||
+                a.createdAt.localeCompare(b.createdAt) ||
+                a.id.localeCompare(b.id)
+        )
+        .map((grant) => ({
+            grant,
+            fromGroupId: grant.groupId,
+            inherited: grant.groupId !== own,
+        }))
 }
 
-function subjectIdsOf(subjectIds: string | readonly string[]): readonly string[] {
+function subjectIdsOf(
+    subjectIds: string | readonly string[]
+): readonly string[] {
     return typeof subjectIds === 'string' ? [subjectIds] : subjectIds
 }
 
@@ -198,13 +238,22 @@ export function effectiveAccess(
     subjectIds: string | readonly string[]
 ): EffectiveAccess {
     const wanted = subjectIdsOf(subjectIds)
-    const reaching = grantsFor(grants, state, nodeId).filter((entry) => wanted.includes(entry.grant.subject.id))
+    const reaching = grantsFor(grants, state, nodeId).filter((entry) =>
+        wanted.includes(entry.grant.subject.id)
+    )
     const byPermission = new Map<string, PermissionSource[]>()
     for (const entry of reaching) {
         const role = roleById(roles, entry.grant.roleId)
         if (role === undefined) continue
         for (const permission of role.permissions) {
-            byPermission.set(permission, [...(byPermission.get(permission) ?? []), { grant: entry, roleLabel: role.label, envKinds: entry.grant.envKinds }])
+            byPermission.set(permission, [
+                ...(byPermission.get(permission) ?? []),
+                {
+                    grant: entry,
+                    roleLabel: role.label,
+                    envKinds: entry.grant.envKinds,
+                },
+            ])
         }
     }
     const permissions = [...byPermission.entries()]
@@ -227,11 +276,24 @@ export function explainPermission(
     subjectIds: string | readonly string[],
     permission: string
 ): PermissionSource[] {
-    return effectiveAccess(grants, roles, state, nodeId, subjectIds).permissions.find((entry) => entry.permission === permission)?.sources ?? []
+    return (
+        effectiveAccess(
+            grants,
+            roles,
+            state,
+            nodeId,
+            subjectIds
+        ).permissions.find((entry) => entry.permission === permission)
+            ?.sources ?? []
+    )
 }
 
 /** Everyone with at least one grant that reaches the node, as one entry per subject. */
-export function subjectsWithAccess(grants: readonly GroupGrant[], state: TreeState, nodeId: string): GrantSubject[] {
+export function subjectsWithAccess(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    nodeId: string
+): GrantSubject[] {
     const seen = new Map<string, GrantSubject>()
     for (const entry of grantsFor(grants, state, nodeId)) {
         const key = `${entry.grant.subject.kind}:${entry.grant.subject.id}`
@@ -241,10 +303,19 @@ export function subjectsWithAccess(grants: readonly GroupGrant[], state: TreeSta
 }
 
 /** What a grant would reach: how many permissions its role holds and how many services it covers. */
-export function grantReach(state: TreeState, roles: readonly AccessRole[], draft: Pick<GrantDraft, 'groupId' | 'roleId' | 'applyToSubtree'>): { permissions: number; services: number } {
+export function grantReach(
+    state: TreeState,
+    roles: readonly AccessRole[],
+    draft: Pick<GrantDraft, 'groupId' | 'roleId' | 'applyToSubtree'>
+): { permissions: number; services: number } {
     const role = roleById(roles, draft.roleId)
-    const services = draft.applyToSubtree ? servicesBelow(state, draft.groupId) : state.services.filter((entry) => entry.groupId === draft.groupId)
-    return { permissions: role === undefined ? 0 : new Set(role.permissions).size, services: services.length }
+    const services = draft.applyToSubtree
+        ? servicesBelow(state, draft.groupId)
+        : state.services.filter((entry) => entry.groupId === draft.groupId)
+    return {
+        permissions: role === undefined ? 0 : new Set(role.permissions).size,
+        services: services.length,
+    }
 }
 
 // ── problems ─────────────────────────────────────────────────────────────────
@@ -265,15 +336,30 @@ function sameSubject(a: GrantSubject, b: GrantSubject): boolean {
  * Why a grant cannot be given, or null. Whether the person giving it holds a higher role is NOT
  * checked here: that is the platform's call and it needs to know who is acting.
  */
-export function grantProblem(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], draft: GrantDraft, ignoreId?: string): string | null {
+export function grantProblem(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    draft: GrantDraft,
+    ignoreId?: string
+): string | null {
     if (groupById(state, draft.groupId) === undefined) return 'Choose a group.'
     if (draft.subject.id === '') return 'Choose a person or a team.'
     const role = roleById(roles, draft.roleId)
     if (role === undefined) return 'Choose a role.'
-    if (!roleOfferedForGroup(role)) return `${role.label} cannot be given on a group.`
-    if (draft.envKinds !== null && draft.envKinds.length === 0) return 'Choose at least one kind of environment, or all environments.'
-    const clash = grants.some((entry) => entry.id !== ignoreId && entry.groupId === draft.groupId && entry.roleId === draft.roleId && sameSubject(entry.subject, draft.subject))
-    if (clash) return `${draft.subject.label} already has this role in this group.`
+    if (!roleOfferedForGroup(role))
+        return `${role.label} cannot be given on a group.`
+    if (draft.envKinds !== null && draft.envKinds.length === 0)
+        return 'Choose at least one kind of environment, or all environments.'
+    const clash = grants.some(
+        (entry) =>
+            entry.id !== ignoreId &&
+            entry.groupId === draft.groupId &&
+            entry.roleId === draft.roleId &&
+            sameSubject(entry.subject, draft.subject)
+    )
+    if (clash)
+        return `${draft.subject.label} already has this role in this group.`
     return null
 }
 
@@ -282,16 +368,36 @@ export function grantProblem(grants: readonly GroupGrant[], state: TreeState, ro
  * itself. A grant inherited from a group above with its subtree flag on leaves the group with an
  * owner, so removing the local one does not lock everyone out.
  */
-function ownerGrantsAt(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], groupId: string): GroupGrant[] {
-    return grants.filter((entry) => entry.envKinds === null && isOwnerRole(roleById(roles, entry.roleId)) && reaches(entry, state, groupId))
+function ownerGrantsAt(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    groupId: string
+): GroupGrant[] {
+    return grants.filter(
+        (entry) =>
+            entry.envKinds === null &&
+            isOwnerRole(roleById(roles, entry.roleId)) &&
+            reaches(entry, state, groupId)
+    )
 }
 
 /** Why a grant cannot be removed, or null. A top-level group always keeps one owner. */
-export function removeGrantProblem(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], grantId: string): string | null {
+export function removeGrantProblem(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    grantId: string
+): string | null {
     const grant = grants.find((entry) => entry.id === grantId)
     if (grant === undefined) return 'This grant no longer exists.'
     const owners = ownerGrantsAt(grants, state, roles, grant.groupId)
-    if (isTopLevelGroup(state, grant.groupId) && owners.length === 1 && owners[0]?.id === grantId) return 'This is the last owner of the group. Give the owner role to someone else first.'
+    if (
+        isTopLevelGroup(state, grant.groupId) &&
+        owners.length === 1 &&
+        owners[0]?.id === grantId
+    )
+        return 'This is the last owner of the group. Give the owner role to someone else first.'
     return null
 }
 
@@ -306,43 +412,83 @@ function merged(grant: GroupGrant, patch: GrantPatch): GroupGrant {
         ...grant,
         roleId: patch.roleId ?? grant.roleId,
         applyToSubtree: patch.applyToSubtree ?? grant.applyToSubtree,
-        envKinds: patch.envKinds === undefined ? grant.envKinds : normalizeEnvKinds(patch.envKinds),
+        envKinds:
+            patch.envKinds === undefined
+                ? grant.envKinds
+                : normalizeEnvKinds(patch.envKinds),
     }
 }
 
 /** Why a change is refused, or null: the same rules as giving it, and the last owner keeps the role. */
-export function changeGrantProblem(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], grantId: string, patch: GrantPatch): string | null {
+export function changeGrantProblem(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    grantId: string,
+    patch: GrantPatch
+): string | null {
     const grant = grants.find((entry) => entry.id === grantId)
     if (grant === undefined) return 'This grant no longer exists.'
     const next = merged(grant, patch)
     const problem = grantProblem(grants, state, roles, next, grantId)
     if (problem !== null) return problem
-    const stillOwner = next.envKinds === null && isOwnerRole(roleById(roles, next.roleId))
+    const stillOwner =
+        next.envKinds === null && isOwnerRole(roleById(roles, next.roleId))
     return stillOwner ? null : removeGrantProblem(grants, state, roles, grantId)
 }
 
 // ── reducers ─────────────────────────────────────────────────────────────────
 
 /** Give access. Returns the same list when it is refused (ask `grantProblem` first to say why). */
-export function addGrant(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], draft: GrantDraft, now: string = new Date().toISOString()): GroupGrant[] {
-    const clean: GrantDraft = { ...draft, envKinds: normalizeEnvKinds(draft.envKinds) }
-    if (grantProblem(grants, state, roles, clean) !== null) return grants as GroupGrant[]
+export function addGrant(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    draft: GrantDraft,
+    now: string = new Date().toISOString()
+): GroupGrant[] {
+    const clean: GrantDraft = {
+        ...draft,
+        envKinds: normalizeEnvKinds(draft.envKinds),
+    }
+    if (grantProblem(grants, state, roles, clean) !== null)
+        return grants as GroupGrant[]
     return [...grants, { id: treeId('grant'), createdAt: now, ...clean }]
 }
 
 /** Take access away. Returns the same list when it is refused. */
-export function removeGrant(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], grantId: string): GroupGrant[] {
-    if (removeGrantProblem(grants, state, roles, grantId) !== null) return grants as GroupGrant[]
+export function removeGrant(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    grantId: string
+): GroupGrant[] {
+    if (removeGrantProblem(grants, state, roles, grantId) !== null)
+        return grants as GroupGrant[]
     return grants.filter((entry) => entry.id !== grantId)
 }
 
 /** Change the role, the reach or the environment limit of one grant. Returns the same list when refused. */
-export function changeGrant(grants: readonly GroupGrant[], state: TreeState, roles: readonly AccessRole[], grantId: string, patch: GrantPatch): GroupGrant[] {
-    if (changeGrantProblem(grants, state, roles, grantId, patch) !== null) return grants as GroupGrant[]
-    return grants.map((entry) => (entry.id === grantId ? merged(entry, patch) : entry))
+export function changeGrant(
+    grants: readonly GroupGrant[],
+    state: TreeState,
+    roles: readonly AccessRole[],
+    grantId: string,
+    patch: GrantPatch
+): GroupGrant[] {
+    if (changeGrantProblem(grants, state, roles, grantId, patch) !== null)
+        return grants as GroupGrant[]
+    return grants.map((entry) =>
+        entry.id === grantId ? merged(entry, patch) : entry
+    )
 }
 
 /** Grants on groups that no longer exist are dropped. */
-export function pruneGrants(grants: readonly GroupGrant[], state: TreeState): GroupGrant[] {
-    return grants.filter((entry) => groupById(state, entry.groupId) !== undefined)
+export function pruneGrants(
+    grants: readonly GroupGrant[],
+    state: TreeState
+): GroupGrant[] {
+    return grants.filter(
+        (entry) => groupById(state, entry.groupId) !== undefined
+    )
 }

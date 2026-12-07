@@ -107,7 +107,9 @@ class ReleasePreviewsServiceImpl {
                         createdAt: iso(preview.createdAt),
                     }))
             )
-            items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+            items.sort(
+                (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+            )
 
             const unreadProjects = perProject.filter(
                 ({ answer }) => answer === null

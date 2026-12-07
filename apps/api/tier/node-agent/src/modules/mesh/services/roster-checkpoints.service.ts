@@ -44,7 +44,11 @@ export type CheckpointAdoption =
 
 export type RosterCheckpointsShape = {
     /** The newest verified checkpoint, or null when this node has never signed or adopted one. */
-    readonly latest: () => Effect.Effect<RosterCheckpoint | null, never, AgentStore>
+    readonly latest: () => Effect.Effect<
+        RosterCheckpoint | null,
+        never,
+        AgentStore
+    >
     /**
      * Sign this node's current state, if it differs from the stored checkpoint, and return the current one.
      *
@@ -111,9 +115,7 @@ export class RosterCheckpoints extends Context.Service<
     RosterCheckpoints,
     RosterCheckpointsShape
 >()('node-agent/RosterCheckpoints') {
-    static readonly live = class RosterCheckpointsImpl
-        implements RosterCheckpointsShape
-    {
+    static readonly live = class RosterCheckpointsImpl implements RosterCheckpointsShape {
         latest() {
             return Effect.gen(function* () {
                 const store = yield* AgentStore
@@ -165,7 +167,8 @@ export class RosterCheckpoints extends Context.Service<
                 // Nothing new to attest: keep the checkpoint (and its issued stamp) rather than re-sign a no-op.
                 if (
                     latest !== null &&
-                    checkpointContentRoot(latest) === checkpointContentRoot(body)
+                    checkpointContentRoot(latest) ===
+                        checkpointContentRoot(body)
                 ) {
                     return latest
                 }

@@ -67,7 +67,8 @@ function oneOf<T extends string>(
     value: unknown,
     fallback: T
 ): T {
-    return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    return typeof value === 'string' &&
+        (allowed as readonly string[]).includes(value)
         ? (value as T)
         : fallback
 }
@@ -88,9 +89,21 @@ export function parsePreferences(raw: unknown): Preferences {
     const record = value as Record<string, unknown>
     return {
         density: oneOf(DENSITIES, record.density, DEFAULT_PREFERENCES.density),
-        timeMode: oneOf(TIME_MODES, record.timeMode, DEFAULT_PREFERENCES.timeMode),
-        timeZone: oneOf(TIME_ZONES, record.timeZone, DEFAULT_PREFERENCES.timeZone),
-        landing: oneOf(LANDING_PAGES, record.landing, DEFAULT_PREFERENCES.landing),
+        timeMode: oneOf(
+            TIME_MODES,
+            record.timeMode,
+            DEFAULT_PREFERENCES.timeMode
+        ),
+        timeZone: oneOf(
+            TIME_ZONES,
+            record.timeZone,
+            DEFAULT_PREFERENCES.timeZone
+        ),
+        landing: oneOf(
+            LANDING_PAGES,
+            record.landing,
+            DEFAULT_PREFERENCES.landing
+        ),
         motion: oneOf(MOTIONS, record.motion, DEFAULT_PREFERENCES.motion),
         locale: oneOf(LOCALES, record.locale, DEFAULT_PREFERENCES.locale),
     }

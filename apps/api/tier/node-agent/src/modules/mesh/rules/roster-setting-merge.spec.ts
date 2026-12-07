@@ -9,7 +9,12 @@ import { decideSettingMerge } from './roster-setting-merge'
 
 const record = (
     value: string,
-    at: { updatedAt: number; counter?: number; revision?: number; writer?: string }
+    at: {
+        updatedAt: number
+        counter?: number
+        revision?: number
+        writer?: string
+    }
 ) => ({
     value,
     updatedAt: at.updatedAt,
@@ -91,7 +96,9 @@ describe('decideSettingMerge', () => {
 
     it('refuses a stamp from too far in the future (clock skew)', () => {
         const verdict = decideSettingMerge({
-            incoming: record('from-the-future', { updatedAt: NOW + 60 * 60_000 }),
+            incoming: record('from-the-future', {
+                updatedAt: NOW + 60 * 60_000,
+            }),
             now: NOW,
         })
         expect(verdict.kind).toBe('skew')

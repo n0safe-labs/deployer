@@ -318,7 +318,11 @@ export class NodeAgents extends Context.Service<NodeAgents, NodeAgentsShape>()(
             })
         }
 
-        markUnreachable(nodeId: string, ms: number, reason = 'direct link failed') {
+        markUnreachable(
+            nodeId: string,
+            ms: number,
+            reason = 'direct link failed'
+        ) {
             const marks = this.marks
             return Effect.sync(() => {
                 marks.set(nodeId, { until: Date.now() + ms, reason })

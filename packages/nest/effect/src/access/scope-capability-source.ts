@@ -64,9 +64,11 @@ export function scopeCapabilityStore(
         // Capture the narrowed value: the closure loses the outer narrowing.
         ...(snapshot === undefined
             ? {}
-            : { snapshot: (() => {
-                  const captured = snapshot
-                  return () => captured()
-              })() }),
+            : {
+                  snapshot: (() => {
+                      const captured = snapshot
+                      return () => captured()
+                  })(),
+              }),
     }
 }

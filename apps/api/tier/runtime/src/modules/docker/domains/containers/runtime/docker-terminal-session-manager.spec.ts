@@ -2,8 +2,9 @@ import { Effect, PubSub } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { RuntimeNotFound } from '../../../../../core/runtime.errors'
-import { TerminalSessionManager } from './docker-terminal-session-manager'
+
 import { TERMINAL_SESSION_IDLE_TIMEOUT_MS } from './container-runtime-helpers'
+import { TerminalSessionManager } from './docker-terminal-session-manager'
 
 import type { TerminalSession } from './container-runtime-helpers'
 
@@ -27,13 +28,14 @@ const session = (): TerminalSession => ({
     closed: false,
 })
 
-const arm = (manager: TerminalSessionManager, value: TerminalSession) =>
-    (
+const arm = (manager: TerminalSessionManager, value: TerminalSession) => {
+    ;(
         manager as unknown as {
             armIdleTimer: (session: TerminalSession) => void
             terminalSessions: Map<string, TerminalSession>
         }
     ).armIdleTimer(value)
+}
 
 describe('terminal idle timeout (CLUSTER-065)', () => {
     afterEach(() => {

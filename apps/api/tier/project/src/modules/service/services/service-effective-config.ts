@@ -227,9 +227,7 @@ function pickHealthOverride<T extends number | string | null>(
     ownValue: T | null | undefined,
     inherited: T | null | undefined
 ): T | null {
-    return ownValue === null || ownValue === undefined
-        ? (inherited ?? null)
-        : ownValue
+    return ownValue ?? inherited ?? null
 }
 
 /**

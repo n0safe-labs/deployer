@@ -65,9 +65,9 @@ describe('evaluate', () => {
         expect(
             evaluate({ op: 'unset', key: 'a.missing' }, context(values))
         ).toBe(true)
-        expect(
-            evaluate({ op: 'set', key: 'a.missing' }, context(values))
-        ).toBe(false)
+        expect(evaluate({ op: 'set', key: 'a.missing' }, context(values))).toBe(
+            false
+        )
         expect(
             evaluate(
                 {
@@ -132,23 +132,20 @@ describe('evaluate', () => {
     })
 
     it('tests profile facts, never a literal from the form', () => {
-        expect(
-            evaluate({ op: 'runner', values: ['swarm'] }, context())
-        ).toBe(true)
+        expect(evaluate({ op: 'runner', values: ['swarm'] }, context())).toBe(
+            true
+        )
         expect(
             evaluate({ op: 'env-kind', values: ['staging'] }, context())
         ).toBe(false)
         expect(
             evaluate({ op: 'has-provider', provider: 'github' }, context())
         ).toBe(true)
+        expect(evaluate({ op: 'stack', values: ['compose'] }, context())).toBe(
+            true
+        )
         expect(
-            evaluate({ op: 'stack', values: ['compose'] }, context())
-        ).toBe(true)
-        expect(
-            evaluate(
-                { op: 'provider', values: ['gitlab'] },
-                context()
-            )
+            evaluate({ op: 'provider', values: ['gitlab'] }, context())
         ).toBe(false)
     })
 
@@ -156,7 +153,11 @@ describe('evaluate', () => {
         const rule = {
             op: 'requires-key' as const,
             key: 'runtime.health.path',
-            when: { op: 'eq' as const, key: 'runtime.health.enabled', value: true },
+            when: {
+                op: 'eq' as const,
+                key: 'runtime.health.enabled',
+                value: true,
+            },
         }
 
         expect(
@@ -178,16 +179,22 @@ describe('evaluate', () => {
 
     it('reads position facts', () => {
         expect(
-            evaluate({ op: 'is-service', value: true }, {
-                ...context(),
-                service: true,
-            })
+            evaluate(
+                { op: 'is-service', value: true },
+                {
+                    ...context(),
+                    service: true,
+                }
+            )
         ).toBe(true)
         expect(
-            evaluate({ op: 'is-group', value: true }, {
-                ...context(),
-                service: true,
-            })
+            evaluate(
+                { op: 'is-group', value: true },
+                {
+                    ...context(),
+                    service: true,
+                }
+            )
         ).toBe(false)
     })
 })

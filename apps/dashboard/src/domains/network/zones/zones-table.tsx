@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 
+import type { NetworkDnsZone } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -30,8 +31,6 @@ import {
     zoneStatus,
 } from './zone-model'
 
-import type { NetworkDnsZone } from '@deployer/bff-contracts'
-
 /** The zones page's address: the search text and the sort. */
 const ZONES_URL = {
     q: param.string(),
@@ -58,7 +57,7 @@ export function ZonesTable({ providerId }: { providerId: string }) {
         () => sortZones(filterZones(all ?? [], state.q), state.sort),
         [all, state.q, state.sort]
     )
-    const unread = data?.notChecked.includes('zones') === true
+    const unread = data?.notChecked.includes('zones')
     const retry = () => {
         void zones.refetch()
     }
@@ -70,7 +69,10 @@ export function ZonesTable({ providerId }: { providerId: string }) {
             primary: true,
             sortable: true,
             cell: (zone) => {
-                const role = platformDomainRole(zone.name, platform.publicDomain)
+                const role = platformDomainRole(
+                    zone.name,
+                    platform.publicDomain
+                )
                 const status = zoneStatus(zone.status)
                 return (
                     <div className="space-y-1">
@@ -88,7 +90,10 @@ export function ZonesTable({ providerId }: { providerId: string }) {
                         <div className="space-y-1 text-sm font-normal md:hidden">
                             <StatusMark tone={status.tone} word={status.word} />
                             <div>
-                                <UsedBy uses={usage.usesOf(zone.name)} status={usage.status} />
+                                <UsedBy
+                                    uses={usage.usesOf(zone.name)}
+                                    status={usage.status}
+                                />
                             </div>
                         </div>
                     </div>
@@ -158,7 +163,11 @@ export function ZonesTable({ providerId }: { providerId: string }) {
                 notChecked={
                     unread ? (
                         <div className="p-4">
-                            <CouldNotRead what="zones" detail={data?.detail} onRetry={retry} />
+                            <CouldNotRead
+                                what="zones"
+                                detail={data?.detail}
+                                onRetry={retry}
+                            />
                         </div>
                     ) : undefined
                 }
@@ -186,7 +195,10 @@ export function ZonesTable({ providerId }: { providerId: string }) {
                 }
                 footer={
                     all === undefined || unread ? undefined : (
-                        <p aria-live="polite" className="text-muted-foreground px-4 py-3 text-sm">
+                        <p
+                            aria-live="polite"
+                            className="text-muted-foreground px-4 py-3 text-sm"
+                        >
                             {rows.length === all.length
                                 ? `${String(all.length)} ${all.length === 1 ? 'zone' : 'zones'}`
                                 : `${String(rows.length)} of ${String(all.length)} zones`}

@@ -11,6 +11,7 @@ import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import { AgentStore } from '../../local/agent-store'
 import { NodeDoorController } from '../node/node-door.controller'
+
 import { RosterController } from './controllers/roster.controller'
 import { auditPayloadHash } from './rules/audit-event'
 import { ROSTER_AUTHORITY_SETTING } from './rules/roster-authority'
@@ -49,22 +50,22 @@ describe('audit emission (F-15)', () => {
         const issued: { swarmId: string } = { swarmId: '' }
         const server = createServer((request, response) => {
             void request.resume()
-            response
-                .writeHead(200, { 'content-type': 'application/json' })
-                .end(
-                    JSON.stringify({
-                        secret: 'joined-swarm-secret-at-least-32-chars',
-                        swarmId: issued.swarmId,
-                        validUntil: 0,
-                        epoch: 1_000,
-                    })
-                )
+            response.writeHead(200, { 'content-type': 'application/json' }).end(
+                JSON.stringify({
+                    secret: 'joined-swarm-secret-at-least-32-chars',
+                    swarmId: issued.swarmId,
+                    validUntil: 0,
+                    epoch: 1_000,
+                })
+            )
         })
         await new Promise<void>((resolve) =>
             server.listen(0, '127.0.0.1', resolve)
         )
         const { port } = server.address() as AddressInfo
-        const mesh = meshFixture({ advertise: `ws://127.0.0.1:${String(port)}` })
+        const mesh = meshFixture({
+            advertise: `ws://127.0.0.1:${String(port)}`,
+        })
 
         try {
             const token = await mesh.run(
@@ -82,9 +83,9 @@ describe('audit emission (F-15)', () => {
 
             const trail = await events(mesh)
             expect(kinds(trail)).toContain('member.join')
-            expect(trail.find((entry) => entry.kind === 'member.join')).toMatchObject(
-                { subject: 'A' }
-            )
+            expect(
+                trail.find((entry) => entry.kind === 'member.join')
+            ).toMatchObject({ subject: 'A' })
         } finally {
             await new Promise<void>((resolve) =>
                 server.close(() => {
@@ -97,7 +98,11 @@ describe('audit emission (F-15)', () => {
     it('records a credential rotation', async () => {
         const mesh = meshFixture()
 
-        await callProcedure(new RosterController().rotate(), {}, contextFor(mesh))
+        await callProcedure(
+            new RosterController().rotate(),
+            {},
+            contextFor(mesh)
+        )
 
         expect(kinds(await events(mesh))).toContain('credential.rotate')
     })
@@ -121,12 +126,12 @@ describe('audit emission (F-15)', () => {
         )
 
         const trail = await events(mesh)
-        expect(trail.find((entry) => entry.kind === 'member.leave')).toMatchObject(
-            { subject: 'target' }
-        )
+        expect(
+            trail.find((entry) => entry.kind === 'member.leave')
+        ).toMatchObject({ subject: 'target' })
     })
 
-    it("records a node configuration without any value in it", async () => {
+    it('records a node configuration without any value in it', async () => {
         const mesh = meshFixture()
 
         await callProcedure(
@@ -143,8 +148,6 @@ describe('audit emission (F-15)', () => {
         )
         expect(entry).toMatchObject({ subject: 'A' })
         // The digest is over the patch's key set: a credential in the patch never reaches the trail, not even hashed.
-        expect(entry?.payloadHash).toBe(
-            auditPayloadHash('databaseUrl,nodeId')
-        )
+        expect(entry?.payloadHash).toBe(auditPayloadHash('databaseUrl,nodeId'))
     })
 })

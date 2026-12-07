@@ -5,15 +5,19 @@ import {
     buildFleetSwarmServices,
     containerActionsFor,
     countMovingTasks,
+    isScanDenied,
     nodeActions,
     quorumMajority,
     summarizeCluster,
     swarmUpdateState,
     toFleetContainer,
     toFleetEngineEvent,
+    toFleetImageScanEvent,
+    toFleetImageScanUnavailableEvent,
     toFleetNetwork,
     type EngineNode,
     type RegistryServer,
+    type ScanEventSource,
     type SwarmServiceSource,
     type SwarmTaskSource,
 } from './fleet.mappers'
@@ -208,7 +212,11 @@ describe('buildFleetNodes', () => {
         const rows = buildFleetNodes({
             servers: [
                 server({ nodeId: 'ok', swarmNodeId: 'sw-ok' }),
-                server({ nodeId: 'gone', swarmNodeId: 'sw-gone', status: 'revoked' }),
+                server({
+                    nodeId: 'gone',
+                    swarmNodeId: 'sw-gone',
+                    status: 'revoked',
+                }),
             ],
             engine: [
                 engine({ nodeId: 'sw-ok' }),
@@ -245,7 +253,9 @@ describe('buildFleetNodes', () => {
     })
 })
 
-function swarmService(over: Partial<SwarmServiceSource> = {}): SwarmServiceSource {
+function swarmService(
+    over: Partial<SwarmServiceSource> = {}
+): SwarmServiceSource {
     return {
         id: 'svc-1',
         name: 'api',
@@ -296,8 +306,11 @@ describe('swarmUpdateState', () => {
         ).toBe('paused')
         expect(swarmUpdateState(null).state).toBe('none')
         expect(
-            swarmUpdateState({ state: 'completed', startedAt: null, message: '' })
-                .message
+            swarmUpdateState({
+                state: 'completed',
+                startedAt: null,
+                message: '',
+            }).message
         ).toBeNull()
     })
 })
@@ -309,7 +322,11 @@ describe('buildFleetSwarmServices', () => {
             tasks: [
                 swarmTask(),
                 swarmTask({ id: 'task-2', state: 'failed' }),
-                swarmTask({ id: 'task-3', state: 'shutdown', desiredState: 'shutdown' }),
+                swarmTask({
+                    id: 'task-3',
+                    state: 'shutdown',
+                    desiredState: 'shutdown',
+                }),
             ],
             nodes: [{ nodeId: 'sw-1', hostname: 'alpha' }],
         })
@@ -365,7 +382,7 @@ describe('toFleetEngineEvent', () => {
             occurredAt: '2026-01-01T00:00:00.000Z',
         })
         expect(event.actorName).toBe('api.1')
-        expect(event.attributes['exitCode']).toBe('0')
+        expect(event.attributes.exitCode).toBe('0')
         expect(event.at).toBe('2026-01-01T00:00:00.000Z')
     })
 })
@@ -403,5 +420,110 @@ describe('containers', () => {
         expect(container.ports).toEqual(['8080:80/tcp', '53/udp'])
         expect(container.managed).toBe(true)
         expect(container.image).toBe('repo/api:1')
+    })
+})
+
+describe('image scan', () => {
+    const complete: ScanEventSource = {
+        imageId: 'sha256:abc',
+        timestamp: '2026-01-01T12:00:00.000Z',
+        type: 'complete',
+        stage: 'completed',
+        scanner: null,
+        message: 'Security scan completed',
+        progress: 100,
+        logLine: null,
+        scanSummary: {
+            cached: false,
+            scannedAt: '2026-01-01T11:59:00.000Z',
+            totalFindings: 1,
+            scanners: [
+                {
+                    scanner: 'trivy',
+                    status: 'completed',
+                    findingsCount: 1,
+                    durationMs: 1200,
+                    executedAt: '2026-01-01T11:59:00.000Z',
+                    error: null,
+                },
+            ],
+            layerEfficiency: {
+                estimatedWastedBytes: 1024,
+                estimatedWastedPercent: 4,
+                efficiencyScore: 82,
+                notes: ['Remove the package cache'],
+            },
+        },
+        vulnerabilities: [
+            {
+                id: 'CVE-2026-0001',
+                severity: 'high',
+                packageName: 'openssl',
+                currentVersion: '3.0.1',
+                fixedVersion: '3.0.2',
+                description: 'A crafted certificate can overflow a buffer.',
+            },
+        ],
+    }
+
+    it('maps a complete event without inventing severities or findings', () => {
+        const event = toFleetImageScanEvent(complete)
+        expect(event.summary?.totalFindings).toBe(1)
+        expect(event.summary?.scanners[0]?.findings).toBe(1)
+        expect(event.summary?.layerEfficiency?.wastedBytes).toBe(1024)
+        expect(event.findings).toEqual([
+            {
+                id: 'CVE-2026-0001',
+                severity: 'high',
+                packageName: 'openssl',
+                installed: '3.0.1',
+                fixedIn: '3.0.2',
+                title: 'A crafted certificate can overflow a buffer.',
+            },
+        ])
+        expect(event.notChecked).toEqual([])
+        expect(event.denied).toEqual([])
+    })
+
+    it('keeps an intermediate event empty instead of defaulting a result', () => {
+        const event = toFleetImageScanEvent({
+            ...complete,
+            type: 'status',
+            stage: 'scanning',
+            progress: 10,
+            message: 'Starting multi-scanner security scan',
+            scanSummary: null,
+            vulnerabilities: undefined,
+        })
+        expect(event.summary).toBeNull()
+        expect(event.findings).toEqual([])
+    })
+
+    it('separates a refusal from a source that was not checked', () => {
+        expect(
+            toFleetImageScanUnavailableEvent({
+                imageId: 'sha256:abc',
+                at: '2026-01-01T12:00:00.000Z',
+                message: 'denied',
+                logLine: null,
+                denied: true,
+            })
+        ).toMatchObject({ denied: ['scan'], notChecked: [] })
+        expect(
+            toFleetImageScanUnavailableEvent({
+                imageId: 'sha256:abc',
+                at: '2026-01-01T12:00:00.000Z',
+                message: 'unavailable',
+                logLine: 'connection refused',
+                denied: false,
+            })
+        ).toMatchObject({ denied: [], notChecked: ['scan'] })
+    })
+
+    it('reads the denial code from an oRPC error', () => {
+        expect(isScanDenied({ code: 'FORBIDDEN' })).toBe(true)
+        expect(isScanDenied({ code: 'UNAUTHORIZED' })).toBe(true)
+        expect(isScanDenied({ code: 'NOT_FOUND' })).toBe(false)
+        expect(isScanDenied(new Error('boom'))).toBe(false)
     })
 })

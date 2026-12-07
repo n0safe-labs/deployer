@@ -39,7 +39,7 @@ Three properties are non-negotiable:
 ## 3.2 The relay is NOT a platform service
 
 The relay is **remote infrastructure** (or the CLI itself, in the local case).
-It is deliberately *not* one of `apps/api/services/*`, because a fresh node has
+It is deliberately *not* one of `apps/api/tier/*`, because a fresh node has
 no swarm and nothing running — there would be no host for it. See
 [12](./12-architecture-review.md) §12.1 F1.
 

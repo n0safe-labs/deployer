@@ -5,6 +5,7 @@ import type {
     ProjectRoleName,
     ProjectSummary,
 } from '@deployer/bff-contracts'
+import type { ProjectDeploymentStrategyInput } from '@deployer/bff-contracts'
 import {
     POD_PRIMARY_CONTAINER_NAME,
     type ServiceConfigFile,
@@ -12,7 +13,6 @@ import {
     type ServiceProcess,
     type ServiceSidecar,
 } from '@deployer/contracts-entities'
-import type { ProjectDeploymentStrategyInput } from '@deployer/bff-contracts'
 import type { ProjectListInput } from '@deployer/project-contracts'
 import type { ServiceCreateInputInput } from '@deployer/project-contracts/modules/service/crud/create'
 

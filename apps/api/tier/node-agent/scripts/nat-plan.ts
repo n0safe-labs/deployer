@@ -65,7 +65,10 @@ const reflexive = reflexiveCandidate({
     listenPort,
     boundToListenPort: true,
 })
-check(reflexive !== null, 'the two STUN answers produced no reflexive candidate')
+check(
+    reflexive !== null,
+    'the two STUN answers produced no reflexive candidate'
+)
 const endpoint = chooseEndpoint({
     advertisedUrl: undefined,
     declared: [],
@@ -136,8 +139,7 @@ check(
     choice?.nodeId === relayCandidate.nodeId,
     `chooseRelay picked ${String(choice?.nodeId)}, expected node-relay`
 )
-const relayed =
-    choice === null ? null : relayedEndpoint(choice, targetKey)
+const relayed = choice === null ? null : relayedEndpoint(choice, targetKey)
 check(
     relayed === `100.88.0.9:${String(targetPort)}`,
     `relayed endpoint ${String(relayed)} does not address the relay at the target's derived port`

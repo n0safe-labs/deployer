@@ -1,7 +1,7 @@
 import { createGlobalModule } from '@deployer/nest-effect'
 
-import { ServiceClientsModule } from './service-clients.module'
 import { ServiceClients } from './service-clients'
+import { ServiceClientsModule } from './service-clients.module'
 import { ServiceClientRegistry } from './service-registry'
 
 /**

@@ -1,5 +1,3 @@
-import { apiBase } from './api'
-
 import type { Credentials } from './credentials'
 
 /**
@@ -35,12 +33,17 @@ export type LoginOptions = {
 
 const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
 
+/** The API origin exactly as the caller named it; no env fallback here. */
+function authBase(apiUrl: string): string {
+    return apiUrl.replace(/\/+$/, '')
+}
+
 export async function requestDeviceCode(
     options: LoginOptions
 ): Promise<DeviceCodeGrant> {
     const doFetch = options.fetchImpl ?? fetch
     const response = await doFetch(
-        `${apiBase({ apiUrl: options.apiUrl })}/api/auth/device/code`,
+        `${authBase(options.apiUrl)}/api/auth/device/code`,
         {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -63,7 +66,7 @@ export async function pollDeviceToken(
 ): Promise<{ result: DeviceTokenResult; response: Response }> {
     const doFetch = options.fetchImpl ?? fetch
     const response = await doFetch(
-        `${apiBase({ apiUrl: options.apiUrl })}/api/auth/device/token`,
+        `${authBase(options.apiUrl)}/api/auth/device/token`,
         {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -127,7 +130,12 @@ export async function loginWithDeviceFlow(
         ((ms: number) =>
             new Promise<void>((resolve) => setTimeout(resolve, ms)))
     const now = options.now ?? Date.now
-    const deadline = now() + grant.expires_in * 1000
+    // A human who has not approved in five minutes is not going to; do not
+    // silently poll for the grant's whole 30-minute lifetime.
+    const deadline = Math.min(
+        now() + grant.expires_in * 1000,
+        now() + 5 * 60_000
+    )
     let intervalMs = Math.max(grant.interval, 1) * 1000
 
     while (now() < deadline) {

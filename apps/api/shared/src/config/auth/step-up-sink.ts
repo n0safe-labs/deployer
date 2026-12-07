@@ -1,13 +1,14 @@
 import { Logger } from '@nestjs/common'
 import { and, eq, gte } from 'drizzle-orm'
 
+import { getErrorMessage } from '@n0safe-labs/errors'
+
 import { STEP_UP_WINDOW_SECONDS } from '@deployer/auth/authz'
 import type { StepUpSink } from '@deployer/auth/server'
-import { getErrorMessage } from '@n0safe-labs/errors'
 import { stepUpEvents } from '@deployer/nest-schema/global/identity/step-up'
 
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { AnyRelations } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 
 const logger = new Logger('AuthStepUp')
 

@@ -46,7 +46,9 @@ export type EmailSettingsServiceShape = {
     >
 }
 
-const envSource = (env: Pick<Context.Service.Shape<typeof EmailEnvPort>, 'get'>) => ({
+const envSource = (
+    env: Pick<Context.Service.Shape<typeof EmailEnvPort>, 'get'>
+) => ({
     get: (key: string) => env.get(key as keyof ApiEnv),
 })
 

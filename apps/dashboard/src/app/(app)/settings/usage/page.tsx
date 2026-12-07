@@ -1,41 +1,34 @@
 'use client'
 
 import { Download, FilePlus2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
-import { MetricChart } from '@/components/charts/metric-chart'
-import {
-    CADENCE_LABEL,
-    KIND_LABEL,
-    RANGES,
-    REPORT_KINDS,
-    rangeLabel,
-} from '@/domains/usage/labels'
-import {
-    useCreateSchedule,
-    useDeleteReport,
-    useDeleteSchedule,
-    useDownloadReport,
-    useGenerateReport,
-    useUpdateSchedule,
-    useUsage,
-} from '@/domains/usage/hooks'
-
-import { SourceGate } from '../_components/source-gate'
-
+import type {
+    UsageGroupRow,
+    UsageReport,
+    UsageReportFormat,
+    UsageReportKind,
+    UsageRange,
+    UsageSchedule,
+    UsageSource,
+} from '@deployer/bff-contracts'
 import {
     Bytes,
     Button,
+    clampOffset,
     ConfirmDialog,
     DataTable,
     EmptyState,
     Field,
     FormSheet,
+    listSources,
     NotChecked,
     Num,
     PageFrame,
     PageHeader,
+    Pagination,
     Panel,
+    SearchInput,
     SegmentedControl,
     Select,
     StatusMark,
@@ -47,15 +40,27 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
-import type {
-    UsageGroupRow,
-    UsageReport,
-    UsageReportFormat,
-    UsageReportKind,
-    UsageRange,
-    UsageSchedule,
-    UsageSource,
-} from '@deployer/bff-contracts'
+import { MetricChart } from '@/components/charts/metric-chart'
+import {
+    useCreateSchedule,
+    useDeleteReport,
+    useDeleteSchedule,
+    useDownloadReport,
+    useGenerateReport,
+    useUpdateSchedule,
+    useUsage,
+} from '@/domains/usage/hooks'
+import {
+    CADENCE_LABEL,
+    KIND_LABEL,
+    RANGES,
+    REPORT_KINDS,
+    rangeLabel,
+} from '@/domains/usage/labels'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import { SourceGate } from '../_components/source-gate'
 
 const FORMAT_OPTIONS = [
     { value: 'csv', label: 'CSV (spreadsheet)' },
@@ -63,9 +68,21 @@ const FORMAT_OPTIONS = [
 ]
 
 const WORDS: Record<UsageSource, string> = {
-    deployments: 'the consumption series',
+    deployments: 'the deployment figures',
     reports: 'the reports',
     schedules: 'the schedules',
+}
+
+const RANGE_VALUES: readonly UsageRange[] = RANGES.map((entry) => entry.value)
+
+/** The screen's address: the window, both table sorts, and the report list's search and paging. */
+const LIST = {
+    range: param.oneOf<UsageRange>(RANGE_VALUES, '30d'),
+    sort: param.sort({ id: 'releases', direction: 'desc' }),
+    q: param.string(),
+    reportSort: param.sort({ id: 'createdAt', direction: 'desc' }),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(20, { min: 1, max: 100 }),
 }
 
 /** A null figure has no source, which is not the same as a measured zero. */
@@ -85,12 +102,25 @@ function ByteFigure({ value }: { value: number | null }) {
     )
 }
 
-function NotReported({ what }: { what: string }) {
+/** One compact line for series no source records, never a reserved chart height. */
+function NotReported({ what }: { what: readonly string[] }) {
+    if (what.length === 0) return null
     return (
-        <p className="text-muted-foreground flex h-[180px] items-center justify-center rounded-md border border-dashed px-4 text-center text-sm">
-            {what} are not reported: no source records them.
+        <p className="text-muted-foreground rounded-md border border-dashed px-4 py-3 text-sm">
+            Not reported: {listSources(what)}. No source records{' '}
+            {what.length === 1 ? 'it' : 'them'}.
         </p>
     )
+}
+
+/** The stored status as the screen words it; the search box matches either form. */
+function reportStatus(status: UsageReport['status']): {
+    tone: 'live' | 'fault' | 'motion'
+    word: string
+} {
+    if (status === 'completed') return { tone: 'live', word: 'Ready' }
+    if (status === 'failed') return { tone: 'fault', word: 'Failed' }
+    return { tone: 'motion', word: 'Generating' }
 }
 
 function dayOf(value: string): string {
@@ -131,7 +161,11 @@ function GenerateReportSheet({
                         // `pdf` is legacy on the stored rows; generation offers the two live formats.
                         format: format === 'pdf' ? 'csv' : format,
                     },
-                    { onSuccess: () => onOpenChange(false) }
+                    {
+                        onSuccess: () => {
+                            onOpenChange(false)
+                        },
+                    }
                 )
             }}
         >
@@ -278,18 +312,92 @@ function sortRows(
     })
 }
 
-export default function UsagePage() {
-    const [range, setRange] = useState<UsageRange>('30d')
-    const [sort, setSort] = useState<SortState | null>({
-        id: 'releases',
-        direction: 'desc',
+/** `failed` first, then the reports still being built; the direction flips the whole order. */
+const REPORT_STATUS_RANK: Record<UsageReport['status'], number> = {
+    failed: 0,
+    generating: 1,
+    pending: 2,
+    completed: 3,
+}
+
+function timeOf(value: string | null): number | null {
+    if (value === null) return null
+    const time = Date.parse(value)
+    return Number.isNaN(time) ? null : time
+}
+
+function sortReports(
+    rows: UsageReport[],
+    sort: SortState | null
+): UsageReport[] {
+    if (sort === null) return rows
+    const factor = sort.direction === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+        if (sort.id === 'status') {
+            return (
+                (REPORT_STATUS_RANK[a.status] - REPORT_STATUS_RANK[b.status]) *
+                factor
+            )
+        }
+        if (sort.id !== 'createdAt') return 0
+        const left = timeOf(a.createdAt)
+        const right = timeOf(b.createdAt)
+        // A report with no generation time yet stays last in either direction.
+        if (left === null && right === null) return 0
+        if (left === null) return 1
+        if (right === null) return -1
+        return (left - right) * factor
     })
+}
+
+/**
+ * The panel's read state in the order that matters: an unread source is `NotChecked`, never the
+ * `ReadError` a failed read gets. An unread block is not drawn as empty or healthy.
+ */
+function Gate({
+    what,
+    state,
+    onRetry,
+    children,
+}: {
+    what: string
+    state: {
+        pending: boolean
+        notChecked: boolean
+        failed: boolean
+        denied: boolean
+    }
+    onRetry: () => void
+    children: ReactNode
+}) {
+    if (state.notChecked) {
+        return (
+            <div className="p-4">
+                <NotChecked sources={[what]} onRetry={onRetry} />
+            </div>
+        )
+    }
+    return (
+        <SourceGate
+            what={what}
+            pending={state.pending}
+            failed={state.failed}
+            denied={state.denied}
+            onRetry={onRetry}
+        >
+            {children}
+        </SourceGate>
+    )
+}
+
+export default function UsagePage() {
+    const { state, set } = useUrlState(LIST, { resetKeys: ['offset'] })
     const [generating, setGenerating] = useState(false)
     const [scheduling, setScheduling] = useState(false)
     const [deleting, setDeleting] = useState<UsageReport | null>(null)
     const [unscheduling, setUnscheduling] = useState<UsageSchedule | null>(null)
 
-    const query = useUsage(range)
+    const query = useUsage(state.range)
     const data = query.data
     const retry = () => void query.refetch()
 
@@ -299,20 +407,46 @@ export default function UsagePage() {
     const updateSchedule = useUpdateSchedule()
 
     const rows = useMemo(
-        () => sortRows(data?.groups ?? [], sort),
-        [data?.groups, sort]
+        () => sortRows(data?.groups ?? [], state.sort),
+        [data?.groups, state.sort]
     )
 
-    const stateOf = (source: UsageSource) => ({
-        pending: query.isPending,
-        failed:
-            (query.isError && !data) ||
-            (data?.notChecked.includes(source) ?? false),
-        denied: data?.denied.includes(source) ?? false,
-    })
+    const reports = useMemo(() => {
+        const all = data?.reports ?? []
+        const needle = state.q.trim().toLowerCase()
+        const filtered =
+            needle === ''
+                ? all
+                : all.filter((report) => {
+                      const status = reportStatus(report.status)
+                      return `${report.name} ${report.status} ${status.word}`
+                          .toLowerCase()
+                          .includes(needle)
+                  })
+        return sortReports(filtered, state.reportSort)
+    }, [data?.reports, state.q, state.reportSort])
+    const reportOffset = clampOffset(state.offset, state.limit, reports.length)
+    const reportPage = reports.slice(reportOffset, reportOffset + state.limit)
+
+    const stateOf = (source: UsageSource) => {
+        const notChecked = data?.notChecked.includes(source) ?? false
+        return {
+            pending: query.isPending,
+            notChecked,
+            failed: !notChecked && query.isError && !data,
+            denied: data?.denied.includes(source) ?? false,
+        }
+    }
 
     const releases = data?.figures.releases ?? null
-    const shownRange = data?.range ?? range
+    const shownRange = data?.range ?? state.range
+
+    const missingSeries = [
+        data?.series.cpu ? null : 'CPU hours',
+        data?.series.memory ? null : 'memory hours',
+        data?.series.egress ? null : 'outbound traffic',
+        data?.series.releases ? null : 'releases',
+    ].filter((entry): entry is string => entry !== null)
 
     return (
         <PageFrame>
@@ -332,27 +466,20 @@ export default function UsagePage() {
                 }
             />
 
-            {data && data.notChecked.length > 0 ? (
-                <NotChecked
-                    sources={data.notChecked.map((source) => WORDS[source])}
-                    onRetry={retry}
-                />
-            ) : null}
-
             <Panel
                 title="Consumption"
                 description={
                     releases === null
-                        ? 'CPU, memory and outbound traffic are not reported by any source.'
-                        : `${String(releases)} releases in the last ${rangeLabel(shownRange)}. CPU, memory and outbound traffic are not reported by any source.`
+                        ? 'What this platform recorded in this period.'
+                        : `${String(releases)} releases in the last ${rangeLabel(shownRange)}.`
                 }
                 actions={
                     <SegmentedControl
                         aria-label="Period"
                         size="sm"
-                        value={range}
+                        value={state.range}
                         onValueChange={(value) => {
-                            setRange(value as UsageRange)
+                            set({ range: value as UsageRange })
                         }}
                         options={RANGES.map((entry) => ({
                             value: entry.value,
@@ -362,105 +489,107 @@ export default function UsagePage() {
                 }
                 padded
             >
-                <SourceGate
+                <Gate
                     what={WORDS.deployments}
-                    {...stateOf('deployments')}
+                    state={stateOf('deployments')}
                     onRetry={retry}
                 >
-                    <div className="grid gap-8 lg:grid-cols-2">
-                        {data?.series.cpu ? (
-                            <MetricChart
-                                title="CPU hours per day"
-                                series={[
-                                    {
-                                        id: 'cpu',
-                                        label: 'CPU',
-                                        values: data.series.cpu.values,
-                                        tone: 'live',
-                                    },
-                                ]}
-                                times={data.series.cpu.times}
-                                format={(value) =>
-                                    `${String(Math.round(value))} h`
-                                }
-                            />
-                        ) : (
-                            <NotReported what="CPU hours" />
-                        )}
-                        {data?.series.memory ? (
-                            <MetricChart
-                                title="Memory GiB hours per day"
-                                series={[
-                                    {
-                                        id: 'mem',
-                                        label: 'Memory',
-                                        values: data.series.memory.values,
-                                        tone: 'live',
-                                    },
-                                ]}
-                                times={data.series.memory.times}
-                                format={(value) =>
-                                    `${String(Math.round(value))} GiB·h`
-                                }
-                            />
-                        ) : (
-                            <NotReported what="Memory hours" />
-                        )}
-                        {data?.series.egress ? (
-                            <MetricChart
-                                title="Outbound traffic per day"
-                                series={[
-                                    {
-                                        id: 'egress',
-                                        label: 'Egress',
-                                        values: data.series.egress.values,
-                                        tone: 'idle',
-                                    },
-                                ]}
-                                times={data.series.egress.times}
-                                format={(value) =>
-                                    `${String(Math.round(value))} B`
-                                }
-                            />
-                        ) : (
-                            <NotReported what="Outbound traffic" />
-                        )}
-                        {data?.series.releases ? (
-                            <MetricChart
-                                title="Releases per day"
-                                series={[
-                                    {
-                                        id: 'releases',
-                                        label: 'Releases',
-                                        values: data.series.releases.values,
-                                        tone: 'motion',
-                                    },
-                                ]}
-                                times={data.series.releases.times}
-                                filled={false}
-                                format={(value) =>
-                                    String(Math.round(value))
-                                }
-                            />
-                        ) : (
-                            <NotReported what="Releases" />
-                        )}
+                    <div className="space-y-6">
+                        {missingSeries.length < 4 ? (
+                            <div className="grid gap-8 lg:grid-cols-2">
+                                {data?.series.cpu ? (
+                                    <MetricChart
+                                        title="CPU hours per day"
+                                        series={[
+                                            {
+                                                id: 'cpu',
+                                                label: 'CPU',
+                                                values: data.series.cpu.values,
+                                                tone: 'live',
+                                            },
+                                        ]}
+                                        times={data.series.cpu.times}
+                                        format={(value) =>
+                                            `${String(Math.round(value))} h`
+                                        }
+                                    />
+                                ) : null}
+                                {data?.series.memory ? (
+                                    <MetricChart
+                                        title="Memory GiB hours per day"
+                                        series={[
+                                            {
+                                                id: 'mem',
+                                                label: 'Memory',
+                                                values: data.series.memory
+                                                    .values,
+                                                tone: 'live',
+                                            },
+                                        ]}
+                                        times={data.series.memory.times}
+                                        format={(value) =>
+                                            `${String(Math.round(value))} GiB·h`
+                                        }
+                                    />
+                                ) : null}
+                                {data?.series.egress ? (
+                                    <MetricChart
+                                        title="Outbound traffic per day"
+                                        series={[
+                                            {
+                                                id: 'egress',
+                                                label: 'Egress',
+                                                values: data.series.egress
+                                                    .values,
+                                                tone: 'idle',
+                                            },
+                                        ]}
+                                        times={data.series.egress.times}
+                                        format={(value) =>
+                                            `${String(Math.round(value))} B`
+                                        }
+                                    />
+                                ) : null}
+                                {data?.series.releases ? (
+                                    <MetricChart
+                                        title="Releases per day"
+                                        series={[
+                                            {
+                                                id: 'releases',
+                                                label: 'Releases',
+                                                values: data.series.releases
+                                                    .values,
+                                                tone: 'motion',
+                                            },
+                                        ]}
+                                        times={data.series.releases.times}
+                                        filled={false}
+                                        format={(value) =>
+                                            String(Math.round(value))
+                                        }
+                                    />
+                                ) : null}
+                            </div>
+                        ) : null}
+                        <NotReported what={missingSeries} />
                     </div>
-                </SourceGate>
+                </Gate>
             </Panel>
 
             <Panel title="By group">
-                <SourceGate
+                <Gate
                     what={WORDS.deployments}
-                    {...stateOf('deployments')}
+                    state={stateOf('deployments')}
                     onRetry={retry}
                 >
                     <DataTable
                         caption="Resource use by top-level group"
                         rows={rows}
                         getRowId={(row) => row.key}
-                        sort={sort}
-                        onSortChange={setSort}
+                        sort={state.sort}
+                        onSortChange={(next) => {
+                            set({ sort: next })
+                        }}
                         loading={query.isPending}
                         columns={[
                             {
@@ -475,9 +604,7 @@ export default function UsagePage() {
                                 header: 'CPU hours',
                                 align: 'end',
                                 sortable: true,
-                                cell: (row) => (
-                                    <Figure value={row.cpuHours} />
-                                ),
+                                cell: (row) => <Figure value={row.cpuHours} />,
                             },
                             {
                                 id: 'memoryGibHours',
@@ -514,9 +641,7 @@ export default function UsagePage() {
                                 header: 'Releases',
                                 align: 'end',
                                 sortable: true,
-                                cell: (row) => (
-                                    <Figure value={row.releases} />
-                                ),
+                                cell: (row) => <Figure value={row.releases} />,
                             },
                             {
                                 id: 'rollbacks',
@@ -524,9 +649,7 @@ export default function UsagePage() {
                                 align: 'end',
                                 sortable: true,
                                 hideBelow: 'sm',
-                                cell: (row) => (
-                                    <Num value={row.rollbacks} />
-                                ),
+                                cell: (row) => <Num value={row.rollbacks} />,
                             },
                         ]}
                         empty={
@@ -536,20 +659,36 @@ export default function UsagePage() {
                             />
                         }
                     />
-                </SourceGate>
+                </Gate>
             </Panel>
 
             <Panel title="Reports">
-                <SourceGate
+                <Gate
                     what={WORDS.reports}
-                    {...stateOf('reports')}
+                    state={stateOf('reports')}
                     onRetry={retry}
                 >
                     <DataTable
                         caption="Generated reports"
-                        rows={data?.reports ?? []}
+                        rows={reportPage}
                         getRowId={(row) => row.id}
+                        sort={state.reportSort}
+                        onSortChange={(next) => {
+                            set({ reportSort: next })
+                        }}
                         loading={query.isPending}
+                        toolbar={
+                            <SearchInput
+                                className="max-w-xs"
+                                aria-label="Search reports"
+                                placeholder="Search by name or status"
+                                value={state.q}
+                                onValueChange={(q) => {
+                                    set({ q })
+                                }}
+                                debounceMs={250}
+                            />
+                        }
                         columns={[
                             {
                                 id: 'name',
@@ -573,23 +712,9 @@ export default function UsagePage() {
                             {
                                 id: 'status',
                                 header: 'Status',
+                                sortable: true,
                                 cell: (row) => (
-                                    <StatusMark
-                                        tone={
-                                            row.status === 'completed'
-                                                ? 'live'
-                                                : row.status === 'failed'
-                                                  ? 'fault'
-                                                  : 'motion'
-                                        }
-                                        word={
-                                            row.status === 'completed'
-                                                ? 'Ready'
-                                                : row.status === 'failed'
-                                                  ? 'Failed'
-                                                  : 'Generating'
-                                        }
-                                    />
+                                    <StatusMark {...reportStatus(row.status)} />
                                 ),
                             },
                             {
@@ -597,17 +722,14 @@ export default function UsagePage() {
                                 header: 'Size',
                                 align: 'end',
                                 hideBelow: 'md',
-                                cell: (row) => (
-                                    <Bytes value={row.sizeBytes} />
-                                ),
+                                cell: (row) => <Bytes value={row.sizeBytes} />,
                             },
                             {
                                 id: 'createdAt',
                                 header: 'Requested',
                                 align: 'end',
-                                cell: (row) => (
-                                    <Time value={row.createdAt} />
-                                ),
+                                sortable: true,
+                                cell: (row) => <Time value={row.createdAt} />,
                             },
                             {
                                 id: 'download',
@@ -644,23 +766,55 @@ export default function UsagePage() {
                             `Actions for the ${row.name} report`
                         }
                         empty={
-                            <EmptyState
-                                title="No report yet"
-                                hint="Generate one to get the numbers as a file you can share."
-                                action={
-                                    <Button
-                                        variant="secondary"
-                                        onClick={() => {
-                                            setGenerating(true)
-                                        }}
-                                    >
-                                        Generate report
-                                    </Button>
-                                }
+                            state.q !== '' &&
+                            (data?.reports.length ?? 0) > 0 ? (
+                                <EmptyState
+                                    title="No report matches"
+                                    hint="Search by report name or status."
+                                    action={
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                set({ q: '' })
+                                            }}
+                                        >
+                                            Clear search
+                                        </Button>
+                                    }
+                                />
+                            ) : (
+                                <EmptyState
+                                    title="No report yet"
+                                    hint="Generate one to get the numbers as a file you can share."
+                                    action={
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                setGenerating(true)
+                                            }}
+                                        >
+                                            Generate report
+                                        </Button>
+                                    }
+                                />
+                            )
+                        }
+                        footer={
+                            <Pagination
+                                offset={reportOffset}
+                                limit={state.limit}
+                                total={reports.length}
+                                disabled={query.isFetching}
+                                onOffsetChange={(offset) => {
+                                    set({ offset })
+                                }}
+                                onLimitChange={(limit) => {
+                                    set({ limit, offset: 0 })
+                                }}
                             />
                         }
                     />
-                </SourceGate>
+                </Gate>
             </Panel>
 
             <Panel
@@ -676,9 +830,9 @@ export default function UsagePage() {
                     </Button>
                 }
             >
-                <SourceGate
+                <Gate
                     what={WORDS.schedules}
-                    {...stateOf('schedules')}
+                    state={stateOf('schedules')}
                     onRetry={retry}
                 >
                     {(data?.schedules ?? []).length === 0 ? (
@@ -743,13 +897,13 @@ export default function UsagePage() {
                             ))}
                         </ul>
                     )}
-                </SourceGate>
+                </Gate>
             </Panel>
 
             <GenerateReportSheet
                 open={generating}
                 onOpenChange={setGenerating}
-                defaultRange={range}
+                defaultRange={state.range}
             />
             <ScheduleSheet open={scheduling} onOpenChange={setScheduling} />
 

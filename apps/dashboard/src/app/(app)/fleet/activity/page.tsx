@@ -1,9 +1,6 @@
 'use client'
 
-import { useFleetActivity } from '@/domains/fleet/hooks'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import type { FleetActivityItem } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -19,11 +16,20 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { useFleetActivity } from '@/domains/fleet/hooks'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { FleetTabs } from '../_components/fleet-tabs'
 
-import type { FleetActivityItem } from '@deployer/bff-contracts'
-
-const STATUSES = ['all', 'error', 'running', 'completed', 'queued', 'info'] as const
+const STATUSES = [
+    'all',
+    'error',
+    'running',
+    'completed',
+    'queued',
+    'info',
+] as const
 const STATUS_LABEL: Record<(typeof STATUSES)[number], string> = {
     all: 'All',
     error: 'Errors',
@@ -41,8 +47,12 @@ const LIST = {
     limit: param.int(100, { min: 1, max: 200 }),
 }
 
-function entryMark(entry: FleetActivityItem): { tone: 'live' | 'motion' | 'fault' | 'idle'; word: string } {
-    if (entry.status === 'error' || entry.severity === 'error') return { tone: 'fault', word: 'Error' }
+function entryMark(entry: FleetActivityItem): {
+    tone: 'live' | 'motion' | 'fault' | 'idle'
+    word: string
+} {
+    if (entry.status === 'error' || entry.severity === 'error')
+        return { tone: 'fault', word: 'Error' }
     switch (entry.status) {
         case 'running':
             return { tone: 'motion', word: 'Running' }
@@ -51,7 +61,10 @@ function entryMark(entry: FleetActivityItem): { tone: 'live' | 'motion' | 'fault
         case 'completed':
             return { tone: 'live', word: 'Completed' }
         default:
-            return { tone: 'idle', word: entry.severity === 'warning' ? 'Warning' : 'Info' }
+            return {
+                tone: 'idle',
+                word: entry.severity === 'warning' ? 'Warning' : 'Info',
+            }
     }
 }
 
@@ -95,13 +108,19 @@ export default function FleetActivityPage() {
                         cell: (entry) => (
                             <span className="space-y-0.5">
                                 <span className="block">
-                                    <span className="font-medium">{entry.action}</span>{' '}
+                                    <span className="font-medium">
+                                        {entry.action}
+                                    </span>{' '}
                                     {entry.subject ? (
-                                        <span className="font-mono text-xs">{entry.subject}</span>
+                                        <span className="font-mono text-xs">
+                                            {entry.subject}
+                                        </span>
                                     ) : null}
                                 </span>
                                 {entry.message ? (
-                                    <span className="text-muted-foreground block text-sm">{entry.message}</span>
+                                    <span className="text-muted-foreground block text-sm">
+                                        {entry.message}
+                                    </span>
                                 ) : null}
                             </span>
                         ),
@@ -111,7 +130,11 @@ export default function FleetActivityPage() {
                         header: 'Source',
                         hideBelow: 'sm',
                         cell: (entry) => (
-                            <Badge>{entry.category === 'image-scanning' ? 'Image scan' : entry.source}</Badge>
+                            <Badge>
+                                {entry.category === 'image-scanning'
+                                    ? 'Image scan'
+                                    : entry.source}
+                            </Badge>
                         ),
                     },
                 ]}
@@ -120,7 +143,11 @@ export default function FleetActivityPage() {
                         <SegmentedControl
                             aria-label="Status"
                             value={state.status}
-                            onValueChange={(status) => set({ status: status as (typeof STATUSES)[number] })}
+                            onValueChange={(status) => {
+                                set({
+                                    status: status as (typeof STATUSES)[number],
+                                })
+                            }}
                             options={STATUSES.map((status) => ({
                                 value: status,
                                 label: STATUS_LABEL[status],
@@ -129,7 +156,11 @@ export default function FleetActivityPage() {
                         <SegmentedControl
                             aria-label="Source"
                             value={state.source}
-                            onValueChange={(source) => set({ source: source as (typeof SOURCES)[number] })}
+                            onValueChange={(source) => {
+                                set({
+                                    source: source as (typeof SOURCES)[number],
+                                })
+                            }}
                             options={[
                                 { value: 'all', label: 'Any source' },
                                 { value: 'container', label: 'Containers' },
@@ -148,7 +179,10 @@ export default function FleetActivityPage() {
                 }
                 notChecked={
                     data?.notChecked.includes('activity') ? (
-                        <NotChecked sources={['the engine activity']} onRetry={retry} />
+                        <NotChecked
+                            sources={['the engine activity']}
+                            onRetry={retry}
+                        />
                     ) : undefined
                 }
                 empty={
@@ -166,10 +200,16 @@ export default function FleetActivityPage() {
                     <Pagination
                         offset={state.offset}
                         limit={state.limit}
-                        {...(data?.total == null ? { count: data?.items.length ?? 0 } : { total: data.total })}
+                        {...(data?.total == null
+                            ? { count: data?.items.length ?? 0 }
+                            : { total: data.total })}
                         disabled={query.isFetching}
-                        onOffsetChange={(offset) => set({ offset })}
-                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
                     />
                 }
             />

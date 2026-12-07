@@ -6,9 +6,7 @@ import { Cause, Effect, Exit } from 'effect'
  * Takes an effect whose requirement is already `never`: a spec supplies whatever the service yields
  * through `provideTo`, so nothing is left open here.
  */
-export async function run<A>(
-    effect: Effect.Effect<A, unknown, never>
-): Promise<A> {
+export async function run<A>(effect: Effect.Effect<A, unknown>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
     if (Exit.isSuccess(exit)) return exit.value
     throw Cause.squash(exit.cause)
@@ -51,7 +49,7 @@ export function provideTo<T extends object>(
                         value as (
                             ...a: unknown[]
                         ) => Effect.Effect<unknown, unknown>
-                    ).apply(service, args)
+                    ).apply(service, args) as Effect.Effect<unknown, unknown>
                 )
         }
     }

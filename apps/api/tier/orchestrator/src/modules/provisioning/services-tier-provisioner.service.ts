@@ -97,7 +97,7 @@ export interface ScheduledApp {
  * Schedules the BFF + the five services as SWARM SERVICES.
  *
  * ── THE PROFILE THIS SERVES ─────────────────────────────────────────────────
- * `dev:supervised` for the microservices tier: compose builds the images and
+ * `prod` for the microservices tier: compose builds the images and
  * exits, `setup` founds the cluster, and the boot authority schedules the whole
  * tier onto it. The alternative — letting compose own the app containers — is a
  * different product: those containers belong to no cluster, so they have no
@@ -489,7 +489,8 @@ class ServicesTierProvisionerImpl {
         }
 
         // ── THE IMAGE TAGS THE PLATFORM'S SUPERVISORS SCHEDULE ───────────────
-        // The BFF runs the supervisors (`SupervisorsPlatformModule`), and they build
+        // The orchestrator runs the supervisors (`BootstrapModule` imports both the
+        // platform and database supervisor modules), and they build
         // their service specs from THESE tags. A swarm task inherits nothing from the
         // compose project, so an unset tag falls back to the supervisor's own default
         // — which is `:latest`, and no dev producer tags that. The failure is a pull
@@ -608,7 +609,7 @@ class ServicesTierProvisionerImpl {
                 : []),
             // ── THE ENGINE SOCKET (`ARCH-060`) ───────────────────────────────
             // Only the apps that actually drive the daemon get it: `svc-runtime` owns containers, images and
-            // deployments, the BFF runs the supervisors and the setup wizard's provisioning, and `svc-fleet` streams
+            // deployments, the BFF serves the setup wizard's provisioning calls, and `svc-fleet` streams
             // swarm events and takes part in the leadership election. Every other service — identity, project, health —
             // answers HTTP and needs nothing from the engine, so an RCE there is not host root. The socket is a bind
             // mount, so a swarm task never inherits it from the node it lands on.

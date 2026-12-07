@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+
 import { NodeConfigRepository } from '@deployer/node-state'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import {
@@ -71,13 +72,13 @@ describe('NodeReachabilityService outbound probes', () => {
     })
 
     describe('check', () => {
-        it('probes {url}/mesh/ping through the operator policy and reports the status', async () => {
+        it('probes the operator surface through the egress policy and reports the status', async () => {
             egress.operator.mockReturnValue(Effect.succeed(res(200)))
             const result = await Effect.runPromise(
                 service.check('http://10.0.0.5:3005/')
             )
             expect(egress.operator).toHaveBeenCalledWith({
-                url: 'http://10.0.0.5:3005/mesh/ping',
+                url: 'http://10.0.0.5:3005',
             })
             expect(result).toMatchObject({ reachable: true, statusCode: 200 })
         })
@@ -89,12 +90,16 @@ describe('NodeReachabilityService outbound probes', () => {
             })
 
             it('maps the name to the platform ingress alias and keeps the console as Host', () => {
-                expect(loopbackConsole('http://web.deployer.localhost')).toEqual({
+                expect(
+                    loopbackConsole('http://web.deployer.localhost')
+                ).toEqual({
                     url: 'http://deployer-traefik:80/',
                     host: 'web.deployer.localhost',
                 })
                 process.env.DEPLOYER_PREFIX = 'acme'
-                expect(loopbackConsole('http://web.acme.deployer.localhost:8080')).toEqual({
+                expect(
+                    loopbackConsole('http://web.acme.deployer.localhost:8080')
+                ).toEqual({
                     url: 'http://deployer-traefik-acme:8080/',
                     host: 'web.acme.deployer.localhost:8080',
                 })
@@ -108,7 +113,9 @@ describe('NodeReachabilityService outbound probes', () => {
             })
 
             it('is reachable when the ingress routes the name, even to a redirect', async () => {
-                const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 307 })))
+                const fetchMock = vi.fn(() =>
+                    Promise.resolve(new Response(null, { status: 307 }))
+                )
                 vi.stubGlobal('fetch', fetchMock)
                 const result = await Effect.runPromise(
                     service.check('http://web.deployer.localhost')
@@ -121,23 +128,42 @@ describe('NodeReachabilityService outbound probes', () => {
                     })
                 )
                 expect(egress.operator).not.toHaveBeenCalled()
-                expect(result).toMatchObject({ reachable: true, statusCode: 307 })
+                expect(result).toMatchObject({
+                    reachable: true,
+                    statusCode: 307,
+                })
             })
 
             it('is unreachable on the ingress 404 for an unrouted name', async () => {
-                vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 404 }))))
+                vi.stubGlobal(
+                    'fetch',
+                    vi.fn(() =>
+                        Promise.resolve(new Response(null, { status: 404 }))
+                    )
+                )
                 const result = await Effect.runPromise(
                     service.check('http://web.deployer.localhost')
                 )
-                expect(result).toMatchObject({ reachable: false, error: 'HTTP 404' })
+                expect(result).toMatchObject({
+                    reachable: false,
+                    error: 'HTTP 404',
+                })
             })
 
             it('reports a refused connection as a category', async () => {
-                vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('ECONNREFUSED 172.25.0.2:80'))))
+                vi.stubGlobal(
+                    'fetch',
+                    vi.fn(() =>
+                        Promise.reject(new Error('ECONNREFUSED 172.25.0.2:80'))
+                    )
+                )
                 const result = await Effect.runPromise(
                     service.check('http://web.deployer.localhost')
                 )
-                expect(result).toMatchObject({ reachable: false, error: 'Connection failed' })
+                expect(result).toMatchObject({
+                    reachable: false,
+                    error: 'Connection failed',
+                })
             })
         })
 

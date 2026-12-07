@@ -49,7 +49,8 @@ export const REGISTRY_TYPES: readonly {
 
 export function typeLabel(type: RegistryType): string {
     return (
-        REGISTRY_TYPES.find((entry) => entry.value === type)?.label ?? 'Registry'
+        REGISTRY_TYPES.find((entry) => entry.value === type)?.label ??
+        'Registry'
     )
 }
 

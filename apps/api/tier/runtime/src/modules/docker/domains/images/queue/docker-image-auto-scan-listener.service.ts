@@ -1,7 +1,8 @@
 import { Context, Effect, Fiber, Stream } from 'effect'
 
-import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import { AppLogger } from '@n0safe-labs/logger'
+
+import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import { heavyWorkSnapshot } from '@deployer/shared/core/utils/heavy-work.registry'
 
@@ -137,7 +138,9 @@ class AutoScanQueue {
                 // `runForEach` is the sequential reader the queue needs: one event handled
                 // before the next is taken, which is what the subscription did implicitly.
                 Stream.runForEach((event) =>
-                    Effect.sync(() => this.handleRuntimeEvent(event))
+                    Effect.sync(() => {
+                        this.handleRuntimeEvent(event)
+                    })
                 ),
                 Effect.catchCause(() =>
                     Effect.sync(() => {
@@ -353,7 +356,7 @@ class AutoScanQueue {
         const workerCount = this.resolveImageQueueParallelism()
         await Promise.all(
             Array.from({ length: workerCount }).map(async () => {
-                while (true) {
+                for (;;) {
                     const imageId = this.tryClaimNextImage()
 
                     if (imageId === null) {
@@ -645,7 +648,7 @@ class AutoScanQueue {
             },
             scope: 'local',
             from: 'docker-image-auto-scan-listener',
-            eventId: `scan:${action}:${imageId}:${Date.now()}`,
+            eventId: `scan:${action}:${imageId}:${String(Date.now())}`,
             nodeId: null,
             timestamp: new Date().toISOString(),
             timestampNano: null,

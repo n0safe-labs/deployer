@@ -1,23 +1,15 @@
 {
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
     "compilerOptions": {
-        "types": ["node"],
-        "target": "ES2017",
-        "module": "ESNext",
-        "moduleResolution": "bundler",
         "outDir": "./dist",
         "declaration": true,
         "declarationMap": true,
         "sourceMap": true,
-        "strict": true,
-        "esModuleInterop": true,
-        "skipLibCheck": true,
-        "forceConsistentCasingInFileNames": true,
         "allowJs": true,
         "resolveJsonModule": true,
-        "noImplicitAny": false,
+        "noEmit": false,
         "noUnusedLocals": false,
         "noUnusedParameters": false,
-        "noEmit": false,
         "paths": {
             "@/*": ["./src/*"]
         }

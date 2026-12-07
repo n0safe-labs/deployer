@@ -13,6 +13,7 @@ import { ConfigService } from '@nestjs/config'
 import { AbstractHttpAdapter, HttpAdapterHost } from '@nestjs/core'
 import { Effect } from 'effect'
 
+import { SWARM_NODE_ID_LABEL } from '@deployer/mesh-client'
 import { attachMeshWebSocket, type MeshWebSocket } from '@deployer/mesh-server'
 import { EffectHost } from '@deployer/nest-effect'
 import {
@@ -25,7 +26,6 @@ import {
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 import {
     MESH_CREDENTIAL_VERIFIER,
-    SERVICE_DRAIN,
     type MeshCredentialVerifier,
     type ServiceDrainPort,
 } from '@deployer/shared/server'
@@ -46,13 +46,15 @@ import { AgentLinkFactory } from '../modules/mesh/services/agent-link-factory.se
 import { AgentLoad } from '../modules/mesh/services/agent-load.service'
 import { MeshDns } from '../modules/mesh/services/mesh-dns.service'
 import { PendingSeeds } from '../modules/mesh/services/pending-seeds.service'
-import { ReplicaLinks } from '../modules/mesh/services/replica-links.service'
 import { PlatformSecretSync } from '../modules/mesh/services/platform-secret-sync.service'
+import { ReplicaLinks } from '../modules/mesh/services/replica-links.service'
 import { RosterGossip } from '../modules/mesh/services/roster-gossip.service'
+import { NodeLabels } from '../modules/node/services/node-labels.service'
 import {
     type MeshDnsListener,
     startMeshDnsListener,
 } from '../network/dns/mesh-dns-listener'
+import { DockerEngine } from '../network/doors/docker-engine'
 import { DoorsTick } from '../network/doors/doors-tick.service'
 import { WireguardTick } from '../network/wireguard-tick.service'
 
@@ -61,9 +63,11 @@ import { mountJoinAdmission } from './join-admission'
 import { startTickLoop } from './tick-loop'
 
 import type { Context, Router } from '@orpc/server'
-import type { Express } from 'express'
 
 const logger = new Logger('MeshTransport')
+
+/** How often the agent re-reads its Swarm node id: a node can join (or leave) a Swarm after the process starts. */
+const SWARM_NODE_ID_INTERVAL_MS = 30_000
 
 /** A loop the transport started: one `stop`, and nothing to await. */
 type Loop = { readonly stop: () => void }
@@ -178,7 +182,7 @@ export class MeshTransportService
         // The one unauthenticated route (F-10): a node that holds only a join token exchanges it here for the credential,
         // because it cannot present one at the websocket upgrade yet. Everything else stays behind the credential.
         mountJoinAdmission(
-            this.adapterHost.httpAdapter.getInstance() as Express,
+            this.adapterHost.httpAdapter.getInstance(),
             this.host
         )
 
@@ -257,9 +261,7 @@ export class MeshTransportService
                 },
                 resolve: (name) => this.host.runUnwrapped(dns.resolve(name)),
             })
-            logger.log(
-                `Mesh DNS on ${dnsAddresses.join(', ')}:${String(port)}`
-            )
+            logger.log(`Mesh DNS on ${dnsAddresses.join(', ')}:${String(port)}`)
         }
 
         // A node that joined a swarm rejoins by itself: the seeds it was given are kept in its store. The environment can
@@ -381,6 +383,55 @@ export class MeshTransportService
                 ),
         })
         this.loops.push(gossip)
+
+        // Publish the engine's Swarm node id as a roster fact. A Swarm task names its node by this id, not by the agent
+        // id, so it is what lets a caller (the orchestrator's platform logs) map a task to the agent that owns it. The
+        // loop covers a node that joins after boot and a label that was cleared by an older agent.
+        this.loops.push(
+            startTickLoop({
+                intervalMs: SWARM_NODE_ID_INTERVAL_MS,
+                onError: (error) => {
+                    logger.warn(
+                        `Swarm node id publication failed: ${error instanceof Error ? error.message : String(error)}`
+                    )
+                },
+                tick: () => this.publishSwarmNodeId(),
+            })
+        )
+    }
+
+    /** Merge `deployer.swarm-node-id` onto this node's roster labels when the engine reports one. */
+    private async publishSwarmNodeId(): Promise<void> {
+        const swarmNodeId = await this.host
+            .runUnwrapped(
+                Effect.flatMap(DockerEngine, (engine) => engine.swarmNodeId())
+            )
+            .catch(() => null)
+        if (swarmNodeId === null) return
+
+        const labels = await this.host
+            .runUnwrapped(
+                Effect.flatMap(NodeLabels, (service) => service.read())
+            )
+            .catch(() => null)
+        if (labels?.[SWARM_NODE_ID_LABEL] === swarmNodeId) return
+
+        await this.host
+            .runUnwrapped(
+                Effect.flatMap(NodeLabels, (service) =>
+                    service.merge({ [SWARM_NODE_ID_LABEL]: swarmNodeId })
+                )
+            )
+            .then(() => {
+                logger.log(
+                    `Published Swarm node id ${swarmNodeId} on the roster`
+                )
+            })
+            .catch((error: unknown) => {
+                logger.warn(
+                    `Could not publish the Swarm node id: ${error instanceof Error ? error.message : String(error)}`
+                )
+            })
     }
 
     /**
@@ -420,10 +471,14 @@ export class MeshTransportService
         // No new connection is accepted from here on. A call or stream already open runs to its end, unless the deadline
         // passes first: then it is cut rather than holding a replacement task open indefinitely.
         const deadlineMs = resolveDrainTimeoutMs({
-            NODE_AGENT_DRAIN_TIMEOUT_MS: this.env('NODE_AGENT_DRAIN_TIMEOUT_MS'),
+            NODE_AGENT_DRAIN_TIMEOUT_MS: this.env(
+                'NODE_AGENT_DRAIN_TIMEOUT_MS'
+            ),
         })
         const drained = await Promise.all(
-            gateways.map((gateway) => gateway?.drain(deadlineMs) ?? true)
+            gateways.map(
+                async (gateway) => (await gateway?.drain(deadlineMs)) ?? true
+            )
         )
         if (drained.some((finished) => !finished)) {
             logger.warn(

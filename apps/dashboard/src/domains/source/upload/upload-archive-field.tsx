@@ -4,8 +4,6 @@ import { useState, useSyncExternalStore } from 'react'
 
 import { FileDrop, InlineAlert, formatBytes } from '@deployer/ui/dashboard'
 
-import type { SourceDecl } from '../model'
-
 import {
     UPLOAD_ARCHIVE_MAX_BYTES,
     archivesSnapshot,
@@ -14,6 +12,8 @@ import {
     uploadArchive,
     type ArchiveMetadata,
 } from './archive-store'
+
+import type { SourceDecl } from '../model'
 
 function useTabArchives(): readonly ArchiveMetadata[] {
     return useSyncExternalStore(
@@ -87,8 +87,7 @@ export function UploadArchiveField({
                     Selected:{' '}
                     <span className="font-mono">{selected.fileName}</span>{' '}
                     <span className="text-muted-foreground">
-                        · {formatBytes(selected.fileSize)} ·{' '}
-                        {selected.mimeType}
+                        · {formatBytes(selected.fileSize)} · {selected.mimeType}
                     </span>
                 </p>
             ) : source.ref !== '' ? (
@@ -121,13 +120,16 @@ export function UploadArchiveField({
 
             {uploading === null &&
             selected !== null &&
-            selected.remote === false &&
+            !selected.remote &&
             selected.serverProblem !== null ? (
-                <InlineAlert tone="warn" title="Preview only — kept in this tab">
+                <InlineAlert
+                    tone="warn"
+                    title="Preview only — kept in this tab"
+                >
                     {selected.serverProblem} The archive cannot be attached to
-                    the service record yet, so this form keeps it in the tab: the
-                    create-service call still sends a placeholder image instead
-                    of the archive.
+                    the service record yet, so this form keeps it in the tab:
+                    the create-service call still sends a placeholder image
+                    instead of the archive.
                 </InlineAlert>
             ) : null}
 

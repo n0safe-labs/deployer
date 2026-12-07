@@ -1,6 +1,6 @@
 # Node agent: production-readiness pass
 
-Date: 2026-10-31. Scope: the per-node agent (formerly `mesh-agent`), now `apps/api/services/node-agent`
+Date: 2026-10-31. Scope: the per-node agent (formerly `mesh-agent`), now `apps/api/tier/node-agent`
 (`@deployer/svc-node-agent`), its contracts/client/container packages, the node door, enrollment/rotation, the overlay,
 doors, gossip/relay, and the deployment surface.
 

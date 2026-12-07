@@ -2,11 +2,11 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessRequired, procedure } from '@deployer/nest-effect'
+import { dockerContract } from '@deployer/runtime-contracts'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
-import { dockerContract } from '@deployer/runtime-contracts'
 
 import { SwarmDataService } from '../domains/swarm/swarm-data.service'
 

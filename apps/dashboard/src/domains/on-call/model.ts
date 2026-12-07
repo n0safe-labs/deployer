@@ -14,7 +14,8 @@ export const WEEKDAYS = [
 ] as const
 
 export const weekdayLabel = (weekday: number): string =>
-    WEEKDAYS.find((day) => day.value === weekday)?.label ?? `Day ${weekday}`
+    WEEKDAYS.find((day) => day.value === weekday)?.label ??
+    `Day ${String(weekday)}`
 
 export const currentTone = (
     state: OnCallEscalationState['status']

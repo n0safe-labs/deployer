@@ -9,12 +9,13 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { cn } from '@n0safe-labs/ui/lib/utils'
+
 import type {
     SetupStreamEvent,
     SetupStepId,
     SetupStreamStepState,
 } from '@deployer/contracts-entities'
-import { cn } from '@n0safe-labs/ui/lib/utils'
 
 export type TaskStatus = 'pending' | 'running' | 'done' | 'error'
 

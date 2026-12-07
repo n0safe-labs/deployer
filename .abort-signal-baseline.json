@@ -1,0 +1,960 @@
+{
+    "$comment": "C6 ratchet: Effect.tryPromise blocks without an AbortSignal. Regenerate with `bun scripts/check-abort-signal.ts --write` ONLY after shrinking.",
+    "entries": [
+        {
+            "file": "apps/api/shared/src/core/modules/approval/approval.guard.ts",
+            "hash": "933b986755353e8e50809afbd90e400a0dc1813297e3c1d2d5bccffd997bfde8",
+            "line": 82
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/auth/orpc/session-resolver.ts",
+            "hash": "af3869e50197423aaae2c50b9968cd2ac4d3964bc3390d24d5062c0218ac078a",
+            "line": 49
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/services/bootstrap-advisory-lock.service.ts",
+            "hash": "b30b7d38298ceabf59f88a9257e7b860e04b7fe21bc72c31483ecc1dc027e1e8",
+            "line": 80
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/services/bootstrap-advisory-lock.service.ts",
+            "hash": "9a20e129532512d93da69c5c2bb81d904264063579d7108da9af9ff528ac797c",
+            "line": 84
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/services/control-plane-leader.service.ts",
+            "hash": "6e0f4e4ffb885199777bec4515117d675d079a50d065a8e20318706358402b67",
+            "line": 86
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/services/control-plane-leader.service.ts",
+            "hash": "b30b7d38298ceabf59f88a9257e7b860e04b7fe21bc72c31483ecc1dc027e1e8",
+            "line": 103
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/services/control-plane-leader.service.ts",
+            "hash": "9a20e129532512d93da69c5c2bb81d904264063579d7108da9af9ff528ac797c",
+            "line": 107
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/services/database-startup-guard.service.ts",
+            "hash": "d26ef8facf02ae30d0d4563c50b8e15a3069618c036decc0798e2fc630c6dd70",
+            "line": 83
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/database/storage.ts",
+            "hash": "9a086cfa448c97680c751a92f5c1ba8dfa2b8c4fb097d88c5dd82b38e95b6040",
+            "line": 28
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/domain/certificates/tls-certificate.probe.ts",
+            "hash": "477e7475191432a19c468518acfdfa1b9ea9e13c7437f5262eb39cbe11729cdb",
+            "line": 113
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/events/bus/postgres-event-bus.service.ts",
+            "hash": "fa619219eb2d90d6539036412d964d30d758fd7e14a309070117ea9a1433e170",
+            "line": 62
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/events/bus/postgres-event-bus.service.ts",
+            "hash": "2166ca1159dadaf1c07e3aa9d46183e2c1decafc9280db0ebc3b2f45b6bc6fd2",
+            "line": 76
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/events/bus/postgres-event-bus.service.ts",
+            "hash": "53870c35f5d6d1ba08af50f8e5694b7fb50cb0b05c9e74ae968db5fe7fbd0c78",
+            "line": 107
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
+            "hash": "0c026f2a96ed5893333435bbc89d58d624c50433e7994a5f047211eda873623c",
+            "line": 169
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
+            "hash": "8d3c63561cdef36d88a131d3b01ad8469683396ed4976e96ef39cdffa6e5dd2a",
+            "line": 427
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/git/github/services/github.service.ts",
+            "hash": "f2c0ada9c2295b19adcc3e52a7d7fbc1407c057205e66299520506d53910c6d4",
+            "line": 388
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/git/github/services/github.service.ts",
+            "hash": "2bff327e2299f7c88ea32a81735a8ed07576487821d14ef5ceb4981eabc83f6a",
+            "line": 479
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/mesh-node/agent-rollout.service.ts",
+            "hash": "93586179801ee8e4dcf75379abb8dd7dd8d248d1206a9997eaacb019a71a977b",
+            "line": 180
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/mesh-node/cluster-settings.ts",
+            "hash": "0d63600acb0f122bb957130bf720885bbeb167fe2595f2cb7a599746ddefe9ed",
+            "line": 121
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/mesh/controllers/mesh.controller.ts",
+            "hash": "0f592451bf3b1005fcf2c46ef19c4b8c13de8a078464c6370ce6fe74898bb823",
+            "line": 214
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/mesh/initialization/services/mesh-initialization.service.ts",
+            "hash": "e6c6345ff78f7e523702e21fab735dc5b1df0c4f00e1ab3cb4fda8e4bb41307b",
+            "line": 133
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/mesh/initialization/services/mesh-initialization.service.ts",
+            "hash": "abf5fab06b5d1cbe5b13f26b7e32f59b71b7340466c59b9f0ba19488251b1432",
+            "line": 149
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/mesh/version/mesh-version.service.ts",
+            "hash": "ed111398c56e22842cbfe87fbc7ba0a305fe2ec98d6ded1dd0f64af6db225bfe",
+            "line": 105
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/project/repositories/project-access.repository.ts",
+            "hash": "81242ea490e38dc86f5109ea4b1d789033cc50a3b61a4fdace4adcecffdb3d2a",
+            "line": 140
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/reachability/services/reachability.service.ts",
+            "hash": "0b7ef0cd1083bc5a7aab089e6becee1dfa520e97cd0504511293ab08310015e0",
+            "line": 471
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/setup/services/local-initialization.service.ts",
+            "hash": "bba392f87293047621d8db0ad206ba0f9c5fe40035d0f2277d0428c9fd01d640",
+            "line": 818
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "hash": "d94c39e9e0cf218fa730bb7a6d365de6abb796b1519817b4223c584b6a37741f",
+            "line": 131
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "hash": "380aa89e4551f32522241505ca41bbe3ca2474edb923e3486d0541c6b3c6bc43",
+            "line": 155
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "hash": "83ac2c0980ce74547e234b478f972122eb91fe1117f80cea3f8221975801b4c9",
+            "line": 213
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "hash": "f53f2c0a0af11ee5bdc5a36b7a7b42a681bf2dc6d8a0298527630ffe78dd2539",
+            "line": 253
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config.service.ts",
+            "hash": "dcbbf13a3eb2f8a2faf8872e018f494fdda27d642845135cce48e3a033f5390d",
+            "line": 208
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.ts",
+            "hash": "df1840ce3b9eaa9f0a5797986a5ced1d72fba8149361340d17bd36639650b99a",
+            "line": 195
+        },
+        {
+            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.ts",
+            "hash": "1f9583536c96bf253094c7e5eada51ad2fb32883c4bf9779bfd31c8b5cc0849b",
+            "line": 211
+        },
+        {
+            "file": "apps/api/shared/src/server/health/indicators/database.indicator.ts",
+            "hash": "6eb6f3e853da1f3ab2feac3e27670706bf39efcc53e952d3a11e43682d45e548",
+            "line": 60
+        },
+        {
+            "file": "apps/api/shared/src/server/health/indicators/disk.indicator.ts",
+            "hash": "4bde45bb2c230ec5eef0be56df0a6dac8ac784c613da73da50fd6e765b15cacb",
+            "line": 42
+        },
+        {
+            "file": "apps/api/shared/src/server/health/indicators/migrations.indicator.ts",
+            "hash": "7ef655bef863f1fec5a9e552a5b291017cc55ffdc5dfa3b5875878ba0bbb04d2",
+            "line": 52
+        },
+        {
+            "file": "apps/api/shared/src/server/health/indicators/redis.indicator.ts",
+            "hash": "a45668fefb0ecce4bcbf9a8ea451b5514029d0d7fb05cbc46fe1ee38442c1584",
+            "line": 56
+        },
+        {
+            "file": "apps/api/tier/bff/src/modules/uploads/services/archive-store.service.ts",
+            "hash": "1ba3d2fc5556f2ec653749c11cf7f1a356dafe98b8b7fc52b9dca107a3018bcc",
+            "line": 179
+        },
+        {
+            "file": "apps/api/tier/fleet/src/core/effects.ts",
+            "hash": "6baf4661ad7027e1d8b8ea477b38512de6521d7c5c541135189948a05f8a053c",
+            "line": 12
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/mesh-view/mesh-view.service.ts",
+            "hash": "71f57cf88afb3cf560b255626eddab7beba7bdf9611d710071bc6377be8ab6d1",
+            "line": 136
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "hash": "2ffe31367e39023fe05f6b5e50e8b4dee0828d032a68f0f577ec50160467458c",
+            "line": 145
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "hash": "c481358ca3d0c399b528f9cba51ca5136a2e3cdf90035f2f3e2b955b3128ca4d",
+            "line": 171
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "hash": "4f4edbb79c7966b7148e8ab25e90099051433c565509a1506495380f3663ee1a",
+            "line": 191
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "hash": "2ee4cb5e5fe87634419370b7e1a7c1eb5c88b082ea8b66cf703472091cc9dd79",
+            "line": 216
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "hash": "ca169dfb077894083df2c1c488d98eb3ff93f5cb61502c83d1fb153cb004c172",
+            "line": 244
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-api.service.ts",
+            "hash": "a3400de1aa16b15b24c17e59e89ec40ffe20ed3cb9f9329d1fbebbeb7375f2ee",
+            "line": 269
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/bitbucket/services/bitbucket-preview-reporter.service.ts",
+            "hash": "4e889d884090acbc537e6759be44d4bb42ef49ad2a2128215540c1d2a824dddd",
+            "line": 417
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "hash": "e3b26f2b91e41bce05f5dbd4316cf8f37505ded303668a0d7c40106db22bff8d",
+            "line": 116
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "hash": "57d81b9bfbb259453f7cc182771fc801fb4e4bbdad47e46cbeeec5bab3935c9e",
+            "line": 132
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "hash": "048d0f3b85292c903233c00e5bd6af4515609373b513e71108c7f63c0ae2d378",
+            "line": 154
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-api.service.ts",
+            "hash": "c886c3339ea814f6ae7fca088fcd74209469d9d66e6e785a49822c0384618ae0",
+            "line": 180
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitea/services/gitea-preview-reporter.service.ts",
+            "hash": "935d1a850bd40052985495fd6ae32ee20056c708da620c975cfe0a6795672e1f",
+            "line": 364
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/code/gitlab/services/gitlab-preview-reporter.service.ts",
+            "hash": "a1895782701b0acdd6b607ce47d3052ed866173e9d24202394a1de1aa8379826",
+            "line": 348
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/registry/services/registries.service.ts",
+            "hash": "88bad96b9a9c016297f6d6a8bc99a1634c424e46e48992d9d2422a5400fdff96",
+            "line": 583
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/registry/services/registries.service.ts",
+            "hash": "40b526b69803368dad5bb08d61d9b3c6cba70c206ef09e529e66df221e083fa3",
+            "line": 632
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/providers/registry/services/registries.service.ts",
+            "hash": "4b72ef382a3fb993a09c206e93c198fa5fd3055b92438dba46735506888da371",
+            "line": 682
+        },
+        {
+            "file": "apps/api/tier/fleet/src/modules/secrets/step-up.gateway.ts",
+            "hash": "5348a83fe124c8969f95c82db40fa25ccf479d4108bcfc891b2b4c936f665aa1",
+            "line": 85
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/analytics/repositories/analytics.repository.ts",
+            "hash": "aeb9116e27b9f1572d27980f93fa4f22048be4bee2ce831de2146d4c86d6d318",
+            "line": 583
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/api-key/api-key.repository.ts",
+            "hash": "b90a35361e7aec99f4e7d0879525aba3d6cbd9449d4b788476c84b61dd7e9a60",
+            "line": 76
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/api-key/api-key.service.ts",
+            "hash": "23e88d2b4070296a53714368050b7e4c710255d0d8e5c7a57a6f9f5e89dbb336",
+            "line": 112
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/approval/approval.repository.ts",
+            "hash": "4d26c93363906c064ad00eec76a67be4d0f70891d19f581e9ea05d41f7b508b1",
+            "line": 171
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/authz/permission-resolver.service.ts",
+            "hash": "ed345f9b6051a3a69ee411c8f9e35e47dd94f4bbdd1dbeb620fdbc6a66fe6c19",
+            "line": 211
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/authz/permission-resolver.service.ts",
+            "hash": "feb593f01db7c80fc53913a00f7e735e9a297ad32b0bdfd58fd71342714223e5",
+            "line": 220
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/push/repositories/push.repository.utils.ts",
+            "hash": "f783d4847cc2f8d4a9f7ffcb40e474722322edcd18fb89ebffb94780cb92b4e4",
+            "line": 9
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/push/services/push.service.ts",
+            "hash": "71f7da994901228d4ee541684029e2e7f727311046004447be1b4736d52e5d90",
+            "line": 359
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/role/invitations/invitation.repository.ts",
+            "hash": "a433c22e7f1f9517f07088db965884e4b60fa4cb3aca221da6333edd2487cc4f",
+            "line": 155
+        },
+        {
+            "file": "apps/api/tier/identity/src/modules/user/repositories/user.repository.utils.ts",
+            "hash": "ee2f183e8d9f82f6848cb7d7aae1e5f61dd6c9bd1184bf2ec8bee161dbeefe4b",
+            "line": 9
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/credential-rotation.service.ts",
+            "hash": "48b5626e81b9ab2855008850be24843700ed33398db540bcda73c5542a8c69ad",
+            "line": 125
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/node-logs.service.ts",
+            "hash": "f176acf333bfa3a4e40be7b6f00b83dc7c39c7970d5ec7fb0a0005ab6168665e",
+            "line": 151
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts",
+            "hash": "ece9fba241a5febdbf0774a5398494b9f58ac529614c1f050b22725be0900b33",
+            "line": 169
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/relay.service.ts",
+            "hash": "ae528abf0c16d6267e7c62320a928ab8848a36ea47fad4a3fcb0f8721db6f2e4",
+            "line": 396
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts",
+            "hash": "01072f65344abdf11f0a1428d6b2be4017c64e0f9c04d50e920532590cbb2627",
+            "line": 646
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-gossip.service.ts",
+            "hash": "eced8a792297678fbd271f1fbcd1b3763a83e521d4c35e2ebdf201bbf62282b2",
+            "line": 682
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/mesh/services/roster-quorum.service.ts",
+            "hash": "bd7692082dc6b87a38bea770b29c6c13869ddf17ecb93686d2d0d4d25f4ce56f",
+            "line": 85
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/node/services/image-blob-store.service.ts",
+            "hash": "0d3fd14ea76b123630fa2b39482a935915b3d3a918e5ab477743eeedafde5bda",
+            "line": 126
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/node/services/image-blob-store.service.ts",
+            "hash": "77913385fd78ce1097a752c91c041abd2b29516e9639e8e9eb6ec320103be193",
+            "line": 189
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/modules/node/services/image-blob-store.service.ts",
+            "hash": "4adf23345b461f5ec648f1576f643e19fe7285ac84f452772bede32bffd18743",
+            "line": 204
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/network/doors/docker-engine.ts",
+            "hash": "01e2571cc9f99ee1d4d2f4c08a6a523a1de49f9e4516a99b62f22f532bbe2b74",
+            "line": 124
+        },
+        {
+            "file": "apps/api/tier/node-agent/src/network/wireguard.service.ts",
+            "hash": "88af887b0384094b8dea508acb89a67f1b3a861fcd9cd52c8cc0dcf3284c98a5",
+            "line": 140
+        },
+        {
+            "file": "apps/api/tier/orchestrator/src/modules/orchestrator/platform-services.service.ts",
+            "hash": "c769b8991877c4ebe58f7f97e9ebc2b2f024b5549508285df9e4dc99ffc70f0f",
+            "line": 235
+        },
+        {
+            "file": "apps/api/tier/orchestrator/src/modules/orchestrator/platform-services.service.ts",
+            "hash": "83002c6d8c7a7dcd94e4dd46577cd33a071935359ebed0763c194d129c210017",
+            "line": 359
+        },
+        {
+            "file": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning.service.ts",
+            "hash": "46ec96c69475ec1e49f26ce9d0d265277b3d71fca6ba0541a6c46f388ad83403",
+            "line": 37
+        },
+        {
+            "file": "apps/api/tier/orchestrator/src/modules/setup-engine/services/setup-run.service.ts",
+            "hash": "9845da609c192dd05b0c0be12906f04b4afc8723c6b65ca1612c7d380e2cc1c3",
+            "line": 593
+        },
+        {
+            "file": "apps/api/tier/orchestrator/src/modules/setup-engine/services/setup-run.service.ts",
+            "hash": "9845da609c192dd05b0c0be12906f04b4afc8723c6b65ca1612c7d380e2cc1c3",
+            "line": 697
+        },
+        {
+            "file": "apps/api/tier/orchestrator/src/modules/upgrade/upgrade-coordinator.service.ts",
+            "hash": "b8036e56c33a478d88f768637e255955af23a928864568b2b5fe7d82063d2fed",
+            "line": 467
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "e1755ba063fcad635e931fcef2bf868dcfde5c3c6ac9ddadc95f92fa9ffa6f41",
+            "line": 103
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "cb9abd7021020269c9a349b368a4bb641032aaa53a91640d7274d7a944852563",
+            "line": 125
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "27bb55eee58981f3ee736418473d26dfdbf679f239881512317bfd2d42b5bb3c",
+            "line": 149
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "9572b67c34377dd43072cf493d95cd4a154c10c1811da165af9e2dab66cc1643",
+            "line": 162
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "395e27b55e70c36aa8f2eeb2e5086a198019d51c821ec91310d841bab9f550c9",
+            "line": 191
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "9a3d08ff7ba6a0762318a38a3b1c52004cb0c9e9a4c55dd0e0335d879f997de5",
+            "line": 313
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
+            "hash": "8e27c7a5464526a2eb6eaf701e13f6d6b54bcfd21eef1598bd06cb4649f3e68d",
+            "line": 368
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/project/project-effects.ts",
+            "hash": "169d2fa53d0089dcf4bea8f23c159fd404ad72f337e53fdda87d3466ecc67016",
+            "line": 52
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/template/services/template.service.ts",
+            "hash": "2413db4b7d9feead6df69ee75c46bcf85ffb89e8ea1f80d0e622acd16b0c6359",
+            "line": 668
+        },
+        {
+            "file": "apps/api/tier/project/src/modules/template/services/template.service.ts",
+            "hash": "41a835c01de4aa84b73baec0d3dcaf4c01355176184a02f84c3558a79c2954d1",
+            "line": 700
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "8ee70bcb1d76153c05d2bf47b7a56ca3af0f6d65efa7ac726bb3eedebc124fc5",
+            "line": 130
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "999926d51dac54f788949a5268dda90e62dcc010ebd4e5069dba8e0a6ac0d29f",
+            "line": 169
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "7f4ab2825f4fbdfde6ec4e3014f09ba72b1e9bf48df3621691538e5cf4ff0f20",
+            "line": 185
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "5adeee7e1587e517e77a26294233742710a9a8ae44f12f512fd7f47838aee713",
+            "line": 213
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "3c4dfdf96cab855f766f450e9fd68ee20d7704595bd2c3d28db8d7b34ca29586",
+            "line": 229
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "1fe874c95da405868613a7554fbc4bc95cc9609a791d2fc7b47d862823192974",
+            "line": 245
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/backup/backup-destination.service.ts",
+            "hash": "d606f74a3396e9f3814754f85ee4bc9ba7b0e29a6ca9af303b10808594426282",
+            "line": 261
+        },
+        {
+            "file": "apps/api/tier/runtime/src/core/effects.ts",
+            "hash": "6baf4661ad7027e1d8b8ea477b38512de6521d7c5c541135189948a05f8a053c",
+            "line": 11
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/database/services/database-backup.service.ts",
+            "hash": "f47be1378f6eaea59347e87397fd85ebf4ac8e716e3e0c11e3b201986d301179",
+            "line": 179
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+            "hash": "e4c4e5806ba68ee68842e6c9bb97dab9ce29a0c1ed1d177db4c14554ca2779e5",
+            "line": 1582
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+            "hash": "8ece6cfd3c23a4ccce72ca33d4a78125cb431d57106568cca168174407c0efbd",
+            "line": 1607
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup.service.ts",
+            "hash": "2a740a19cbf8bf7c54c5c708e7a4e1dacae70002caba5f30057b934e8aa97a70",
+            "line": 1742
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher.ts",
+            "hash": "6a4a4caef8948fb9fddefebd26c23d99a5c9b851a1016f598014d0249bc1ce3d",
+            "line": 143
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/builders/strategies/static-site-builder.strategy.ts",
+            "hash": "14e75abdb07d28adc6ff15e14178144cab5cb3c587d2ba89544c4c1fc9799db6",
+            "line": 287
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "69800022cc78ea03d45f1d2b4731131a06b9e6d417c39da3434ba2df6eafc425",
+            "line": 240
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "84bde53c5fa55664b160a2e248c16481f074ec49c46dc8e2e5dfca53a309ddc5",
+            "line": 285
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "8e68bf865b248b677db62b9b72d648b07ad379838ffd7faeebebf6f48a3afb7e",
+            "line": 344
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "23076df56ab862d0e1c3a3d8f9149f6d72e48d3832f81c5f4bad931b3aae7cf0",
+            "line": 359
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "4d438642e8d31968819958abccfff058dc4c78f78a652a25d7059e5449afd348",
+            "line": 508
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "2f2258a958014c9053fe545247153887fb04b85457fb7c7b4ac152b80ea8de55",
+            "line": 558
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "9758e7b4bec6524924bbe37ad44c38e7cbb754dbbeff7c3cc86a13cbd1d36402",
+            "line": 600
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update.service.ts",
+            "hash": "f7999bf5b7dd4b9905b0152493df35a986517cb0c59cb5ccfff2d61257ac3e38",
+            "line": 633
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/preview-run.database.ts",
+            "hash": "0744f00cd101df195f4dd2477d83979184c66eb14a23c339ec271488e3f0535b",
+            "line": 235
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest.service.ts",
+            "hash": "f122864084f76f23197d6a9f945de408ac4b1cab4bfd886b7230abf399b4a8c8",
+            "line": 257
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+            "hash": "1a795833dd20f2092118cae34b30a17a5b4bf21333e249918a6042cfb748dd66",
+            "line": 1794
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+            "hash": "8ece6cfd3c23a4ccce72ca33d4a78125cb431d57106568cca168174407c0efbd",
+            "line": 1814
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/deployment/services/volume-backup.service.ts",
+            "hash": "2a740a19cbf8bf7c54c5c708e7a4e1dacae70002caba5f30057b934e8aa97a70",
+            "line": 1960
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/catalog/docker-catalog.ts",
+            "hash": "0880e898ab70963c71e7114b4372420912feda77a2707a767ff14170d8e71b86",
+            "line": 70
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/catalog/docker-catalog.ts",
+            "hash": "4de076907d271c06e9a62d7230b2729b073e5d76a36d79c4cf62fbcd2f8fefe0",
+            "line": 75
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/common/runtime/docker-runtime-stream-orchestrator.service.ts",
+            "hash": "8a6072b97200768c86c72962de54653abf276710418bad2ec7323a32c797429c",
+            "line": 363
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/mesh/docker-node-mesh.ts",
+            "hash": "13c03554eadde874542e236bb47ce0231c855475b5a2ba27a832dbd7c131b203",
+            "line": 400
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/mesh/docker-node-mesh.ts",
+            "hash": "3bdd9190bb5d9eb8dae891499fd665aab35f005c43ca2de5cb26cfb1675bb1e4",
+            "line": 450
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/mesh/local-node-operations.ts",
+            "hash": "483b56605d44903c2da5ffc921b75f7761480ed9a5fe39253d242d713efd77f1",
+            "line": 165
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/orchestration/testing.ts",
+            "hash": "ec12f313b73df20f96d139c0c4aa27358454acab8726f904c0ed21ca376d1883",
+            "line": 25
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-terminal-sessions.ts",
+            "hash": "e4936ba37b55cefcd1e4c70910141514a1ead97d44f534db31ff67c76b56610f",
+            "line": 92
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback.ts",
+            "hash": "f0fa3d3dd76eb89af0d38d0dc30aea06bd3887497046be88a13da61da668e757",
+            "line": 67
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-domain.service.ts",
+            "hash": "b3192e29eb56877bf7b3e4f738e622c7f8a1fa7cd666921c1b1ba464905ee098",
+            "line": 166
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/images/orchestration/docker-images.service.ts",
+            "hash": "5486a3b45c7da2e64ad05b6e0e3de42508e6f4104b34c56d34bd75a20a9b2a57",
+            "line": 64
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/images/orchestration/docker-images.service.ts",
+            "hash": "4515821a10958f00418e876aa11a6243aa4e6fd967a1ff633f3a0b8e2ed66f38",
+            "line": 76
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/images/security/docker-image-security-scan.service.ts",
+            "hash": "c8eafeab8d166b22e32642226b7d1946a959f7a4d4d423e43f348cca06a48844",
+            "line": 139
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/images/security/docker-image-security-scan.service.ts",
+            "hash": "da207d73cbd71b7f9aa7e70daf36aae8317414c320feedf9badc93c1055ce06a",
+            "line": 389
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/docker/domains/images/security/docker-image-security-scan.service.ts",
+            "hash": "fbf92e9837300488cf4fa9d137afc93f0297348d09fd8ce53915a3c910c74be4",
+            "line": 513
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/compose/local-compose-realizer.ts",
+            "hash": "3050055995d917df99744f2f1a8bffb964c5c8a98479143e961466d5847d25fb",
+            "line": 93
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-api-client.ts",
+            "hash": "854b392116230078e33b72aa5d6cb2d0fb0fb65b3cf2ac8edab9f85f64e5a081",
+            "line": 99
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
+            "hash": "a50deabe0b0553eb0fdc70005489ac82e86f08458764d4031e95b2849aa849cc",
+            "line": 117
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
+            "hash": "5ae0f53c376b93da2de9e7afe5d2a078dc22c0221252a9f9135151ed631a5abd",
+            "line": 139
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
+            "hash": "0ab508240f3ec6bebf93bdf1d2f174262ef45c0b33bfeaf46b188b049da862bd",
+            "line": 148
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client.ts",
+            "hash": "3f63addc0730ba88d78f2a461ee6a7c825bd14622ccafb7678b5eff6cf3b51ee",
+            "line": 66
+        },
+        {
+            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client.ts",
+            "hash": "a17c89c9af483aa9bebfb26a570ec0b15b4ccadd3aeca4d19b18e17573a2fd28",
+            "line": 135
+        },
+        {
+            "file": "apps/cli/src/client/credential-store.ts",
+            "hash": "03a1c7dcaacf34b9db6435de201c8231224777fdc3eb63b8b3d36a8c0b6d7908",
+            "line": 121
+        },
+        {
+            "file": "apps/cli/src/client/credential-store.ts",
+            "hash": "47576a9f3ad47a7523225f1f8fc1006b219d228104e112c870730e0c98a083e7",
+            "line": 318
+        },
+        {
+            "file": "apps/cli/src/client/credential-store.ts",
+            "hash": "2d6954def235f50fc898919d57eff629993feba17e1d9c288f0b8ab5ae745e43",
+            "line": 429
+        },
+        {
+            "file": "apps/cli/src/client/credential-store.ts",
+            "hash": "c5cecdd3796c4da1fc74228d4e089e332f42c26b00f1f121b4a2e04054c8501b",
+            "line": 484
+        },
+        {
+            "file": "apps/cli/src/commands/client/config.service.ts",
+            "hash": "4d434c416bbcdb03c2b47a3544f2e12afb549f4102575acd813af8c9308f5ddd",
+            "line": 152
+        },
+        {
+            "file": "apps/cli/src/commands/client/deploy-config.service.ts",
+            "hash": "3217a33fdb4e0839e4e1b4d5e2d96d987b66181355af3b81f62d7dcd98c3a5fa",
+            "line": 77
+        },
+        {
+            "file": "apps/cli/src/commands/client/deploy-config.service.ts",
+            "hash": "3ad2e0a3c3afc07086ee4a8cdc14ec0e2a9c3d25bd57983682a805d2ccf53183",
+            "line": 728
+        },
+        {
+            "file": "apps/cli/src/commands/client/login.service.ts",
+            "hash": "f0d90c08c33d17fd33826a1f21fef0e0e24106a5db2ebc4ede28576c5ecfe2ed",
+            "line": 36
+        },
+        {
+            "file": "apps/cli/src/commands/client/logout.service.ts",
+            "hash": "438e7a4f994e46ad4826d4d3bef6172a5641347bf6a90bdafb703fbf15e017b4",
+            "line": 61
+        },
+        {
+            "file": "apps/cli/src/commands/client/mesh.service.ts",
+            "hash": "df8895f344adeba65cdd108578682527856a33aaac6f5fbac36782d24931abaf",
+            "line": 287
+        },
+        {
+            "file": "apps/cli/src/commands/client/whoami.service.ts",
+            "hash": "e1f5454703ae8ea51bf0165fbd54d96ee86ff7f91ef1c1cadc21ba87d7c903a4",
+            "line": 57
+        },
+        {
+            "file": "apps/cli/src/commands/setup/join.command.ts",
+            "hash": "490e5f84d7c628e7bb32c08395c89288ae6ed63d2e8f385455158c217eaf4da8",
+            "line": 157
+        },
+        {
+            "file": "apps/cli/src/local/backup-gate.ts",
+            "hash": "1cfc25b2386beca158908db760a63ca8dc9e52a7927ec656d5b27cbd313e586f",
+            "line": 141
+        },
+        {
+            "file": "apps/cli/src/local/compose-stack.ts",
+            "hash": "f088da9ff4d9a1f92adbe803da7cca6bb54a8ee91883a42a67ca3649cad63b29",
+            "line": 354
+        },
+        {
+            "file": "apps/cli/src/local/compose-stack.ts",
+            "hash": "de821326a94851057b5fd38b5be9ddbe05a9c5b66dd11b6be8cad93e0f23e0a2",
+            "line": 393
+        },
+        {
+            "file": "apps/cli/src/local/compose-stack.ts",
+            "hash": "710a696ce5e8f7cf88be6d14c160df262935975a6ef9c9b51a29e9248d33e6b4",
+            "line": 467
+        },
+        {
+            "file": "apps/cli/src/session/local-session-bridge.ts",
+            "hash": "c347830a194f45a6cbb2300ca1474bb589da90b023757783272090af061248a1",
+            "line": 51
+        },
+        {
+            "file": "apps/cli/src/tunnel/tunnel-socket.service.ts",
+            "hash": "6c25961ae67403cac0d391fc7ff80ed1def7eda16bd2d5a68b3c715b08d6192b",
+            "line": 265
+        },
+        {
+            "file": "apps/cli/src/tunnel/tunnel.service.ts",
+            "hash": "bb5309ecaccb7c738c25e3625ed13b26cc8dd2a09fb3311d1e499e9e47a37fe9",
+            "line": 109
+        },
+        {
+            "file": "apps/cli/src/tunnel/tunnel.service.ts",
+            "hash": "5c99099c1c9b2c9ba7345b4d05a7157b663cd9130b2823b0ac28bd226fdaf254",
+            "line": 119
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "hash": "301712d092e661735dc51e20d6a83f93c2caa21d198f4b13afba6a5499b4436c",
+            "line": 72
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "hash": "a3ce70966f2f1f4d79c4861e9833f3240e5d867c22314372d0f0ba97d4425c09",
+            "line": 160
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "hash": "2893094e0f45c6c552c661cd4a3ae6689e2804dabae74b530264805fa372b67e",
+            "line": 165
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "hash": "307a8d7c785deb8c020cd2fdf9874de5bf26344c7675ed319a78fcecb352c4a6",
+            "line": 200
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "4e592dfa84d739b8463bafb17fe2abe3f285c79ce69be7489074bb776d691937",
+            "line": 27
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "c114cf032752ae08c097c36458d20fa7102d9e3bf4504b5c3e18efbd32415525",
+            "line": 46
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "a2e5d6b9903e9e67dd72ae605a1429e3ef1e60986492fea27e67a4d91ec550ec",
+            "line": 68
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "7a7cf4a812d21b41b8a09f5cc72e7ea298e8773d5bd24d2c9826e91ba633afff",
+            "line": 89
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "22b541a60d0d3bafb1c23192c91950eaedd61d76ce1e0df56a8d8affa8858d78",
+            "line": 118
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "f8f153bbde82ff5f0d3816c2627fc991730c5d340f5b54f868734327bdd1d7e5",
+            "line": 133
+        },
+        {
+            "file": "apps/relay/src/session/redis-session-store.ts",
+            "hash": "fd550eb8d27a1faa05527db3f2edcae7b90ec4bbb842086e9763b08fa424005f",
+            "line": 167
+        },
+        {
+            "file": "apps/relay/src/session/session.service.ts",
+            "hash": "74f11a865e16b7dfbc98fb10d10d7d93059e5aa430d3f051e6fbc126e4806387",
+            "line": 711
+        },
+        {
+            "file": "packages/database/src/database-handle.ts",
+            "hash": "fe34f3b1d3df58ab8a170540b7d9b2ff24d88625ebb2ade998919894125c9463",
+            "line": 81
+        },
+        {
+            "file": "packages/docker/src/engine/docker-engine.ts",
+            "hash": "8418d9aaf2b74a8f713744e3ffa49070ab198a593e42e27a9c8f4d544bdcadc9",
+            "line": 93
+        },
+        {
+            "file": "packages/effect/infra/src/db/pg-db.ts",
+            "hash": "9fad01c2e3c13ff97791af83487dd386db60affb5c342f750c14a2e1dd465f49",
+            "line": 95
+        },
+        {
+            "file": "packages/effect/infra/src/db/pg-db.ts",
+            "hash": "92e79bfab2ac62c2cc922c15196984be02a78071be4f9f38ec09251ded279abe",
+            "line": 137
+        },
+        {
+            "file": "packages/effect/infra/src/net/safe-http/body.ts",
+            "hash": "866aae5cd835a4e1f8bd983b7f752c3c2f1b4197f9faf9ff4ba8fcf15e0761c5",
+            "line": 30
+        },
+        {
+            "file": "packages/effect/infra/src/net/safe-http/body.ts",
+            "hash": "4ea5bbf96fd2052e4c3ee91d9f40c10e5ea65b9fe5cac346348598bff65f2757",
+            "line": 40
+        },
+        {
+            "file": "packages/effect/infra/src/net/safe-http/request.ts",
+            "hash": "3d2be411ec08a7bb4962a141e8bb878d0e6b2c260dd5a4022c0a3e4e946dc2be",
+            "line": 65
+        },
+        {
+            "file": "packages/effect/infra/src/net/safe-http/request.ts",
+            "hash": "1644c1282d0a9b8fd8a00856b331a87a0ddbafb8394db4e0aaf952d093ae1019",
+            "line": 148
+        },
+        {
+            "file": "packages/effect/platform/src/archive/compression/inflate.ts",
+            "hash": "299afbc28603c0414edd4893e12e9ca4bb3754a33f22c6ae4ab8339e722e0ba6",
+            "line": 36
+        },
+        {
+            "file": "packages/mesh/client/src/pool/link-pool.ts",
+            "hash": "b7b09aef8ff37ed80ca45e9b41c772ab880e19ea4985cb635d931efde6c7ecec",
+            "line": 98
+        },
+        {
+            "file": "packages/mesh/client/src/pool/link-pool.ts",
+            "hash": "7e0069646a9fb468c05815e78dcf98e208158d909c2656c3f8599c9f687d11d2",
+            "line": 124
+        },
+        {
+            "file": "packages/mesh/client/src/replica-heartbeat.ts",
+            "hash": "be0d0fa00aa829be4ef0a530ff3f846327bad92d98dd521ca06487e359469ddd",
+            "line": 37
+        },
+        {
+            "file": "packages/nest/effect/src/authz.ts",
+            "hash": "db6bbe1991542929bd513dd5049b3d2d5cb06612c68ab4456aa70c5806963e6d",
+            "line": 242
+        },
+        {
+            "file": "packages/release/src/resolver.ts",
+            "hash": "9e5c86c3346f55e40485a463f3f95feaf6c0e4bac4b5ccaee4aee63094a1e2fc",
+            "line": 748
+        },
+        {
+            "file": "packages/system-metrics/src/probe.ts",
+            "hash": "55f6a56a606606f8dddc21328b26397c9b706a32dcea00f8885b9b2a40394f01",
+            "line": 12
+        }
+    ]
+}

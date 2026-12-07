@@ -37,7 +37,7 @@ describe('deployment lifecycle e2e: build, run, health gate, route flip', () => 
             baseDomain: 'deploy.e2e.example.test',
         })
         const service = await harness.fixtures.service(project.id, {
-            name: `lifecycle-${Date.now()}`,
+            name: `lifecycle-${String(Date.now())}`,
             port: 8080,
         })
         serviceId = service.id
@@ -134,8 +134,8 @@ describe('deployment lifecycle e2e: build, run, health gate, route flip', () => 
         const containers = await Effect.runPromise(
             harness.docker.containers.list({ all: true })
         )
-        const running = containers.find(
-            (container) => container.Names.includes(containerName) ?? false
+        const running = containers.find((container) =>
+            container.Names.includes(containerName)
         )
         expect(running).toBeTruthy()
     })

@@ -3,9 +3,6 @@
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 
-import { AppLink } from '@/lib/app-link'
-import { useFinishGithubInstall } from '@/domains/integrations/hooks'
-
 import {
     Button,
     errorMessage,
@@ -13,6 +10,9 @@ import {
     Panel,
     Spinner,
 } from '@deployer/ui/dashboard'
+
+import { useFinishGithubInstall } from '@/domains/integrations/hooks'
+import { AppLink } from '@/lib/app-link'
 
 /** Where GitHub sends the browser after the app is installed, with the installation id. */
 export default function GithubInstallCallbackPage() {
@@ -30,16 +30,22 @@ export default function GithubInstallCallbackPage() {
 
     const back = (
         <Button asChild variant="secondary">
-            <AppLink href="/settings/integrations">Back to Git providers</AppLink>
+            <AppLink href="/settings/integrations">
+                Back to Git providers
+            </AppLink>
         </Button>
     )
 
     if (installationId === '' || appName === '') {
         return (
             <Panel title="GitHub installation" padded>
-                <InlineAlert tone="warn" title="This page opens from GitHub" action={back}>
-                    GitHub sends you here after you install an app. Install it from Git
-                    providers.
+                <InlineAlert
+                    tone="warn"
+                    title="This page opens from GitHub"
+                    action={back}
+                >
+                    GitHub sends you here after you install an app. Install it
+                    from Git providers.
                 </InlineAlert>
             </Panel>
         )
@@ -52,7 +58,8 @@ export default function GithubInstallCallbackPage() {
                     title="The installation was not recorded"
                     action={back}
                 >
-                    {errorMessage(finish.error)} Install the app again from Git providers.
+                    {errorMessage(finish.error)} Install the app again from Git
+                    providers.
                 </InlineAlert>
             </Panel>
         )
@@ -62,8 +69,8 @@ export default function GithubInstallCallbackPage() {
             <Panel title={`${finish.data.appName} is installed`} padded>
                 <div className="space-y-4">
                     <p className="text-sm">
-                        The platform can now list the repositories the installation can see.
-                        Press Check on the app to confirm.
+                        The platform can now list the repositories the
+                        installation can see. Press Check on the app to confirm.
                     </p>
                     {back}
                 </div>

@@ -4,7 +4,14 @@ import type {
     DockerImageSecurityScanEvent,
     DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
+import { dockerVulnerabilityEntrySchema } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
+import {
+    dockerImageSecurityScanHistorySummarySchema,
+    type DockerImageSecurityScanHistory,
+    type DockerImageSecurityScanHistoryQueryInput,
+    type DockerImageSecurityScanHistorySummary,
+} from '@deployer/runtime-contracts/modules/docker/security/scanning/images/history'
 import type { DockerImageSecurityScanStreamQueryInput } from '@deployer/runtime-contracts/modules/docker/security/scanning/images/stream'
 
 import type { DockerRuntimeMeshRelayService } from '../../../common/mesh/docker-runtime-mesh-relay.service'
@@ -13,6 +20,34 @@ import type { DockerImageSecurityRepository } from '../../../repositories/images
 
 const IMAGE_SCAN_STREAM_REPLAY_BUFFER_SIZE = 600
 const DEFAULT_IMAGE_SCAN_CACHE_AGE_MS = 6 * 60 * 60 * 1_000
+const DEFAULT_IMAGE_SCAN_HISTORY_LIMIT = 25
+
+/** The stored summary is JSONB; a row we cannot read is reported as no summary, never invented. */
+function toHistorySummary(
+    raw: Record<string, unknown>
+): DockerImageSecurityScanHistorySummary | null {
+    const parsed = dockerImageSecurityScanHistorySummarySchema.safeParse(raw)
+    return parsed.success ? parsed.data : null
+}
+
+/** The stored findings are JSONB; an entry we cannot read is skipped, never invented. */
+function toHistoryFindings(
+    raw: unknown
+): DockerImageSecurityScanHistory['items'][number]['findings'] {
+    if (!Array.isArray(raw)) {
+        return []
+    }
+
+    const findings: DockerImageSecurityScanHistory['items'][number]['findings'] =
+        []
+    for (const candidate of raw) {
+        const parsed = dockerVulnerabilityEntrySchema.safeParse(candidate)
+        if (parsed.success) {
+            findings.push(parsed.data)
+        }
+    }
+    return findings
+}
 
 type ActiveImageScanStream = {
     imageId: string
@@ -49,7 +84,9 @@ class DockerImageSecurityScanServiceImpl {
     constructor(
         private readonly dockerImageSecurityRepository: Pick<
             DockerImageSecurityRepository,
-            'getPersistedImageSecurityScan' | 'streamImageSecurityScan'
+            | 'getPersistedImageSecurityScan'
+            | 'listImageSecurityScanHistory'
+            | 'streamImageSecurityScan'
         >,
         private readonly dockerRuntimeMeshRelayService: Pick<
             DockerRuntimeMeshRelayService,
@@ -85,6 +122,49 @@ class DockerImageSecurityScanServiceImpl {
                 imageId,
                 input.maxCacheAgeMs ?? DEFAULT_IMAGE_SCAN_CACHE_AGE_MS
             )
+        })
+    }
+
+    /**
+     * The scans the runtime stored for one image, newest first.
+     *
+     * A stored row is a completed scan (or an error the writer recorded), not a replay: the
+     * summary it carries has no `cached` flag. The live stream is still the only way to start a
+     * scan; this read never triggers one.
+     */
+    history(
+        input: DockerImageSecurityScanHistoryQueryInput
+    ): Effect.Effect<DockerImageSecurityScanHistory, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            const page = yield* Effect.tryPromise({
+                try: () =>
+                    this.dockerImageSecurityRepository.listImageSecurityScanHistory(
+                        {
+                            imageId: this.normalizeImageIdentifier(
+                                input.imageId
+                            ),
+                            limit:
+                                input.limit ?? DEFAULT_IMAGE_SCAN_HISTORY_LIMIT,
+                            ...(input.cursor === undefined
+                                ? {}
+                                : { cursor: input.cursor }),
+                        }
+                    ),
+                catch: (error) => error,
+            })
+
+            return {
+                items: page.items.map((row) => ({
+                    id: row.id,
+                    imageId: row.imageId,
+                    scanHash: row.scanHash,
+                    scanStatus: row.scanStatus,
+                    scannedAt: row.scannedAt.toISOString(),
+                    summary: toHistorySummary(row.scanSummary),
+                    findings: toHistoryFindings(row.vulnerabilities),
+                })),
+                nextCursor: page.nextCursor,
+            }
         })
     }
 
@@ -503,7 +583,7 @@ class DockerImageSecurityScanServiceImpl {
             },
             scope: 'local',
             from: 'docker-image-security-scan',
-            eventId: `scan:${action}:${imageId}:${Date.now()}`,
+            eventId: `scan:${action}:${imageId}:${String(Date.now())}`,
             nodeId: null,
             timestamp: new Date().toISOString(),
             timestampNano: null,

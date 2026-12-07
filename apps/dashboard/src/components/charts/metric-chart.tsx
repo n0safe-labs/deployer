@@ -1,10 +1,11 @@
 'use client'
 
-import { useId, useMemo, useState } from 'react'
+import { areaY, defineChart, lineY } from '@tanstack/charts'
+import { Chart } from '@tanstack/charts/react'
+import { scaleLinear } from '@tanstack/charts/scales/linear'
+import { useEffect, useId, useMemo, useState } from 'react'
 
-import { cn, formatRelative } from '@deployer/ui/dashboard'
-
-import type { PointerEvent } from 'react'
+import { chartDevtools, cn, formatRelative } from '@deployer/ui/dashboard'
 
 export type ChartTone = 'live' | 'motion' | 'fault' | 'idle'
 
@@ -16,22 +17,36 @@ export interface ChartSeries {
     tone?: ChartTone
 }
 
+/**
+ * SVG paint for a series. CSS variables keep the chart on the same theme tokens as the rest of
+ * the console (including dark mode); a hard-coded hex would drift.
+ */
 const STROKE: Record<ChartTone, string> = {
+    live: 'var(--live)',
+    motion: 'var(--motion)',
+    fault: 'var(--fault)',
+    idle: 'var(--muted-foreground)',
+}
+
+const TONE_CLASS: Record<ChartTone, string> = {
     live: 'text-live',
     motion: 'text-motion',
     fault: 'text-fault',
     idle: 'text-muted-foreground',
 }
 
-const WIDTH = 640
-const PAD = { top: 10, right: 8, bottom: 22, left: 44 }
+interface Point {
+    index: number
+    value: number
+}
 
 /**
- * A time-series chart: lines (optionally filled), a y axis with three ticks, an x axis with the
- * first and last time, and a crosshair that reads out every series at the pointer.
+ * A time-series chart: lines (optionally filled), a y axis, and a comparison readout while the
+ * pointer or keyboard focus moves across the plot. Drawing and interaction are TanStack Charts;
+ * the legend, the accessible summary and the empty state stay ours.
  *
- * Pure SVG, no library. The numbers always appear as text too (the legend and the
- * `aria-label` summary), because a shape alone says nothing to a screen reader.
+ * The numbers always appear as text too (the legend and the `aria-description`), because a
+ * shape alone says nothing to a screen reader.
  */
 export function MetricChart({
     title,
@@ -58,46 +73,119 @@ export function MetricChart({
     filled?: boolean
     className?: string
 }) {
-    const gradient = useId()
     const [hover, setHover] = useState<number | null>(null)
+    const id = useId()
     const length = Math.max(0, ...series.map((entry) => entry.values.length))
 
-    const scale = useMemo(() => {
-        const top =
-            max ??
-            niceCeil(Math.max(min + 1, ...series.flatMap((entry) => [...entry.values])))
-        return { top, span: Math.max(1e-9, top - min) }
-    }, [series, max, min])
+    const top =
+        max ??
+        niceCeil(
+            Math.max(min + 1, ...series.flatMap((entry) => [...entry.values]))
+        )
+
+    const effectSeries = series.map((entry) => entry.id).join(', ')
+
+    useEffect(() => {
+        if (process.env.NODE_ENV === 'production') return
+        chartDevtools.register({
+            id,
+            title,
+            fields: {
+                series: effectSeries,
+                points: length,
+                window: times?.length ?? 0,
+                height,
+                filled,
+                min,
+                max: top,
+            },
+        })
+        return () => {
+            chartDevtools.unregister(id)
+        }
+    }, [id, title, effectSeries, length, times, height, filled, min, top])
+
+    const definition = useMemo(() => {
+        const marks = series.flatMap((entry) => {
+            const points: Point[] = entry.values.map((value, index) => ({
+                index,
+                value,
+            }))
+            if (points.length < 2) return []
+            const color = STROKE[entry.tone ?? 'live']
+            const line = lineY(points, {
+                x: 'index',
+                y: 'value',
+                stroke: color,
+                strokeWidth: 1.75,
+            })
+            if (!filled) return [line]
+            return [
+                areaY(points, {
+                    x: 'index',
+                    y: 'value',
+                    y1: min,
+                    fill: color,
+                    fillOpacity: 0.14,
+                }),
+                line,
+            ]
+        })
+
+        return defineChart({
+            marks,
+            scales: {
+                x: {
+                    scale: scaleLinear,
+                    axis: {
+                        ticks: {
+                            count: 2,
+                            format: (value) => {
+                                const index = Math.round(value)
+                                const time = times?.[index]
+                                if (time === undefined) return ''
+                                return index === length - 1
+                                    ? 'now'
+                                    : formatRelative(new Date(time))
+                            },
+                        },
+                    },
+                },
+                y: {
+                    scale: () => scaleLinear().domain([min, top]),
+                    grid: true,
+                    axis: {
+                        ticks: {
+                            count: 3,
+                            format: (value) => format(value),
+                        },
+                    },
+                },
+            },
+            focusRing: true,
+            pointer: true,
+            keyboard: true,
+        })
+    }, [series, times, filled, min, top, length, format])
 
     if (length < 2) {
         return (
-            <p className="py-8 text-center text-sm text-muted-foreground" role="img" aria-label={`${title}: no data`}>
+            <p
+                className="py-8 text-center text-sm text-muted-foreground"
+                role="img"
+                aria-label={`${title}: no data`}
+            >
                 No data for this period.
             </p>
         )
     }
 
-    const innerW = WIDTH - PAD.left - PAD.right
-    const innerH = height - PAD.top - PAD.bottom
-    const x = (index: number) => PAD.left + (index / (length - 1)) * innerW
-    const y = (value: number) =>
-        PAD.top + innerH - ((Math.min(scale.top, Math.max(min, value)) - min) / scale.span) * innerH
-
-    const ticks = [0, 0.5, 1].map((fraction) => min + scale.span * fraction)
     const summary = series
         .map((entry) => {
             const last = entry.values[entry.values.length - 1]
             return `${entry.label} ${last === undefined ? 'no data' : format(last)} now`
         })
         .join(', ')
-
-    const onMove = (event: PointerEvent<SVGSVGElement>) => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        const ratio = (event.clientX - rect.left) / rect.width
-        const px = ratio * WIDTH
-        const index = Math.round(((px - PAD.left) / innerW) * (length - 1))
-        setHover(Math.min(length - 1, Math.max(0, index)))
-    }
 
     const hoverTime = hover === null ? undefined : times?.[hover]
 
@@ -112,10 +200,16 @@ export function MetricChart({
                                 ? entry.values[entry.values.length - 1]
                                 : entry.values[hover]
                         return (
-                            <span key={entry.id} className="inline-flex items-center gap-1.5">
+                            <span
+                                key={entry.id}
+                                className="inline-flex items-center gap-1.5"
+                            >
                                 <span
                                     aria-hidden
-                                    className={cn('inline-block h-0.5 w-3 bg-current', STROKE[entry.tone ?? 'live'])}
+                                    className={cn(
+                                        'inline-block h-0.5 w-3 bg-current',
+                                        TONE_CLASS[entry.tone ?? 'live']
+                                    )}
                                 />
                                 {entry.label}
                                 <span className="font-medium text-foreground tabular-nums">
@@ -124,104 +218,22 @@ export function MetricChart({
                             </span>
                         )
                     })}
-                    {hoverTime ? <span>{formatRelative(new Date(hoverTime))}</span> : null}
+                    {hoverTime ? (
+                        <span>{formatRelative(new Date(hoverTime))}</span>
+                    ) : null}
                 </span>
             </figcaption>
-            <svg
-                role="img"
-                aria-label={`${title}. ${summary}.`}
-                viewBox={`0 0 ${String(WIDTH)} ${String(height)}`}
-                className="block h-auto w-full touch-pan-y"
-                onPointerMove={onMove}
-                onPointerLeave={() => setHover(null)}
-            >
-                <defs>
-                    <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0%" stopColor="currentColor" stopOpacity={0.22} />
-                        <stop offset="100%" stopColor="currentColor" stopOpacity={0} />
-                    </linearGradient>
-                </defs>
-                {ticks.map((tick) => (
-                    <g key={tick}>
-                        <line
-                            x1={PAD.left}
-                            x2={WIDTH - PAD.right}
-                            y1={y(tick)}
-                            y2={y(tick)}
-                            className="stroke-border"
-                            strokeWidth={1}
-                            strokeDasharray={tick === min ? undefined : '3 4'}
-                        />
-                        <text
-                            x={PAD.left - 6}
-                            y={y(tick) + 3.5}
-                            textAnchor="end"
-                            className="fill-muted-foreground text-[10px] tabular-nums"
-                        >
-                            {format(tick)}
-                        </text>
-                    </g>
-                ))}
-                {times && times.length > 1 ? (
-                    <>
-                        <text x={PAD.left} y={height - 6} className="fill-muted-foreground text-[10px]">
-                            {formatRelative(new Date(times[0] as string))}
-                        </text>
-                        <text
-                            x={WIDTH - PAD.right}
-                            y={height - 6}
-                            textAnchor="end"
-                            className="fill-muted-foreground text-[10px]"
-                        >
-                            now
-                        </text>
-                    </>
-                ) : null}
-                {series.map((entry) => {
-                    const points = entry.values.map((value, index) => `${x(index)},${y(value)}`)
-                    const line = `M${points.join('L')}`
-                    const area = `${line}L${x(entry.values.length - 1)},${y(min)}L${x(0)},${y(min)}Z`
-                    return (
-                        <g key={entry.id} className={STROKE[entry.tone ?? 'live']}>
-                            {filled ? <path d={area} fill={`url(#${gradient})`} /> : null}
-                            <path
-                                d={line}
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth={1.75}
-                                strokeLinejoin="round"
-                                strokeLinecap="round"
-                            />
-                        </g>
-                    )
-                })}
-                {hover === null ? null : (
-                    <g>
-                        <line
-                            x1={x(hover)}
-                            x2={x(hover)}
-                            y1={PAD.top}
-                            y2={PAD.top + innerH}
-                            className="stroke-foreground/40"
-                            strokeWidth={1}
-                        />
-                        {series.map((entry) => {
-                            const value = entry.values[hover]
-                            if (value === undefined) return null
-                            return (
-                                <circle
-                                    key={entry.id}
-                                    cx={x(hover)}
-                                    cy={y(value)}
-                                    r={3.5}
-                                    className={cn('fill-card stroke-current', STROKE[entry.tone ?? 'live'])}
-                                    strokeWidth={2}
-                                />
-                            )
-                        })}
-                    </g>
-                )}
-            </svg>
+            <Chart
+                definition={definition}
+                height={height}
+                initialWidth={640}
+                ariaLabel={title}
+                ariaDescription={`${summary}.`}
+                className="block w-full touch-pan-y"
+                onFocusChange={(point) => {
+                    setHover(point?.datum.index ?? null)
+                }}
+            />
         </figure>
     )
 }
@@ -232,6 +244,15 @@ export function niceCeil(value: number): number {
     const exponent = Math.floor(Math.log10(value))
     const base = 10 ** exponent
     const fraction = value / base
-    const step = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10
+    const step =
+        fraction <= 1
+            ? 1
+            : fraction <= 2
+              ? 2
+              : fraction <= 2.5
+                ? 2.5
+                : fraction <= 5
+                  ? 5
+                  : 10
     return step * base
 }

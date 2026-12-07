@@ -20,7 +20,9 @@ function contextWithDockerfile(): string {
     return directory
 }
 
-function fakeClient(inspect: () => Promise<unknown> = () => Promise.resolve({})) {
+function fakeClient(
+    inspect: () => Promise<unknown> = () => Promise.resolve({})
+) {
     const buildImage = vi.fn().mockResolvedValue({})
     const client = {
         buildImage,

@@ -1,183 +1,155 @@
 'use client'
 
-import { useNotificationPrefs, useSetDigest, useSetQuietHours, useSetRoute } from '@/domains/notifications/hooks'
-import {
-    DIGEST_LABEL,
-    DIGESTS,
-    isTime,
-    ROUTE_LABEL,
-    ROUTES,
-    type Digest,
-    type NotificationEvent,
-    type Route,
-} from '@/domains/notifications/mock-data'
-import { AppLink } from '@/lib/app-link'
-import { PreviewNote } from '@/mocks/preview-note'
-
+import type {
+    IntegrationChannel,
+    IntegrationChannelKind,
+} from '@deployer/bff-contracts'
 import {
     Button,
-    DataTable,
-    Field,
+    EmptyState,
+    InlineAlert,
+    KeyValueList,
+    NotChecked,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
-    Select,
-    Switch,
-    TextInput,
-    type DataTableColumn,
+    SkeletonRows,
 } from '@deployer/ui/dashboard'
 
-function toDigest(value: string): Digest {
-    return DIGESTS.find((digest) => digest === value) ?? 'off'
+import { PushPanel } from '@/domains/integrations/components/push-panel'
+import { useChannels } from '@/domains/integrations/hooks'
+import { CHANNEL_KIND_LABEL } from '@/domains/integrations/model'
+import { AppLink } from '@/lib/app-link'
+
+const KINDS: readonly IntegrationChannelKind[] = [
+    'slack',
+    'discord',
+    'webhook',
+    'push',
+]
+
+interface KindCount {
+    total: number
+    enabled: number
+}
+
+function countByKind(
+    channels: readonly IntegrationChannel[]
+): Record<IntegrationChannelKind, KindCount> {
+    const counts: Record<IntegrationChannelKind, KindCount> = {
+        slack: { total: 0, enabled: 0 },
+        discord: { total: 0, enabled: 0 },
+        webhook: { total: 0, enabled: 0 },
+        push: { total: 0, enabled: 0 },
+    }
+    for (const channel of channels) {
+        counts[channel.kind].total += 1
+        if (channel.enabled) counts[channel.kind].enabled += 1
+    }
+    return counts
+}
+
+function channelWord(count: number): string {
+    return `${String(count)} ${count === 1 ? 'channel' : 'channels'}`
 }
 
 /**
- * Notifications: what reaches you and how. Routing per event (inbox, email, push), a digest,
- * and quiet hours. The channels the platform sends alerts to (Slack, Discord, webhooks) are
- * shared and live under Integrations.
+ * Settings → Notifications: this person's own push devices, and a read-only view of the shared
+ * channels the platform sends alerts through.
+ *
+ * The platform-channel manager (create/edit/delete/test and the delivery log) lives at
+ * `/settings/integrations/notifications`; this page links there instead of keeping a second
+ * copy. Per-person quiet hours, digests and event-by-event routing have no store yet, and the
+ * page says so rather than drawing controls that do nothing.
  */
 export default function NotificationsPage() {
-    const query = useNotificationPrefs()
-    const setRoute = useSetRoute()
-    const setDigest = useSetDigest()
-    const setQuiet = useSetQuietHours()
-    const data = query.data
-
-    const routeColumns: DataTableColumn<NotificationEvent>[] = ROUTES.map(
-        (route: Route) => ({
-            id: route,
-            header: ROUTE_LABEL[route],
-            align: 'end' as const,
-            width: '6rem',
-            cell: (event: NotificationEvent) => (
-                <Switch
-                    aria-label={`${ROUTE_LABEL[route]} for: ${event.label}`}
-                    checked={event.routes[route]}
-                    disabled={setRoute.pending}
-                    onCheckedChange={(on) => {
-                        setRoute.mutate({ eventId: event.id, route, on })
-                    }}
-                />
-            ),
-        })
-    )
+    const channelsQuery = useChannels()
+    const data = channelsQuery.data
+    const channels = data?.channels ?? []
+    const counts = countByKind(channels)
+    const total = channels.length
+    const enabled = channels.filter((channel) => channel.enabled).length
+    const channelsUnread = data?.notChecked.includes('channels')
+    const retry = () => void channelsQuery.refetch()
 
     return (
         <PageFrame>
             <PageHeader
                 title="Notifications"
-                description="Choose which events reach you, and through which route."
+                description="Your own push devices, and the shared channels the platform sends alerts through."
+            />
+
+            <InlineAlert
+                tone="info"
+                title="Per-person routing is not stored yet"
+            >
+                Quiet hours, digests and event-by-event routing have no
+                per-account store. The shared delivery channels below are real;
+                manage them under Integrations.
+            </InlineAlert>
+
+            <PushPanel />
+
+            <Panel
+                title="Platform delivery channels"
+                description="Shared Slack, Discord, webhook and push channels. The counts are from the same list the Integrations page manages."
+                meta={
+                    data === undefined
+                        ? undefined
+                        : `${channelWord(total)} · ${String(enabled)} enabled`
+                }
                 actions={
                     <Button asChild variant="secondary">
-                        <AppLink href="/settings/integrations/notifications">Manage channels</AppLink>
+                        <AppLink href="/settings/integrations/notifications">
+                            Manage channels
+                        </AppLink>
                     </Button>
                 }
-            />
-            <PreviewNote what="Your notification routing">
-                <p>
-                    Your notification routing is sample data and resets on reload. The shared
-                    channels under Integrations are real.
-                </p>
-            </PreviewNote>
-
-            <Panel title="Events" description="Each switch turns one route on or off for that event.">
-                <DataTable
-                    caption="Notification events and routes"
-                    rows={data?.events ?? []}
-                    getRowId={(event) => event.id}
-                    minWidth={560}
-                    columns={[
-                        {
-                            id: 'event',
-                            header: 'Event',
-                            primary: true,
-                            cell: (event) => (
-                                <span>
-                                    {event.label}
-                                    <span className="text-muted-foreground block text-xs font-normal">
-                                        {event.description}
-                                    </span>
-                                </span>
-                            ),
-                        },
-                        ...routeColumns,
-                    ]}
-                    loading={query.isPending && !query.isError}
-                    error={
-                        query.isError && !data ? (
-                            <ReadError what="your notification settings" onRetry={() => void query.refetch()} />
-                        ) : undefined
-                    }
-                />
-            </Panel>
-
-            <div className="grid gap-6 lg:grid-cols-2">
-                <Panel title="Digest" padded description="One summary instead of a message per event.">
-                    <Field label="Send a digest" hint="Events already sent to you are not repeated in the digest.">
-                        <Select
-                            value={data?.digest ?? 'off'}
-                            disabled={data === undefined}
-                            onValueChange={(value) => {
-                                setDigest.mutate(toDigest(value))
-                            }}
-                            options={DIGESTS.map((digest) => ({
-                                value: digest,
-                                label: DIGEST_LABEL[digest],
+            >
+                {channelsUnread ? (
+                    <div className="p-4">
+                        <NotChecked
+                            sources={['the platform delivery channels']}
+                            onRetry={retry}
+                        />
+                    </div>
+                ) : channelsQuery.isError && data === undefined ? (
+                    <ReadError
+                        what="the platform delivery channels"
+                        onRetry={retry}
+                    />
+                ) : channelsQuery.isPending && data === undefined ? (
+                    <div className="p-4">
+                        <SkeletonRows rows={4} />
+                    </div>
+                ) : total === 0 ? (
+                    <div className="p-4">
+                        <EmptyState
+                            title="No platform channel yet"
+                            hint="A shared channel is one place alerts go: a Slack or Discord webhook, a signed webhook, or the devices of named accounts."
+                            action={
+                                <Button asChild variant="primary">
+                                    <AppLink href="/settings/integrations/notifications">
+                                        Add a channel
+                                    </AppLink>
+                                </Button>
+                            }
+                        />
+                    </div>
+                ) : (
+                    <div className="p-4">
+                        <KeyValueList
+                            items={KINDS.map((kind) => ({
+                                label: CHANNEL_KIND_LABEL[kind],
+                                value: `${channelWord(counts[kind].total)} · ${String(
+                                    counts[kind].enabled
+                                )} enabled`,
                             }))}
                         />
-                    </Field>
-                </Panel>
-
-                <Panel title="Quiet hours" padded description="Push and email wait until the quiet period ends. The inbox always fills.">
-                    <div className="space-y-4">
-                        <Switch
-                            label="Hold push and email during quiet hours"
-                            checked={data?.quietHours.enabled ?? false}
-                            disabled={data === undefined}
-                            onCheckedChange={(enabled) => {
-                                setQuiet.mutate({ enabled })
-                            }}
-                        />
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <Field
-                                label="From"
-                                error={
-                                    data !== undefined && !isTime(data.quietHours.from)
-                                        ? 'Enter a time like 22:00'
-                                        : undefined
-                                }
-                            >
-                                <TextInput
-                                    type="time"
-                                    value={data?.quietHours.from ?? '22:00'}
-                                    disabled={data === undefined || !data.quietHours.enabled}
-                                    onChange={(event) => {
-                                        setQuiet.mutate({ from: event.target.value })
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label="Until"
-                                error={
-                                    data !== undefined && !isTime(data.quietHours.to)
-                                        ? 'Enter a time like 07:00'
-                                        : undefined
-                                }
-                            >
-                                <TextInput
-                                    type="time"
-                                    value={data?.quietHours.to ?? '07:00'}
-                                    disabled={data === undefined || !data.quietHours.enabled}
-                                    onChange={(event) => {
-                                        setQuiet.mutate({ to: event.target.value })
-                                    }}
-                                />
-                            </Field>
-                        </div>
                     </div>
-                </Panel>
-            </div>
+                )}
+            </Panel>
         </PageFrame>
     )
 }

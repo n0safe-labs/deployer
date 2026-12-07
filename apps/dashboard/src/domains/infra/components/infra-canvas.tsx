@@ -88,7 +88,12 @@ const MAX_K = 2.5
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k))
 
 function contains(outer: Rect, inner: Rect): boolean {
-    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
+    return (
+        inner.x >= outer.x &&
+        inner.y >= outer.y &&
+        inner.x + inner.w <= outer.x + outer.w &&
+        inner.y + inner.h <= outer.y + outer.h
+    )
 }
 
 interface View {
@@ -117,10 +122,14 @@ export function InfraCanvas({
 }: InfraCanvasProps) {
     const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
     const scoped = useMemo(() => scopeGraph(graph, rootId), [graph, rootId])
-    const nodeMap = useMemo(() => new Map(scoped.nodes.map((node) => [node.id, node])), [scoped])
+    const nodeMap = useMemo(
+        () => new Map(scoped.nodes.map((node) => [node.id, node])),
+        [scoped]
+    )
 
     // ── view state: controlled when the caller passes it, else our own ────────
-    const [innerFilters, setInnerFilters] = useState<InfraFilters>(DEFAULT_FILTERS)
+    const [innerFilters, setInnerFilters] =
+        useState<InfraFilters>(DEFAULT_FILTERS)
     const filters = filtersProp ?? innerFilters
     const changeFilters = useCallback(
         (next: InfraFilters) => {
@@ -130,10 +139,14 @@ export function InfraCanvas({
         [onFiltersChange]
     )
 
-    const [innerExpanded, setInnerExpanded] = useState<Set<string>>(() => (initialExpanded ? new Set(initialExpanded) : defaultExpansion(rootId)))
+    const [innerExpanded, setInnerExpanded] = useState<Set<string>>(() =>
+        initialExpanded ? new Set(initialExpanded) : defaultExpansion(rootId)
+    )
     const expanded: Expansion = expandedProp ?? innerExpanded
     const expandedRef = useRef<Expansion>(expanded)
-    expandedRef.current = expanded
+    useEffect(() => {
+        expandedRef.current = expanded
+    }, [expanded])
     const setExpanded = useCallback(
         (next: Set<string>) => {
             setInnerExpanded(next)
@@ -156,7 +169,10 @@ export function InfraCanvas({
     const [dim, setDim] = useState(false)
 
     // ── the picture ───────────────────────────────────────────────────────────
-    const vg = useMemo(() => visibleGraph(scoped, expanded, filters), [scoped, expanded, filters])
+    const vg = useMemo(
+        () => visibleGraph(scoped, expanded, filters),
+        [scoped, expanded, filters]
+    )
     const layout = useMemo(() => layoutCompound(vg, CANVAS_LAYOUT), [vg])
 
     const { boxes, cards } = useMemo(() => {
@@ -176,7 +192,11 @@ export function InfraCanvas({
         (id: string): string | null => {
             let current: string | null = id
             const guard = new Set<string>()
-            while (current !== null && !vg.byId.has(current) && !guard.has(current)) {
+            while (
+                current !== null &&
+                !vg.byId.has(current) &&
+                !guard.has(current)
+            ) {
                 guard.add(current)
                 current = nodeMap.get(current)?.parentId ?? null
             }
@@ -226,12 +246,24 @@ export function InfraCanvas({
         if (!raw) return null
         const from = representative(raw.from)
         const to = representative(raw.to)
-        return vg.edges.find((edge) => edge.kind === raw.kind && edge.from === from && edge.to === to)?.id ?? null
+        return (
+            vg.edges.find(
+                (edge) =>
+                    edge.kind === raw.kind &&
+                    edge.from === from &&
+                    edge.to === to
+            )?.id ?? null
+        )
     }, [focusEdgeId, scoped, representative, vg])
 
     const shapes = useMemo(() => {
         const pairs = new Map<string, number>()
-        const out: { id: string; d: string; mid: { x: number; y: number }; edge: (typeof vg.edges)[number] }[] = []
+        const out: {
+            id: string
+            d: string
+            mid: { x: number; y: number }
+            edge: (typeof vg.edges)[number]
+        }[] = []
         for (const edge of vg.edges) {
             const a = layout.rects.get(edge.from)
             const b = layout.rects.get(edge.to)
@@ -248,7 +280,12 @@ export function InfraCanvas({
             const oy = (dx / length) * shift
             const p = { x: ends.a.x + ox, y: ends.a.y + oy }
             const q = { x: ends.b.x + ox, y: ends.b.y + oy }
-            out.push({ id: edge.id, d: curve(p, q), mid: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, edge })
+            out.push({
+                id: edge.id,
+                d: curve(p, q),
+                mid: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 },
+                edge,
+            })
         }
         return out
     }, [vg, layout])
@@ -258,32 +295,57 @@ export function InfraCanvas({
     const [size, setSize] = useState({ w: 0, h: 0 })
     const [view, setView] = useState<View>({ x: 24, y: 24, k: 1 })
     const viewRef = useRef(view)
-    viewRef.current = view
+    useEffect(() => {
+        viewRef.current = view
+    }, [view])
     const [panning, setPanning] = useState(false)
     const [pending, setPending] = useState<Pending>(null)
 
     useEffect(() => {
         const el = viewportRef.current
         if (!el) return
-        const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight })
+        const measure = () => {
+            setSize({ w: el.clientWidth, h: el.clientHeight })
+        }
         measure()
         const observer = new ResizeObserver(measure)
         observer.observe(el)
-        return () => observer.disconnect()
+        return () => {
+            observer.disconnect()
+        }
     }, [])
 
     const fitRect = useCallback(
         (rect: Rect, maxK = 1.25) => {
             if (size.w === 0 || rect.w <= 0 || rect.h <= 0) return
             const pad = 48
-            const k = clampK(Math.min((size.w - pad * 2) / rect.w, (size.h - pad * 2) / rect.h, maxK))
-            setView({ k, x: (size.w - rect.w * k) / 2 - rect.x * k, y: (size.h - rect.h * k) / 2 - rect.y * k })
+            const k = clampK(
+                Math.min(
+                    (size.w - pad * 2) / rect.w,
+                    (size.h - pad * 2) / rect.h,
+                    maxK
+                )
+            )
+            setView({
+                k,
+                x: (size.w - rect.w * k) / 2 - rect.x * k,
+                y: (size.h - rect.h * k) / 2 - rect.y * k,
+            })
         },
         [size]
     )
     const fitRectRef = useRef(fitRect)
-    fitRectRef.current = fitRect
-    const fitAll = useCallback(() => fitRectRef.current({ x: 0, y: 0, w: layout.width, h: layout.height }), [layout])
+    useEffect(() => {
+        fitRectRef.current = fitRect
+    }, [fitRect])
+    const fitAll = useCallback(() => {
+        fitRectRef.current({
+            x: 0,
+            y: 0,
+            w: layout.width,
+            h: layout.height,
+        })
+    }, [layout])
 
     // Fit once when the graph (or the scope) first has a size to fit into.
     const fittedFor = useRef<InfraGraph | null>(null)
@@ -307,9 +369,11 @@ export function InfraCanvas({
         if (!focusRequest || lastNonce.current === focusRequest.nonce) return
         lastNonce.current = focusRequest.nonce
         const ids = [focusRequest.id]
-        const rawEdge = focusRequest.edgeId ? scoped.edges.find((edge) => edge.id === focusRequest.edgeId) : undefined
+        const rawEdge = focusRequest.edgeId
+            ? scoped.edges.find((edge) => edge.id === focusRequest.edgeId)
+            : undefined
         if (rawEdge) ids.push(rawEdge.from, rawEdge.to)
-        let next: Set<string> = new Set(expandedRef.current)
+        let next = new Set<string>(expandedRef.current)
         for (const id of ids) next = reveal(scoped, next, id)
         if (!isExpansionEqual(next, expandedRef.current)) setExpanded(next)
         setInnerSelected(focusRequest.id)
@@ -320,10 +384,13 @@ export function InfraCanvas({
 
     useEffect(() => {
         if (!pending || size.w === 0) return
-        const rect = layout.rects.get(pending.id) ?? (() => {
-            const rep = representative(pending.id)
-            return rep ? layout.rects.get(rep) : undefined
-        })()
+        const rect =
+            layout.rects.get(pending.id) ??
+            (() => {
+                const rep = representative(pending.id)
+                return rep ? layout.rects.get(rep) : undefined
+            })()
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the viewport effect consumes a pending focus request once layout is measured
         setPending(null)
         if (!rect) return
         if (pending.mode === 'fit') {
@@ -331,14 +398,22 @@ export function InfraCanvas({
             return
         }
         const k = Math.min(1.25, Math.max(viewRef.current.k, 0.7))
-        setView({ k, x: size.w / 2 - (rect.x + rect.w / 2) * k, y: size.h / 2 - (rect.y + rect.h / 2) * k })
+        setView({
+            k,
+            x: size.w / 2 - (rect.x + rect.w / 2) * k,
+            y: size.h / 2 - (rect.y + rect.h / 2) * k,
+        })
     }, [pending, layout, size, representative])
 
     const zoomBy = useCallback((factor: number, px: number, py: number) => {
         setView((current) => {
             const k = clampK(current.k * factor)
             const ratio = k / current.k
-            return { k, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio }
+            return {
+                k,
+                x: px - (px - current.x) * ratio,
+                y: py - (py - current.y) * ratio,
+            }
         })
     }, [])
 
@@ -349,34 +424,60 @@ export function InfraCanvas({
             event.preventDefault()
             const box = el.getBoundingClientRect()
             const unit = event.deltaMode === 1 ? 16 : 1
-            const factor = Math.exp(-event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.0016))
+            const factor = Math.exp(
+                -event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.0016)
+            )
             zoomBy(factor, event.clientX - box.left, event.clientY - box.top)
         }
         el.addEventListener('wheel', onWheel, { passive: false })
-        return () => el.removeEventListener('wheel', onWheel)
+        return () => {
+            el.removeEventListener('wheel', onWheel)
+        }
     }, [zoomBy])
 
     const pointers = useRef(new Map<number, { x: number; y: number }>())
-    const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null)
+    const drag = useRef<{
+        x: number
+        y: number
+        vx: number
+        vy: number
+        moved: boolean
+    } | null>(null)
     const pinch = useRef<{ dist: number; view: View } | null>(null)
     const moved = useRef(false)
 
     const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
         if (event.button !== 0) return
-        pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        pointers.current.set(event.pointerId, {
+            x: event.clientX,
+            y: event.clientY,
+        })
         moved.current = false
         if (pointers.current.size === 1) {
-            drag.current = { x: event.clientX, y: event.clientY, vx: viewRef.current.x, vy: viewRef.current.y, moved: false }
+            drag.current = {
+                x: event.clientX,
+                y: event.clientY,
+                vx: viewRef.current.x,
+                vy: viewRef.current.y,
+                moved: false,
+            }
         } else if (pointers.current.size === 2) {
             const [a, b] = [...pointers.current.values()]
-            if (a && b) pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, view: viewRef.current }
+            if (a && b)
+                pinch.current = {
+                    dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+                    view: viewRef.current,
+                }
             drag.current = null
             moved.current = true
         }
     }
     const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
         if (!pointers.current.has(event.pointerId)) return
-        pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        pointers.current.set(event.pointerId, {
+            x: event.clientX,
+            y: event.clientY,
+        })
         if (pointers.current.size === 2 && pinch.current) {
             const [a, b] = [...pointers.current.values()]
             const box = event.currentTarget.getBoundingClientRect()
@@ -387,7 +488,11 @@ export function InfraCanvas({
             const cx = (a.x + b.x) / 2 - box.left
             const cy = (a.y + b.y) / 2 - box.top
             const ratio = k / start.k
-            setView({ k, x: cx - (cx - start.x) * ratio, y: cy - (cy - start.y) * ratio })
+            setView({
+                k,
+                x: cx - (cx - start.x) * ratio,
+                y: cy - (cy - start.y) * ratio,
+            })
             return
         }
         const d = drag.current
@@ -400,7 +505,8 @@ export function InfraCanvas({
             event.currentTarget.setPointerCapture(event.pointerId)
             setPanning(true)
         }
-        if (d.moved) setView((current) => ({ ...current, x: d.vx + dx, y: d.vy + dy }))
+        if (d.moved)
+            setView((current) => ({ ...current, x: d.vx + dx, y: d.vy + dy }))
     }
     const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
         pointers.current.delete(event.pointerId)
@@ -419,7 +525,12 @@ export function InfraCanvas({
     }
 
     // ── actions ───────────────────────────────────────────────────────────────
-    const onToggle = useCallback((id: string) => setExpanded(toggle(expandedRef.current, id)), [setExpanded])
+    const onToggle = useCallback(
+        (id: string) => {
+            setExpanded(toggle(expandedRef.current, id))
+        },
+        [setExpanded]
+    )
     const onOpenFit = useCallback(
         (id: string, isOpen: boolean) => {
             if (!isOpen) setExpanded(new Set(expandedRef.current).add(id))
@@ -430,13 +541,18 @@ export function InfraCanvas({
 
     const firstId = vg.roots[0]?.node.id ?? null
     const tabStop = selectedRep ?? firstId
-    const centerZoom = (factor: number) => zoomBy(factor, size.w / 2, size.h / 2)
+    const centerZoom = (factor: number) => {
+        zoomBy(factor, size.w / 2, size.h / 2)
+    }
     const showLabels = view.k >= 0.45
     const empty = vg.roots.length === 0
 
     return (
         <div
-            className={cn('border-border bg-background relative overflow-hidden rounded-lg border', className)}
+            className={cn(
+                'border-border bg-background relative overflow-hidden rounded-lg border',
+                className
+            )}
             style={{ height, minHeight: 320 }}
         >
             <div
@@ -444,21 +560,29 @@ export function InfraCanvas({
                 role="region"
                 aria-label="Infrastructure map. The same things are available as a list: use the Map and List switch."
                 data-testid="infra-viewport"
-                className={cn('absolute inset-0 touch-none select-none', panning ? 'cursor-grabbing' : 'cursor-grab')}
+                className={cn(
+                    'absolute inset-0 touch-none select-none',
+                    panning ? 'cursor-grabbing' : 'cursor-grab'
+                )}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerEnd}
                 onPointerCancel={onPointerEnd}
                 onClick={onViewportClick}
                 style={{
-                    backgroundImage: 'radial-gradient(var(--border) 1px, transparent 1px)',
+                    backgroundImage:
+                        'radial-gradient(var(--border) 1px, transparent 1px)',
                     backgroundSize: `${String(24 * view.k)}px ${String(24 * view.k)}px`,
                     backgroundPosition: `${String(view.x)}px ${String(view.y)}px`,
                 }}
             >
                 <div
                     className="absolute top-0 left-0 origin-top-left"
-                    style={{ width: layout.width, height: layout.height, transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.k)})` }}
+                    style={{
+                        width: layout.width,
+                        height: layout.height,
+                        transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.k)})`,
+                    }}
                 >
                     {boxes.map((node) => {
                         const rect = layout.rects.get(node.node.id)
@@ -479,22 +603,66 @@ export function InfraCanvas({
                         )
                     })}
 
-                    <svg aria-hidden className="pointer-events-none absolute top-0 left-0 overflow-visible" width={layout.width} height={layout.height}>
+                    <svg
+                        aria-hidden
+                        className="pointer-events-none absolute top-0 left-0 overflow-visible"
+                        width={layout.width}
+                        height={layout.height}
+                    >
                         <defs>
-                            {(['muted', 'fault', 'hot'] as const).map((tone) => (
-                                <marker key={tone} id={`${uid}-${tone}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
-                                    <path d="M0 1 10 5 0 9z" className={tone === 'fault' ? 'fill-fault' : tone === 'hot' ? 'fill-foreground' : 'fill-muted-foreground'} />
-                                </marker>
-                            ))}
+                            {(['muted', 'fault', 'hot'] as const).map(
+                                (tone) => (
+                                    <marker
+                                        key={tone}
+                                        id={`${uid}-${tone}`}
+                                        viewBox="0 0 10 10"
+                                        refX="9"
+                                        refY="5"
+                                        markerWidth="9"
+                                        markerHeight="9"
+                                        markerUnits="userSpaceOnUse"
+                                        orient="auto"
+                                    >
+                                        <path
+                                            d="M0 1 10 5 0 9z"
+                                            className={
+                                                tone === 'fault'
+                                                    ? 'fill-fault'
+                                                    : tone === 'hot'
+                                                      ? 'fill-foreground'
+                                                      : 'fill-muted-foreground'
+                                            }
+                                        />
+                                    </marker>
+                                )
+                            )}
                         </defs>
                         {shapes.map(({ id, d, mid, edge }) => {
                             const crossing = isCrossingEdge(edge)
-                            const touchesSelection = selectedRep !== null && (edge.from === selectedRep || edge.to === selectedRep)
+                            const touchesSelection =
+                                selectedRep !== null &&
+                                (edge.from === selectedRep ||
+                                    edge.to === selectedRep)
                             const hot = touchesSelection || focusedEdge === id
-                            const faded = lit !== null ? !(lit.has(edge.from) && lit.has(edge.to)) : selectedRep !== null && dim && !touchesSelection
-                            const tone = crossing ? 'fault' : hot ? 'hot' : 'muted'
-                            const width = EDGE_WIDTH[edge.kind] * (crossing ? 1.8 : 1) * (hot ? 1.4 : 1)
-                            const label = edge.count > 1 ? `${String(edge.count)} links` : edge.label
+                            const faded =
+                                lit !== null
+                                    ? !(lit.has(edge.from) && lit.has(edge.to))
+                                    : selectedRep !== null &&
+                                      dim &&
+                                      !touchesSelection
+                            const tone = crossing
+                                ? 'fault'
+                                : hot
+                                  ? 'hot'
+                                  : 'muted'
+                            const width =
+                                EDGE_WIDTH[edge.kind] *
+                                (crossing ? 1.8 : 1) *
+                                (hot ? 1.4 : 1)
+                            const label =
+                                edge.count > 1
+                                    ? `${String(edge.count)} links`
+                                    : edge.label
                             const crossingText = crossingWord(edge)
                             return (
                                 <g key={id} opacity={faded ? 0.15 : 1}>
@@ -505,13 +673,30 @@ export function InfraCanvas({
                                         strokeWidth={width}
                                         strokeDasharray={EDGE_DASH[edge.kind]}
                                         strokeLinecap="round"
-                                        className={tone === 'fault' ? 'stroke-fault' : tone === 'hot' ? 'stroke-foreground' : 'stroke-muted-foreground'}
+                                        className={
+                                            tone === 'fault'
+                                                ? 'stroke-fault'
+                                                : tone === 'hot'
+                                                  ? 'stroke-foreground'
+                                                  : 'stroke-muted-foreground'
+                                        }
                                         markerEnd={`url(#${uid}-${tone})`}
                                     />
                                     {crossing ? (
-                                        <g transform={`translate(${String(mid.x)} ${String(mid.y)})`}>
-                                            <path d="M0-8 8 0 0 8-8 0z" className="fill-fault" />
-                                            <text y="3.5" textAnchor="middle" className="fill-background text-[10px] font-bold">!</text>
+                                        <g
+                                            transform={`translate(${String(mid.x)} ${String(mid.y)})`}
+                                        >
+                                            <path
+                                                d="M0-8 8 0 0 8-8 0z"
+                                                className="fill-fault"
+                                            />
+                                            <text
+                                                y="3.5"
+                                                textAnchor="middle"
+                                                className="fill-background text-[10px] font-bold"
+                                            >
+                                                !
+                                            </text>
                                         </g>
                                     ) : null}
                                     {showLabels && label !== '' ? (
@@ -519,7 +704,12 @@ export function InfraCanvas({
                                             x={mid.x}
                                             y={mid.y + (crossing ? 20 : -6)}
                                             textAnchor="middle"
-                                            className={cn('stroke-background text-[11px]', crossing ? 'fill-fault font-medium' : 'fill-foreground')}
+                                            className={cn(
+                                                'stroke-background text-[11px]',
+                                                crossing
+                                                    ? 'fill-fault font-medium'
+                                                    : 'fill-foreground'
+                                            )}
                                             strokeWidth={3}
                                             style={{ paintOrder: 'stroke' }}
                                         >
@@ -556,47 +746,127 @@ export function InfraCanvas({
                 <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
                     <div className="bg-card border-border pointer-events-auto max-w-sm rounded-lg border p-4">
                         <p className="font-medium">Nothing to draw</p>
-                        <p className="text-muted-foreground mt-1">The filters hide everything in this view.</p>
-                        <Button size="sm" className="mt-3" onClick={() => changeFilters(DEFAULT_FILTERS)}>
+                        <p className="text-muted-foreground mt-1">
+                            The filters hide everything in this view.
+                        </p>
+                        <Button
+                            size="sm"
+                            className="mt-3"
+                            onClick={() => {
+                                changeFilters(DEFAULT_FILTERS)
+                            }}
+                        >
                             Clear filters
                         </Button>
                     </div>
                 </div>
             ) : null}
 
-            <div role="toolbar" aria-label="Map view" className="bg-card border-border absolute top-3 right-3 flex items-center gap-1 rounded-lg border p-1">
-                <IconButton size="sm" aria-label="Zoom in" onClick={() => centerZoom(1.25)}>
+            <div
+                role="toolbar"
+                aria-label="Map view"
+                className="bg-card border-border absolute top-3 right-3 flex items-center gap-1 rounded-lg border p-1"
+            >
+                <IconButton
+                    size="sm"
+                    aria-label="Zoom in"
+                    onClick={() => {
+                        centerZoom(1.25)
+                    }}
+                >
                     <Plus />
                 </IconButton>
-                <IconButton size="sm" aria-label="Zoom out" onClick={() => centerZoom(0.8)}>
+                <IconButton
+                    size="sm"
+                    aria-label="Zoom out"
+                    onClick={() => {
+                        centerZoom(0.8)
+                    }}
+                >
                     <Minus />
                 </IconButton>
                 <Button size="sm" variant="quiet" onClick={fitAll}>
                     Fit
                 </Button>
-                <Button size="sm" variant="quiet" onClick={() => setView({ x: 24, y: 24, k: 1 })}>
+                <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={() => {
+                        setView({ x: 24, y: 24, k: 1 })
+                    }}
+                >
                     Reset
                 </Button>
-                <IconButton size="sm" aria-label={dim ? 'Show everything' : 'Dim what is not linked to the selection'} aria-pressed={dim} variant={dim ? 'secondary' : 'quiet'} onClick={() => setDim((value) => !value)}>
+                <IconButton
+                    size="sm"
+                    aria-label={
+                        dim
+                            ? 'Show everything'
+                            : 'Dim what is not linked to the selection'
+                    }
+                    aria-pressed={dim}
+                    variant={dim ? 'secondary' : 'quiet'}
+                    onClick={() => {
+                        setDim((value) => !value)
+                    }}
+                >
                     <Crosshair />
                 </IconButton>
             </div>
 
             <details className="bg-card border-border absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] rounded-lg border text-xs">
-                <summary className="text-muted-foreground hover:text-foreground cursor-pointer px-3 py-1.5 font-medium">Legend</summary>
+                <summary className="text-muted-foreground hover:text-foreground cursor-pointer px-3 py-1.5 font-medium">
+                    Legend
+                </summary>
                 <ul className="grid gap-1.5 px-3 pt-1 pb-2.5">
-                    {(['routes', 'binds', 'uses', 'deploys', 'previews', 'tool'] as const).map((kind) => (
+                    {(
+                        [
+                            'routes',
+                            'binds',
+                            'uses',
+                            'deploys',
+                            'previews',
+                            'tool',
+                        ] as const
+                    ).map((kind) => (
                         <li key={kind} className="flex items-center gap-2">
-                            <svg aria-hidden width="30" height="8" className="stroke-muted-foreground shrink-0">
-                                <line x1="1" y1="4" x2="29" y2="4" strokeWidth={EDGE_WIDTH[kind]} strokeDasharray={EDGE_DASH[kind]} />
+                            <svg
+                                aria-hidden
+                                width="30"
+                                height="8"
+                                className="stroke-muted-foreground shrink-0"
+                            >
+                                <line
+                                    x1="1"
+                                    y1="4"
+                                    x2="29"
+                                    y2="4"
+                                    strokeWidth={EDGE_WIDTH[kind]}
+                                    strokeDasharray={EDGE_DASH[kind]}
+                                />
                             </svg>
                             <span>{EDGE_WORD[kind]}</span>
                         </li>
                     ))}
                     <li className="flex items-center gap-2">
-                        <svg aria-hidden width="30" height="14" className="shrink-0">
-                            <line x1="1" y1="7" x2="29" y2="7" strokeWidth="3" className="stroke-fault" />
-                            <path d="M15 0 22 7 15 14 8 7z" className="fill-fault" />
+                        <svg
+                            aria-hidden
+                            width="30"
+                            height="14"
+                            className="shrink-0"
+                        >
+                            <line
+                                x1="1"
+                                y1="7"
+                                x2="29"
+                                y2="7"
+                                strokeWidth="3"
+                                className="stroke-fault"
+                            />
+                            <path
+                                d="M15 0 22 7 15 14 8 7z"
+                                className="fill-fault"
+                            />
                         </svg>
                         <span>Crosses a boundary</span>
                     </li>
@@ -628,7 +898,10 @@ interface NodeProps {
 
 function nodeLabel(vnode: VisibleNode): string {
     const { node } = vnode
-    const env = node.envKind !== null && node.kind === 'environment' ? `${ENV_WORD[node.envKind]} environment` : KIND_WORD[node.kind]
+    const env =
+        node.envKind !== null && node.kind === 'environment'
+            ? `${ENV_WORD[node.envKind]} environment`
+            : KIND_WORD[node.kind]
     return `${node.label}, ${env}`
 }
 
@@ -642,7 +915,11 @@ function keyHandler(vnode: VisibleNode, props: NodeProps) {
         } else if (event.key === ' ' && vnode.childCount > 0) {
             event.preventDefault()
             props.onToggle(id)
-        } else if (event.key === 'ArrowRight' && vnode.childCount > 0 && !vnode.expanded) {
+        } else if (
+            event.key === 'ArrowRight' &&
+            vnode.childCount > 0 &&
+            !vnode.expanded
+        ) {
             event.preventDefault()
             props.onToggle(id)
         } else if (event.key === 'ArrowLeft' && vnode.expanded) {
@@ -655,25 +932,43 @@ function keyHandler(vnode: VisibleNode, props: NodeProps) {
 function EventDot({ count }: { count: number }) {
     if (count === 0) return null
     return (
-        <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-xs" title={`${String(count)} event${count === 1 ? '' : 's'}`}>
-            <span aria-hidden className="bg-foreground/70 size-1.5 rounded-full" />
+        <span
+            className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-xs"
+            title={`${String(count)} event${count === 1 ? '' : 's'}`}
+        >
+            <span
+                aria-hidden
+                className="bg-foreground/70 size-1.5 rounded-full"
+            />
             {count}
             <span className="sr-only"> events</span>
         </span>
     )
 }
 
-function Chevron({ open, id, onToggle }: { open: boolean; id: string; onToggle: (id: string) => void }) {
+function Chevron({
+    open,
+    id,
+    onToggle,
+}: {
+    open: boolean
+    id: string
+    onToggle: (id: string) => void
+}) {
     return (
         <span
             aria-hidden
             className="text-muted-foreground hover:bg-muted hover:text-foreground -ml-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-md"
-            onPointerDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => {
+                event.stopPropagation()
+            }}
             onClick={(event) => {
                 event.stopPropagation()
                 onToggle(id)
             }}
-            onDoubleClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => {
+                event.stopPropagation()
+            }}
         >
             <ChevronRight className={cn('size-4', open && 'rotate-90')} />
         </span>
@@ -681,12 +976,30 @@ function Chevron({ open, id, onToggle }: { open: boolean; id: string; onToggle: 
 }
 
 const NodeCard = memo(function NodeCard(props: NodeProps) {
-    const { vnode, rect, selected, matched, dimmed, tabbable, onSelect, onOpenFit } = props
+    const {
+        vnode,
+        rect,
+        selected,
+        matched,
+        dimmed,
+        tabbable,
+        onSelect,
+        onOpenFit,
+    } = props
     const { node } = vnode
     const container = vnode.childCount > 0
     const summary = summarise(vnode.below)
-    const envWord = node.kind === 'environment' && node.envKind !== null ? ENV_WORD[node.envKind] : null
-    const line2 = envWord ? (summary ? `${envWord} · ${summary}` : envWord) : container ? summary : node.sublabel
+    const envWord =
+        node.kind === 'environment' && node.envKind !== null
+            ? ENV_WORD[node.envKind]
+            : null
+    const line2 = envWord
+        ? summary
+            ? `${envWord} · ${summary}`
+            : envWord
+        : container
+          ? summary
+          : node.sublabel
     const showStatus = vnode.worst !== 'unknown' || !container
     return (
         <div
@@ -699,7 +1012,9 @@ const NodeCard = memo(function NodeCard(props: NodeProps) {
             title={`${node.label}${node.sublabel ? `: ${node.sublabel}` : ''}`}
             className={cn(
                 'bg-card absolute flex cursor-pointer flex-col justify-between rounded-lg border px-3 py-2 text-left',
-                node.kind === 'environment' && node.envKind !== null ? ENV_BOX[node.envKind] : 'border-border',
+                node.kind === 'environment' && node.envKind !== null
+                    ? ENV_BOX[node.envKind]
+                    : 'border-border',
                 node.scope === 'external' && 'border-dashed',
                 node.scope === 'platform' && 'bg-muted/60',
                 matched && 'border-primary border-2',
@@ -707,7 +1022,9 @@ const NodeCard = memo(function NodeCard(props: NodeProps) {
                 dimmed && 'opacity-25'
             )}
             style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
-            onPointerDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => {
+                event.stopPropagation()
+            }}
             onClick={(event) => {
                 event.stopPropagation()
                 onSelect(node.id)
@@ -719,9 +1036,17 @@ const NodeCard = memo(function NodeCard(props: NodeProps) {
             onKeyDown={keyHandler(vnode, props)}
         >
             <div className="flex items-center gap-2">
-                {container ? <Chevron open={false} id={node.id} onToggle={props.onToggle} /> : null}
+                {container ? (
+                    <Chevron
+                        open={false}
+                        id={node.id}
+                        onToggle={props.onToggle}
+                    />
+                ) : null}
                 <KindIcon kind={node.kind} className="text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{node.label}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {node.label}
+                </span>
                 {container ? <CountBadge count={vnode.childCount} /> : null}
             </div>
             <p className="text-muted-foreground truncate text-xs">{line2}</p>
@@ -734,15 +1059,31 @@ const NodeCard = memo(function NodeCard(props: NodeProps) {
 })
 
 const NodeBox = memo(function NodeBox(props: NodeProps) {
-    const { vnode, rect, selected, matched, dimmed, tabbable, onSelect, onOpenFit } = props
+    const {
+        vnode,
+        rect,
+        selected,
+        matched,
+        dimmed,
+        tabbable,
+        onSelect,
+        onOpenFit,
+    } = props
     const { node } = vnode
-    const envWord = node.kind === 'environment' && node.envKind !== null ? ENV_WORD[node.envKind] : null
+    const envWord =
+        node.kind === 'environment' && node.envKind !== null
+            ? ENV_WORD[node.envKind]
+            : null
     return (
         <div
             data-node={node.id}
             className={cn(
                 'absolute rounded-lg border',
-                node.kind === 'environment' && node.envKind !== null ? ENV_BOX[node.envKind] : node.kind === 'organization' ? 'border-border border-dashed bg-transparent' : 'border-border bg-card/50',
+                node.kind === 'environment' && node.envKind !== null
+                    ? ENV_BOX[node.envKind]
+                    : node.kind === 'organization'
+                      ? 'border-border border-dashed bg-transparent'
+                      : 'border-border bg-card/50',
                 node.scope === 'platform' && 'bg-muted/40',
                 matched && 'border-primary border-2',
                 selected && 'ring-foreground ring-2',
@@ -770,10 +1111,18 @@ const NodeBox = memo(function NodeBox(props: NodeProps) {
             >
                 <Chevron open id={node.id} onToggle={props.onToggle} />
                 <KindIcon kind={node.kind} className="text-muted-foreground" />
-                <span className="min-w-0 truncate text-sm font-medium">{node.label}</span>
-                {envWord ? <span className="border-foreground/30 text-foreground shrink-0 rounded-md border px-1.5 text-xs">{envWord}</span> : null}
+                <span className="min-w-0 truncate text-sm font-medium">
+                    {node.label}
+                </span>
+                {envWord ? (
+                    <span className="border-foreground/30 text-foreground shrink-0 rounded-md border px-1.5 text-xs">
+                        {envWord}
+                    </span>
+                ) : null}
                 <span className="ml-auto flex shrink-0 items-center gap-2">
-                    {rect.w >= 320 && vnode.worst !== 'unknown' ? <StatusLine status={vnode.worst} /> : null}
+                    {rect.w >= 320 && vnode.worst !== 'unknown' ? (
+                        <StatusLine status={vnode.worst} />
+                    ) : null}
                     <EventDot count={vnode.events} />
                     <CountBadge count={vnode.childCount} />
                 </span>

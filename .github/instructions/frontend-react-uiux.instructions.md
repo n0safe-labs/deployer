@@ -1,5 +1,5 @@
 ---
-applyTo: "apps/web/**, packages/ui/**"
+applyTo: "apps/dashboard/**, apps/setup/**, apps/setup/ui/**, packages/ui/**"
 description: "React/Next.js patterns and UI/UX standards for web surfaces"
 ---
 
@@ -7,8 +7,8 @@ description: "React/Next.js patterns and UI/UX standards for web surfaces"
 
 ### App Router Conventions
 
-- **Routes**: `apps/web/src/app/<feature>/page.tsx` co-located with `route.info.ts`.
-- **Layouts**: `apps/web/src/app/<feature>/layout.tsx` for shared chrome.
+- **Routes**: `apps/dashboard/src/app/<feature>/page.tsx` co-located with `route.info.ts`.
+- **Layouts**: `apps/dashboard/src/app/<feature>/layout.tsx` for shared chrome.
 - **Loading**: `page({ fallback })` under PPR — the root `loading.tsx` returns `null`
   by design (see `docs/architecture/17-console-contracts.md` §3).
 - **Error**: `error.tsx` (Error boundary) + `PageError` inside a surviving frame.
@@ -31,7 +31,7 @@ one.
 
 ### Information Presentation
 
-**No 4-up top-of-page KPI/info-card strip** below the page title (see `apps/web/AGENTS.md` UI rule). Use:
+**No 4-up top-of-page KPI/info-card strip** below the page title (see `apps/dashboard/AGENTS.md` UI rule). Use:
 
 - Context-first header
 - Section-first metric placement
@@ -123,7 +123,7 @@ changed or how long to wait.
 Never render `error.message` / `error instanceof Error ? error.message : ...`
 directly. The API surfaces every domain failure as an ORPC builtin error with a
 typed payload (`{ statusCode, code, message, orpcCode }`) — use the canonical
-helpers in `apps/web/src/lib/orpc/typed-errors.ts` so the UI branches on the
+helpers in `apps/dashboard/src/lib/orpc/typed-errors.ts` so the UI branches on the
 CONTRACT error type, not on ad-hoc strings:
 
 ```ts
@@ -188,7 +188,7 @@ link is a defect).
 
 ### Dark Mode / Light Mode
 
-- **Use CSS variables** for all colors (already configured in `packages/ui/base/`).
+- **Use CSS variables** for all colors (already configured in `packages/ui/`).
 - **Test both modes** for every UI change. Don't ship a light-mode-only fix.
 - **No hardcoded colors**: `bg-white` is wrong. `bg-background` is right.
 - **System preference**: respect `prefers-color-scheme` by default. Let users override.
@@ -221,6 +221,6 @@ link is a defect).
 `docs/architecture/17-console-contracts.md` holds the operating contract for
 `PageFrame`, `DataTableShell` (window/selection/cursor), `DecisionDialog`/
 `FormSheet`, `useListQuery`, capability gates, node metric history and focus/panes.
-`apps/web/UI-PRINCIPLES.md` is the review bar.
+`apps/dashboard/DESIGN.md` is the review bar.
 
 ---

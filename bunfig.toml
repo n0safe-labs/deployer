@@ -6,7 +6,9 @@ bun = true
 [install]
 # Explicitly set the linker to isolated
 linker = "isolated"
-prefere = "offline"
+# `--prefer-offline`: use cached metadata/packages first, fetch only what is
+# missing. The previous key was misspelled (`prefere`) and was ignored.
+prefer = "offline"
 globalStore = true
 
 

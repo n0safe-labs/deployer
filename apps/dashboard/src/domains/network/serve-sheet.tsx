@@ -1,7 +1,12 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 
+import type {
+    NetworkEdgeProvider,
+    NetworkDomainState,
+    NetworkOverview,
+} from '@deployer/bff-contracts'
 import {
     Button,
     Checkbox,
@@ -24,13 +29,7 @@ import {
     usePrepareDomain,
     useServePublicLane,
 } from './hooks'
-import { domainError } from './records'
-
-import type {
-    NetworkEdgeProvider,
-    NetworkDomainState,
-    NetworkOverview,
-} from '@deployer/bff-contracts'
+import { domainValidationError } from './records'
 
 type OptionValues = Record<string, string | boolean>
 
@@ -105,23 +104,20 @@ export function ServeSheet({
         (field) => field.type === 'dns-account'
     )
     const accountId =
-        accountField === undefined
-            ? ''
-            : String(values[accountField.key] ?? '')
+        accountField === undefined ? '' : String(values[accountField.key] ?? '')
     const zones = useNetworkDnsZones(accountId)
     const zoneChoices = zones.data?.zones ?? []
     const pickZone =
         accountField !== undefined &&
         accountId !== '' &&
-        zones.data !== undefined &&
-        zones.data.notChecked.length === 0 &&
+        zones.data?.notChecked.length === 0 &&
         zoneChoices.length > 0
     const composedDomain = pickZone
         ? [subdomain.trim().replace(/^\.+|\.+$/g, ''), zoneName]
               .filter((part) => part !== '')
               .join('.')
         : domain
-    const domainProblem = domainError(composedDomain)
+    const domainProblem = domainValidationError(composedDomain)
     const needsAck = provider?.opensInboundPorts === true && !acknowledged
     const inspect = useInspectDomain(
         { providerId: accountId, domain: composedDomain.trim() },
@@ -137,27 +133,22 @@ export function ServeSheet({
     const domainChecked =
         accountField === undefined ||
         (inspected !== null && inspected.status !== 'missing')
+    const derivedConsoleHost = composedDomain ? `web.${composedDomain}` : ''
+    const derivedApiHost = composedDomain ? `api.${composedDomain}` : ''
+    // The host follows the selected domain until the operator edits it.
+    const consoleHostValue = consoleHostEdited
+        ? consoleHost
+        : derivedConsoleHost
+    const apiHostValue = apiHostEdited ? apiHost : derivedApiHost
     const consoleHostProblem =
-        consoleHost.trim() !== '' && !SURFACE_HOST.test(consoleHost.trim())
+        consoleHostValue.trim() !== '' &&
+        !SURFACE_HOST.test(consoleHostValue.trim())
             ? 'Enter a hostname, such as console.example.com'
             : undefined
     const apiHostProblem =
-        apiHost.trim() !== '' && !SURFACE_HOST.test(apiHost.trim())
+        apiHostValue.trim() !== '' && !SURFACE_HOST.test(apiHostValue.trim())
             ? 'Enter a hostname, such as api.example.com'
             : undefined
-    const derivedConsoleHost = composedDomain
-        ? `web.${composedDomain}`
-        : ''
-    const derivedApiHost = composedDomain ? `api.${composedDomain}` : ''
-
-    // Prefill from the selected domain until the operator edits the host, so the derived
-    // host is visible and follows the zone/subdomain they are choosing.
-    useEffect(() => {
-        if (!consoleHostEdited) setConsoleHost(derivedConsoleHost)
-    }, [derivedConsoleHost, consoleHostEdited])
-    useEffect(() => {
-        if (!apiHostEdited) setApiHost(derivedApiHost)
-    }, [derivedApiHost, apiHostEdited])
 
     const consolePathProblem =
         consolePath.trim() !== '' && !SURFACE_PATH.test(consolePath.trim())
@@ -168,7 +159,10 @@ export function ServeSheet({
             ? 'A path starts with / and holds letters, digits, - _ and /'
             : undefined
     const surfacesProblem =
-        consoleHostProblem ?? apiHostProblem ?? consolePathProblem ?? apiPathProblem
+        consoleHostProblem ??
+        apiHostProblem ??
+        consolePathProblem ??
+        apiPathProblem
 
     /** An unchanged prefilled host is the lane default, not an override. */
     const storedHost = (value: string, derived: string): string | null => {
@@ -194,7 +188,7 @@ export function ServeSheet({
         onOpenChange(false)
     }
 
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         setTried(true)
         if (
@@ -228,11 +222,11 @@ export function ServeSheet({
                 surfaces: {
                     console: {
                         enabled: consoleEnabled,
-                        host: storedHost(consoleHost, derivedConsoleHost),
+                        host: storedHost(consoleHostValue, derivedConsoleHost),
                         path: consolePath.trim() || null,
                     },
                     api: {
-                        host: storedHost(apiHost, derivedApiHost),
+                        host: storedHost(apiHostValue, derivedApiHost),
                         path: apiPath.trim() || null,
                     },
                 },
@@ -490,9 +484,10 @@ export function ServeSheet({
                     </Button>
                 </div>
                 <p className="text-muted-foreground text-sm">
-                    Prefilled from the domain above. Edit a host to move that surface,
-                    and add a path to publish it under a prefix. A custom host needs DNS
-                    pointing at the tunnel and a certificate that covers it.
+                    Prefilled from the domain above. Edit a host to move that
+                    surface, and add a path to publish it under a prefix. A
+                    custom host needs DNS pointing at the tunnel and a
+                    certificate that covers it.
                 </p>
                 <Switch
                     checked={consoleEnabled}
@@ -507,7 +502,7 @@ export function ServeSheet({
                         optional
                     >
                         <TextInput
-                            value={consoleHost}
+                            value={consoleHostValue}
                             onChange={(event) => {
                                 setConsoleHostEdited(true)
                                 setConsoleHost(event.target.value)
@@ -539,7 +534,8 @@ export function ServeSheet({
                     <p className="text-muted-foreground text-sm">
                         Console at{' '}
                         <span className="text-foreground font-mono">
-                            https://{consoleHost.trim() || derivedConsoleHost}
+                            https://
+                            {consoleHostValue.trim() || derivedConsoleHost}
                             {consolePath.trim()}
                         </span>
                     </p>
@@ -551,7 +547,7 @@ export function ServeSheet({
                         optional
                     >
                         <TextInput
-                            value={apiHost}
+                            value={apiHostValue}
                             onChange={(event) => {
                                 setApiHostEdited(true)
                                 setApiHost(event.target.value)
@@ -581,22 +577,25 @@ export function ServeSheet({
                     <p className="text-muted-foreground text-sm">
                         API at{' '}
                         <span className="text-foreground font-mono">
-                            https://{apiHost.trim() || derivedApiHost}
+                            https://{apiHostValue.trim() || derivedApiHost}
                             {apiPath.trim()}
                         </span>
                     </p>
                 ) : null}
-                {apiHost.trim() !== '' &&
+                {apiHostValue.trim() !== '' &&
                 consoleEnabled &&
-                apiHost.trim() === consoleHost.trim() ? (
+                apiHostValue.trim() === consoleHostValue.trim() ? (
                     <InlineAlert tone="info" title="One domain, two surfaces">
                         The console answers at{' '}
                         <span className="font-mono">
-                            {consoleHost.trim() || derivedConsoleHost}
+                            {consoleHostValue.trim() || derivedConsoleHost}
                             {consolePath.trim() || '/'}
                         </span>{' '}
                         and the API under{' '}
-                        <span className="font-mono">{apiPath.trim() || '/'}</span>.
+                        <span className="font-mono">
+                            {apiPath.trim() || '/'}
+                        </span>
+                        .
                     </InlineAlert>
                 ) : null}
             </div>
@@ -610,8 +609,12 @@ export function ServeSheet({
                     }
                     group
                 >
-                    <InlineAlert tone="warn" title="This provider opens ports on your nodes">
-                        The stack becomes reachable by address, not through a tunnel.
+                    <InlineAlert
+                        tone="warn"
+                        title="This provider opens ports on your nodes"
+                    >
+                        The stack becomes reachable by address, not through a
+                        tunnel.
                     </InlineAlert>
                     <Checkbox
                         checked={acknowledged}
@@ -665,22 +668,25 @@ function DomainOwnership({
 
     if (state.status === 'zone') {
         const active = state.zone?.status === 'active'
-        const delegated =
-            state.parent === null || state.delegation.length > 0
+        const delegated = state.parent === null || state.delegation.length > 0
         if (!delegated) {
             return (
                 <InlineAlert
                     tone="warn"
                     title={`${state.domain} exists but is not delegated yet`}
                     action={
-                        <Button size="sm" loading={preparing} onClick={onPrepare}>
+                        <Button
+                            size="sm"
+                            loading={preparing}
+                            onClick={onPrepare}
+                        >
                             Write the delegation
                         </Button>
                     }
                 >
                     {state.parent?.name} needs the NS records that hand{' '}
-                    {state.domain} to its own nameservers. Deployer writes them and
-                    marks them as its own.
+                    {state.domain} to its own nameservers. Deployer writes them
+                    and marks them as its own.
                     {prepareError === null ? null : ` ${prepareError}`}
                 </InlineAlert>
             )

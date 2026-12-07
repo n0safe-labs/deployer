@@ -13,9 +13,7 @@ import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
 
 type Requirements =
-    | DeploymentRepositoryPort
-    | ProjectAccessService
-    | ProjectAccessRepository
+    DeploymentRepositoryPort | ProjectAccessService | ProjectAccessRepository
 
 export type ObservabilityScrapeServiceShape = {
     /**
@@ -65,7 +63,7 @@ export class ObservabilityScrapeService extends Context.Service<
                     })
                 }
 
-                return scrapeDescriptor(seed.settings, {
+                return scrapeDescriptor(seed.settings ?? {}, {
                     serviceId: input.serviceId,
                     projectId: seed.projectId,
                 })

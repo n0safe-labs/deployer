@@ -228,7 +228,9 @@ export const settingNodeConfigInputSchema = z.object({
     routingMode: settingRoutingModeSchema.nullable().optional(),
     consistencyMode: settingConsistencyModeSchema.nullable().optional(),
 })
-export type SettingNodeConfigInput = z.input<typeof settingNodeConfigInputSchema>
+export type SettingNodeConfigInput = z.input<
+    typeof settingNodeConfigInputSchema
+>
 
 export const settingDatabaseTestInputSchema = z.object({
     databaseUrl: z.string().min(1),

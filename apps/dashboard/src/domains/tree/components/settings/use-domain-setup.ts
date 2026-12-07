@@ -1,14 +1,16 @@
 'use client'
 
-import { useMutationToast } from '@/lib/use-mutation-toast'
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@tanstack/react-query'
-
 import { useNetworkDnsProviders } from '@/domains/network/hooks'
-import { useAttachServiceDomain, useDetachServiceDomain } from '@/domains/services/hooks'
+import {
+    useAttachServiceDomain,
+    useDetachServiceDomain,
+} from '@/domains/services/hooks'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /** The writes a project domain needs; the project service owns every rule. */
-export type AddedDomain = {
+export interface AddedDomain {
     id: string
     domain: string
     method: 'txt_record' | 'cname_record'
@@ -45,7 +47,9 @@ export function useVerifyProjectDomain(projectId: string) {
         label: 'Verify domain',
         success: (result) => result.message,
         mutationFn: (domainId: string) =>
-            orpcClient.projects.verifyDomain({ params: { projectId, domainId } }),
+            orpcClient.projects.verifyDomain({
+                params: { projectId, domainId },
+            }),
         invalidate: [orpc.groups.key(), orpc.services.key()],
     })
 }
@@ -55,7 +59,9 @@ export function useRemoveProjectDomain(projectId: string) {
         label: 'Remove domain',
         success: 'Domain removed',
         mutationFn: (domainId: string) =>
-            orpcClient.projects.removeDomain({ params: { projectId, domainId } }),
+            orpcClient.projects.removeDomain({
+                params: { projectId, domainId },
+            }),
         invalidate: [orpc.groups.key(), orpc.services.key()],
     })
 }

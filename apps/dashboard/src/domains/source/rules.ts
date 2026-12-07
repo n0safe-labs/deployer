@@ -23,13 +23,7 @@ import { providerKind, type SourceDecl, type Trigger } from './model'
  */
 
 export type ReleaseMode =
-    | 'manual'
-    | 'push'
-    | 'tag'
-    | 'image'
-    | 'rules'
-    | 'webhook'
-    | 'schedule'
+    'manual' | 'push' | 'tag' | 'image' | 'rules' | 'webhook' | 'schedule'
 
 export type RuleEvent =
     | 'push'
@@ -44,11 +38,7 @@ export type RuleEvent =
 export type RuleAction = 'deploy' | 'preview' | 'skip'
 
 export type DeployStrategy =
-    | 'standard'
-    | 'rolling'
-    | 'blue-green'
-    | 'canary'
-    | 'custom'
+    'standard' | 'rolling' | 'blue-green' | 'canary' | 'custom'
 
 export type ReleaseConcurrency = 'allow' | 'queue' | 'cancel'
 
@@ -144,45 +134,169 @@ export interface ReleasePolicy {
     requireApproval: boolean
 }
 
-export const RELEASE_MODES: readonly { value: ReleaseMode; label: string; hint: string }[] = [
-    { value: 'manual', label: 'Only when I start it', hint: 'Nothing runs until someone presses Release.' },
-    { value: 'push', label: 'Every push to a branch', hint: 'The platform builds and releases on each commit that changes the watched paths.' },
-    { value: 'tag', label: 'Every new tag or release', hint: 'A tag (or a GitHub/GitLab release) matching the pattern starts a release.' },
-    { value: 'image', label: 'When the image tag changes', hint: 'The platform watches the tag and releases when its digest changes.' },
-    { value: 'rules', label: 'When one of my rules matches', hint: 'An ordered list of conditions decides deploy, preview or skip.' },
-    { value: 'webhook', label: 'When a webhook calls in', hint: 'CI or another system starts a release with an authenticated request.' },
-    { value: 'schedule', label: 'On a schedule', hint: 'A cron expression starts a release at fixed times.' },
+export const RELEASE_MODES: readonly {
+    value: ReleaseMode
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'manual',
+        label: 'Only when I start it',
+        hint: 'Nothing runs until someone presses Release.',
+    },
+    {
+        value: 'push',
+        label: 'Every push to a branch',
+        hint: 'The platform builds and releases on each commit that changes the watched paths.',
+    },
+    {
+        value: 'tag',
+        label: 'Every new tag or release',
+        hint: 'A tag (or a GitHub/GitLab release) matching the pattern starts a release.',
+    },
+    {
+        value: 'image',
+        label: 'When the image tag changes',
+        hint: 'The platform watches the tag and releases when its digest changes.',
+    },
+    {
+        value: 'rules',
+        label: 'When one of my rules matches',
+        hint: 'An ordered list of conditions decides deploy, preview or skip.',
+    },
+    {
+        value: 'webhook',
+        label: 'When a webhook calls in',
+        hint: 'CI or another system starts a release with an authenticated request.',
+    },
+    {
+        value: 'schedule',
+        label: 'On a schedule',
+        hint: 'A cron expression starts a release at fixed times.',
+    },
 ]
 
-export const RULE_EVENTS: readonly { value: RuleEvent; label: string; hint: string }[] = [
-    { value: 'push', label: 'A branch is pushed', hint: 'Matches a branch glob and optional changed paths.' },
-    { value: 'pull_request', label: 'A pull request is opened or updated', hint: 'Useful for previews. Matches the source and target branch.' },
-    { value: 'tag', label: 'A tag is pushed', hint: 'Matches a tag glob, such as v*.' },
-    { value: 'release', label: 'A release is published', hint: 'A GitHub or GitLab release, including its tag.' },
-    { value: 'image', label: 'An image tag changes', hint: 'The digest behind the tag moved.' },
-    { value: 'webhook', label: 'An inbound webhook calls in', hint: 'A named caller presents its secret.' },
-    { value: 'schedule', label: 'The schedule fires', hint: 'A cron expression matched.' },
-    { value: 'manual', label: 'Someone starts it', hint: 'Always matches when a person asks.' },
+export const RULE_EVENTS: readonly {
+    value: RuleEvent
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'push',
+        label: 'A branch is pushed',
+        hint: 'Matches a branch glob and optional changed paths.',
+    },
+    {
+        value: 'pull_request',
+        label: 'A pull request is opened or updated',
+        hint: 'Useful for previews. Matches the source and target branch.',
+    },
+    {
+        value: 'tag',
+        label: 'A tag is pushed',
+        hint: 'Matches a tag glob, such as v*.',
+    },
+    {
+        value: 'release',
+        label: 'A release is published',
+        hint: 'A GitHub or GitLab release, including its tag.',
+    },
+    {
+        value: 'image',
+        label: 'An image tag changes',
+        hint: 'The digest behind the tag moved.',
+    },
+    {
+        value: 'webhook',
+        label: 'An inbound webhook calls in',
+        hint: 'A named caller presents its secret.',
+    },
+    {
+        value: 'schedule',
+        label: 'The schedule fires',
+        hint: 'A cron expression matched.',
+    },
+    {
+        value: 'manual',
+        label: 'Someone starts it',
+        hint: 'Always matches when a person asks.',
+    },
 ]
 
-export const RULE_ACTIONS: readonly { value: RuleAction; label: string; hint: string }[] = [
-    { value: 'deploy', label: 'Deploy to the environment', hint: 'Build and replace the running copies.' },
-    { value: 'preview', label: 'Create a preview', hint: 'A temporary copy on its own hostname, torn down when the branch closes.' },
-    { value: 'skip', label: 'Skip', hint: 'Matches, but deliberately does nothing. Stops later rules from running.' },
+export const RULE_ACTIONS: readonly {
+    value: RuleAction
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'deploy',
+        label: 'Deploy to the environment',
+        hint: 'Build and replace the running copies.',
+    },
+    {
+        value: 'preview',
+        label: 'Create a preview',
+        hint: 'A temporary copy on its own hostname, torn down when the branch closes.',
+    },
+    {
+        value: 'skip',
+        label: 'Skip',
+        hint: 'Matches, but deliberately does nothing. Stops later rules from running.',
+    },
 ]
 
-export const DEPLOY_STRATEGIES: readonly { value: DeployStrategy; label: string; hint: string }[] = [
-    { value: 'standard', label: 'Standard', hint: 'The project’s default rollout.' },
-    { value: 'rolling', label: 'Rolling', hint: 'Replace copies one at a time; old and new overlap briefly.' },
-    { value: 'blue-green', label: 'Blue-green', hint: 'Start the new version beside the old, then switch traffic at once.' },
-    { value: 'canary', label: 'Canary', hint: 'Send a small share of traffic first, then all of it.' },
-    { value: 'custom', label: 'Custom', hint: 'A strategy your platform extension provides.' },
+export const DEPLOY_STRATEGIES: readonly {
+    value: DeployStrategy
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'standard',
+        label: 'Standard',
+        hint: 'The project’s default rollout.',
+    },
+    {
+        value: 'rolling',
+        label: 'Rolling',
+        hint: 'Replace copies one at a time; old and new overlap briefly.',
+    },
+    {
+        value: 'blue-green',
+        label: 'Blue-green',
+        hint: 'Start the new version beside the old, then switch traffic at once.',
+    },
+    {
+        value: 'canary',
+        label: 'Canary',
+        hint: 'Send a small share of traffic first, then all of it.',
+    },
+    {
+        value: 'custom',
+        label: 'Custom',
+        hint: 'A strategy your platform extension provides.',
+    },
 ]
 
-export const CONCURRENCIES: readonly { value: ReleaseConcurrency; label: string; hint: string }[] = [
-    { value: 'allow', label: 'Allow overlapping releases', hint: 'The newest release starts even if the last is still running.' },
-    { value: 'queue', label: 'Queue them', hint: 'One at a time, in the order they arrived.' },
-    { value: 'cancel', label: 'Cancel the running one', hint: 'The newest release wins; the previous one is stopped.' },
+export const CONCURRENCIES: readonly {
+    value: ReleaseConcurrency
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'allow',
+        label: 'Allow overlapping releases',
+        hint: 'The newest release starts even if the last is still running.',
+    },
+    {
+        value: 'queue',
+        label: 'Queue them',
+        hint: 'One at a time, in the order they arrived.',
+    },
+    {
+        value: 'cancel',
+        label: 'Cancel the running one',
+        hint: 'The newest release wins; the previous one is stopped.',
+    },
 ]
 
 export const TIMEZONES: readonly { value: string; label: string }[] = [
@@ -217,7 +331,9 @@ function triggerToMode(trigger: Trigger): ReleaseMode {
 }
 
 /** The modes that mean something for this source. A registry has no branch to push. */
-export function releaseModesFor(source: SourceDecl): readonly (typeof RELEASE_MODES)[number][] {
+export function releaseModesFor(
+    source: SourceDecl
+): readonly (typeof RELEASE_MODES)[number][] {
     const family = providerKind(source.provider).family
     if (family === 'git' || family === 'archive') {
         return RELEASE_MODES.filter((entry) => entry.value !== 'image')
@@ -232,17 +348,28 @@ export function releaseModesFor(source: SourceDecl): readonly (typeof RELEASE_MO
             (entry) => entry.value === 'manual' || entry.value === 'rules'
         )
     }
-    return RELEASE_MODES.filter((entry) => entry.value === 'manual' || entry.value === 'rules')
+    return RELEASE_MODES.filter(
+        (entry) => entry.value === 'manual' || entry.value === 'rules'
+    )
 }
 
 /** The events a rule can use, given the source family. */
-export function ruleEventsFor(source: SourceDecl): readonly (typeof RULE_EVENTS)[number][] {
+export function ruleEventsFor(
+    source: SourceDecl
+): readonly (typeof RULE_EVENTS)[number][] {
     const family = providerKind(source.provider).family
     if (family === 'registry') {
-        return RULE_EVENTS.filter((entry) => entry.value !== 'push' && entry.value !== 'tag' && entry.value !== 'pull_request')
+        return RULE_EVENTS.filter(
+            (entry) =>
+                entry.value !== 'push' &&
+                entry.value !== 'tag' &&
+                entry.value !== 'pull_request'
+        )
     }
     if (family === 'platform') {
-        return RULE_EVENTS.filter((entry) => entry.value === 'manual' || entry.value === 'image')
+        return RULE_EVENTS.filter(
+            (entry) => entry.value === 'manual' || entry.value === 'image'
+        )
     }
     return RULE_EVENTS
 }
@@ -252,7 +379,12 @@ export function defaultReleasePolicy(source: SourceDecl): ReleasePolicy {
     const mode = triggerToMode(source.trigger)
     return {
         mode,
-        branch: source.refType === 'branch' ? source.ref : mode === 'push' ? 'main' : '',
+        branch:
+            source.refType === 'branch'
+                ? source.ref
+                : mode === 'push'
+                  ? 'main'
+                  : '',
         tag: source.refType === 'tag' ? source.ref : mode === 'tag' ? 'v*' : '',
         schedule: '0 3 * * *',
         timezone: 'UTC',
@@ -279,11 +411,26 @@ export function defaultRule(source: SourceDecl): DeployRule {
               : 'push'
     return {
         id: id('rule'),
-        name: event === 'push' ? 'Deploy from the main branch' : event === 'tag' ? 'Deploy a tagged release' : 'Deploy the newest image',
+        name:
+            event === 'push'
+                ? 'Deploy from the main branch'
+                : event === 'tag'
+                  ? 'Deploy a tagged release'
+                  : 'Deploy the newest image',
         enabled: true,
         event,
-        branch: event === 'push' ? (source.refType === 'branch' ? source.ref : 'main') : '',
-        tag: event === 'tag' ? (source.refType === 'tag' ? source.ref : 'v*') : '',
+        branch:
+            event === 'push'
+                ? source.refType === 'branch'
+                    ? source.ref
+                    : 'main'
+                : '',
+        tag:
+            event === 'tag'
+                ? source.refType === 'tag'
+                    ? source.ref
+                    : 'v*'
+                : '',
         baseBranch: '',
         labels: [],
         includeDrafts: false,
@@ -342,20 +489,24 @@ export function releasePolicyOf(source: SourceDecl): ReleasePolicy {
     return {
         ...base,
         ...policy,
-        catchUp: policy.catchUp ?? 'skip',
-        fallback: policy.fallback ?? 'skip',
-        windows: policy.windows ?? [],
-        approvalsRequired: policy.approvalsRequired ?? 1,
-        webhooks: (policy.webhooks ?? []).map((hook) => ({ ...hook, events: hook.events ?? [], enabled: hook.enabled ?? true })),
-        rules: (policy.rules ?? []).map((rule) => ({
+        catchUp: policy.catchUp,
+        fallback: policy.fallback,
+        windows: policy.windows,
+        approvalsRequired: policy.approvalsRequired,
+        webhooks: policy.webhooks.map((hook) => ({
+            ...hook,
+            events: hook.events,
+            enabled: hook.enabled,
+        })),
+        rules: policy.rules.map((rule) => ({
             ...defaultRule(source),
             ...rule,
-            baseBranch: rule.baseBranch ?? '',
-            labels: rule.labels ?? [],
-            includeDrafts: rule.includeDrafts ?? false,
-            hookId: rule.hookId ?? null,
-            paths: rule.paths ?? [],
-            excludePaths: rule.excludePaths ?? [],
+            baseBranch: rule.baseBranch,
+            labels: rule.labels,
+            includeDrafts: rule.includeDrafts,
+            hookId: rule.hookId,
+            paths: rule.paths,
+            excludePaths: rule.excludePaths,
         })),
     }
 }
@@ -375,7 +526,10 @@ export function triggerForMode(mode: ReleaseMode): Trigger {
 }
 
 /** Apply a policy to a source, keeping its trigger in step. */
-export function withReleasePolicy(source: SourceDecl, release: ReleasePolicy): SourceDecl {
+export function withReleasePolicy(
+    source: SourceDecl,
+    release: ReleasePolicy
+): SourceDecl {
     return { ...source, release, trigger: triggerForMode(release.mode) }
 }
 
@@ -384,7 +538,11 @@ export function withReleasePolicy(source: SourceDecl, release: ReleasePolicy): S
  * A rule that targeted `main` follows the operator to the new branch; a rule with its
  * own pattern is left alone.
  */
-export function rewritePolicyRef(policy: ReleasePolicy, from: string, to: string): ReleasePolicy {
+export function rewritePolicyRef(
+    policy: ReleasePolicy,
+    from: string,
+    to: string
+): ReleasePolicy {
     if (from === '' || from === to) return policy
     return {
         ...policy,
@@ -399,19 +557,63 @@ export function rewritePolicyRef(policy: ReleasePolicy, from: string, to: string
 }
 
 /** Changing the kind of ref a source follows keeps a policy that cannot apply from lingering. */
-export function policyForRefType(policy: ReleasePolicy, refType: SourceDecl['refType'], ref: string): ReleasePolicy {
-    if (policy.mode === 'rules' || policy.mode === 'webhook' || policy.mode === 'schedule' || policy.mode === 'manual') return policy
-    if (refType === 'branch') return { ...policy, mode: 'push', branch: ref !== '' ? ref : policy.branch === '' ? 'main' : policy.branch }
-    if (refType === 'tag') return { ...policy, mode: 'tag', tag: ref !== '' ? ref : policy.tag === '' ? 'v*' : policy.tag }
-    if (refType === 'version' || refType === 'pattern' || refType === 'digest') return { ...policy, mode: 'image' }
+export function policyForRefType(
+    policy: ReleasePolicy,
+    refType: SourceDecl['refType'],
+    ref: string
+): ReleasePolicy {
+    if (
+        policy.mode === 'rules' ||
+        policy.mode === 'webhook' ||
+        policy.mode === 'schedule' ||
+        policy.mode === 'manual'
+    )
+        return policy
+    if (refType === 'branch')
+        return {
+            ...policy,
+            mode: 'push',
+            branch:
+                ref !== ''
+                    ? ref
+                    : policy.branch === ''
+                      ? 'main'
+                      : policy.branch,
+        }
+    if (refType === 'tag')
+        return {
+            ...policy,
+            mode: 'tag',
+            tag: ref !== '' ? ref : policy.tag === '' ? 'v*' : policy.tag,
+        }
+    if (refType === 'version' || refType === 'pattern' || refType === 'digest')
+        return { ...policy, mode: 'image' }
     return { ...policy, mode: 'manual' }
 }
 
 /** Five fields, numbers, `*`, ranges, lists, steps and month/week names. Enough for cron. */
-const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+const MONTH_NAMES = [
+    'JAN',
+    'FEB',
+    'MAR',
+    'APR',
+    'MAY',
+    'JUN',
+    'JUL',
+    'AUG',
+    'SEP',
+    'OCT',
+    'NOV',
+    'DEC',
+]
 const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
-const CRON_FIELDS: readonly { label: string; min: number; max: number; names?: readonly string[] }[] = [
+const CRON_FIELDS: readonly {
+    label: string
+    min: number
+    max: number
+    names?: readonly string[]
+}[] = [
     { label: 'minute', min: 0, max: 59 },
     { label: 'hour', min: 0, max: 23 },
     { label: 'day of month', min: 1, max: 31 },
@@ -428,23 +630,32 @@ function cronValue(text: string, names: readonly string[] | undefined): number {
 }
 
 /** One item of a cron field: every value, a number, a range, or any of those with a step. */
-function cronItemProblem(item: string, field: (typeof CRON_FIELDS)[number]): string | null {
+function cronItemProblem(
+    item: string,
+    field: (typeof CRON_FIELDS)[number]
+): string | null {
     if (item === '') return `the ${field.label} has an empty item`
     const [range, step, extra] = item.split('/')
-    if (extra !== undefined || range === undefined) return `“${item}” is not a ${field.label} value`
+    if (extra !== undefined || range === undefined)
+        return `“${item}” is not a ${field.label} value`
     if (step !== undefined) {
-        if (!/^\d+$/.test(step)) return `“${item}” has a step that is not a number`
+        if (!/^\d+$/.test(step))
+            return `“${item}” has a step that is not a number`
         if (Number(step) === 0) return `“${item}” has a step of zero`
     }
     if (range === '*') return null
     const [first, last, third] = range.split('-')
-    if (third !== undefined || first === undefined) return `“${item}” is not a ${field.label} value`
+    if (third !== undefined || first === undefined)
+        return `“${item}” is not a ${field.label} value`
     const start = cronValue(first, field.names)
-    if (!Number.isFinite(start) || start < field.min || start > field.max) return `“${first}” is not a ${field.label} value`
+    if (!Number.isFinite(start) || start < field.min || start > field.max)
+        return `“${first}” is not a ${field.label} value`
     if (last !== undefined) {
         const end = cronValue(last, field.names)
-        if (!Number.isFinite(end) || end < field.min || end > field.max) return `“${last}” is not a ${field.label} value`
-        if (start > end) return `the ${field.label} range “${range}” runs backwards`
+        if (!Number.isFinite(end) || end < field.min || end > field.max)
+            return `“${last}” is not a ${field.label} value`
+        if (start > end)
+            return `the ${field.label} range “${range}” runs backwards`
     }
     return null
 }
@@ -453,7 +664,8 @@ export function cronProblem(expression: string): string | null {
     const trimmed = expression.trim()
     if (trimmed === '') return 'the schedule is empty'
     const fields = trimmed.split(/\s+/)
-    if (fields.length !== 5) return 'a schedule has five fields (minute, hour, day, month, weekday)'
+    if (fields.length !== 5)
+        return 'a schedule has five fields (minute, hour, day, month, weekday)'
     for (const [index, text] of fields.entries()) {
         const field = CRON_FIELDS[index]
         if (field === undefined) continue
@@ -485,9 +697,12 @@ function patternProblem(pattern: string): string | null {
 
 function windowProblem(window: FreezeWindow): string | null {
     if (window.name.trim() === '') return 'a window needs a name'
-    if (window.days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) return 'a window day is 0 (Sunday) to 6 (Saturday)'
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(window.from)) return 'a window starts at HH:MM'
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(window.to)) return 'a window ends at HH:MM'
+    if (window.days.some((day) => !Number.isInteger(day) || day < 0 || day > 6))
+        return 'a window day is 0 (Sunday) to 6 (Saturday)'
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(window.from))
+        return 'a window starts at HH:MM'
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(window.to))
+        return 'a window ends at HH:MM'
     if (window.timezone.trim() === '') return 'a window needs a time zone'
     return null
 }
@@ -498,102 +713,167 @@ export function releasePolicyProblems(
     source: SourceDecl,
     options: string | ReleasePolicyCheckOptions = 'The release rules'
 ): string[] {
-    const check: ReleasePolicyCheckOptions = typeof options === 'string' ? { who: options } : options
+    const check: ReleasePolicyCheckOptions =
+        typeof options === 'string' ? { who: options } : options
     const who = check.who ?? 'The release rules'
     const problems: string[] = []
     const family = providerKind(source.provider).family
 
     if (policy.mode === 'push') {
-        if (policy.branch.trim() === '') problems.push(`${who}: a push release needs the branch to watch.`)
+        if (policy.branch.trim() === '')
+            problems.push(`${who}: a push release needs the branch to watch.`)
         else {
             const problem = patternProblem(policy.branch)
             if (problem !== null) problems.push(`${who}: ${problem}.`)
         }
     }
     if (policy.mode === 'tag') {
-        if (policy.tag.trim() === '') problems.push(`${who}: a tag release needs the tag pattern to watch.`)
+        if (policy.tag.trim() === '')
+            problems.push(
+                `${who}: a tag release needs the tag pattern to watch.`
+            )
         else {
             const problem = patternProblem(policy.tag)
             if (problem !== null) problems.push(`${who}: ${problem}.`)
         }
     }
-    if (policy.mode === 'schedule' || policy.rules.some((rule) => rule.event === 'schedule')) {
+    if (
+        policy.mode === 'schedule' ||
+        policy.rules.some((rule) => rule.event === 'schedule')
+    ) {
         const problem = cronProblem(policy.schedule)
         if (problem !== null) problems.push(`${who}: ${problem}.`)
     }
     if (policy.mode === 'webhook' && policy.webhooks.length === 0) {
         problems.push(`${who}: a webhook release needs at least one webhook.`)
     }
-    if (policy.mode === 'rules' && policy.rules.filter((rule) => rule.enabled).length === 0) {
+    if (
+        policy.mode === 'rules' &&
+        policy.rules.filter((rule) => rule.enabled).length === 0
+    ) {
         problems.push(`${who}: a rules release needs at least one active rule.`)
     }
     if (policy.rules.length > 50) problems.push(`${who}: at most 50 rules.`)
-    if (policy.webhooks.length > 20) problems.push(`${who}: at most 20 webhooks.`)
-    if (policy.windows.length > 20) problems.push(`${who}: at most 20 release windows.`)
-    if (policy.requireApproval && (!Number.isInteger(policy.approvalsRequired) || policy.approvalsRequired < 1 || policy.approvalsRequired > 10)) {
-        problems.push(`${who}: approvals required is a whole number from 1 to 10.`)
+    if (policy.webhooks.length > 20)
+        problems.push(`${who}: at most 20 webhooks.`)
+    if (policy.windows.length > 20)
+        problems.push(`${who}: at most 20 release windows.`)
+    if (
+        policy.requireApproval &&
+        (!Number.isInteger(policy.approvalsRequired) ||
+            policy.approvalsRequired < 1 ||
+            policy.approvalsRequired > 10)
+    ) {
+        problems.push(
+            `${who}: approvals required is a whole number from 1 to 10.`
+        )
     }
 
     const hookIds = new Set(policy.webhooks.map((hook) => hook.id))
     const ruleNames = new Set<string>()
     for (const rule of policy.rules) {
-        const label = rule.name.trim() === '' ? 'A rule' : `“${rule.name.trim()}”`
-        if (rule.name.trim() === '') problems.push(`${who}: every rule needs a name.`)
-        else if (ruleNames.has(rule.name.trim().toLowerCase())) problems.push(`${who}: two rules are called “${rule.name.trim()}”.`)
+        const label =
+            rule.name.trim() === '' ? 'A rule' : `“${rule.name.trim()}”`
+        if (rule.name.trim() === '')
+            problems.push(`${who}: every rule needs a name.`)
+        else if (ruleNames.has(rule.name.trim().toLowerCase()))
+            problems.push(`${who}: two rules are called “${rule.name.trim()}”.`)
         ruleNames.add(rule.name.trim().toLowerCase())
         if (rule.event === 'push' || rule.event === 'pull_request') {
-            if (rule.branch.trim() === '') problems.push(`${who}: ${label} needs a branch pattern.`)
+            if (rule.branch.trim() === '')
+                problems.push(`${who}: ${label} needs a branch pattern.`)
             else {
                 const problem = patternProblem(rule.branch)
-                if (problem !== null) problems.push(`${who}: ${label}: ${problem}.`)
+                if (problem !== null)
+                    problems.push(`${who}: ${label}: ${problem}.`)
             }
         }
         if (rule.event === 'tag' || rule.event === 'release') {
-            if (rule.tag.trim() === '') problems.push(`${who}: ${label} needs a tag pattern.`)
+            if (rule.tag.trim() === '')
+                problems.push(`${who}: ${label} needs a tag pattern.`)
             else {
                 const problem = patternProblem(rule.tag)
-                if (problem !== null) problems.push(`${who}: ${label}: ${problem}.`)
+                if (problem !== null)
+                    problems.push(`${who}: ${label}: ${problem}.`)
             }
         }
         if (rule.event === 'webhook') {
-            if (rule.hookId === null || !hookIds.has(rule.hookId)) problems.push(`${who}: ${label} must name the webhook it listens for.`)
+            if (rule.hookId === null || !hookIds.has(rule.hookId))
+                problems.push(
+                    `${who}: ${label} must name the webhook it listens for.`
+                )
         }
         if (rule.action === 'preview' && rule.event !== 'pull_request') {
-            problems.push(`${who}: ${label} asks for a preview, which only a pull request can start.`)
+            problems.push(
+                `${who}: ${label} asks for a preview, which only a pull request can start.`
+            )
         }
         if (rule.action === 'preview' && family !== 'git') {
-            problems.push(`${who}: ${label} asks for a preview, which needs a git source.`)
+            problems.push(
+                `${who}: ${label} asks for a preview, which needs a git source.`
+            )
         }
         if (rule.action === 'preview' && rule.environment.trim() === '') {
-            problems.push(`${who}: ${label} needs the preview environment it creates.`)
+            problems.push(
+                `${who}: ${label} needs the preview environment it creates.`
+            )
         }
-        if ((rule.strategy === 'blue-green' || rule.strategy === 'canary') && check.stateful === true) {
-            problems.push(`${who}: ${label} cannot use ${rule.strategy} on a component that keeps data.`)
+        if (
+            (rule.strategy === 'blue-green' || rule.strategy === 'canary') &&
+            check.stateful === true
+        ) {
+            problems.push(
+                `${who}: ${label} cannot use ${rule.strategy} on a component that keeps data.`
+            )
         }
-        if (rule.environment.trim() !== '' && check.environments !== undefined && check.environments.length > 0 && !check.environments.includes(rule.environment.trim())) {
-            problems.push(`${who}: ${label} targets “${rule.environment.trim()}”, which this service is not placed in.`)
+        if (
+            rule.environment.trim() !== '' &&
+            check.environments !== undefined &&
+            check.environments.length > 0 &&
+            !check.environments.includes(rule.environment.trim())
+        ) {
+            problems.push(
+                `${who}: ${label} targets “${rule.environment.trim()}”, which this service is not placed in.`
+            )
         }
         for (const path of [...rule.paths, ...rule.excludePaths]) {
             const problem = patternProblem(path)
             if (problem !== null) problems.push(`${who}: ${label}: ${problem}.`)
         }
-        if (rule.labels.some((labelText) => labelText.trim() === '')) problems.push(`${who}: ${label} has an empty pull-request label.`)
+        if (rule.labels.some((labelText) => labelText.trim() === ''))
+            problems.push(`${who}: ${label} has an empty pull-request label.`)
     }
 
     for (const hook of policy.webhooks) {
         const name = hook.name.trim() === '' ? 'unnamed' : hook.name.trim()
-        if (hook.name.trim() === '') problems.push(`${who}: every webhook needs a name.`)
-        if (hook.secret.trim() === '') problems.push(`${who}: the webhook “${name}” needs a secret.`)
-        if (hook.enabled && hook.secret.trim() !== '' && hook.secret.trim().length < 8) problems.push(`${who}: the webhook “${name}” secret is at least 8 characters.`)
-        if (hook.events.length === 0) problems.push(`${who}: the webhook “${name}” subscribes to no event.`)
+        if (hook.name.trim() === '')
+            problems.push(`${who}: every webhook needs a name.`)
+        if (hook.secret.trim() === '')
+            problems.push(`${who}: the webhook “${name}” needs a secret.`)
+        if (
+            hook.enabled &&
+            hook.secret.trim() !== '' &&
+            hook.secret.trim().length < 8
+        )
+            problems.push(
+                `${who}: the webhook “${name}” secret is at least 8 characters.`
+            )
+        if (hook.events.length === 0)
+            problems.push(
+                `${who}: the webhook “${name}” subscribes to no event.`
+            )
         const pattern = patternProblem(hook.ref)
-        if (pattern !== null) problems.push(`${who}: the webhook “${name}”: ${pattern}.`)
+        if (pattern !== null)
+            problems.push(`${who}: the webhook “${name}”: ${pattern}.`)
     }
     const hookNames = new Set<string>()
     for (const hook of policy.webhooks) {
         const name = hook.name.trim().toLowerCase()
         if (name === '') continue
-        if (hookNames.has(name)) problems.push(`${who}: two webhooks are called “${hook.name.trim()}”.`)
+        if (hookNames.has(name))
+            problems.push(
+                `${who}: two webhooks are called “${hook.name.trim()}”.`
+            )
         hookNames.add(name)
     }
 
@@ -615,31 +895,55 @@ const MODE_WORD: Record<ReleaseMode, string> = {
 }
 
 export function describeEnvironment(rule: DeployRule): string {
-    return rule.environment.trim() === '' ? 'the default environment' : rule.environment.trim()
+    return rule.environment.trim() === ''
+        ? 'the default environment'
+        : rule.environment.trim()
 }
 
 export function describeRule(rule: DeployRule): string {
-    const event = RULE_EVENTS.find((entry) => entry.value === rule.event)?.label ?? rule.event
-    const action = RULE_ACTIONS.find((entry) => entry.value === rule.action)?.label ?? rule.action
+    const event =
+        RULE_EVENTS.find((entry) => entry.value === rule.event)?.label ??
+        rule.event
+    const action =
+        RULE_ACTIONS.find((entry) => entry.value === rule.action)?.label ??
+        rule.action
     const filter =
         rule.event === 'push'
-            ? rule.branch.trim() === '' ? 'any branch' : `branch ${rule.branch.trim()}`
+            ? rule.branch.trim() === ''
+                ? 'any branch'
+                : `branch ${rule.branch.trim()}`
             : rule.event === 'pull_request'
               ? `a pull request from ${rule.branch.trim() === '' ? 'any branch' : rule.branch.trim()} into ${rule.baseBranch.trim() === '' ? 'any target' : rule.baseBranch.trim()}${rule.includeDrafts ? ', drafts included' : ''}${rule.labels.length === 0 ? '' : `, labelled ${rule.labels.join(' + ')}`}`
               : rule.event === 'tag' || rule.event === 'release'
-                ? rule.tag.trim() === '' ? 'any tag' : `tag ${rule.tag.trim()}`
+                ? rule.tag.trim() === ''
+                    ? 'any tag'
+                    : `tag ${rule.tag.trim()}`
                 : rule.event === 'webhook'
-                  ? rule.hookId === null ? 'an unnamed webhook' : 'its webhook'
+                  ? rule.hookId === null
+                      ? 'an unnamed webhook'
+                      : 'its webhook'
                   : ''
-    const paths = rule.paths.length === 0 ? '' : `, when ${rule.paths.join(rule.requireAllPaths ? ' and ' : ' or ')} changed`
-    const excluded = rule.excludePaths.length === 0 ? '' : `, never for ${rule.excludePaths.join(', ')}`
+    const paths =
+        rule.paths.length === 0
+            ? ''
+            : `, when ${rule.paths.join(rule.requireAllPaths ? ' and ' : ' or ')} changed`
+    const excluded =
+        rule.excludePaths.length === 0
+            ? ''
+            : `, never for ${rule.excludePaths.join(', ')}`
     return `${event}${filter === '' ? '' : ` on ${filter}`}${paths}${excluded}: ${action.toLowerCase()} to ${describeEnvironment(rule)}${rule.requireApproval ? ', after approval' : ''}`
 }
 
 /** One sentence for the manifest and the section summary. */
-export function describeReleasePolicy(policy: ReleasePolicy, source: SourceDecl): string {
+export function describeReleasePolicy(
+    policy: ReleasePolicy,
+    source: SourceDecl
+): string {
     const mode = MODE_WORD[policy.mode]
-    const windows = policy.windows.length === 0 ? '' : `, ${String(policy.windows.length)} release window${policy.windows.length === 1 ? '' : 's'}`
+    const windows =
+        policy.windows.length === 0
+            ? ''
+            : `, ${String(policy.windows.length)} release window${policy.windows.length === 1 ? '' : 's'}`
     if (policy.mode === 'push' && policy.branch.trim() !== '') {
         return `On every push to ${policy.branch.trim()}${policy.requireApproval ? ', after approval' : ''}${windows}`
     }
@@ -656,6 +960,9 @@ export function describeReleasePolicy(policy: ReleasePolicy, source: SourceDecl)
     if (policy.mode === 'webhook') {
         return `When ${String(policy.webhooks.length)} webhook${policy.webhooks.length === 1 ? '' : 's'} call${policy.webhooks.length === 1 ? 's' : ''} in${windows}`
     }
-    const image = providerKind(source.provider).family === 'registry' ? ' when the tag gets a new image' : ''
+    const image =
+        providerKind(source.provider).family === 'registry'
+            ? ' when the tag gets a new image'
+            : ''
     return `${mode.charAt(0).toUpperCase()}${mode.slice(1)}${image}${windows}`
 }

@@ -22,9 +22,9 @@
  * Cleanup deactivates the route, removes the DNS record, and marks the row
  * inactive.
  */
-import { Context, Effect, Schedule, Semaphore } from 'effect'
-
 import { isIP } from 'node:net'
+
+import { Context, Effect, Schedule, Semaphore } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
@@ -203,7 +203,10 @@ export class PreviewProvisioningService extends Context.Service<
                 const primary = urls.find((u) => u.isPrimary) ?? urls[0]
                 if (!primary) return null
                 const labels = primary.domain.split('.').filter(Boolean)
-                const zone = labels.length > 2 ? labels.slice(1).join('.') : primary.domain
+                const zone =
+                    labels.length > 2
+                        ? labels.slice(1).join('.')
+                        : primary.domain
                 return `${previewName}.${zone}`
             })
         }

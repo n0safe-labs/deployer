@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { Context, Effect } from 'effect'
 
+import { services } from '@deployer/nest-schema/global/project/deployment'
 import {
     ingressConfigSnapshots,
     ingressRoutes,
@@ -15,9 +15,10 @@ import {
     type MiddlewareDefinitionRow,
     type MiddlewareValueRow,
 } from '@deployer/nest-schema/global/traefik/ingress'
-import { services } from '@deployer/nest-schema/global/project/deployment'
 
 import { FleetDb } from '@/core/database/fleet-db'
+
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 export type RouteRow = typeof ingressRoutes.$inferSelect
 
@@ -130,7 +131,9 @@ class IngressStoreImpl {
                         .returning()
                     const row = rows[0]
                     if (row === undefined) {
-                        throw new Error('middleware_definitions insert returned no row')
+                        throw new Error(
+                            'middleware_definitions insert returned no row'
+                        )
                     }
                     return row
                 }
@@ -190,7 +193,7 @@ class IngressStoreImpl {
                     .where(
                         eq(middlewareChainEntries.definitionId, definitionId)
                     )
-                return Number(rows[0]?.count ?? 0)
+                return rows[0]?.count ?? 0
             })
         })
     }
@@ -276,10 +279,12 @@ class IngressStoreImpl {
         })
     }
 
-    insertValue(identity: MiddlewareValueIdentity & {
-        config: Record<string, unknown>
-        enforced: boolean
-    }) {
+    insertValue(
+        identity: MiddlewareValueIdentity & {
+            config: Record<string, unknown>
+            enforced: boolean
+        }
+    ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             return yield* database.use(
@@ -298,7 +303,9 @@ class IngressStoreImpl {
                         .returning()
                     const row = rows[0]
                     if (row === undefined) {
-                        throw new Error('middleware_values insert returned no row')
+                        throw new Error(
+                            'middleware_values insert returned no row'
+                        )
                     }
                     return row
                 }
@@ -589,7 +596,8 @@ class IngressStoreImpl {
                     )
                     return routes.map((route) => ({
                         route,
-                        serviceName: byId.get(route.serviceId) ?? route.serviceId,
+                        serviceName:
+                            byId.get(route.serviceId) ?? route.serviceId,
                     }))
                 }
             )
@@ -628,32 +636,28 @@ class IngressStoreImpl {
     serviceName(serviceId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<string | null> => {
-                    const rows = await db
-                        .select({ name: services.name })
-                        .from(services)
-                        .where(eq(services.id, serviceId))
-                        .limit(1)
-                    return rows[0]?.name ?? null
-                }
-            )
+            return yield* database.use(async (db): Promise<string | null> => {
+                const rows = await db
+                    .select({ name: services.name })
+                    .from(services)
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                return rows[0]?.name ?? null
+            })
         })
     }
 
     findRouteByName(name: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<RouteRow | null> => {
-                    const rows = await db
-                        .select()
-                        .from(ingressRoutes)
-                        .where(eq(ingressRoutes.name, name))
-                        .limit(1)
-                    return rows[0] ?? null
-                }
-            )
+            return yield* database.use(async (db): Promise<RouteRow | null> => {
+                const rows = await db
+                    .select()
+                    .from(ingressRoutes)
+                    .where(eq(ingressRoutes.name, name))
+                    .limit(1)
+                return rows[0] ?? null
+            })
         })
     }
 
@@ -697,28 +701,23 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<RouteRow | null> => {
-                    const rows = await db
-                        .update(ingressRoutes)
-                        .set({
-                            ...values,
-                            rowVersion: sql<number>`${ingressRoutes.rowVersion} + 1`,
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(ingressRoutes.id, id),
-                                eq(
-                                    ingressRoutes.rowVersion,
-                                    expectedRowVersion
-                                )
-                            )
+            return yield* database.use(async (db): Promise<RouteRow | null> => {
+                const rows = await db
+                    .update(ingressRoutes)
+                    .set({
+                        ...values,
+                        rowVersion: sql<number>`${ingressRoutes.rowVersion} + 1`,
+                        updatedAt: new Date(),
+                    })
+                    .where(
+                        and(
+                            eq(ingressRoutes.id, id),
+                            eq(ingressRoutes.rowVersion, expectedRowVersion)
                         )
-                        .returning()
-                    return rows[0] ?? null
-                }
-            )
+                    )
+                    .returning()
+                return rows[0] ?? null
+            })
         })
     }
 
@@ -837,10 +836,7 @@ class IngressStoreImpl {
                                             ingressConfigSnapshots.envKind,
                                             input.envKind
                                         ),
-                                        eq(
-                                            ingressConfigSnapshots.active,
-                                            true
-                                        )
+                                        eq(ingressConfigSnapshots.active, true)
                                     )
                                 )
                             const rows = await tx
@@ -876,7 +872,9 @@ class IngressStoreImpl {
                 Effect.gen(function* () {
                     const db = yield* FleetDb
                     return yield* db.use(
-                        async (tx): Promise<IngressConfigSnapshotRow | null> => {
+                        async (
+                            tx
+                        ): Promise<IngressConfigSnapshotRow | null> => {
                             const rows = await tx
                                 .select()
                                 .from(ingressConfigSnapshots)
@@ -893,10 +891,7 @@ class IngressStoreImpl {
                                             ingressConfigSnapshots.envKind,
                                             snapshot.envKind
                                         ),
-                                        eq(
-                                            ingressConfigSnapshots.active,
-                                            true
-                                        )
+                                        eq(ingressConfigSnapshots.active, true)
                                     )
                                 )
                             const updated = await tx

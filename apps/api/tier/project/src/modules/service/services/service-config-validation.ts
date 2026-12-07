@@ -104,11 +104,11 @@ export function builderConfigIssues(
 
 /**
  * PROJ-041: a provider/runner id the deploy pipeline has no executor for must not be
- * stored. `kubernetes`, `nomad`, `worker-runtime`, `mock`, `static` (no static builder
- * yet) and the `bitbucket` provider read back fine and then deploy as an ordinary
- * docker container or fail at trigger time; the shared executor registry
- * (`SERVICE_RUNNER_EXECUTIONS` / `SERVICE_PROVIDER_EXECUTIONS`) is the one place that
- * says so, and the refusal carries its reason.
+ * stored. `worker-runtime`, `mock` and the `bitbucket` provider read back fine and then
+ * deploy as an ordinary docker container or fail at trigger time; the shared executor
+ * registry (`SERVICE_RUNNER_EXECUTIONS` / `SERVICE_PROVIDER_EXECUTIONS`) is the one place
+ * that says so, and the refusal carries its reason. (`kubernetes` and `nomad` now have
+ * real runners; both are executable.)
  */
 export function providerExecutorIssues(
     providerId: ServiceProviderType

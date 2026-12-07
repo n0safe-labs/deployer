@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveMiddlewareValue, type MiddlewareValueView } from './middleware-values'
+import {
+    resolveMiddlewareValue,
+    type MiddlewareValueView,
+} from './middleware-values'
 
 const value = (
     overrides: Partial<MiddlewareValueView> & { id: string }
@@ -18,7 +21,10 @@ describe('middleware values ladder', () => {
             'headers',
             { customResponseHeaders: { 'X-Frame-Options': 'DENY' } },
             [
-                value({ id: 'global', config: { customRequestHeaders: { 'X-A': '1' } } }),
+                value({
+                    id: 'global',
+                    config: { customRequestHeaders: { 'X-A': '1' } },
+                }),
                 value({
                     id: 'group',
                     scopeKind: 'group',
@@ -166,8 +172,17 @@ describe('middleware values ladder', () => {
             'headers',
             {},
             [
-                value({ id: 'other-def', definitionId: 'retry', config: { attempts: 3 } }),
-                value({ id: 'other-group', scopeKind: 'group', groupId: 'g2', config: { x: '1' } }),
+                value({
+                    id: 'other-def',
+                    definitionId: 'retry',
+                    config: { attempts: 3 },
+                }),
+                value({
+                    id: 'other-group',
+                    scopeKind: 'group',
+                    groupId: 'g2',
+                    config: { x: '1' },
+                }),
                 value({
                     id: 'other-env',
                     scopeKind: 'service',

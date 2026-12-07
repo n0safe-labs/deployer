@@ -1,12 +1,8 @@
 'use client'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useParams, useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
-
-import { PasswordInput } from '@/components/password-input'
-import { orpc, orpcClient } from '@/lib/orpc'
-import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
 
 import {
     Button,
@@ -20,6 +16,11 @@ import {
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { PasswordInput } from '@/components/password-input'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/password'
+import { useQuery } from '@/lib/query'
 
 /**
  * Where an invitation link lands. PUBLIC: it lives outside `(app)`, so the auth gate never runs
@@ -46,8 +47,12 @@ function Shell({ children }: { children: ReactNode }) {
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
     return (
         <div className="space-y-1">
-            <h1 className="font-display text-[28px] leading-8 font-bold">{title}</h1>
-            {children ? <p className="text-muted-foreground">{children}</p> : null}
+            <h1 className="font-display text-[28px] leading-8 font-bold">
+                {title}
+            </h1>
+            {children ? (
+                <p className="text-muted-foreground">{children}</p>
+            ) : null}
         </div>
     )
 }
@@ -104,8 +109,12 @@ function AcceptForm({
     const accept = useMutation({
         mutationFn: (input: { name: string; password: string }) =>
             orpcClient.access.invitations.accept({ token, ...input }),
-        onSuccess: (done) => onDone(done.redirectTo),
-        onError: (error) => setProblem(errorMessage(error)),
+        onSuccess: (done) => {
+            onDone(done.redirectTo)
+        },
+        onError: (error) => {
+            setProblem(errorMessage(error))
+        },
     })
 
     return (
@@ -118,7 +127,10 @@ function AcceptForm({
                 })
             })}
         >
-            <Field label="Email" hint="The address this invitation was sent to.">
+            <Field
+                label="Email"
+                hint="The address this invitation was sent to."
+            >
                 <TextInput value={email} readOnly disabled autoComplete="off" />
             </Field>
             <Field
@@ -189,7 +201,9 @@ export default function InvitePage() {
     if (created) {
         return (
             <Shell>
-                <Heading title="Account created">Taking you to sign in…</Heading>
+                <Heading title="Account created">
+                    Taking you to sign in…
+                </Heading>
             </Shell>
         )
     }
@@ -215,13 +229,17 @@ export default function InvitePage() {
                     tone="danger"
                     title="This link doesn’t work"
                     action={
-                        <Button variant="secondary" onClick={() => void preview.refetch()}>
+                        <Button
+                            variant="secondary"
+                            onClick={() => void preview.refetch()}
+                        >
                             Try again
                         </Button>
                     }
                 >
-                    We couldn’t find an invitation for this link. Check that you copied the
-                    whole address, or ask whoever invited you to send a new one.
+                    We couldn’t find an invitation for this link. Check that you
+                    copied the whole address, or ask whoever invited you to send
+                    a new one.
                 </InlineAlert>
             </Shell>
         )
@@ -241,7 +259,9 @@ export default function InvitePage() {
                     <Button
                         variant="secondary"
                         className="w-full"
-                        onClick={() => router.replace('/signin')}
+                        onClick={() => {
+                            router.replace('/signin')
+                        }}
                     >
                         Go to sign in
                     </Button>
@@ -256,14 +276,17 @@ export default function InvitePage() {
                 {invitation.invitedBy
                     ? `${invitation.invitedBy} invited you to Deployer as ${invitation.roleLabel}.`
                     : `You were invited to Deployer as ${invitation.roleLabel}.`}{' '}
-                This link works until {new Date(invitation.expiresAt).toLocaleString()}.
+                This link works until{' '}
+                {new Date(invitation.expiresAt).toLocaleString()}.
             </Heading>
             <AcceptForm
                 token={token}
                 email={invitation.email}
                 onDone={(redirectTo) => {
                     setCreated(true)
-                    router.replace(redirectTo.startsWith('/') ? redirectTo : '/signin')
+                    router.replace(
+                        redirectTo.startsWith('/') ? redirectTo : '/signin'
+                    )
                 }}
             />
         </Shell>

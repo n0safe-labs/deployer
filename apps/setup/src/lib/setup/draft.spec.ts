@@ -73,7 +73,11 @@ describe('toSetupDraft', () => {
             serverUrl: 'https://setup.example.com',
         })
 
-        expect(draft.database).toEqual({ mode: 'managed', host: 'managed', database: '' })
+        expect(draft.database).toEqual({
+            mode: 'managed',
+            host: 'managed',
+            database: '',
+        })
         expect(draft.managedWeb).toBeUndefined()
     })
 })

@@ -1,12 +1,12 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
+import { procedure } from '@deployer/nest-effect'
 import {
     previewGatewayStateContract,
     previewGatewayWakeContract,
 } from '@deployer/runtime-contracts'
 import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares'
-import { procedure } from '@deployer/nest-effect'
 
 import { PreviewGatewayService } from '../services/preview-gateway.service'
 

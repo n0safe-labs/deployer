@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type { PooledConnection } from '@deployer/mesh-client'
+
 import { replicaLinksOver } from './replica-links.service'
 
-import type { PooledConnection } from '@deployer/mesh-client'
 import type { ReplicaRecord } from '../rules/replica-record'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
@@ -35,7 +36,9 @@ describe('replicaLinksOver', () => {
         await expect(
             call(
                 links.linkTo(
-                    replica({ address: 'ws://169.254.169.254/latest/meta-data' })
+                    replica({
+                        address: 'ws://169.254.169.254/latest/meta-data',
+                    })
                 )
             )
         ).rejects.toMatchObject({

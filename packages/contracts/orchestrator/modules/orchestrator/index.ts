@@ -27,6 +27,18 @@ export const orchestratorGateInputSchema = z.object({
 
 const managedWebSchema = z.boolean().nullable().optional()
 
+/** The managed-web supervisor as the orchestrator sees it. `/platform/managed-web/*`
+ *  stays a fleet surface; fleet asks the orchestrator for the process state and
+ *  the converge action, because the orchestrator is the supervisor host. */
+export const managedWebSupervisorStateSchema = z.object({
+    state: z.string().nullable(),
+    healthy: z.boolean().nullable(),
+    detail: z.string().nullable(),
+})
+export type ManagedWebSupervisorState = z.output<
+    typeof managedWebSupervisorStateSchema
+>
+
 export const orchestratorProvisionInputSchema = z.object({
     /** The operator's dashboard answer, when the wizard collected one. */
     managedWeb: managedWebSchema,
@@ -218,6 +230,205 @@ export const orchestratorAdvanceContract = statusOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const managedWebSupervisorStateOps = standard.zod(
+    managedWebSupervisorStateSchema,
+    'managedWebSupervisorState'
+)
+const managedWebSupervisorConvergeOps = standard.zod(
+    managedWebSupervisorStateSchema,
+    'managedWebSupervisorConverge'
+)
+
+export const orchestratorManagedWebSupervisorStateContract =
+    managedWebSupervisorStateOps
+        .read()
+        .path('/orchestrator/managed-web/supervisor')
+        .input(z.object({}))
+        .output(managedWebSupervisorStateSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const orchestratorManagedWebSupervisorConvergeContract =
+    managedWebSupervisorConvergeOps
+        .create()
+        .path('/orchestrator/managed-web/supervisor/converge')
+        .input(z.object({}))
+        .output(managedWebSupervisorStateSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+// ─── Local lifecycle / upgrade ──────────────────────────────────────────────
+// These are the CLI's mutating lifecycle procedures. They require the local
+// control token (`x-deployer-control`) and are never exposed by the relay.
+
+export const orchestratorLifecycleResultSchema = z.object({
+    ok: z.boolean(),
+    detail: z.string().optional(),
+    services: z.array(z.string()).default([]),
+})
+export type OrchestratorLifecycleResult = z.output<
+    typeof orchestratorLifecycleResultSchema
+>
+
+export const orchestratorUpgradeStatusSchema = z.object({
+    status: z.enum([
+        'idle',
+        'planned',
+        'backup_verified',
+        'orchestrator_replaced',
+        'tier_rolling',
+        'agent_rolling',
+        'succeeded',
+        'rolled_back',
+        'failed',
+    ]),
+    currentVersion: z.string().nullable(),
+    targetVersion: z.string().nullable(),
+    operationId: z.string().nullable(),
+    detail: z.string().nullable().optional(),
+})
+
+const lifecycleResultOps = standard.zod(
+    orchestratorLifecycleResultSchema,
+    'orchestratorLifecycleResult'
+)
+const upgradeStatusOps = standard.zod(
+    orchestratorUpgradeStatusSchema,
+    'orchestratorUpgradeStatus'
+)
+
+export const orchestratorQuiesceContract = lifecycleResultOps
+    .create()
+    .path('/orchestrator/quiesce')
+    .input(
+        z.object({
+            drain: z.boolean().optional(),
+            timeoutMs: z.number().int().positive().optional(),
+        })
+    )
+    .output(orchestratorLifecycleResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorResumeContract = statusOps
+    .create()
+    .path('/orchestrator/resume')
+    .input(z.object({ activateNode: z.boolean().optional() }))
+    .output(orchestratorStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorUpgradePlanContract = z.object({
+    planId: z.string(),
+    currentVersion: z.string().nullable(),
+    targetVersion: z.string(),
+    imageSource: z.enum(['registry', 'local-build']),
+    images: z.array(z.object({ key: z.string(), ref: z.string() })),
+})
+const upgradePlanOps = standard.zod(
+    orchestratorUpgradePlanContract,
+    'orchestratorUpgradePlan'
+)
+export const orchestratorUpgradePlanProcedure = upgradePlanOps
+    .create()
+    .path('/orchestrator/upgrade/plan')
+    .input(
+        z.object({
+            targetVersion: z.string().optional(),
+            imageSource: z.enum(['registry', 'local-build']).optional(),
+            /** The resolved image map, supplied by the CLI that verified the manifest. */
+            images: z
+                .array(z.object({ key: z.string(), ref: z.string() }))
+                .optional(),
+            /** The version the orchestrator is actually running. */
+            currentVersion: z.string().nullable().optional(),
+        })
+    )
+    .output(orchestratorUpgradePlanContract)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorUpgradeBeginContract = upgradeStatusOps
+    .create()
+    .path('/orchestrator/upgrade/begin')
+    .input(z.object({ planId: z.string().min(1) }))
+    .output(orchestratorUpgradeStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorUpgradeApplyContract = upgradeStatusOps
+    .create()
+    .path('/orchestrator/upgrade/apply')
+    .input(z.object({ operationId: z.string().min(1) }))
+    .output(orchestratorUpgradeStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorUpgradeStatusContract = upgradeStatusOps
+    .list()
+    .path('/orchestrator/upgrade/status')
+    .input(z.object({}))
+    .output(orchestratorUpgradeStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorUpgradeRollbackContract = upgradeStatusOps
+    .create()
+    .path('/orchestrator/upgrade/rollback')
+    .input(z.object({ operationId: z.string().min(1) }))
+    .output(orchestratorUpgradeStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorPlatformLogEventSchema = z.union([
+    z.object({
+        type: z.literal('line'),
+        service: z.string(),
+        line: z.string(),
+        stream: z.enum(['stdout', 'stderr']),
+        /** The node the line came from, when the service has replicas on more than one node. */
+        node: z.string().optional(),
+    }),
+    z.object({
+        type: z.literal('ended'),
+        service: z.string(),
+        reason: z.string().optional(),
+    }),
+])
+export type OrchestratorPlatformLogEvent = z.output<
+    typeof orchestratorPlatformLogEventSchema
+>
+
+const platformLogsOps = standard.zod(
+    orchestratorPlatformLogEventSchema,
+    'orchestratorPlatformLog'
+)
+
+export const orchestratorPlatformLogsContract = platformLogsOps
+    .list()
+    .path('/orchestrator/services/logs')
+    .input((b) =>
+        b.query(
+            z.object({
+                service: z.string().min(1),
+                follow: z.coerce.boolean().optional(),
+                tail: z.coerce.number().int().min(1).max(5000).optional(),
+                since: z.string().min(1).optional(),
+            })
+        )
+    )
+    .output((b) => b.observable(orchestratorPlatformLogEventSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorRestartServiceContract = lifecycleResultOps
+    .create()
+    .path('/orchestrator/services/restart')
+    .input(z.object({ service: z.string().min(1) }))
+    .output(orchestratorLifecycleResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const orchestratorContract = oc.router({
     status: orchestratorStatusContract,
     services: orchestratorServicesContract,
@@ -226,6 +437,18 @@ export const orchestratorContract = oc.router({
     handover: orchestratorHandoverContract,
     provision: orchestratorProvisionContract,
     advance: orchestratorAdvanceContract,
+    managedWebSupervisor: orchestratorManagedWebSupervisorStateContract,
+    managedWebSupervisorConverge:
+        orchestratorManagedWebSupervisorConvergeContract,
+    quiesce: orchestratorQuiesceContract,
+    resume: orchestratorResumeContract,
+    upgradePlan: orchestratorUpgradePlanProcedure,
+    upgradeBegin: orchestratorUpgradeBeginContract,
+    upgradeApply: orchestratorUpgradeApplyContract,
+    upgradeStatus: orchestratorUpgradeStatusContract,
+    upgradeRollback: orchestratorUpgradeRollbackContract,
+    restartPlatformService: orchestratorRestartServiceContract,
+    platformLogs: orchestratorPlatformLogsContract,
 })
 
 export type OrchestratorContract = typeof orchestratorContract

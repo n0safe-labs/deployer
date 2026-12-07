@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 
-import { useTestDatabase, useUpdateNodeConfig } from '@/domains/settings/hooks'
-
+import type { SettingNodeConfig } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -22,6 +21,8 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { useTestDatabase, useUpdateNodeConfig } from '@/domains/settings/hooks'
+
 import {
     CONSISTENCY_MODES,
     ROLES,
@@ -31,8 +32,6 @@ import {
     UNSET,
     type ConfigFormValues,
 } from './config-model'
-
-import type { SettingNodeConfig } from '@deployer/bff-contracts'
 
 const modeOptions = (modes: readonly string[]) => [
     { value: UNSET, label: 'Not set' },
@@ -52,9 +51,11 @@ function ConfigSheet({
     const form = useFormState<ConfigFormValues>({
         initial: seedConfigForm(config),
         validate: (values) => {
-            const errors: Partial<Record<'databaseUrl' | 'meshUrls', string>> = {}
+            const errors: Partial<Record<'databaseUrl' | 'meshUrls', string>> =
+                {}
             if (values.strategy === 'remote' && values.meshUrls.trim() === '') {
-                errors.meshUrls = 'Enter the address of the mesh to join, one per line'
+                errors.meshUrls =
+                    'Enter the address of the mesh to join, one per line'
             }
             const url = values.databaseUrl.trim()
             if (url !== '') {
@@ -92,25 +93,27 @@ function ConfigSheet({
             error={save.error ? errorMessage(save.error) : undefined}
         >
             <div className="space-y-4">
-                <Field
-                    label="Strategy"
-                    group
-                >
+                <Field label="Strategy" group>
                     <RadioGroup
                         value={form.values.strategy}
                         onValueChange={(value) => {
-                            form.set('strategy', value === 'remote' ? 'remote' : 'local')
+                            form.set(
+                                'strategy',
+                                value === 'remote' ? 'remote' : 'local'
+                            )
                         }}
                         options={[
                             {
                                 value: 'local',
                                 label: 'Local',
-                                description: 'This node owns its data and starts its own mesh.',
+                                description:
+                                    'This node owns its data and starts its own mesh.',
                             },
                             {
                                 value: 'remote',
                                 label: 'Remote',
-                                description: 'This node joins a mesh that already exists.',
+                                description:
+                                    'This node joins a mesh that already exists.',
                             },
                         ]}
                     />
@@ -162,7 +165,7 @@ function ConfigSheet({
                                 onCheckedChange={(checked) => {
                                     form.set(
                                         'roles',
-                                        checked === true
+                                        checked
                                             ? [...form.values.roles, role]
                                             : form.values.roles.filter(
                                                   (held) => held !== role
@@ -213,7 +216,8 @@ function DatabaseTest() {
                 className="flex flex-wrap items-end gap-3"
                 onSubmit={(event) => {
                     event.preventDefault()
-                    if (url.trim() !== '') test.mutate({ databaseUrl: url.trim() })
+                    if (url.trim() !== '')
+                        test.mutate({ databaseUrl: url.trim() })
                 }}
             >
                 <Field label="Database URL" className="min-w-64 flex-1">
@@ -320,12 +324,20 @@ export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
                         {
                             label: 'Configured',
                             value: config.configuredAt ? (
-                                <Time value={config.configuredAt} mode="absolute" />
+                                <Time
+                                    value={config.configuredAt}
+                                    mode="absolute"
+                                />
                             ) : null,
                         },
                         {
                             label: 'Last changed',
-                            value: <Time value={config.updatedAt} mode="absolute" />,
+                            value: (
+                                <Time
+                                    value={config.updatedAt}
+                                    mode="absolute"
+                                />
+                            ),
                         },
                     ]}
                 />

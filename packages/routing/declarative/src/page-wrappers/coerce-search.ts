@@ -81,9 +81,7 @@ function arrayItemType(schema: z.ZodType): z.ZodType | undefined {
     return def?.element ?? def?.innerType
 }
 
-function coerceNumber(
-    value: string | string[]
-): number | string | string[] {
+function coerceNumber(value: string | string[]): number | string | string[] {
     if (Array.isArray(value)) return value
     const parsed = Number(value)
     return Number.isFinite(parsed) ? parsed : value

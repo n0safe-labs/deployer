@@ -68,7 +68,11 @@ describe('resolveEnvironmentVariables', () => {
     it('never carries a secret value, in any layer', () => {
         const resolved = resolveEnvironmentVariables({
             environment: [
-                { key: 'DATABASE_URL', value: 'postgres://user:pw@db', isSecret: true },
+                {
+                    key: 'DATABASE_URL',
+                    value: 'postgres://user:pw@db',
+                    isSecret: true,
+                },
                 { key: 'LOG_LEVEL', value: 'debug' },
             ],
         })

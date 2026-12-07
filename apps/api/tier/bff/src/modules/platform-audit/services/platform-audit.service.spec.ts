@@ -473,12 +473,8 @@ describe('the platform audit export', () => {
             })
         )
 
-        expect(exported.filename).toMatch(
-            /^platform-audit-.*\.ndjson$/
-        )
-        expect(exported.mediaType).toBe(
-            'application/x-ndjson; charset=utf-8'
-        )
+        expect(exported.filename).toMatch(/^platform-audit-.*\.ndjson$/)
+        expect(exported.mediaType).toBe('application/x-ndjson; charset=utf-8')
         const lines = exported.text.trim().split('\n')
         expect(lines).toHaveLength(1)
         expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
@@ -495,9 +491,7 @@ describe('the platform audit export', () => {
             last: { id: 2 },
         })
         expect(exported.manifest.first?.hash).toHaveLength(64)
-        expect(exported.manifest.last?.hash).toBe(
-            exported.manifest.first?.hash
-        )
+        expect(exported.manifest.last?.hash).toBe(exported.manifest.first?.hash)
     })
 
     it('escapes CSV cells, keeps the header and reports truncation', async () => {
@@ -509,9 +503,7 @@ describe('the platform audit export', () => {
                 })
             )
         )
-        await provide(
-            service.append(event({ action: 'service.update' }))
-        )
+        await provide(service.append(event({ action: 'service.update' })))
 
         const exported = await provide(
             service.export({ format: 'csv', limit: 1 })

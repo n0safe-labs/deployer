@@ -29,7 +29,9 @@ export interface Route {
 }
 
 const RouteValue = createContext<Route | null>(null)
-const RouteSetter = createContext<(route: Route | null) => void>(() => undefined)
+const RouteSetter = createContext<(route: Route | null) => void>(
+    () => undefined
+)
 
 export function RouteProvider({ children }: { children: ReactNode }) {
     const [route, setRoute] = useState<Route | null>(null)

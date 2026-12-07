@@ -32,9 +32,7 @@ export function isoOrNull(value: DateLike | null | undefined): string | null {
  * A procedure declared with `b.body(...)` answers either the body itself or `{ status, body }`
  * depending on the status it declares. Read both, so the reader does not depend on which.
  */
-export function bodyOf<T extends object>(
-    result: T | { readonly body: T }
-): T {
+export function bodyOf<T extends object>(result: T | { readonly body: T }): T {
     const candidate = result as unknown as { body?: unknown; status?: unknown }
     if (candidate.status !== undefined && candidate.body !== undefined) {
         return candidate.body as T
@@ -116,12 +114,12 @@ export function toManagedWeb(state: ManagedWebLike): SettingManagedWeb {
 }
 
 export type SnapshotLike = {
-    nodes: ReadonlyArray<{
+    nodes: readonly {
         nodeId: string
         address: string
         local: boolean
         version?: string | undefined
-    }>
+    }[]
     replicas: readonly unknown[]
     available?: boolean | undefined
     error?: string | null | undefined
@@ -224,28 +222,28 @@ export function toNodeConfig(config: NodeConfigLike): SettingNodeConfig {
 }
 
 export type InventoryLike = {
-    nodes: ReadonlyArray<{
+    nodes: readonly {
         nodeId: string
         reachable: boolean
-        secrets: ReadonlyArray<{
+        secrets: readonly {
             id: SettingSecretId
             purpose: string
             consumers: readonly string[]
             earlierGenerations: readonly number[]
-        }>
-    }>
-    adoption: ReadonlyArray<{
+        }[]
+    }[]
+    adoption: readonly {
         id: SettingSecretId
         current: string | null
         currentGeneration: number | null
-        nodes: ReadonlyArray<{
+        nodes: readonly {
             nodeId: string
             fingerprint: string | null
             generation: number | null
             adoptedAt: string | null
             status: 'current' | 'stale' | 'missing'
-        }>
-    }>
+        }[]
+    }[]
 }
 
 const STATUS_RANK: Record<SettingSecretNode['status'], number> = {
@@ -332,7 +330,7 @@ export function toStored(stored: {
     byGeneration.sort((a, b) => b.generation - a.generation)
     return {
         byGeneration,
-        legacy: stored.totals['legacy'] ?? 0,
-        plaintext: stored.totals['plaintext'] ?? 0,
+        legacy: stored.totals.legacy ?? 0,
+        plaintext: stored.totals.plaintext ?? 0,
     }
 }

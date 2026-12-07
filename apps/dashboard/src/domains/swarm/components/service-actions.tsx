@@ -4,13 +4,6 @@ import { Minus, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import {
-    useRemoveSwarmService,
-    useRollbackSwarmService,
-    useScaleSwarmService,
-    type FleetSwarmService,
-} from '@/domains/fleet/swarm-hooks'
-
-import {
     ConfirmDialog,
     Field,
     FormSheet,
@@ -19,6 +12,13 @@ import {
     TextInput,
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
+
+import {
+    useRemoveSwarmService,
+    useRollbackSwarmService,
+    useScaleSwarmService,
+    type FleetSwarmService,
+} from '@/domains/fleet/swarm-hooks'
 
 import { parseReplicas, placementPreview, type PlacementNode } from '../model'
 
@@ -41,21 +41,29 @@ export function serviceMenu(
     return [
         {
             label: 'Scale',
-            onSelect: () => request({ service, action: 'scale' }),
+            onSelect: () => {
+                request({ service, action: 'scale' })
+            },
             disabled: service.mode === 'global',
         },
         {
             label: 'Force update (not served yet)',
-            onSelect: () => request({ service, action: 'force' }),
+            onSelect: () => {
+                request({ service, action: 'force' })
+            },
             disabled: true,
         },
         {
             label: 'Roll back',
-            onSelect: () => request({ service, action: 'rollback' }),
+            onSelect: () => {
+                request({ service, action: 'rollback' })
+            },
         },
         {
             label: 'Remove service',
-            onSelect: () => request({ service, action: 'remove' }),
+            onSelect: () => {
+                request({ service, action: 'remove' })
+            },
             tone: 'danger',
             separatorBefore: true,
         },
@@ -75,7 +83,13 @@ function ScaleSheet({
     const [text, setText] = useState(String(service.desiredTasks))
     const parsed = parseReplicas(text)
     const placement = useMemo(
-        () => placementPreview(nodes, [], 'replicated', parsed ?? service.desiredTasks),
+        () =>
+            placementPreview(
+                nodes,
+                [],
+                'replicated',
+                parsed ?? service.desiredTasks
+            ),
         [nodes, parsed, service.desiredTasks]
     )
     const step = (delta: number) => {
@@ -83,7 +97,9 @@ function ScaleSheet({
         setText(String(Math.min(100, Math.max(0, current + delta))))
     }
     const error =
-        parsed === null ? 'Enter a whole number of replicas from 0 to 100.' : undefined
+        parsed === null
+            ? 'Enter a whole number of replicas from 0 to 100.'
+            : undefined
     const unchanged = parsed === service.desiredTasks
 
     return (
@@ -106,14 +122,20 @@ function ScaleSheet({
                     .catch(() => undefined)
             }}
         >
-            <Field label="Replicas" hint={`Now ${String(service.desiredTasks)}. Maximum 100.`} error={error}>
+            <Field
+                label="Replicas"
+                hint={`Now ${String(service.desiredTasks)}. Maximum 100.`}
+                error={error}
+            >
                 <div className="flex items-center gap-2">
                     <IconButton
                         type="button"
                         aria-label="Remove one replica"
                         variant="secondary"
                         disabled={(parsed ?? 0) <= 0}
-                        onClick={() => step(-1)}
+                        onClick={() => {
+                            step(-1)
+                        }}
                     >
                         <Minus aria-hidden />
                     </IconButton>
@@ -121,7 +143,9 @@ function ScaleSheet({
                         inputMode="numeric"
                         className="w-24 text-center tabular-nums"
                         value={text}
-                        onChange={(event) => setText(event.target.value)}
+                        onChange={(event) => {
+                            setText(event.target.value)
+                        }}
                         autoComplete="off"
                     />
                     <IconButton
@@ -129,7 +153,9 @@ function ScaleSheet({
                         aria-label="Add one replica"
                         variant="secondary"
                         disabled={(parsed ?? 0) >= 100}
-                        onClick={() => step(1)}
+                        onClick={() => {
+                            step(1)
+                        }}
                     >
                         <Plus aria-hidden />
                     </IconButton>
@@ -139,33 +165,49 @@ function ScaleSheet({
             <section aria-label="Placement preview" className="mt-6 space-y-2">
                 <h3 className="text-sm font-medium">Where the tasks land</h3>
                 {parsed === null ? (
-                    <p className="text-muted-foreground text-sm">Enter a replica count to see the placement.</p>
+                    <p className="text-muted-foreground text-sm">
+                        Enter a replica count to see the placement.
+                    </p>
                 ) : placement.perNode.length === 0 ? (
-                    <InlineAlert tone="warn" title="No node can take these tasks">
-                        No node is schedulable. Activate a node first, or the tasks would stay pending.
+                    <InlineAlert
+                        tone="warn"
+                        title="No node can take these tasks"
+                    >
+                        No node is schedulable. Activate a node first, or the
+                        tasks would stay pending.
                     </InlineAlert>
                 ) : (
                     <ul className="border-border divide-border divide-y rounded-lg border text-sm">
                         {placement.perNode.map((entry) => (
-                            <li key={entry.node} className="flex items-center justify-between gap-3 px-3 py-2">
+                            <li
+                                key={entry.node}
+                                className="flex items-center justify-between gap-3 px-3 py-2"
+                            >
                                 <span>{entry.node}</span>
                                 <span className="text-muted-foreground tabular-nums">
-                                    {entry.tasks} {entry.tasks === 1 ? 'task' : 'tasks'}
+                                    {entry.tasks}{' '}
+                                    {entry.tasks === 1 ? 'task' : 'tasks'}
                                 </span>
                             </li>
                         ))}
                     </ul>
                 )}
                 <p className="text-muted-foreground text-xs">
-                    Swarm spreads replicas across eligible nodes, one at a time on the node running the
-                    fewest of this service.
+                    Swarm spreads replicas across eligible nodes, one at a time
+                    on the node running the fewest of this service.
                 </p>
             </section>
         </FormSheet>
     )
 }
 
-function RollbackDialog({ service, onClose }: { service: FleetSwarmService; onClose: () => void }) {
+function RollbackDialog({
+    service,
+    onClose,
+}: {
+    service: FleetSwarmService
+    onClose: () => void
+}) {
     const rollback = useRollbackSwarmService()
     return (
         <ConfirmDialog
@@ -229,9 +271,22 @@ export function ServiceActionHost({
     const key = `${target.service.id}:${target.action}`
     switch (target.action) {
         case 'scale':
-            return <ScaleSheet key={key} service={target.service} nodes={nodes} onClose={onClose} />
+            return (
+                <ScaleSheet
+                    key={key}
+                    service={target.service}
+                    nodes={nodes}
+                    onClose={onClose}
+                />
+            )
         case 'rollback':
-            return <RollbackDialog key={key} service={target.service} onClose={onClose} />
+            return (
+                <RollbackDialog
+                    key={key}
+                    service={target.service}
+                    onClose={onClose}
+                />
+            )
         case 'force':
             // The menu item and the page button are disabled; this branch is the guard.
             return null

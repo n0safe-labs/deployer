@@ -1,11 +1,12 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-
-import { orpc } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { keepPreviousData } from '@tanstack/react-query'
 
 import type { InboxFilter } from '@deployer/bff-contracts'
+
+import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * Everything the inbox section reads and writes.
@@ -83,7 +84,7 @@ export function useDenyRequest() {
     })
 }
 
-export type IncidentListParams = {
+export interface IncidentListParams {
     state?: 'open' | 'resolved'
     severity?: 'blocking' | 'action'
     limit: number
@@ -96,7 +97,9 @@ export function useIncidents(params: IncidentListParams) {
         ...orpc.inbox.incidentList.queryOptions({
             input: {
                 query: {
-                    ...(params.state === undefined ? {} : { state: params.state }),
+                    ...(params.state === undefined
+                        ? {}
+                        : { state: params.state }),
                     ...(params.severity === undefined
                         ? {}
                         : { severity: params.severity }),
@@ -161,7 +164,9 @@ export function useVerifyIncident() {
         ...orpc.inbox.incidentVerify.mutationOptions(),
         label: 'Verify recovery',
         success: (verdict) =>
-            verdict.verified ? 'Recovery verified' : 'Recovery checked, not verified',
+            verdict.verified
+                ? 'Recovery verified'
+                : 'Recovery checked, not verified',
         invalidate: refreshAll,
     })
 }

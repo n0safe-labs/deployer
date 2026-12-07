@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 import { ENV_KINDS, type EnvKind } from './types'
+
 import type { GrantSubject, GroupGrant } from './access'
 
 /**
@@ -27,14 +28,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseSubject(value: unknown): GrantSubject | null {
     if (!isRecord(value)) return null
-    if ((value.kind !== 'user' && value.kind !== 'team') || typeof value.id !== 'string' || value.id === '' || typeof value.label !== 'string') return null
-    return { kind: value.kind, id: value.id, label: value.label, ...(typeof value.detail === 'string' ? { detail: value.detail } : {}) }
+    if (
+        (value.kind !== 'user' && value.kind !== 'team') ||
+        typeof value.id !== 'string' ||
+        value.id === '' ||
+        typeof value.label !== 'string'
+    )
+        return null
+    return {
+        kind: value.kind,
+        id: value.id,
+        label: value.label,
+        ...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
+    }
 }
 
 function parseEnvKinds(value: unknown): EnvKind[] | null | undefined {
     if (value === null) return null
     if (!Array.isArray(value)) return undefined
-    const kinds = value.filter((entry): entry is EnvKind => ENV_KINDS.some((kind) => kind === entry))
+    const kinds = value.filter((entry): entry is EnvKind =>
+        ENV_KINDS.some((kind) => kind === entry)
+    )
     return kinds.length === value.length && kinds.length > 0 ? kinds : undefined
 }
 
@@ -53,7 +67,15 @@ function parseGrant(value: unknown): GroupGrant | null {
     ) {
         return null
     }
-    return { id: value.id, groupId: value.groupId, subject, roleId: value.roleId, applyToSubtree: value.applyToSubtree, envKinds, createdAt: value.createdAt }
+    return {
+        id: value.id,
+        groupId: value.groupId,
+        subject,
+        roleId: value.roleId,
+        applyToSubtree: value.applyToSubtree,
+        envKinds,
+        createdAt: value.createdAt,
+    }
 }
 
 /** The saved grants, or an empty list when there are none or the record cannot be trusted. */
@@ -65,10 +87,15 @@ export function parseGrants(text: string | null): GroupGrant[] {
     } catch {
         return []
     }
-    if (!isRecord(parsed) || parsed.version !== ACCESS_STORAGE_VERSION || !Array.isArray(parsed.grants)) return []
+    if (
+        !isRecord(parsed) ||
+        parsed.version !== ACCESS_STORAGE_VERSION ||
+        !Array.isArray(parsed.grants)
+    )
+        return []
     const grants = parsed.grants.map(parseGrant)
     // One bad entry means the record was not written by this version: drop all of it.
-    return grants.every((entry) => entry !== null) ? (grants as GroupGrant[]) : []
+    return grants.every((entry) => entry !== null) ? grants : []
 }
 
 // ── the browser store ────────────────────────────────────────────────────────
@@ -89,7 +116,12 @@ function load(): void {
     if (loaded || typeof window === 'undefined') return
     loaded = true
     try {
-        current = { grants: parseGrants(window.localStorage.getItem(ACCESS_STORAGE_KEY)), saved: true }
+        current = {
+            grants: parseGrants(
+                window.localStorage.getItem(ACCESS_STORAGE_KEY)
+            ),
+            saved: true,
+        }
     } catch {
         current = { grants: [], saved: false }
     }
@@ -111,7 +143,8 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size === 1) window.addEventListener('storage', onStorage)
     return () => {
         listeners.delete(listener)
-        if (listeners.size === 0) window.removeEventListener('storage', onStorage)
+        if (listeners.size === 0)
+            window.removeEventListener('storage', onStorage)
     }
 }
 
@@ -125,7 +158,11 @@ function getServerSnapshot(): Snapshot {
 }
 
 /** Replace the grants, from a list or from a function of the current list. Saves to the browser. */
-function replaceGrants(next: readonly GroupGrant[] | ((current: readonly GroupGrant[]) => readonly GroupGrant[])): void {
+function replaceGrants(
+    next:
+        | readonly GroupGrant[]
+        | ((current: readonly GroupGrant[]) => readonly GroupGrant[])
+): void {
     load()
     const grants = typeof next === 'function' ? next(current.grants) : next
     let saved = true
@@ -144,12 +181,20 @@ export interface GroupAccessStore {
     /** `false` when the last write did not reach the browser's storage. */
     saved: boolean
     /** Replace the list, or pass a function that gets the current one (so an Undo cannot lose other changes). */
-    replace: (next: readonly GroupGrant[] | ((current: readonly GroupGrant[]) => readonly GroupGrant[])) => void
+    replace: (
+        next:
+            | readonly GroupGrant[]
+            | ((current: readonly GroupGrant[]) => readonly GroupGrant[])
+    ) => void
 }
 
 /** Group grants kept in this browser. Preview until the platform stores them. */
 export function useGroupAccess(): GroupAccessStore {
-    const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+    const snapshot = useSyncExternalStore(
+        subscribe,
+        getSnapshot,
+        getServerSnapshot
+    )
     const replace = useCallback<GroupAccessStore['replace']>((next) => {
         replaceGrants(next)
     }, [])

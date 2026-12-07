@@ -2,14 +2,14 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { Effect, Option, Stream } from 'effect'
-
 import { PgDialect } from 'drizzle-orm/pg-core'
+import { Effect, Option, Stream } from 'effect'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { DockerEngine } from '@deployer/docker'
 import { deploymentTriggerInputSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
     runtimeConfigurationContextSchema,
     meshRuntimeConfigSchema,
@@ -41,28 +41,29 @@ import { SwarmRuntimeRunner } from '@/modules/runners/swarm/swarm-runtime-runner
 import { run as runEffect } from '@/modules/runners/testing'
 
 import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
+import {
     RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../core/runtime.errors'
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
 import { InMemoryDeploymentQueueRepository } from '../queue/repositories/in-memory-deployment-queue.repository'
 import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deployment-run.repository'
-import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
 import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
 
 import { makeDeploymentExecutionWorkflow } from './deployment-execution-workflow.service'
-import { PreviewTeardownService } from './preview-teardown.service'
 import {
     makeDeploymentService,
     type DeploymentServiceShape,
 } from './deployment.service'
+import { PreviewTeardownService } from './preview-teardown.service'
+
+import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
 
 /**
  * The in-memory run ledger reuses the real shape, whose methods name the database tags they yield.
@@ -320,6 +321,7 @@ describe('DeploymentService', () => {
             findServiceIdsByProject: vi.fn(),
             getServiceProjectId: vi.fn(),
             getRuntimeConfigurationSeed: vi.fn(),
+            getProjectServices: vi.fn().mockResolvedValue([]),
             getServiceDependencies: vi.fn(),
             resolveEnvironment: vi.fn(),
             getDeploymentEnforcementSeed: vi.fn().mockResolvedValue({
@@ -905,7 +907,7 @@ describe('DeploymentService', () => {
                 {
                     serviceId: 'service-1',
                     environment: 'qa',
-                } as any,
+                },
                 'user-1'
             )
 
@@ -1440,7 +1442,7 @@ describe('DeploymentService', () => {
                         { context?: { storageBinding?: unknown } } | undefined
                 )?.context?.storageBinding
             ).toMatchObject({
-                storageType: 'local',
+                storageType: 'volume',
                 autoRedeployOnUpdate: false,
                 updateStrategy: 'manual_update_button',
             })
@@ -1967,7 +1969,6 @@ describe('DeploymentService', () => {
                 {
                     maxRetries: 4,
                     retryIntervalMs: 250,
-                    healthCheckUrl: 'http://service-1.internal/healthz',
                 }
             )
 
@@ -1986,7 +1987,6 @@ describe('DeploymentService', () => {
                         }),
                         healthGate: expect.objectContaining({
                             passed: true,
-                            healthCheckUrl: 'http://service-1.internal/healthz',
                         }),
                     }),
                 })
@@ -2247,7 +2247,6 @@ describe('DeploymentService', () => {
                 {
                     maxRetries: 3,
                     retryIntervalMs: 500,
-                    healthCheckUrl: 'http://service-1.internal/healthz',
                 }
             )
             expect(mockContainers.remove).toHaveBeenCalledWith('container-1')
@@ -3814,7 +3813,7 @@ describe('DeploymentService', () => {
                     serviceId: string
                     releaseManifest?: unknown
                 }) => {
-                    const id = input.id ?? `deploy-${created.size + 1}`
+                    const id = input.id ?? `deploy-${String(created.size + 1)}`
                     const row = {
                         ...mockDeployment,
                         id,
@@ -3850,7 +3849,7 @@ describe('DeploymentService', () => {
                 {
                     serviceId: 'service-1',
                     environment: 'production',
-                } as never,
+                },
                 'user-1'
             )
 
@@ -3892,7 +3891,7 @@ describe('DeploymentService', () => {
                 {
                     serviceId: 'service-1',
                     environment: 'production',
-                } as never,
+                },
                 'user-1'
             )
 
@@ -3947,7 +3946,7 @@ describe('DeploymentService', () => {
                 {
                     serviceId: 'service-1',
                     environment: 'production',
-                } as never,
+                },
                 'user-1'
             )
 
@@ -4082,9 +4081,9 @@ describe('DeploymentService', () => {
             const rejected = results.find(
                 (result) => result.status === 'rejected'
             )
-            expect(
-                String((rejected as PromiseRejectedResult).reason)
-            ).toContain('already owned by another live run')
+            expect(String(rejected!.reason)).toContain(
+                'already owned by another live run'
+            )
         })
 
         it('tears down only what the run created, idempotently', async () => {
@@ -4212,7 +4211,7 @@ describe('DeploymentService', () => {
                 {
                     serviceId: 'service-1',
                     environment: 'production',
-                } as any,
+                },
                 'user-1'
             )
 
@@ -4260,7 +4259,7 @@ describe('DeploymentService', () => {
             })
 
             await service.triggerDeployment(
-                { serviceId: 'service-1', environment: 'staging' } as any,
+                { serviceId: 'service-1', environment: 'staging' },
                 'user-1'
             )
 
@@ -4289,7 +4288,7 @@ describe('DeploymentService', () => {
                 {
                     serviceId: 'service-1',
                     environment: 'production',
-                } as any,
+                },
                 'github-push'
             )
 

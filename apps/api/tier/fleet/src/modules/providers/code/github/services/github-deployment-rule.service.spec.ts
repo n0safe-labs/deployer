@@ -208,8 +208,14 @@ describe('GithubDeploymentRuleService', () => {
             })
         )
 
-        expect(docsOnly.action).toBe('skip')
-        expect(code.action).toBe('deploy')
+        expect(docsOnly).toMatchObject({
+            action: 'skip',
+            reason: 'rule:main only',
+        })
+        expect(code).toMatchObject({
+            action: 'skip',
+            reason: 'no_rule_matched',
+        })
     })
 
     it('treats exclude as a watch path: a change outside it matches, one inside does not', async () => {
@@ -240,8 +246,14 @@ describe('GithubDeploymentRuleService', () => {
             })
         )
 
-        expect(docsOnly.action).toBe('skip')
-        expect(code.action).toBe('deploy')
+        expect(docsOnly).toMatchObject({
+            action: 'skip',
+            reason: 'rule:main only',
+        })
+        expect(code).toMatchObject({
+            action: 'skip',
+            reason: 'no_rule_matched',
+        })
     })
 
     it("lets the repository's failure through, for the host to translate", async () => {

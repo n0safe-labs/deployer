@@ -2,9 +2,10 @@
  * A container's inspect detail, built from the engine's own description. Pure: the engine call and the image
  * lookup for layers live in the repository, so every mapping rule here is tested on plain data.
  */
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { dockerContainerInspectDetailSchema } from '@deployer/contracts-entities'
 import type { ContainersShape } from '@deployer/docker'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { toStringArray } from '../../images/engine/docker-image-reference'
 

@@ -1,3 +1,5 @@
+import { Effect, type Context } from 'effect'
+
 import { CONTAINER_LINK_RESOLVER } from '@deployer/docker'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import {
@@ -36,10 +38,10 @@ import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/e
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/index'
 import { LocalEventOutboxRepository } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
-import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
-import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
+import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
@@ -59,8 +61,8 @@ import { DockerRepository } from '../docker/repositories/facade/docker.repositor
 import { CodeProviderRegistry } from '../providers/code/shared/code-provider-registry.service'
 import { UploadBundleRegistry } from '../providers/code/upload/services/upload-bundle-registry.service'
 import { ProviderDomainsModule } from '../providers/providers.module'
-import { RunnerEnvPort } from '../runners/runners.ports'
 import { RunnersDomainModule } from '../runners/runners.module'
+import { RunnerEnvPort } from '../runners/runners.ports'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
 
 import {
@@ -113,52 +115,53 @@ import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
-import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
 import { DeploymentContainerLinkService } from './services/container-link.service'
-import { DeploymentProbeService } from './services/deployment-probe.service'
-import {
-    DEPLOYMENT_RETENTION,
-    DeploymentRetentionService,
-    startDeploymentRetention,
-} from './services/deployment-retention.service'
-import {
-    IMAGE_GARBAGE_COLLECTION,
-    ImageGarbageCollectionService,
-    startImageGarbageCollection,
-} from './services/image-garbage-collection.service'
-import { DeploymentPreviewService } from './services/deployment-preview.service'
-import { PreviewGatewayService } from './services/preview-gateway.service'
-import { PreviewIdleSweeper } from './services/preview-idle-sweeper.service'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
-import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-update.service'
-import { RegistryImageDigest } from './services/registry-image-digest.service'
-import { DeploymentScaleService } from './services/deployment-scale.service'
-import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
-import { PreviewTeardownService } from './services/preview-teardown.service'
-import { ServiceTeardownService } from './services/service-teardown.service'
-import { VolumeBackupConfig } from './services/volume-backup.config'
-import { VolumeBackupConfigPort } from './services/volume-backup.ports'
-import { VolumeBackupService } from './services/volume-backup.service'
-import {
-    ORPHAN_RECONCILIATION,
-    OrphanReconciliationService,
-    startOrphanReconciliation,
-} from './services/orphan-reconciliation.service'
 import { DeploymentCommand } from './services/deployment-command.service'
 import {
     DeploymentExecutionWorkflow,
     makeDeploymentExecutionWorkflow,
 } from './services/deployment-execution-workflow.service'
+import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-update.service'
+import { DeploymentPreviewService } from './services/deployment-preview.service'
+import { DeploymentProbeService } from './services/deployment-probe.service'
+import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
+import {
+    DEPLOYMENT_RETENTION,
+    DeploymentRetentionService,
+    startDeploymentRetention,
+} from './services/deployment-retention.service'
+import { DeploymentScaleService } from './services/deployment-scale.service'
+import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
 import {
     DeploymentService,
     makeDeploymentService,
 } from './services/deployment.service'
+import {
+    IMAGE_GARBAGE_COLLECTION,
+    ImageGarbageCollectionService,
+    startImageGarbageCollection,
+} from './services/image-garbage-collection.service'
+import {
+    ORPHAN_RECONCILIATION,
+    OrphanReconciliationService,
+    startOrphanReconciliation,
+} from './services/orphan-reconciliation.service'
+import { PreviewGatewayService } from './services/preview-gateway.service'
+import { PreviewIdleSweeper } from './services/preview-idle-sweeper.service'
+import { PreviewTeardownService } from './services/preview-teardown.service'
+import { RegistryImageDigest } from './services/registry-image-digest.service'
+import { ServiceTeardownService } from './services/service-teardown.service'
+import { VolumeBackupConfig } from './services/volume-backup.config'
+import { VolumeBackupConfigPort } from './services/volume-backup.ports'
+import { VolumeBackupService } from './services/volume-backup.service'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
 import { ApiTriggerSource } from './triggers/api-trigger.source'
-import { DeployHookService } from './triggers/deploy-hook.service'
+import { BitbucketPushTriggerSource } from './triggers/bitbucket-push-trigger.source'
 import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
+import { DeployHookService } from './triggers/deploy-hook.service'
 import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
 import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry.service'
 import {
@@ -168,12 +171,10 @@ import {
 } from './triggers/deployment-trigger.ports'
 import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
-import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
 import { GiteaPushTriggerSource } from './triggers/gitea-push-trigger.source'
-import { BitbucketPushTriggerSource } from './triggers/bitbucket-push-trigger.source'
+import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
-import { Effect, type Context } from 'effect'
 
 const SERVICE_DELETION_CONSUMER = Symbol('runtime/ServiceDeletionConsumer')
 
@@ -626,6 +627,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     // DEPLOY-103: fleet relays `pull_request`; without this source the event has
                     // no owner and a PR preview never builds the PR's code.
                     new GithubPullRequestTriggerSource(),
+                    // GitLab deliveries are relayed by fleet with the same envelope; this source
+                    // applies the same branch/watch-path/auto-deploy policy to a GitLab push.
                     new GitlabPushTriggerSource(),
                     // Gitea pushes use the GitHub-compatible payload and the same policy.
                     new GiteaPushTriggerSource(),

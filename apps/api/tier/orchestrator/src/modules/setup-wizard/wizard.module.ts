@@ -1,5 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { ManagedServicesModule } from '@deployer/shared/core/modules/managed-services/managed-services.module'
+import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 
@@ -26,6 +28,7 @@ import { WizardController } from './wizard.controller'
 export class WizardModule extends createModuleContext({
     imports: [
         EnvModule,
+        ManagedServicesModule,
         SetupHealthModule,
         // The operator's progress timeline. Imported rather than provided here
         // because `cluster/` and `handover/` report on it too — see the module.
@@ -59,6 +62,7 @@ export class WizardModule extends createModuleContext({
                 SetupPhase,
                 LocalNodeConfig,
                 EnvService,
+                ManagedServices,
                 ClusterOrchestratorService,
                 OrchestrationStreamService,
             ],

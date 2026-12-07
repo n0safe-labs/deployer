@@ -1,11 +1,13 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { DatabasePort } from '@project/core/database/database.port'
+
 import { ServiceSettingsRepository } from '../repositories/service-settings.repository'
-import type { ServiceSettingsContext } from '../repositories/service-settings.repository'
+
 import { ServiceSettingsService } from './service-settings.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import type { ServiceSettingsContext } from '../repositories/service-settings.repository'
 
 const baseContext = (
     overrides: Partial<ServiceSettingsContext> = {}
@@ -26,18 +28,17 @@ const baseContext = (
     ...overrides,
 })
 
-type Patch = { set: Readonly<Record<string, unknown>>; unset: readonly string[] }
+type Patch = {
+    set: Readonly<Record<string, unknown>>
+    unset: readonly string[]
+}
 
 function harness(initial: ServiceSettingsContext) {
     let context = initial
     const patches: Patch[] = []
     const repository = {
         read: () => Effect.succeed(context),
-        apply: (
-            _serviceId: string,
-            _envKind: string | null,
-            patch: Patch
-        ) =>
+        apply: (_serviceId: string, _envKind: string | null, patch: Patch) =>
             Effect.sync(() => {
                 patches.push(patch)
                 // Simulate the write: overlay the set values at service scope.
@@ -62,7 +63,7 @@ function harness(initial: ServiceSettingsContext) {
                 }
             }),
     }
-    const run = <A>(effect: Effect.Effect<A, unknown, never>) =>
+    const run = <A>(effect: Effect.Effect<A, unknown>) =>
         Effect.runPromise(effect)
     return {
         patches,
@@ -71,21 +72,22 @@ function harness(initial: ServiceSettingsContext) {
                 new ServiceSettingsService.live()
                     .read(
                         'svc',
-                        environmentKind === undefined
-                            ? {}
-                            : { environmentKind }
+                        environmentKind === undefined ? {} : { environmentKind }
                     )
                     .pipe(
-                    Effect.provideService(
-                        ServiceSettingsRepository,
-                        repository as never
-                    ),
-                    Effect.provideService(DatabasePort, {
-                        db: {} as never,
-                    })
-                )
+                        Effect.provideService(
+                            ServiceSettingsRepository,
+                            repository as never
+                        ),
+                        Effect.provideService(DatabasePort, {
+                            db: {} as never,
+                        })
+                    )
             ),
-        preview: (options: { set?: Record<string, unknown>; unset?: string[] }) =>
+        preview: (options: {
+            set?: Record<string, unknown>
+            unset?: string[]
+        }) =>
             run(
                 new ServiceSettingsService.live()
                     .preview('svc', {
@@ -104,17 +106,15 @@ function harness(initial: ServiceSettingsContext) {
             ),
         explain: (key: string) =>
             run(
-                new ServiceSettingsService.live()
-                    .explain('svc', key)
-                    .pipe(
-                        Effect.provideService(
-                            ServiceSettingsRepository,
-                            repository as never
-                        ),
-                        Effect.provideService(DatabasePort, {
-                            db: {} as never,
-                        })
-                    )
+                new ServiceSettingsService.live().explain('svc', key).pipe(
+                    Effect.provideService(
+                        ServiceSettingsRepository,
+                        repository as never
+                    ),
+                    Effect.provideService(DatabasePort, {
+                        db: {} as never,
+                    })
+                )
             ),
         patch: (options: {
             set?: Record<string, unknown>
@@ -301,9 +301,9 @@ describe('ServiceSettingsService', () => {
             })
         )
 
-        await expect(service.patch({ unset: ['runtime.replicas'] })).rejects.toThrow(
-            /enforced/
-        )
+        await expect(
+            service.patch({ unset: ['runtime.replicas'] })
+        ).rejects.toThrow(/enforced/)
         expect(service.patches).toHaveLength(0)
     })
 
@@ -448,7 +448,10 @@ describe('ServiceSettingsService', () => {
         )
 
         await expect(
-            service.patch({ set: { 'runtime.replicas': 2 }, expectedEtag: '1:1' })
+            service.patch({
+                set: { 'runtime.replicas': 2 },
+                expectedEtag: '1:1',
+            })
         ).rejects.toThrow(/changed since you loaded/)
         expect(service.patches).toHaveLength(0)
     })

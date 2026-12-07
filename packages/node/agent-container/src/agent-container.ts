@@ -209,7 +209,9 @@ export function declaredIpv4Address(value: string | null): string | null {
     const address = value.trim()
     const match = IPV4.exec(address)
     if (match === null) return null
-    return match.slice(1).every((octet) => Number(octet) <= 255) ? address : null
+    return match.slice(1).every((octet) => Number(octet) <= 255)
+        ? address
+        : null
 }
 
 /**
@@ -438,7 +440,9 @@ export function nodeAgentContainerSpec(
                 `${socket}:${NODE_AGENT_DOCKER_SOCKET}`,
             ],
             // The socket is root:docker 0660 on the host; a non-root agent opens it through this supplementary group.
-            ...(socketGid === undefined ? {} : { GroupAdd: [String(socketGid)] }),
+            ...(socketGid === undefined
+                ? {}
+                : { GroupAdd: [String(socketGid)] }),
         },
     }
 }
@@ -459,7 +463,6 @@ export function dockerSocketGroupId(
         return undefined
     }
 }
-
 
 /** The few engine calls `ensureNodeAgentContainer` needs; dockerode satisfies them via a thin adapter. */
 export type NodeAgentEngine = {

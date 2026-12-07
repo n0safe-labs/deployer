@@ -4,17 +4,32 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { ConfirmDialog } from '@deployer/ui/dashboard'
 
-import { availabilityOf, optionsOf, validateValue } from '../../schema/availability'
-import type { Availability, ResolvedOption, SettingSpec } from '../../schema/types'
-import { hasValue, resolveSetting, sameValue, validateWrite, type Resolved } from '../../settings'
+import {
+    availabilityOf,
+    optionsOf,
+    validateValue,
+} from '../../schema/availability'
+import {
+    hasValue,
+    resolveSetting,
+    sameValue,
+    validateWrite,
+    type Resolved,
+} from '../../settings'
 import { removeSetting, setSetting } from '../../state'
-import type { EnvKind, SettingEntry, SettingValue } from '../../types'
 
 import { kindLabel } from './lens'
 import { describeImpact, lockImpact, type LockImpact } from './lock-impact'
 import { describeValue, short } from './spec-model'
+
 import type { SchemaEditorContext } from './types'
 import type { ControlProps } from './value-control'
+import type {
+    Availability,
+    ResolvedOption,
+    SettingSpec,
+} from '../../schema/types'
+import type { EnvKind, SettingEntry, SettingValue } from '../../types'
 
 interface PendingWrite {
     value: SettingValue
@@ -59,9 +74,16 @@ export interface SettingEditor {
  * value against the schema and the tree, asks first when the setting is sensitive, and writes.
  * Every write goes through `apply` with a sentence, which is what the Undo toast says.
  */
-export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, kind: EnvKind | null): SettingEditor {
+export function useSettingEditor(
+    ctx: SchemaEditorContext,
+    spec: SettingSpec,
+    kind: EnvKind | null
+): SettingEditor {
     const { state, apply, nodeId, readOnly, schemaCtx, schemaPending } = ctx
-    const [errorState, setErrorState] = useState<{ kind: EnvKind | null; text: string } | null>(null)
+    const [errorState, setErrorState] = useState<{
+        kind: EnvKind | null
+        text: string
+    } | null>(null)
     const [saved, setSaved] = useState(false)
     const [confirming, setConfirming] = useState<PendingWrite | null>(null)
     const [locking, setLocking] = useState<PendingLock | null>(null)
@@ -76,34 +98,68 @@ export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, ki
     const availability = availabilityOf(spec, state, nodeId, schemaCtx)
     const resolved = resolveSetting(state, nodeId, spec.key, kind)
     // An entry that only narrows (`allow`) holds no value, so it is not this level's own value.
-    const own = state.settings.find((entry) => entry.nodeId === nodeId && entry.key === spec.key && entry.envKind === kind && hasValue(entry))
-    const plainOwn = kind === null ? undefined : state.settings.find((entry) => entry.nodeId === nodeId && entry.key === spec.key && entry.envKind === null && hasValue(entry))
+    const own = state.settings.find(
+        (entry) =>
+            entry.nodeId === nodeId &&
+            entry.key === spec.key &&
+            entry.envKind === kind &&
+            hasValue(entry)
+    )
+    const plainOwn =
+        kind === null
+            ? undefined
+            : state.settings.find(
+                  (entry) =>
+                      entry.nodeId === nodeId &&
+                      entry.key === spec.key &&
+                      entry.envKind === null &&
+                      hasValue(entry)
+              )
     const merge = spec.mode === 'merge'
     // A merge key edits this level's own contribution; the others start from what applies now.
-    const base: SettingValue | undefined = merge ? (own?.value ?? plainOwn?.value) : (own?.value ?? resolved?.value ?? spec.default)
+    const base: SettingValue | undefined = merge
+        ? (own?.value ?? plainOwn?.value)
+        : (own?.value ?? resolved?.value ?? spec.default)
     const disabled = readOnly || availability.state !== 'editable'
     const options = optionsOf(spec, state, nodeId, schemaCtx)
     const suffix = kind === null ? '' : ` for ${kindLabel(kind).toLowerCase()}`
-    const error = errorState !== null && errorState.kind === kind ? errorState.text : null
+    const error =
+        errorState !== null && errorState.kind === kind ? errorState.text : null
 
     function fail(text: string | null) {
         setErrorState(text === null ? null : { kind, text })
     }
 
     function check(value: SettingValue): string | null {
-        return validateValue(spec, value, state, nodeId, schemaCtx) ?? validateWrite(state, nodeId, spec.key, value, kind)
+        return (
+            validateValue(spec, value, state, nodeId, schemaCtx) ??
+            validateWrite(state, nodeId, spec.key, value, kind)
+        )
     }
 
     function checkKey(name: string): string | null {
         const control = spec.control
         if (control.type !== 'map') return null
         const sample = control.valueKind === 'secret-ref' ? 'secret:sample' : ''
-        const text = validateValue(spec, { [name]: sample }, state, nodeId, schemaCtx)
+        const text = validateValue(
+            spec,
+            { [name]: sample },
+            state,
+            nodeId,
+            schemaCtx
+        )
         return text === null ? null : text.replace(/^"[^"]*":\s*/, '')
     }
 
     function write(pending: PendingWrite) {
-        apply((current) => setSetting(current, nodeId, spec.key, pending.value, { enforced: pending.enforced, envKind: kind }), pending.label)
+        apply(
+            (current) =>
+                setSetting(current, nodeId, spec.key, pending.value, {
+                    enforced: pending.enforced,
+                    envKind: kind,
+                }),
+            pending.label
+        )
         setSaved(true)
         clearTimeout(timer.current)
         timer.current = setTimeout(() => {
@@ -124,7 +180,10 @@ export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, ki
             enforced: own?.enforced ?? false,
             label: `Set ${spec.label}${suffix} to ${short(describeValue(spec, value, schemaCtx, options))}`,
         }
-        if (spec.sensitive === true && (base === undefined || !sameValue(base, value))) {
+        if (
+            spec.sensitive === true &&
+            (base === undefined || !sameValue(base, value))
+        ) {
             setConfirming(pending)
             return true
         }
@@ -140,7 +199,11 @@ export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, ki
             return false
         }
         fail(null)
-        write({ value: base, enforced: false, label: `Set ${spec.label}${suffix} here` })
+        write({
+            value: base,
+            enforced: false,
+            label: `Set ${spec.label}${suffix} here`,
+        })
         return true
     }
 
@@ -153,7 +216,11 @@ export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, ki
             return
         }
         fail(null)
-        write({ value, enforced: next, label: `${next ? 'Lock' : 'Stop locking'} ${spec.label}${suffix}` })
+        write({
+            value,
+            enforced: next,
+            label: `${next ? 'Lock' : 'Stop locking'} ${spec.label}${suffix}`,
+        })
     }
 
     function requestLock(next: boolean) {
@@ -173,17 +240,30 @@ export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, ki
 
     function reset() {
         fail(null)
-        apply((current) => removeSetting(current, nodeId, spec.key, kind), `Reset ${spec.label}${suffix}`)
+        apply(
+            (current) => removeSetting(current, nodeId, spec.key, kind),
+            `Reset ${spec.label}${suffix}`
+        )
     }
 
     // The schema's own words for "nothing to choose from": what validating any value says.
     const control = spec.control
     const emptyMessage =
-        options.length === 0 && (control.type === 'select' || control.type === 'multiselect')
-            ? (validateValue(spec, control.type === 'select' ? 'none' : ['none'], state, nodeId, schemaCtx) ?? 'There is nothing to choose from yet.')
+        options.length === 0 &&
+        (control.type === 'select' || control.type === 'multiselect')
+            ? (validateValue(
+                  spec,
+                  control.type === 'select' ? 'none' : ['none'],
+                  state,
+                  nodeId,
+                  schemaCtx
+              ) ?? 'There is nothing to choose from yet.')
             : ''
 
-    const lockText = locking === null ? '' : describeValue(spec, locking.value, schemaCtx, options)
+    const lockText =
+        locking === null
+            ? ''
+            : describeValue(spec, locking.value, schemaCtx, options)
     const confirmNode = (
         <>
             <ConfirmDialog
@@ -205,11 +285,20 @@ export function useSettingEditor(ctx: SchemaEditorContext, spec: SettingSpec, ki
                     if (!open) setLocking(null)
                 }}
                 title={`Lock ${spec.label} for everything below?`}
-                consequence={locking === null ? '' : `${describeImpact(locking.impact)} below currently differ and will be forced to ${lockText}.`}
+                consequence={
+                    locking === null
+                        ? ''
+                        : `${describeImpact(locking.impact)} below currently differ and will be forced to ${lockText}.`
+                }
                 confirmLabel={`Lock ${spec.label}`}
                 destructive={false}
                 onConfirm={() => {
-                    if (locking !== null) write({ value: locking.value, enforced: true, label: `Lock ${spec.label}${suffix}` })
+                    if (locking !== null)
+                        write({
+                            value: locking.value,
+                            enforced: true,
+                            label: `Lock ${spec.label}${suffix}`,
+                        })
                 }}
             />
         </>

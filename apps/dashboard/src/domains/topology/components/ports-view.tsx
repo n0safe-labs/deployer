@@ -2,6 +2,12 @@
 
 import { useState } from 'react'
 
+import type {
+    ServiceDeclaredProcess,
+    ServicePortRow,
+    ServicePortsView as ServicePortsViewData,
+    ServicePortProcessRow,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     DataTable,
@@ -15,23 +21,20 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useServicePortProcesses, useServicePorts } from '../ports-hooks'
+
 import { PortChip } from './atoms'
 
-import type {
-    ServiceDeclaredProcess,
-    ServicePortRow,
-    ServicePortsView as ServicePortsViewData,
-    ServicePortProcessRow,
-} from '@deployer/bff-contracts'
-
 /** The same port is identified by number and protocol on every row. */
-const portKey = (port: Pick<ServicePortRow, 'containerPort' | 'protocol'>): string =>
-    `${port.protocol}:${String(port.containerPort)}`
+const portKey = (
+    port: Pick<ServicePortRow, 'containerPort' | 'protocol'>
+): string => `${port.protocol}:${String(port.containerPort)}`
 
 function Provenance({ row }: { row: ServicePortRow }) {
     return (
         <div className="flex flex-col gap-1">
-            <Badge>{row.provenance === 'declared' ? 'Declared' : 'Detected'}</Badge>
+            <Badge>
+                {row.provenance === 'declared' ? 'Declared' : 'Detected'}
+            </Badge>
             <span className="text-muted-foreground text-xs">{row.source}</span>
         </div>
     )
@@ -52,7 +55,12 @@ const portColumns: DataTableColumn<ServicePortRow>[] = [
             />
         ),
     },
-    { id: 'protocol', header: 'Protocol', hideBelow: 'md', cell: (row) => row.protocol },
+    {
+        id: 'protocol',
+        header: 'Protocol',
+        hideBelow: 'md',
+        cell: (row) => row.protocol,
+    },
     {
         id: 'host',
         header: 'Node port',
@@ -60,7 +68,11 @@ const portColumns: DataTableColumn<ServicePortRow>[] = [
         hideBelow: 'lg',
         cell: (row) => row.hostPort ?? '—',
     },
-    { id: 'provenance', header: 'Where it came from', cell: (row) => <Provenance row={row} /> },
+    {
+        id: 'provenance',
+        header: 'Where it came from',
+        cell: (row) => <Provenance row={row} />,
+    },
     {
         id: 'container',
         header: 'Container',
@@ -75,17 +87,52 @@ const portColumns: DataTableColumn<ServicePortRow>[] = [
 ]
 
 const processColumns: DataTableColumn<ServicePortProcessRow>[] = [
-    { id: 'command', header: 'Process', primary: true, cell: (row) => <span className="font-mono">{row.command}</span> },
-    { id: 'pid', header: 'PID', align: 'end', hideBelow: 'md', cell: (row) => row.pid },
+    {
+        id: 'command',
+        header: 'Process',
+        primary: true,
+        cell: (row) => <span className="font-mono">{row.command}</span>,
+    },
+    {
+        id: 'pid',
+        header: 'PID',
+        align: 'end',
+        hideBelow: 'md',
+        cell: (row) => row.pid,
+    },
     { id: 'user', header: 'User', hideBelow: 'lg', cell: (row) => row.user },
     { id: 'state', header: 'State', hideBelow: 'md', cell: (row) => row.state },
-    { id: 'cpu', header: 'CPU', align: 'end', hideBelow: 'lg', cell: (row) => `${row.cpuPercent.toFixed(1)}%` },
-    { id: 'memory', header: 'Memory', align: 'end', hideBelow: 'lg', cell: (row) => `${row.memoryPercent.toFixed(1)}%` },
-    { id: 'container', header: 'Container', hideBelow: 'md', cell: (row) => <span className="font-mono text-sm">{row.containerName}</span> },
+    {
+        id: 'cpu',
+        header: 'CPU',
+        align: 'end',
+        hideBelow: 'lg',
+        cell: (row) => `${row.cpuPercent.toFixed(1)}%`,
+    },
+    {
+        id: 'memory',
+        header: 'Memory',
+        align: 'end',
+        hideBelow: 'lg',
+        cell: (row) => `${row.memoryPercent.toFixed(1)}%`,
+    },
+    {
+        id: 'container',
+        header: 'Container',
+        hideBelow: 'md',
+        cell: (row) => (
+            <span className="font-mono text-sm">{row.containerName}</span>
+        ),
+    },
 ]
 
 const declaredProcessColumns: DataTableColumn<ServiceDeclaredProcess>[] = [
-    { id: 'name', header: 'Process', primary: true, cell: (row) => <span className="font-mono">{row.name}</span> },
+    {
+        id: 'name',
+        header: 'Process',
+        primary: true,
+        cell: (row) => <span className="font-mono">{row.name}</span>,
+    },
     { id: 'role', header: 'Role', cell: (row) => row.role },
     {
         id: 'command',
@@ -98,7 +145,12 @@ const declaredProcessColumns: DataTableColumn<ServiceDeclaredProcess>[] = [
                 <span className="font-mono text-sm">{row.command}</span>
             ),
     },
-    { id: 'replicas', header: 'Replicas', align: 'end', cell: (row) => row.replicas },
+    {
+        id: 'replicas',
+        header: 'Replicas',
+        align: 'end',
+        cell: (row) => row.replicas,
+    },
 ]
 
 /**
@@ -114,10 +166,22 @@ export function ServicePortsView({ serviceId }: { serviceId: string }) {
 
     if (query.isPending) return <SkeletonCard lines={4} />
     if (query.isError || view === undefined) {
-        return <ReadError what="the ports of this service" onRetry={() => void query.refetch()} />
+        return (
+            <ReadError
+                what="the ports of this service"
+                onRetry={() => void query.refetch()}
+            />
+        )
     }
 
-    return <ServicePortsPanels serviceId={serviceId} view={view} chosen={chosen} onChoose={setChosen} />
+    return (
+        <ServicePortsPanels
+            serviceId={serviceId}
+            view={view}
+            chosen={chosen}
+            onChoose={setChosen}
+        />
+    )
 }
 
 function ServicePortsPanels({
@@ -131,21 +195,35 @@ function ServicePortsPanels({
     chosen: string | null
     onChoose: (key: string) => void
 }) {
-    const selected = view.ports.find((row) => portKey(row) === chosen) ?? view.ports[0] ?? null
-    const protocols = useServicePortProcesses(serviceId, selected?.containerPort ?? null, selected?.protocol ?? 'tcp')
+    const selected =
+        view.ports.find((row) => portKey(row) === chosen) ??
+        view.ports[0] ??
+        null
+    const protocols = useServicePortProcesses(
+        serviceId,
+        selected?.containerPort ?? null,
+        selected?.protocol ?? 'tcp'
+    )
 
     return (
         <div className="space-y-6">
             {view.denied.includes('containers') ? (
-                <InlineAlert tone="warn" title="You cannot read this service's containers">
-                    Only the ports the service declares are shown. Ask someone who can read the service's containers
-                    to see what the engine reports.
+                <InlineAlert
+                    tone="warn"
+                    title="You cannot read this service's containers"
+                >
+                    Only the ports the service declares are shown. Ask someone
+                    who can read the service's containers to see what the engine
+                    reports.
                 </InlineAlert>
             ) : null}
             {view.notChecked.includes('containers') ? (
-                <InlineAlert tone="warn" title="The running containers were not checked">
-                    The runtime did not answer, so only the ports the service declares are shown. Retry to see what
-                    its containers report.
+                <InlineAlert
+                    tone="warn"
+                    title="The running containers were not checked"
+                >
+                    The runtime did not answer, so only the ports the service
+                    declares are shown. Retry to see what its containers report.
                 </InlineAlert>
             ) : null}
 
@@ -171,7 +249,11 @@ function ServicePortsPanels({
 
             <Panel
                 title="Processes"
-                meta={view.processesDeclared ? String(view.declaredProcesses.length) : 'Not declared'}
+                meta={
+                    view.processesDeclared
+                        ? String(view.declaredProcesses.length)
+                        : 'Not declared'
+                }
                 description="The process list the service records. With none recorded, the runner starts the image's own command as a single implicit process."
             >
                 <DataTable
@@ -196,6 +278,7 @@ function ServicePortsPanels({
                     description="The engine reports the processes of a container, not which one listens on a port. These are the processes of the containers that report the chosen port."
                     actions={
                         <Select
+                            aria-label="Port to inspect"
                             value={selected === null ? '' : portKey(selected)}
                             onValueChange={onChoose}
                             options={view.ports.map((row) => ({
@@ -208,34 +291,47 @@ function ServicePortsPanels({
                     }
                 >
                     {protocols.isError ? (
-                        <ReadError what="the processes of these containers" onRetry={() => void protocols.refetch()} />
+                        <ReadError
+                            what="the processes of these containers"
+                            onRetry={() => void protocols.refetch()}
+                        />
                     ) : protocols.isPending ? (
                         <SkeletonCard lines={3} />
                     ) : (
                         <div className="space-y-4">
-                            {protocols.data?.denied.includes('processes') ? (
-                                <InlineAlert tone="warn" title="Some process lists were not readable">
-                                    You can see these containers but not their processes. The list below is
-                                    incomplete.
+                            {protocols.data.denied.includes('processes') ? (
+                                <InlineAlert
+                                    tone="warn"
+                                    title="Some process lists were not readable"
+                                >
+                                    You can see these containers but not their
+                                    processes. The list below is incomplete.
                                 </InlineAlert>
                             ) : null}
-                            {protocols.data?.notChecked.includes('processes') ? (
-                                <InlineAlert tone="warn" title="Some containers did not report their processes">
-                                    The runtime did not answer for every container, so the list below may be
+                            {protocols.data.notChecked.includes('processes') ? (
+                                <InlineAlert
+                                    tone="warn"
+                                    title="Some containers did not report their processes"
+                                >
+                                    The runtime did not answer for every
+                                    container, so the list below may be
                                     incomplete.
                                 </InlineAlert>
                             ) : null}
                             <DataTable
                                 caption="Processes in the containers that report this port"
-                                rows={protocols.data?.processes ?? []}
-                                getRowId={(row) => `${row.containerId}:${String(row.pid)}`}
+                                rows={protocols.data.processes}
+                                getRowId={(row) =>
+                                    `${row.containerId}:${String(row.pid)}`
+                                }
                                 columns={processColumns}
                                 maxHeight="none"
                                 empty={
                                     <EmptyState
                                         title="No process reported for this port"
                                         hint={
-                                            protocols.data?.containers.length === 0
+                                            protocols.data.containers.length ===
+                                            0
                                                 ? 'No running container of this service reports this port, so there is no process list to read.'
                                                 : 'The containers report the port but returned no processes.'
                                         }

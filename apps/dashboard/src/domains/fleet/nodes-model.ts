@@ -2,7 +2,13 @@ import type { FleetNode } from '@deployer/bff-contracts'
 import type { SortState } from '@deployer/ui/dashboard'
 
 /** The chips above the node table. One predicate each, so counts and rows agree. */
-export const PRESENCE_FILTERS = ['all', 'live', 'stale', 'down', 'drained'] as const
+export const PRESENCE_FILTERS = [
+    'all',
+    'live',
+    'stale',
+    'down',
+    'drained',
+] as const
 export type PresenceFilter = (typeof PRESENCE_FILTERS)[number]
 
 export const PRESENCE_FILTER_LABEL: Record<PresenceFilter, string> = {
@@ -13,7 +19,10 @@ export const PRESENCE_FILTER_LABEL: Record<PresenceFilter, string> = {
     drained: 'Drained',
 }
 
-export function matchesPresence(node: FleetNode, filter: PresenceFilter): boolean {
+export function matchesPresence(
+    node: FleetNode,
+    filter: PresenceFilter
+): boolean {
     switch (filter) {
         case 'all':
             return true
@@ -40,7 +49,8 @@ export function presenceCounts(
     }
     for (const node of nodes) {
         for (const filter of PRESENCE_FILTERS) {
-            if (filter !== 'all' && matchesPresence(node, filter)) counts[filter] += 1
+            if (filter !== 'all' && matchesPresence(node, filter))
+                counts[filter] += 1
         }
     }
     return counts
@@ -82,7 +92,9 @@ export function viewNodes(
             case 'name':
                 return node.name.toLowerCase()
             case 'seen':
-                return node.lastSeenAt === null ? null : Date.parse(node.lastSeenAt)
+                return node.lastSeenAt === null
+                    ? null
+                    : Date.parse(node.lastSeenAt)
             case 'committed':
                 return committedShare(node)
             default:

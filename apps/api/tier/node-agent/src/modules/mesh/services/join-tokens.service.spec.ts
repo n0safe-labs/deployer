@@ -42,7 +42,13 @@ const tokenOf = (
 
 /** A member that already holds the swarm: the one a token is redeemed against. */
 const member = (nodeId = 'A', now = 1_000) =>
-    meshFixture({ nodeId, now, advertise: `ws://${nodeId}`, secret: SECRET, swarmId: SWARM })
+    meshFixture({
+        nodeId,
+        now,
+        advertise: `ws://${nodeId}`,
+        secret: SECRET,
+        swarmId: SWARM,
+    })
 
 /** `fetch` that hands over the swarm credential, as the admission edge on a member would. */
 const admissionServer =
@@ -70,7 +76,9 @@ describe('JoinTokens.issue', () => {
     it('signs a token that names the swarm and carries no secret', async () => {
         const a = member()
 
-        const { token, expiresAt } = await a.run(new JoinTokens.live().issue(60_000))
+        const { token, expiresAt } = await a.run(
+            new JoinTokens.live().issue(60_000)
+        )
 
         expect(expiresAt).toBe(61_000)
         expect(token).not.toContain(SECRET)
@@ -91,9 +99,7 @@ describe('JoinTokens.issue', () => {
         const { token } = await a.run(new JoinTokens.live().issue(60_000))
 
         expect(a.credential.swarmId()).toMatch(/^swarm-/)
-        expect(
-            await a.run(new JoinTokens.live().check(token))
-        ).toBe(true)
+        expect(await a.run(new JoinTokens.live().check(token))).toBe(true)
     })
 
     it('binds the token to the node it names', async () => {
@@ -123,12 +129,18 @@ describe('JoinTokens.check', () => {
             await a.run(new JoinTokens.live().check(tokenOf({}, 'other')))
         ).toBe(false)
         expect(
-            await a.run(new JoinTokens.live().check(tokenOf({ swarmId: 'swarm-2' })))
+            await a.run(
+                new JoinTokens.live().check(tokenOf({ swarmId: 'swarm-2' }))
+            )
         ).toBe(false)
         expect(
-            await a.run(new JoinTokens.live().check(tokenOf({ expiresAt: 500 })))
+            await a.run(
+                new JoinTokens.live().check(tokenOf({ expiresAt: 500 }))
+            )
         ).toBe(false)
-        expect(await a.run(new JoinTokens.live().check('not-a-token'))).toBe(false)
+        expect(await a.run(new JoinTokens.live().check('not-a-token'))).toBe(
+            false
+        )
     })
 
     it('accepts a token that was redeemed (the fleet vouches before and after the join), but not a revoked one', async () => {
@@ -150,7 +162,9 @@ describe('JoinTokens.check', () => {
         const a = member()
         const token = tokenOf()
 
-        await a.run(Effect.flatMap(SwarmCredential, (credential) => credential.rotate()))
+        await a.run(
+            Effect.flatMap(SwarmCredential, (credential) => credential.rotate())
+        )
 
         expect(await a.run(new JoinTokens.live().check(token))).toBe(true)
     })
@@ -191,7 +205,10 @@ describe('JoinTokens.admit', () => {
 
         expect(
             await a.settle(
-                new JoinTokens.live().admit({ token: tokenOf({}, 'other'), nodeId: 'B' })
+                new JoinTokens.live().admit({
+                    token: tokenOf({}, 'other'),
+                    nodeId: 'B',
+                })
             )
         ).toMatchObject({
             error: { _tag: 'MeshJoinRejected', reason: 'bad-signature' },
@@ -239,7 +256,7 @@ describe('JoinTokens.revoke', () => {
 })
 
 describe('JoinTokens.redeem', () => {
-    it("exchanges the token for the credential and remembers the seed, so a restart rejoins by itself", async () => {
+    it('exchanges the token for the credential and remembers the seed, so a restart rejoins by itself', async () => {
         const b = meshFixture({ nodeId: 'B', now: 1_000, secret: 'standalone' })
         const fetchImpl = vi.fn(admissionServer())
 
@@ -277,7 +294,11 @@ describe('JoinTokens.redeem', () => {
     })
 
     it('refuses an expired token and leaves the credential alone', async () => {
-        const b = meshFixture({ nodeId: 'B', now: 200_000, secret: 'standalone' })
+        const b = meshFixture({
+            nodeId: 'B',
+            now: 200_000,
+            secret: 'standalone',
+        })
 
         expect(
             await b.settle(new JoinTokens.live().redeem(tokenOf()))
@@ -320,7 +341,7 @@ describe('JoinTokens.redeem', () => {
 })
 
 describe('JoinTokens swarm-wide refusals', () => {
-    it("carries a revocation to the rest of the swarm: another member refuses the token after one round", async () => {
+    it('carries a revocation to the rest of the swarm: another member refuses the token after one round', async () => {
         const b = member('B')
         const a = meshFixture({
             nodeId: 'A',

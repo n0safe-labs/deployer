@@ -13,7 +13,12 @@
 
 export type EnvKind = 'production' | 'staging' | 'development' | 'custom'
 
-export const ENV_KINDS: readonly EnvKind[] = ['production', 'staging', 'development', 'custom']
+export const ENV_KINDS: readonly EnvKind[] = [
+    'production',
+    'staging',
+    'development',
+    'custom',
+]
 
 /**
  * The only distinction policy cares about: is this environment production or not. Names are free
@@ -77,6 +82,7 @@ export type SectionId =
     | 'access'
     | 'operations'
     | 'ownership'
+    | 'statusPage'
 
 /**
  * How a key combines across levels.
@@ -90,9 +96,11 @@ export type SectionId =
  */
 export type KeyMode = 'override' | 'merge' | 'default'
 
-export type SettingValue = string | number | boolean | string[] | Record<string, string>
+export type SettingValue =
+    string | number | boolean | string[] | Record<string, string>
 
-export type ValueType = 'string' | 'number' | 'boolean' | 'list' | 'map' | 'choice'
+export type ValueType =
+    'string' | 'number' | 'boolean' | 'list' | 'map' | 'choice'
 
 export interface KeyDef {
     key: string
@@ -124,7 +132,9 @@ export interface SettingEntry {
     allow?: Allow | null
 }
 
-export type Allow = { kind: 'values'; values: string[] } | { kind: 'range'; min?: number; max?: number }
+export type Allow =
+    | { kind: 'values'; values: string[] }
+    | { kind: 'range'; min?: number; max?: number }
 
 export interface EnvDeclaration {
     id: string

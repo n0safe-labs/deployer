@@ -50,15 +50,12 @@ export const headersText = (headers: Record<string, string>): string =>
         .map(([name, value]) => `${name}: ${value}`)
         .join('\n')
 
-export const splitTotal = (
-    backends: readonly { weight: number }[]
-): number => backends.reduce((sum, backend) => sum + backend.weight, 0)
+export const splitTotal = (backends: readonly { weight: number }[]): number =>
+    backends.reduce((sum, backend) => sum + backend.weight, 0)
 
 /** The contract's rule: 2–8 backends, weights summing to 100. */
 export const splitIsValid = (backends: readonly SplitBackend[]): boolean =>
-    backends.length >= 2 &&
-    backends.length <= 8 &&
-    splitTotal(backends) === 100
+    backends.length >= 2 && backends.length <= 8 && splitTotal(backends) === 100
 
 export const routeNameIsValid = (name: string): boolean =>
     /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= 63

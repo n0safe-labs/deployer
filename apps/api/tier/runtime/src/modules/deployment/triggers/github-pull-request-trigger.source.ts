@@ -106,7 +106,7 @@ export class GithubPullRequestTriggerSource implements DeploymentTriggerSource<T
                         pullRequestNumber: prNumber,
                         ...(isFork ? { isFork: true } : {}),
                     },
-                } as DeploymentTriggerInput)
+                })
             }
             return inputs
         })

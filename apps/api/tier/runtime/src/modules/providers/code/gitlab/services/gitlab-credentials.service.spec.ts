@@ -8,6 +8,7 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../../core/database/runtime-db'
+
 import { GitlabCredentials } from './gitlab-credentials.service'
 
 /**

@@ -1,13 +1,13 @@
 'use client'
 
-import { Box, Folder, FolderPlus, Moon, Sun, SunMoon } from 'lucide-react'
+import { Box, Folder, Moon, Sun, SunMoon } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 
+import { CommandPalette, type CommandGroup } from '@deployer/ui/dashboard'
+
 import { useTreeSearch } from '@/domains/tree/components/use-tree-search'
 import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav'
-
-import { CommandPalette, type CommandGroup } from '@deployer/ui/dashboard'
 
 const TREE_ENTRY_LIMIT = 200
 
@@ -43,8 +43,12 @@ export function CommandMenu({
                     id: `go-${item.href}`,
                     label: item.label,
                     icon: <Icon aria-hidden />,
-                    ...(item.description === undefined ? {} : { hint: item.description }),
-                    ...(item.key === undefined ? {} : { shortcut: ['g', item.key] }),
+                    ...(item.description === undefined
+                        ? {}
+                        : { hint: item.description }),
+                    ...(item.key === undefined
+                        ? {}
+                        : { shortcut: ['g', item.key] }),
                     onSelect: () => {
                         router.push(item.href)
                     },
@@ -136,5 +140,11 @@ export function CommandMenu({
         },
     ]
 
-    return <CommandPalette open={open} onOpenChange={onOpenChange} groups={groups} />
+    return (
+        <CommandPalette
+            open={open}
+            onOpenChange={onOpenChange}
+            groups={groups}
+        />
+    )
 }

@@ -2,10 +2,10 @@
 
 import { Plus, Trash2 } from 'lucide-react'
 
+import { Button, Field, Select, TextInput } from '@deployer/ui/dashboard'
+
 import { exposureLabel } from '@/domains/tree/exposure'
 import type { TreeState } from '@/domains/tree/types'
-
-import { Button, Field, Select, TextInput } from '@deployer/ui/dashboard'
 
 import type { PortDraftSeed } from '../../primitive-profile'
 import type { Exposure, PortProtocol } from '../../types'
@@ -20,12 +20,21 @@ export interface ReachChoice {
     label: string
 }
 
-export function reachChoices(state: TreeState, ancestorId: string): ReachChoice[] {
+export function reachChoices(
+    state: TreeState,
+    ancestorId: string
+): ReachChoice[] {
     return [
         { value: 'process', label: exposureLabel(state, { kind: 'process' }) },
         { value: 'service', label: exposureLabel(state, { kind: 'service' }) },
         { value: 'project', label: exposureLabel(state, { kind: 'group' }) },
-        { value: 'global', label: exposureLabel(state, { kind: 'ancestor', groupId: ancestorId }) },
+        {
+            value: 'global',
+            label: exposureLabel(state, {
+                kind: 'ancestor',
+                groupId: ancestorId,
+            }),
+        },
         { value: 'public', label: exposureLabel(state, { kind: 'public' }) },
     ]
 }
@@ -43,7 +52,13 @@ function asProtocol(value: string, fallback: PortProtocol): PortProtocol {
 }
 
 function asReach(value: string, fallback: Exposure): Exposure {
-    const all: Exposure[] = ['process', 'service', 'project', 'global', 'public']
+    const all: Exposure[] = [
+        'process',
+        'service',
+        'project',
+        'global',
+        'public',
+    ]
     return all.find((entry) => entry === value) ?? fallback
 }
 
@@ -65,32 +80,51 @@ export function PortsEditor({
     hint: string
 }) {
     const patch = (index: number, change: Partial<PortDraftSeed>) => {
-        onChange(ports.map((port, at) => (at === index ? { ...port, ...change } : port)))
+        onChange(
+            ports.map((port, at) =>
+                at === index ? { ...port, ...change } : port
+            )
+        )
     }
     return (
         <div className="space-y-4">
             <p className="text-muted-foreground text-sm">{hint}</p>
-            {ports.length === 0 ? <p className="text-sm">No port. Nothing can call this component directly.</p> : null}
+            {ports.length === 0 ? (
+                <p className="text-sm">
+                    No port. Nothing can call this component directly.
+                </p>
+            ) : null}
             <ul className="space-y-3">
                 {ports.map((port, index) => (
-                    <li key={index} className="border-border space-y-3 rounded-lg border p-3">
+                    <li
+                        key={index}
+                        className="border-border space-y-3 rounded-lg border p-3"
+                    >
                         <div className="grid gap-3 sm:grid-cols-4">
                             <Field label="Name">
                                 <TextInput
                                     value={port.name}
                                     autoComplete="off"
                                     onChange={(event) => {
-                                        patch(index, { name: event.target.value })
+                                        patch(index, {
+                                            name: event.target.value,
+                                        })
                                     }}
                                 />
                             </Field>
                             <Field label="Port number">
                                 <TextInput
-                                    value={Number.isNaN(port.number) ? '' : String(port.number)}
+                                    value={
+                                        Number.isNaN(port.number)
+                                            ? ''
+                                            : String(port.number)
+                                    }
                                     inputMode="numeric"
                                     mono
                                     onChange={(event) => {
-                                        patch(index, { number: whole(event.target.value) })
+                                        patch(index, {
+                                            number: whole(event.target.value),
+                                        })
                                     }}
                                 />
                             </Field>
@@ -99,7 +133,12 @@ export function PortsEditor({
                                     value={port.protocol}
                                     options={PROTOCOLS}
                                     onValueChange={(next) => {
-                                        patch(index, { protocol: asProtocol(next, port.protocol) })
+                                        patch(index, {
+                                            protocol: asProtocol(
+                                                next,
+                                                port.protocol
+                                            ),
+                                        })
                                     }}
                                 />
                             </Field>
@@ -108,21 +147,39 @@ export function PortsEditor({
                                     value={port.exposure}
                                     options={choices}
                                     onValueChange={(next) => {
-                                        patch(index, { exposure: asReach(next, port.exposure) })
+                                        patch(index, {
+                                            exposure: asReach(
+                                                next,
+                                                port.exposure
+                                            ),
+                                        })
                                     }}
                                 />
                             </Field>
                         </div>
                         <div className="flex flex-wrap items-end justify-between gap-3">
-                            <Field label="Also open on the machine as" optional hint="A port number on the node itself. Leave empty to keep it inside.">
+                            <Field
+                                label="Also open on the machine as"
+                                optional
+                                hint="A port number on the node itself. Leave empty to keep it inside."
+                            >
                                 <TextInput
-                                    value={port.publishedAs === null ? '' : String(port.publishedAs)}
+                                    value={
+                                        port.publishedAs === null
+                                            ? ''
+                                            : String(port.publishedAs)
+                                    }
                                     inputMode="numeric"
                                     mono
                                     className="w-32"
                                     onChange={(event) => {
                                         const text = event.target.value.trim()
-                                        patch(index, { publishedAs: text === '' ? null : whole(text) })
+                                        patch(index, {
+                                            publishedAs:
+                                                text === ''
+                                                    ? null
+                                                    : whole(text),
+                                        })
                                     }}
                                 />
                             </Field>
@@ -131,10 +188,15 @@ export function PortsEditor({
                                 variant="quiet"
                                 iconStart={<Trash2 aria-hidden />}
                                 onClick={() => {
-                                    onChange(ports.filter((_, at) => at !== index))
+                                    onChange(
+                                        ports.filter((_, at) => at !== index)
+                                    )
                                 }}
                             >
-                                Remove port {port.name === '' ? String(index + 1) : port.name}
+                                Remove port{' '}
+                                {port.name === ''
+                                    ? String(index + 1)
+                                    : port.name}
                             </Button>
                         </div>
                     </li>
@@ -147,7 +209,16 @@ export function PortsEditor({
                     const taken = new Set(ports.map((port) => port.number))
                     let number = 8080
                     while (taken.has(number)) number += 1
-                    onChange([...ports, { number, name: 'http', protocol: 'http', exposure: choices[2]?.value ?? 'project', publishedAs: null }])
+                    onChange([
+                        ...ports,
+                        {
+                            number,
+                            name: 'http',
+                            protocol: 'http',
+                            exposure: choices[2]?.value ?? 'project',
+                            publishedAs: null,
+                        },
+                    ])
                 }}
             >
                 Add a port

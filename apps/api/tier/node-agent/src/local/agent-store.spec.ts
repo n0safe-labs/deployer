@@ -322,10 +322,22 @@ describe('agent store join-token refusals', () => {
             undefined
         )
         expect(
-            await run(store.rejectJoinToken({ jti: 'jti-a', kind: 'revoked', expiresAt: 10_000 }))
+            await run(
+                store.rejectJoinToken({
+                    jti: 'jti-a',
+                    kind: 'revoked',
+                    expiresAt: 10_000,
+                })
+            )
         ).toBe(true)
         expect(
-            await run(store.rejectJoinToken({ jti: 'jti-a', kind: 'used', expiresAt: 10_000 }))
+            await run(
+                store.rejectJoinToken({
+                    jti: 'jti-a',
+                    kind: 'used',
+                    expiresAt: 10_000,
+                })
+            )
         ).toBe(false)
 
         expect(await run(store.joinTokenRejection('jti-a', 1_000))).toBe(
@@ -340,11 +352,25 @@ describe('agent store join-token refusals', () => {
     it('forgets a refusal once the token it names is expired, so the list stays bounded', async () => {
         const store = await openAgentStore(freshDir())
 
-        await run(store.rejectJoinToken({ jti: 'jti-old', kind: 'used', expiresAt: 10_000 }))
-        await run(store.rejectJoinToken({ jti: 'jti-live', kind: 'used', expiresAt: 30_000 }))
+        await run(
+            store.rejectJoinToken({
+                jti: 'jti-old',
+                kind: 'used',
+                expiresAt: 10_000,
+            })
+        )
+        await run(
+            store.rejectJoinToken({
+                jti: 'jti-live',
+                kind: 'used',
+                expiresAt: 30_000,
+            })
+        )
 
         expect(
-            (await run(store.joinTokenRejections(20_000))).map((entry) => entry.jti)
+            (await run(store.joinTokenRejections(20_000))).map(
+                (entry) => entry.jti
+            )
         ).toEqual(['jti-live'])
         // Reading an expired refusal as if it were live is never allowed, even before a prune runs.
         expect(await run(store.joinTokenRejection('jti-old', 20_000))).toBe(

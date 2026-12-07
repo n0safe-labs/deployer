@@ -225,7 +225,10 @@ export function dataplaneWarning(env: {
     readonly NODE_ENV?: string | undefined
     readonly MESH_AGENT_DATAPLANE?: string | undefined
 }): string | null {
-    if (env.NODE_ENV === 'production' || env.MESH_AGENT_DATAPLANE === 'wireguard')
+    if (
+        env.NODE_ENV === 'production' ||
+        env.MESH_AGENT_DATAPLANE === 'wireguard'
+    )
         return null
     return env.MESH_AGENT_DATAPLANE === 'observe'
         ? 'MESH_AGENT_DATAPLANE=observe: this agent owns no WireGuard interface (explicit dev override). No mesh traffic flows; set MESH_AGENT_DATAPLANE=wireguard to converge the overlay.'

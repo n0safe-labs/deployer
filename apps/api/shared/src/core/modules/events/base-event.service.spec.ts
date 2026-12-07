@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
 import { Effect, Stream } from 'effect'
+import { describe, expect, it } from 'vitest'
 import * as z from 'zod'
 
 import { contractBuilder } from '@deployer/events'

@@ -11,7 +11,7 @@ type Link = ClientLink<ClientContext>
 const grant = (overrides: Partial<Parameters<typeof grantDirect>[0]> = {}) =>
     grantDirect({
         replicaId: 'runtime-2',
-        address: 'ws://10.0.0.2:3105',
+        address: 'ws://10.88.0.2:3105',
         token: 't1',
         expiresAt: 10_000,
         ...overrides,

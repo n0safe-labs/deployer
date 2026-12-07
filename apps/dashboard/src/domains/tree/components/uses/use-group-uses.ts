@@ -17,5 +17,8 @@ import { resolveUses, type ResolvedUse } from './uses-model'
 export function useGroupUses(groupId: string): ResolvedUse[] {
     const { state } = useTree()
     const { context } = useSchemaContext()
-    return useMemo(() => resolveUses(state, groupId, context), [state, groupId, context])
+    return useMemo(
+        () => resolveUses(state, groupId, context),
+        [state, groupId, context]
+    )
 }

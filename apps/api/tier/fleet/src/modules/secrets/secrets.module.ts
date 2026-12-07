@@ -6,20 +6,19 @@ import type { PgQueryable } from '@deployer/nest-schema/codecs/reseal'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { GLOBAL_DATABASE_POOL } from '@deployer/shared/core/modules/database/database-connection'
 import { storedSecretsReport } from '@deployer/shared/core/modules/secrets/stored-secrets'
-
-import { SecretInventoryController } from './secret-inventory.controller'
 import { ServiceClient } from '@deployer/shared/server'
 
 import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
 
+import { SecretInventoryController } from './secret-inventory.controller'
 import { SecretInventory } from './secret-inventory.service'
-import { StepUpGateway } from './step-up.gateway'
 import {
     SecretsDoor,
     StoredSecretsPort,
     type SecretsDoorShape,
     type StoredSecretsShape,
 } from './secrets.ports'
+import { StepUpGateway } from './step-up.gateway'
 
 export class SecretsModule extends createModuleContext(
     {

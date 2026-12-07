@@ -24,14 +24,14 @@ shared volume the applications read.
 
 ### The build happens at IMAGE time; the container publishes
 
-The Dockerfile runs the full `turbo run build`. At container start this tool
+The image's `workspace` stage runs the full `turbo run build` (the same stage every dev application inherits). At container start this tool
 ADOPTS those `dist/` trees into the shared volume, symlinks each package's
 `dist/` at the volume, and opens the gate — so the operator's first `compose up`
 does not repeat work the image already finished.
 
 Its own build runs only when the volume is genuinely incomplete (a partial
 volume, a package added after the image was built, a host run). In that case
-Turbo's cache — baked into the image at `/app/.turbo-cache`, the path
+Turbo's cache — baked into the image at `/opt/turbo-cache`, the path
 `cacheDirFor()` prefers — turns most of the work into a replay.
 
 That ordering is what removes the "run, then rerun" a runtime-only build causes:
@@ -46,14 +46,14 @@ container runs this tool; the applications consume its output through the shared
 | Concern                        | File                                                                           |
 | ------------------------------ | ------------------------------------------------------------------------------ |
 | the tool                       | `tooling/dependency-builder/`                                                  |
-| its image                      | `infra/docker/builder/dependency-builder/Dockerfile.dependency-builder.dev`    |
+| its image                      | `infra/docker/builder/app/Dockerfile.app.dev` (`target: builder`)              |
 | its service                    | `infra/docker/compose/common/dependency-builder/docker-compose.config.dev.yml` |
 | the applications' shared image | `infra/docker/builder/app/Dockerfile.app.dev`                                  |
 | the applications' entrypoint   | `infra/docker/builder/app/entrypoint-app.sh`                                   |
 | the orchestrator               | `infra/docker/compose/docker-compose.dev-dependency-builder.yml`               |
 
-Those decisions — the late `ARG APP`, why the application image does not build,
-and why this image is not pruned — are documented in
+Those decisions — the late `ARG APP`, why every dev application inherits the
+same workspace stage, and why this image is not pruned — are documented in
 [`infra/docker/builder/AGENTS.md`](../../docker/builder/AGENTS.md).
 
 ## The Closure Rule
@@ -103,7 +103,7 @@ it is never the one consumer missing from the graph it computes.
 - **The IMAGE applies the same strip before it bakes the cache.**
   `src/strip-applications.ts` runs `stripApplications` (the body
   `TurboRunner.excludeApplicationsFromGraph` also calls) before
-  `turbo run build` in `Dockerfile.dependency-builder.dev`. Turbo hashes the
+  `turbo run build` in the `builder` target of `Dockerfile.app.dev`. Turbo hashes the
   resolved task graph, so a bake taken with `apps/**` still listed is a cache the
   runtime can never hit. One implementation, two callers — do not inline a second
   copy of the manifest edit.

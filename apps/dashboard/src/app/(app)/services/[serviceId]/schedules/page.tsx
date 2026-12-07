@@ -149,7 +149,11 @@ function SchedulesView({ serviceId }: { serviceId: string }) {
                         title="No schedules yet"
                         hint="A schedule runs a command or an ordered list of steps inside the service’s image."
                         action={
-                            <Button onClick={() => setCreating(true)}>
+                            <Button
+                                onClick={() => {
+                                    setCreating(true)
+                                }}
+                            >
                                 New schedule
                             </Button>
                         }
@@ -272,9 +276,7 @@ function ScheduleEditor({
     const [command, setCommand] = useState(initial.command)
     const [steps, setSteps] = useState<ScheduleStepForm[]>(initial.steps)
     const [retries, setRetries] = useState(initial.retries)
-    const [timeoutSeconds, setTimeoutSeconds] = useState(
-        initial.timeoutSeconds
-    )
+    const [timeoutSeconds, setTimeoutSeconds] = useState(initial.timeoutSeconds)
     const [ttlSeconds, setTtlSeconds] = useState(initial.ttlSeconds)
     const [enabled, setEnabled] = useState(initial.enabled)
 
@@ -315,7 +317,9 @@ function ScheduleEditor({
         <Panel
             title={schedule === undefined ? 'New schedule' : schedule.name}
             meta={
-                schedule === undefined ? undefined : `v${schedule.rowVersion}`
+                schedule === undefined
+                    ? undefined
+                    : `v${String(schedule.rowVersion)}`
             }
             actions={
                 <div className="flex items-center gap-2">
@@ -338,7 +342,9 @@ function ScheduleEditor({
                     >
                         <TextInput
                             value={name}
-                            onChange={(event) => setName(event.target.value)}
+                            onChange={(event) => {
+                                setName(event.target.value)
+                            }}
                             placeholder="nightly-backup"
                             mono
                         />
@@ -346,9 +352,9 @@ function ScheduleEditor({
                     <Field label="Kind" required>
                         <Select
                             value={kind}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setKind(next as ScheduleForm['kind'])
-                            }
+                            }}
                             options={KIND_OPTIONS}
                         />
                     </Field>
@@ -359,19 +365,23 @@ function ScheduleEditor({
                     >
                         <TextInput
                             value={expression}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setExpression(event.target.value)
-                            }
-                            placeholder={
-                                kind === 'cron' ? '0 3 * * *' : '15m'
-                            }
+                            }}
+                            placeholder={kind === 'cron' ? '0 3 * * *' : '15m'}
                             mono
                         />
                     </Field>
-                    <Field label="Timezone" hint="An IANA name, like UTC." required>
+                    <Field
+                        label="Timezone"
+                        hint="An IANA name, like UTC."
+                        required
+                    >
                         <TextInput
                             value={timezone}
-                            onChange={(event) => setTimezone(event.target.value)}
+                            onChange={(event) => {
+                                setTimezone(event.target.value)
+                            }}
                             placeholder="UTC"
                             mono
                         />
@@ -379,18 +389,18 @@ function ScheduleEditor({
                     <Field label="Overlap">
                         <Select
                             value={overlap}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setOverlap(next as ScheduleForm['overlap'])
-                            }
+                            }}
                             options={OVERLAP_OPTIONS}
                         />
                     </Field>
                     <Field label="Work" group>
                         <Select
                             value={mode}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setMode(next as ScheduleMode)
-                            }
+                            }}
                             options={MODE_OPTIONS}
                         />
                     </Field>
@@ -404,7 +414,9 @@ function ScheduleEditor({
                     >
                         <Textarea
                             value={command}
-                            onChange={(event) => setCommand(event.target.value)}
+                            onChange={(event) => {
+                                setCommand(event.target.value)
+                            }}
                             rows={3}
                             placeholder="node scripts/backup.js"
                             mono
@@ -420,7 +432,9 @@ function ScheduleEditor({
                             type="number"
                             inputMode="numeric"
                             value={retries}
-                            onChange={(event) => setRetries(event.target.value)}
+                            onChange={(event) => {
+                                setRetries(event.target.value)
+                            }}
                         />
                     </Field>
                     <Field label="Timeout (seconds)">
@@ -428,9 +442,9 @@ function ScheduleEditor({
                             type="number"
                             inputMode="numeric"
                             value={timeoutSeconds}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setTimeoutSeconds(event.target.value)
-                            }
+                            }}
                         />
                     </Field>
                     <Field
@@ -441,9 +455,9 @@ function ScheduleEditor({
                             type="number"
                             inputMode="numeric"
                             value={ttlSeconds}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setTtlSeconds(event.target.value)
-                            }
+                            }}
                         />
                     </Field>
                 </div>
@@ -457,7 +471,10 @@ function ScheduleEditor({
                 </Field>
 
                 {failure ? (
-                    <InlineAlert tone="danger" title="Could not save the schedule">
+                    <InlineAlert
+                        tone="danger"
+                        title="Could not save the schedule"
+                    >
                         {errorMessage(failure)}
                     </InlineAlert>
                 ) : null}
@@ -467,7 +484,9 @@ function ScheduleEditor({
                         <Button
                             variant="danger"
                             loading={remove.pending}
-                            onClick={() => remove.mutate(schedule.id)}
+                            onClick={() => {
+                                remove.mutate(schedule.id)
+                            }}
                         >
                             Delete schedule
                         </Button>
@@ -487,7 +506,9 @@ function StepsEditor({
 }) {
     const update = (index: number, patch: Partial<ScheduleStepForm>) => {
         onChange(
-            steps.map((step, at) => (at === index ? { ...step, ...patch } : step))
+            steps.map((step, at) =>
+                at === index ? { ...step, ...patch } : step
+            )
         )
     }
 
@@ -504,7 +525,9 @@ function StepsEditor({
                     size="sm"
                     variant="quiet"
                     disabled={steps.length >= 16}
-                    onClick={() => onChange([...steps, emptyStep()])}
+                    onClick={() => {
+                        onChange([...steps, emptyStep()])
+                    }}
                 >
                     Add step
                 </Button>
@@ -518,9 +541,9 @@ function StepsEditor({
                     <Field label="Name" required>
                         <TextInput
                             value={step.name}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 update(index, { name: event.target.value })
-                            }
+                            }}
                             placeholder="backup"
                             mono
                         />
@@ -532,9 +555,9 @@ function StepsEditor({
                     >
                         <TextInput
                             value={step.image}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 update(index, { image: event.target.value })
-                            }
+                            }}
                             placeholder="postgres:17"
                             mono
                         />
@@ -542,9 +565,9 @@ function StepsEditor({
                     <Field label="Command" required>
                         <TextInput
                             value={step.command}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 update(index, { command: event.target.value })
-                            }
+                            }}
                             placeholder="pg_dump app"
                             mono
                         />
@@ -554,11 +577,11 @@ function StepsEditor({
                             type="number"
                             inputMode="numeric"
                             value={step.timeoutSeconds}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 update(index, {
                                     timeoutSeconds: event.target.value,
                                 })
-                            }
+                            }}
                         />
                     </Field>
                     <div className="flex items-end">
@@ -566,9 +589,9 @@ function StepsEditor({
                             size="sm"
                             variant="quiet"
                             disabled={steps.length <= 1}
-                            onClick={() =>
+                            onClick={() => {
                                 onChange(steps.filter((_, at) => at !== index))
-                            }
+                            }}
                         >
                             Remove
                         </Button>
@@ -645,8 +668,8 @@ function RunsPanel({
                                     <span className="font-medium">
                                         {step.name}
                                     </span>
-                                    : {step.status} (exit{' '}
-                                    {step.exitCode ?? '—'})
+                                    : {step.status} (exit {step.exitCode ?? '—'}
+                                    )
                                 </li>
                             ))}
                         </ul>
@@ -672,11 +695,13 @@ function RunsPanel({
             actions={
                 <Button
                     loading={runNow.isPending}
-                    onClick={() =>
+                    onClick={() => {
                         runNow.mutate(schedule.id, {
-                            onSuccess: (run) => setOutcome(run),
+                            onSuccess: (run) => {
+                                setOutcome(run)
+                            },
                         })
-                    }
+                    }}
                 >
                     Run now
                 </Button>
@@ -684,7 +709,10 @@ function RunsPanel({
         >
             <div className="space-y-3 px-4 pt-4 empty:hidden">
                 {schedule.refusal === null ? null : (
-                    <InlineAlert tone="warn" title="This node cannot run schedules">
+                    <InlineAlert
+                        tone="warn"
+                        title="This node cannot run schedules"
+                    >
                         {schedule.refusal}
                     </InlineAlert>
                 )}

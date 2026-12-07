@@ -2,8 +2,6 @@
 
 import { useState } from 'react'
 
-import { useInvitations, useInvite } from '@/domains/access/hooks'
-
 import {
     errorMessage,
     Field,
@@ -14,6 +12,8 @@ import {
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
+
+import { useInvitations, useInvite } from '@/domains/access/hooks'
 
 import { SecretDialog } from './secret-dialog'
 
@@ -42,12 +42,18 @@ export function InviteSheet({
         initial: { email: '', role: '' },
         rules: {
             email: [
-                rules.required('Enter the email address of the person to invite'),
-                rules.email('Enter a valid email address, like name@example.com'),
+                rules.required(
+                    'Enter the email address of the person to invite'
+                ),
+                rules.email(
+                    'Enter a valid email address, like name@example.com'
+                ),
             ],
         },
         validate: (values) =>
-            (values.role || defaultRole) === '' ? { role: 'Choose a role' } : {},
+            (values.role || defaultRole) === ''
+                ? { role: 'Choose a role' }
+                : {},
     })
 
     const chosen = form.values.role || defaultRole
@@ -83,7 +89,9 @@ export function InviteSheet({
                 })}
                 pending={mutation.pending}
                 submitDisabled={options.length === 0}
-                error={mutation.error ? errorMessage(mutation.error) : undefined}
+                error={
+                    mutation.error ? errorMessage(mutation.error) : undefined
+                }
             >
                 <div className="space-y-4">
                     <Field
@@ -109,7 +117,9 @@ export function InviteSheet({
                     >
                         <Select
                             value={chosen}
-                            onValueChange={(role) => form.set('role', role)}
+                            onValueChange={(role) => {
+                                form.set('role', role)
+                            }}
                             placeholder="Choose a role"
                             disabled={options.length === 0}
                             options={options.map((entry) => ({
@@ -121,20 +131,23 @@ export function InviteSheet({
                     </Field>
                     {invitations.data?.notChecked.includes('roles') ? (
                         <InlineAlert tone="warn" title="Roles not checked">
-                            Couldn’t read the role list, so no role can be offered.
-                            Choosing a role needs permission to read roles.
+                            Couldn’t read the role list, so no role can be
+                            offered. Choosing a role needs permission to read
+                            roles.
                         </InlineAlert>
                     ) : options.length === 0 && invitations.data ? (
                         <p className="text-muted-foreground text-sm">
-                            No role ranks below yours, so you cannot invite anyone
-                            from this account.
+                            No role ranks below yours, so you cannot invite
+                            anyone from this account.
                         </p>
                     ) : null}
                 </div>
             </FormSheet>
             <SecretDialog
                 open={issued !== null}
-                onClose={() => setIssued(null)}
+                onClose={() => {
+                    setIssued(null)
+                }}
                 title="Invitation created"
                 description={`Send this link to ${issued?.email ?? 'the person'}. It works once.`}
                 label="Invitation link"

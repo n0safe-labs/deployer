@@ -1,6 +1,11 @@
 'use client'
 
-import { Button, InlineAlert, PageFrame, PageHeader } from '@deployer/ui/dashboard'
+import {
+    Button,
+    InlineAlert,
+    PageFrame,
+    PageHeader,
+} from '@deployer/ui/dashboard'
 
 import { SetupShell } from '@/components/shell/setup-shell'
 
@@ -17,22 +22,23 @@ export default function SetupError({
 }) {
     return (
         <SetupShell>
-        <PageFrame>
-            <PageHeader title="This page hit a problem" />
-            <InlineAlert
-                tone="danger"
-                title="The setup page could not render"
-                action={
-                    <Button variant="primary" onClick={reset}>
-                        Try again
-                    </Button>
-                }
-            >
-                {error.message || 'An unexpected error stopped the page.'} Nothing was changed on
-                this server by this error. If it keeps happening, reload the page, or read the
-                setup service log.
-            </InlineAlert>
-        </PageFrame>
+            <PageFrame>
+                <PageHeader title="This page hit a problem" />
+                <InlineAlert
+                    tone="danger"
+                    title="The setup page could not render"
+                    action={
+                        <Button variant="primary" onClick={reset}>
+                            Try again
+                        </Button>
+                    }
+                >
+                    {error.message || 'An unexpected error stopped the page.'}{' '}
+                    Nothing was changed on this server by this error. If it
+                    keeps happening, reload the page, or read the setup service
+                    log.
+                </InlineAlert>
+            </PageFrame>
         </SetupShell>
     )
 }

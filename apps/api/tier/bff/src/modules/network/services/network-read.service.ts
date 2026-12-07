@@ -23,6 +23,7 @@ import {
     optional,
     type Section,
 } from '../../shared/services/screen-read.service'
+import { readCertificateInventory } from '../network-certificates'
 import {
     classifyTunnelAccounts,
     isStackTunnel,
@@ -32,7 +33,6 @@ import {
     toNetworkTunnel,
     unreadOverview,
 } from '../network-mappers'
-import { readCertificateInventory } from '../network-certificates'
 import { NetworkClientsPort } from '../network.ports'
 
 type ZonesQuery = { providerId: string }
@@ -120,8 +120,7 @@ class NetworkReadServiceImpl {
             const { eligible, excluded } = classifyTunnelAccounts(
                 providers?.providers ?? []
             )
-            const resources =
-                ingress?.edge.active?.status.resources ?? []
+            const resources = ingress?.edge.active?.status.resources ?? []
 
             const accounts = yield* Effect.all(
                 eligible.map((account) =>
@@ -186,7 +185,11 @@ class NetworkReadServiceImpl {
             const clients = yield* NetworkClientsPort
             const dns = clients.effectFor('fleet', dnsProviderAppContract)
             const sections: Section[] = []
-            const listed = yield* optional(sections, 'dnsProviders', dns.list({}))
+            const listed = yield* optional(
+                sections,
+                'dnsProviders',
+                dns.list({})
+            )
             return {
                 providers: (listed?.providers ?? []).map(toNetworkDnsProvider),
                 notChecked: listed === null ? ['dnsProviders' as const] : [],
@@ -214,7 +217,8 @@ class NetworkReadServiceImpl {
     /** The zones one account can manage. */
     dnsZones(
         query: ZonesQuery
-    ): Effect.Effect<NetworkDnsZones, never, NetworkClientsPort> {        return Effect.gen(function* () {
+    ): Effect.Effect<NetworkDnsZones, never, NetworkClientsPort> {
+        return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
             const cloudflare = clients.effectFor(
                 'fleet',
@@ -229,7 +233,9 @@ class NetworkReadServiceImpl {
                 })
             )
             const detail =
-                listed === null ? firstFailure(sections) : (listed.error ?? null)
+                listed === null
+                    ? firstFailure(sections)
+                    : (listed.error ?? null)
             if (listed === null || detail !== null) {
                 return {
                     zones: [],
@@ -284,7 +290,9 @@ class NetworkReadServiceImpl {
                 })
             )
             const detail =
-                listed === null ? firstFailure(sections) : (listed.error ?? null)
+                listed === null
+                    ? firstFailure(sections)
+                    : (listed.error ?? null)
             if (listed === null || detail !== null) {
                 return {
                     records: [],

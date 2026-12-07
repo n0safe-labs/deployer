@@ -27,7 +27,9 @@ export class NodeMetricsController {
     @Get('metrics')
     async metrics(@Res() res: Response): Promise<void> {
         const body = await this.host
-            .runUnwrapped(Effect.flatMap(NodeMetrics, (metrics) => metrics.render()))
+            .runUnwrapped(
+                Effect.flatMap(NodeMetrics, (metrics) => metrics.render())
+            )
             .catch(() => '# node_agent_metrics_error 1\n')
         res.status(200).type(PROMETHEUS_CONTENT_TYPE).send(body)
     }

@@ -53,7 +53,7 @@ export class DockerImagesRepository extends Context.Service<
             return yield* listDockerImages(engine)
         })
 
-        inspectResolved = (imageId) =>
+        inspectResolved = (imageId: string) =>
             Effect.gen(function* () {
                 const engine = yield* DockerEngine
                 // A candidate the engine cannot inspect, or describes in a shape we do not read, is skipped.
@@ -101,10 +101,10 @@ const listDockerImages = (
                 const mapped: DockerImage[] = []
                 for (const image of rawImages) {
                     const imageId = image.Id.trim()
-                    const repoTags = (image.RepoTags ?? []).filter(
+                    const repoTags = image.RepoTags.filter(
                         (tag) => tag !== '<none>:<none>'
                     )
-                    const repoDigests = stringArray(image.RepoDigests ?? [])
+                    const repoDigests = stringArray(image.RepoDigests)
                     const resolvedPrimaryTag = resolvePrimaryImageTag(
                         repoTags,
                         repoDigests

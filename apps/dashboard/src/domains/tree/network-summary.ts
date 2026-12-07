@@ -68,37 +68,96 @@ export interface NetworkSummary {
 
 function stanceOf(state: TreeState, groupId: string): StanceParts {
     const boundary = boundaryOf(state, groupId)
-    const stance = boundary === null ? undefined : resolveSetting(state, boundary.id, 'network.stance')?.value
+    const stance =
+        boundary === null
+            ? undefined
+            : resolveSetting(state, boundary.id, 'network.stance')?.value
     const domain = resolveSetting(state, groupId, 'domains.domain')?.value
     return {
-        boundary: boundary === null ? 'none' : boundary.id === groupId ? 'here' : 'above',
+        boundary:
+            boundary === null
+                ? 'none'
+                : boundary.id === groupId
+                  ? 'here'
+                  : 'above',
         boundaryName: boundary?.name ?? null,
         stance: stance === 'deny-all' ? 'deny-all' : 'allow-inside',
-        mutualTls: resolveSetting(state, groupId, 'network.mutualTls')?.value === true,
-        domain: typeof domain === 'string' && domain.trim() !== '' ? domain.trim() : null,
+        mutualTls:
+            resolveSetting(state, groupId, 'network.mutualTls')?.value === true,
+        domain:
+            typeof domain === 'string' && domain.trim() !== ''
+                ? domain.trim()
+                : null,
     }
 }
 
 /** The stance as short clauses, one per thing a person can change, so each can carry its own link. */
 export function stanceClauses(parts: StanceParts): StanceClause[] {
     const out: StanceClause[] = []
-    if (parts.boundary === 'none') out.push({ key: 'boundary', text: 'This group is not inside a network boundary.' })
-    else if (parts.boundary === 'here') out.push({ key: 'boundary', text: 'This group is a network boundary.' })
-    else out.push({ key: 'boundary', text: `This group sits inside the ${parts.boundaryName ?? 'parent'} boundary.` })
+    if (parts.boundary === 'none')
+        out.push({
+            key: 'boundary',
+            text: 'This group is not inside a network boundary.',
+        })
+    else if (parts.boundary === 'here')
+        out.push({ key: 'boundary', text: 'This group is a network boundary.' })
+    else
+        out.push({
+            key: 'boundary',
+            text: `This group sits inside the ${parts.boundaryName ?? 'parent'} boundary.`,
+        })
     if (parts.boundary !== 'none') {
-        out.push({ key: 'stance', text: parts.stance === 'deny-all' ? 'Calls are denied unless a rule or a binding allows them.' : 'Calls inside are allowed unless a rule denies them.' })
-        out.push({ key: 'tls', text: parts.mutualTls ? 'Both sides of a call prove who they are.' : 'Calls are not mutually authenticated.' })
+        out.push({
+            key: 'stance',
+            text:
+                parts.stance === 'deny-all'
+                    ? 'Calls are denied unless a rule or a binding allows them.'
+                    : 'Calls inside are allowed unless a rule denies them.',
+        })
+        out.push({
+            key: 'tls',
+            text: parts.mutualTls
+                ? 'Both sides of a call prove who they are.'
+                : 'Calls are not mutually authenticated.',
+        })
     }
-    out.push({ key: 'domain', text: parts.domain === null ? 'No domain is set, so public routes are not possible yet.' : `Public routes use ${parts.domain}.` })
+    out.push({
+        key: 'domain',
+        text:
+            parts.domain === null
+                ? 'No domain is set, so public routes are not possible yet.'
+                : `Public routes use ${parts.domain}.`,
+    })
     return out
 }
 
-const EMPTY_STANCE: StanceParts = { boundary: 'none', boundaryName: null, stance: 'allow-inside', mutualTls: false, domain: null }
+const EMPTY_STANCE: StanceParts = {
+    boundary: 'none',
+    boundaryName: null,
+    stance: 'allow-inside',
+    mutualTls: false,
+    domain: null,
+}
 
 /** Counts, the stance and the problems for one group. An unknown group gives zeros. */
-export function networkSummary(state: TreeState, groupId: string, ctx: NetworkSummaryContext = {}): NetworkSummary {
+export function networkSummary(
+    state: TreeState,
+    groupId: string,
+    ctx: NetworkSummaryContext = {}
+): NetworkSummary {
     if (groupById(state, groupId) === undefined) {
-        return { services: 0, ports: 0, publicRoutes: 0, rules: 0, bindings: 0, crossings: 0, findings: [], findingsCount: 0, stance: EMPTY_STANCE, publicRoutesPossible: false }
+        return {
+            services: 0,
+            ports: 0,
+            publicRoutes: 0,
+            rules: 0,
+            bindings: 0,
+            crossings: 0,
+            findings: [],
+            findingsCount: 0,
+            stance: EMPTY_STANCE,
+            publicRoutesPossible: false,
+        }
     }
     const below = servicesBelow(state, groupId)
     const belowIds = new Set(below.map((service) => service.id))
@@ -107,10 +166,15 @@ export function networkSummary(state: TreeState, groupId: string, ctx: NetworkSu
 
     const bindings = state.bindings.filter((binding) => {
         const port = portById.get(binding.providerPortId)
-        return belowIds.has(binding.consumerId) || (port !== undefined && belowIds.has(port.serviceId))
+        return (
+            belowIds.has(binding.consumerId) ||
+            (port !== undefined && belowIds.has(port.serviceId))
+        )
     })
     const bindingIds = new Set(bindings.map((binding) => binding.id))
-    const crossing = crossings(state).filter((entry) => bindingIds.has(entry.bindingId))
+    const crossing = crossings(state).filter((entry) =>
+        bindingIds.has(entry.bindingId)
+    )
 
     const findings: NetworkFinding[] = crossing.map((entry) => ({
         id: entry.bindingId,
@@ -120,8 +184,13 @@ export function networkSummary(state: TreeState, groupId: string, ctx: NetworkSu
     }))
     for (const binding of bindings) {
         const port = portById.get(binding.providerPortId)
-        if (port === undefined || port.serviceId === binding.consumerId) continue
-        if (port.exposure.kind !== 'process' && port.exposure.kind !== 'service') continue
+        if (port === undefined || port.serviceId === binding.consumerId)
+            continue
+        if (
+            port.exposure.kind !== 'process' &&
+            port.exposure.kind !== 'service'
+        )
+            continue
         findings.push({
             id: `unreachable:${binding.id}`,
             kind: 'unreachable',
@@ -135,12 +204,14 @@ export function networkSummary(state: TreeState, groupId: string, ctx: NetworkSu
         services: below.length,
         ports: ports.length,
         publicRoutes: generatedRoutes(state, groupId).length,
-        rules: state.policies.filter((policy) => policy.groupId === groupId).length,
+        rules: state.policies.filter((policy) => policy.groupId === groupId)
+            .length,
         bindings: bindings.length,
         crossings: crossing.length,
         findings,
         findingsCount: findings.length,
         stance,
-        publicRoutesPossible: stance.domain !== null && ctx.dnsProviderConnected !== false,
+        publicRoutesPossible:
+            stance.domain !== null && ctx.dnsProviderConnected !== false,
     }
 }

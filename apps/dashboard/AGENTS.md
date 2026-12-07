@@ -7,3 +7,30 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+# Dashboard rules
+
+Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a screen.
+
+- **The API is ORPC.** Every read/write goes through `src/lib/orpc` and the
+  `@deployer/*-contracts` packages. No `fetch`, `axios`, direct API URLs or
+  hand-built query strings in a component. The one exception is the multipart
+  archive upload: ORPC's JSON link cannot carry `FormData`, so it goes through the
+  typed helper in `domains/source/upload/` (the `/uploads/archives` path is the
+  contract's). Do not add a second raw fetch wrapper.
+- **URL is state.** Filters, tabs and selection live in the URL through the
+  existing nuqs/Zod helpers (`useQueryState`, `_models/` schemas); do not add a
+  second React store for the same state.
+- **Design is the contract.** Use the tokens and primitives in
+  `@deployer/ui/dashboard`; status is a word plus a glyph, never colour alone.
+  Orange means work in flight. Sentence case, no uppercase eyebrows, no second
+  design system.
+- **Capability gates.** Ask `useCan`/`useCapabilities` or the contract's access
+  metadata; never compare role names in a component.
+- **One domain, one folder.** Hooks in `domains/<domain>/`, route-only components
+  under `app/<route>/_components/`, shared presentational components in
+  `packages/ui`. A component never fetches.
+- **Tests and gates.** Colocate `*.spec.ts` with pure logic; `bun run lint`,
+  `bun run type-check`, `bun run test` and `bun run format:check` must stay green.
+- **No `process.env` in business code** except build-time `NODE_ENV`; read the
+  app config module. No `console.*`; use the logger.

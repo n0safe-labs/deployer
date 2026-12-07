@@ -27,7 +27,7 @@ and `docs/model-defined-api/04-backend-execution-model.md`.
         entities/                 domain entity types (Zod-derived)
         dto/                      input/output shapes where they differ from the entity
         <subset>/                 sub-domains, recursively the same shape
-  test/
+  src/e2e/                       end-to-end workflows (when the app has them)
   package.json  tsconfig.json  eslint.config.ts
 ```
 
@@ -157,7 +157,7 @@ The BFF has a second kind of module: a **screen** module. It still follows §5.2
 with different collaborators.
 
 ```text
-apps/api/bff/src/modules/
+apps/api/tier/bff/src/modules/
   overview/            ← a SCREEN, not a domain
     overview.module.ts
     overview.controller.ts      exposes the front-facing contract

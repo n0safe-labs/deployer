@@ -271,12 +271,20 @@ const deploymentMetricsImpl = (
         const plan = planFor(query, period)
         // Read every service ONCE: the rows name the runs, map a service to its
         // project for a breakdown, and narrow the query when the caller scoped it.
-        const allServices = yield* repository.serviceRows()
+        const named = query.services
+        // The repository narrows by NAME; an id filter has to read the catalogue and
+        // match after the fact, or an id would be mistaken for a service that does not exist.
+        const namesOnly =
+            named !== undefined &&
+            named.length > 0 &&
+            named.every((value) => !/^[0-9a-f-]{36}$/i.test(value))
+                ? named
+                : undefined
+        const allServices = yield* repository.serviceRows(namesOnly)
         const nameById = new Map(allServices.map((row) => [row.id, row.name]))
         const projectIdByService = new Map(
             allServices.map((row) => [row.id, row.projectId])
         )
-        const named = query.services
         const scoped =
             named === undefined || named.length === 0
                 ? undefined

@@ -11,7 +11,9 @@
  * Deliberately coarse: the question is "which of my sign-ins is this", not analytics, and a full
  * parser would be a dependency for a string nobody reads twice.
  */
-export function describeUserAgent(userAgent: string | null | undefined): string {
+export function describeUserAgent(
+    userAgent: string | null | undefined
+): string {
     if (!userAgent) return 'Unknown device'
     const ua = userAgent.toLowerCase()
 

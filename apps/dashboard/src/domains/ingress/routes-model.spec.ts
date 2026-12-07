@@ -65,9 +65,9 @@ describe('split', () => {
     it('refuses fewer than two, more than eight, or a bad sum', () => {
         expect(splitIsValid([backend(100)])).toBe(false)
         expect(splitIsValid([backend(50), backend(40)])).toBe(false)
-        expect(
-            splitIsValid(Array.from({ length: 9 }, () => backend(1)))
-        ).toBe(false)
+        expect(splitIsValid(Array.from({ length: 9 }, () => backend(1)))).toBe(
+            false
+        )
     })
 })
 

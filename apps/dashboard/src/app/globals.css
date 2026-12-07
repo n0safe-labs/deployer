@@ -160,6 +160,46 @@
 }
 
 /*
+ * TanStack Highlight emits class-named tokens (`th-string`, `th-keyword`, …). Map them onto the
+ * console's own palette instead of shipping a second syntax theme; the colours follow dark mode
+ * because they are the same variables the rest of the page uses.
+ */
+.th-comment,
+.th-meta,
+.th-code-inline {
+    color: var(--muted-foreground);
+}
+
+.th-keyword,
+.th-tag,
+.th-selector,
+.th-deleted {
+    color: var(--fault);
+}
+
+.th-string,
+.th-inserted,
+.th-link,
+.th-attr {
+    color: var(--live);
+}
+
+.th-number,
+.th-literal,
+.th-operator {
+    color: var(--motion);
+}
+
+.th-function,
+.th-property,
+.th-type,
+.th-variable,
+.th-command,
+.th-heading {
+    color: var(--foreground);
+}
+
+/*
  * The boot screen's only motion: a light travelling along a rule, with a beat at each end.
  * It lives here, next to the motion policy, because the reduced-motion rule below must replace
  * it with a still and visible bar — the universal rule alone would end the animation off-track.

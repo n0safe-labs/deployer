@@ -3,8 +3,8 @@
  * (entities/deployment/source-checkout.schema.ts). This file re-exports the
  * schemas + keeps the API-side DeploymentSourceProvider contract.
  */
-import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
+import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 export {
     githubSourceCheckoutContextSchema,

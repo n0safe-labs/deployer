@@ -1,10 +1,17 @@
-import type { Availability, SchemaContext, SettingSpec, SettingsSchema } from '../../schema/types'
+import type { Lens, LensChoice } from './lens-model'
+import type {
+    Availability,
+    SchemaContext,
+    SettingSpec,
+    SettingsSchema,
+} from '../../schema/types'
 import type { EnvKind, TreeState } from '../../types'
 
-import type { Lens, LensChoice } from './lens-model'
-
 /** Applies a change to the tree. `label` is a human sentence ("Set Owner to platform") used by undo toasts. */
-export type Apply = (change: (current: TreeState) => TreeState, label?: string) => void
+export type Apply = (
+    change: (current: TreeState) => TreeState,
+    label?: string
+) => void
 
 /** What every part of the editor needs to read and write one node's settings. */
 export interface EditorContext {

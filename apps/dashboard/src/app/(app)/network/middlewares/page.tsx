@@ -27,9 +27,7 @@ import {
     Textarea,
 } from '@deployer/ui/dashboard'
 
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-
+import { ChainsPanel } from '@/domains/ingress/chains-panel'
 import {
     useCreateIngressMiddleware,
     useDeleteIngressMiddleware,
@@ -41,8 +39,9 @@ import {
     useUpdateIngressMiddleware,
     useUpsertIngressValue,
 } from '@/domains/ingress/hooks'
-import { ChainsPanel } from '@/domains/ingress/chains-panel'
 import { ConfigFields } from '@/domains/ingress/schema-form'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 const LIST = { sel: param.string() }
 
@@ -78,7 +77,9 @@ export default function MiddlewaresPage() {
                 actions={
                     <Button
                         variant="primary"
-                        onClick={() => setView({ sel: 'new' })}
+                        onClick={() => {
+                            setView({ sel: 'new' })
+                        }}
                     >
                         New middleware
                     </Button>
@@ -94,60 +95,69 @@ export default function MiddlewaresPage() {
                     }}
                 />
             ) : (
-            <Panel
-                title="Definitions"
-                meta={list.data?.items.length ?? undefined}
-                padded
-            >
-                {list.isLoading ? (
-                    <p className="text-muted-foreground text-sm">Loading…</p>
-                ) : (list.data?.items.length ?? 0) === 0 && !creating ? (
-                    <EmptyState
-                        title="No middleware yet"
-                        hint="A middleware is a rate limit, a redirect, a header set — configured once, then attached by a chain."
-                        action={
-                            <Button onClick={() => setView({ sel: 'new' })}>
-                                New middleware
-                            </Button>
-                        }
-                    />
-                ) : (
-                    <Stack gap={2}>
-                        {(list.data?.items ?? []).map((item) => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => setView({ sel: item.id })}
-                                className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
-                                    item.id === selectedId
-                                        ? 'bg-muted'
-                                        : 'hover:bg-muted/50'
-                                }`}
-                            >
-                                <span className="min-w-0">
-                                    <span className="font-medium">
-                                        {item.name}
+                <Panel
+                    title="Definitions"
+                    meta={list.data?.items.length ?? undefined}
+                    padded
+                >
+                    {list.isLoading ? (
+                        <p className="text-muted-foreground text-sm">
+                            Loading…
+                        </p>
+                    ) : (list.data?.items.length ?? 0) === 0 && !creating ? (
+                        <EmptyState
+                            title="No middleware yet"
+                            hint="A middleware is a rate limit, a redirect, a header set — configured once, then attached by a chain."
+                            action={
+                                <Button
+                                    onClick={() => {
+                                        setView({ sel: 'new' })
+                                    }}
+                                >
+                                    New middleware
+                                </Button>
+                            }
+                        />
+                    ) : (
+                        <Stack gap={2}>
+                            {(list.data?.items ?? []).map((item) => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setView({ sel: item.id })
+                                    }}
+                                    className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
+                                        item.id === selectedId
+                                            ? 'bg-muted'
+                                            : 'hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <span className="min-w-0">
+                                        <span className="font-medium">
+                                            {item.name}
+                                        </span>
+                                        <span className="text-muted-foreground ml-2 text-sm">
+                                            {item.kind}
+                                        </span>
                                     </span>
-                                    <span className="text-muted-foreground ml-2 text-sm">
-                                        {item.kind}
+                                    <span className="flex shrink-0 items-center gap-2">
+                                        <Badge>
+                                            {SCOPES.find(
+                                                (scope) =>
+                                                    scope.value ===
+                                                    item.scopeKind
+                                            )?.label ?? item.scopeKind}
+                                        </Badge>
+                                        {item.enabled ? null : (
+                                            <Badge>Off</Badge>
+                                        )}
                                     </span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-2">
-                                    <Badge>
-                                        {SCOPES.find(
-                                            (scope) =>
-                                                scope.value === item.scopeKind
-                                        )?.label ?? item.scopeKind}
-                                    </Badge>
-                                    {item.enabled ? null : (
-                                        <Badge>Off</Badge>
-                                    )}
-                                </span>
-                            </button>
-                        ))}
-                    </Stack>
-                )}
-            </Panel>
+                                </button>
+                            ))}
+                        </Stack>
+                    )}
+                </Panel>
             )}
 
             {creating || selected !== undefined ? (
@@ -155,8 +165,12 @@ export default function MiddlewaresPage() {
                     key={editorKey}
                     kinds={kinds.data?.kinds ?? []}
                     middleware={selected}
-                    onDone={(id) => setView({ sel: id ?? '' })}
-                    onCancel={() => setView({ sel: '' })}
+                    onDone={(id) => {
+                        setView({ sel: id ?? '' })
+                    }}
+                    onCancel={() => {
+                        setView({ sel: '' })
+                    }}
                 />
             ) : null}
 
@@ -177,9 +191,7 @@ function Editor({
     onCancel: () => void
 }) {
     const [name, setName] = useState(middleware?.name ?? '')
-    const [kindId, setKindId] = useState(
-        middleware?.kind ?? kinds[0]?.id ?? ''
-    )
+    const [kindId, setKindId] = useState(middleware?.kind ?? kinds[0]?.id ?? '')
     const [scopeKind, setScopeKind] = useState<IngressScopeKind>(
         middleware?.scopeKind ?? 'global'
     )
@@ -195,11 +207,21 @@ function Editor({
 
     const kind = kinds.find((entry) => entry.id === kindId)
     const schema = kind?.configSchema ?? { type: 'object', properties: {} }
-    const create = useCreateIngressMiddleware({ onDone: () => onDone(null) })
-    const update = useUpdateIngressMiddleware({
-        onDone: () => onDone(middleware?.id ?? null),
+    const create = useCreateIngressMiddleware({
+        onDone: () => {
+            onDone(null)
+        },
     })
-    const remove = useDeleteIngressMiddleware({ onDone: () => onDone(null) })
+    const update = useUpdateIngressMiddleware({
+        onDone: () => {
+            onDone(middleware?.id ?? null)
+        },
+    })
+    const remove = useDeleteIngressMiddleware({
+        onDone: () => {
+            onDone(null)
+        },
+    })
     const [doomed, setDoomed] = useState(false)
 
     const pending = create.pending || update.pending
@@ -239,7 +261,9 @@ function Editor({
 
     return (
         <Panel
-            title={middleware === undefined ? 'New middleware' : middleware.name}
+            title={
+                middleware === undefined ? 'New middleware' : middleware.name
+            }
             meta={
                 middleware === undefined
                     ? undefined
@@ -266,7 +290,9 @@ function Editor({
                     <Field label="Name" required>
                         <TextInput
                             value={name}
-                            onChange={(event) => setName(event.target.value)}
+                            onChange={(event) => {
+                                setName(event.target.value)
+                            }}
                             placeholder="strip-api-prefix"
                         />
                     </Field>
@@ -296,9 +322,9 @@ function Editor({
                     >
                         <Select
                             value={scopeKind}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setScopeKind(next as IngressScopeKind)
-                            }
+                            }}
                             options={[...SCOPES]}
                             disabled={middleware !== undefined}
                         />
@@ -307,9 +333,9 @@ function Editor({
                         <Field label="Group id" required>
                             <TextInput
                                 value={groupId}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setGroupId(event.target.value)
-                                }
+                                }}
                                 placeholder="uuid"
                             />
                         </Field>
@@ -318,9 +344,9 @@ function Editor({
                         <Field label="Service id" required>
                             <TextInput
                                 value={serviceId}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setServiceId(event.target.value)
-                                }
+                                }}
                                 placeholder="uuid"
                             />
                         </Field>
@@ -328,9 +354,9 @@ function Editor({
                     <Field label="Description" optional>
                         <TextInput
                             value={description}
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setDescription(event.target.value)
-                            }
+                            }}
                         />
                     </Field>
                 </div>
@@ -362,7 +388,9 @@ function Editor({
                             <Button
                                 variant="danger"
                                 loading={remove.pending}
-                                onClick={() => setDoomed(true)}
+                                onClick={() => {
+                                    setDoomed(true)
+                                }}
                             >
                                 Delete middleware
                             </Button>
@@ -427,12 +455,12 @@ function Values({
                         <ValueRow
                             key={value.id}
                             value={value}
-                            onDelete={() =>
+                            onDelete={() => {
                                 remove.mutate({
                                     id: definitionId,
                                     valueId: value.id,
                                 })
-                            }
+                            }}
                         />
                     ))
                 )}
@@ -441,9 +469,9 @@ function Values({
                     <Field label="Scope">
                         <Select
                             value={scopeKind}
-                            onValueChange={(next) =>
+                            onValueChange={(next) => {
                                 setScopeKind(next as IngressScopeKind)
-                            }
+                            }}
                             options={[...SCOPES]}
                         />
                     </Field>
@@ -451,9 +479,9 @@ function Values({
                         <Field label="Group id">
                             <TextInput
                                 value={groupId}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setGroupId(event.target.value)
-                                }
+                                }}
                             />
                         </Field>
                     ) : null}
@@ -461,9 +489,9 @@ function Values({
                         <Field label="Service id">
                             <TextInput
                                 value={serviceId}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setServiceId(event.target.value)
-                                }
+                                }}
                             />
                         </Field>
                     ) : null}
@@ -474,7 +502,9 @@ function Values({
                     >
                         <TextInput
                             value={envKind}
-                            onChange={(event) => setEnvKind(event.target.value)}
+                            onChange={(event) => {
+                                setEnvKind(event.target.value)
+                            }}
                             placeholder="production"
                         />
                     </Field>
@@ -517,9 +547,7 @@ function ValueRow({
                     {value.envKind === null ? null : (
                         <Badge>{value.envKind}</Badge>
                     )}
-                    {value.enforced ? (
-                        <Badge>Enforced</Badge>
-                    ) : null}
+                    {value.enforced ? <Badge>Enforced</Badge> : null}
                 </div>
                 <pre className="text-muted-foreground mt-1 overflow-auto text-xs">
                     {JSON.stringify(value.config)}
@@ -546,7 +574,7 @@ function Preview({
     const preview = usePreviewIngress()
     const [envKind, setEnvKind] = useState('production')
 
-    const run = () =>
+    const run = () => {
         preview.mutate({
             envKind,
             ...(scopeKind !== 'global' && groupId !== null ? { groupId } : {}),
@@ -555,6 +583,7 @@ function Preview({
                 : {}),
             definitionIds: [definitionId],
         })
+    }
 
     return (
         <Panel
@@ -574,7 +603,9 @@ function Preview({
                 <Field label="Environment" required>
                     <TextInput
                         value={envKind}
-                        onChange={(event) => setEnvKind(event.target.value)}
+                        onChange={(event) => {
+                            setEnvKind(event.target.value)
+                        }}
                         placeholder="production"
                     />
                 </Field>
@@ -602,9 +633,7 @@ function Preview({
                             <span className="font-medium">{item.name}</span>
                             <Badge>{item.kind}</Badge>
                             {item.suppressed.map((entry) => (
-                                <Badge
-                                    key={`${entry.key}-${entry.valueId}`}
-                                >
+                                <Badge key={`${entry.key}-${entry.valueId}`}>
                                     {entry.key} held by enforcement
                                 </Badge>
                             ))}
@@ -622,6 +651,7 @@ function Preview({
                             <CodeBlock
                                 label={`${item.name} rendered`}
                                 code={JSON.stringify(item.rendered, null, 2)}
+                                lang="json"
                             />
                         )}
                         <Textarea

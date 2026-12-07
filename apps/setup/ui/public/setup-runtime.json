@@ -1,0 +1,11 @@
+{
+    "mode": "local",
+    "uiVersion": "dev",
+    "protocolVersion": 1,
+    "transport": {
+        "kind": "orpc-http",
+        "baseUrl": "http://127.0.0.1:3010"
+    },
+    "authProxy": "/api/auth",
+    "legacyProxy": true
+}

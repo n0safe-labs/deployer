@@ -5,13 +5,13 @@ import type { ConfigRevisionRow } from '@deployer/nest-schema/global/project/con
 
 import { ConfigRepoInvalid } from '@/modules/config-repo/domain/config-repo.errors'
 
+import { DatabasePort } from '@project/core/database/database.port'
+
 import { redactSnapshot } from '../domain/config-snapshot'
 import {
     ConfigRevisionStore,
     type ConfigRevisionStoreShape,
 } from '../repositories/config-history.repository'
-
-import { DatabasePort } from '@project/core/database/database.port'
 
 import { ConfigHistoryServiceImpl } from './config-history.service'
 

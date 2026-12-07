@@ -1,11 +1,12 @@
 'use client'
 
-import { useMutation, useQuery } from '@tanstack/react-query'
-
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { useMutation } from '@tanstack/react-query'
 
 import type { ServiceSettingsImpactView } from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import type { SettingsPatch } from './model'
 
@@ -22,9 +23,7 @@ export function useServiceSettings(
             input: {
                 params: { serviceId },
                 query: {
-                    ...(environmentKind === null
-                        ? {}
-                        : { environmentKind }),
+                    ...(environmentKind === null ? {} : { environmentKind }),
                 },
             },
         }),
@@ -47,12 +46,8 @@ export function usePatchServiceSettings(
                 body: {
                     set: patch.set,
                     unset: patch.unset,
-                    ...(environmentKind === null
-                        ? {}
-                        : { environmentKind }),
-                    ...(expectedEtag === undefined
-                        ? {}
-                        : { expectedEtag }),
+                    ...(environmentKind === null ? {} : { environmentKind }),
+                    ...(expectedEtag === undefined ? {} : { expectedEtag }),
                 },
             }),
         invalidate: [settingsKey(serviceId, environmentKind)],
@@ -71,9 +66,7 @@ export function usePreviewSettings(
                 body: {
                     set: patch.set,
                     unset: patch.unset,
-                    ...(environmentKind === null
-                        ? {}
-                        : { environmentKind }),
+                    ...(environmentKind === null ? {} : { environmentKind }),
                 },
             }),
     })
@@ -92,9 +85,7 @@ export function useExplainSetting(
                 params: { serviceId },
                 query: {
                     key,
-                    ...(environmentKind === null
-                        ? {}
-                        : { environmentKind }),
+                    ...(environmentKind === null ? {} : { environmentKind }),
                 },
             },
         }),

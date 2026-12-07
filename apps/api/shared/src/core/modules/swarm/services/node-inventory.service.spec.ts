@@ -1,6 +1,7 @@
-import { DockerEngine } from '@deployer/docker'
 import { Effect } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+
+import { DockerEngine } from '@deployer/docker'
 
 import { StorageFailure } from '../../database/storage'
 

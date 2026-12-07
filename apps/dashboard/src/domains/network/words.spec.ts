@@ -4,10 +4,14 @@ import { laneMark, probeLine, providerMark } from './words'
 
 describe('laneMark', () => {
     it('never calls an unverified lane off', () => {
-        expect(laneMark({ state: 'unverified', doorFault: null }).word).toBe('Not checked')
+        expect(laneMark({ state: 'unverified', doorFault: null }).word).toBe(
+            'Not checked'
+        )
     })
     it('flags a serving lane whose door is down', () => {
-        expect(laneMark({ state: 'serving', doorFault: 'x' }).tone).toBe('fault')
+        expect(laneMark({ state: 'serving', doorFault: 'x' }).tone).toBe(
+            'fault'
+        )
     })
 })
 

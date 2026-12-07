@@ -1,5 +1,5 @@
 ---
-applyTo: "packages/contracts/**, packages/types/**, packages/utils/**, apps/api/**, apps/web/**"
+applyTo: "packages/contracts/**, packages/utils/**, apps/api/**, apps/dashboard/**, apps/setup/**, apps/setup/ui/**, apps/relay/**, apps/cli/**, apps/mcp/**"
 description: "Type safety, Zod schemas as source of truth, ORPC contract patterns, monorepo package boundaries"
 ---
 
@@ -152,7 +152,7 @@ private coerceStreamChunk(chunk: unknown): DockerEntityStreamChunk | null {
 ### Contract Definition
 
 ```typescript
-// packages/contracts/api/modules/<domain>/<operation>.ts
+// packages/contracts/<service>/modules/<domain>/<operation>.ts
 import { standard } from "@deployer/orpc-utils"
 import { xxxEntitySchema } from "@deployer/contracts-entities"
 import { xxxInputSchema } from "./shared"
@@ -233,7 +233,7 @@ xxx() {
 ### Client Consumption
 
 ```typescript
-// apps/web/src/domains/<domain>/hooks.ts
+// apps/dashboard/src/domains/<domain>/hooks.ts
 import { dockerEndpoints } from "@/lib/orpc"
 
 // Query (read)
@@ -261,7 +261,7 @@ const stream = useQuery(
 ### Client Error Handling (Typed)
 
 Handle errors with the canonical helpers in
-`apps/web/src/lib/orpc/typed-errors.ts` — never raw `error.message`:
+`apps/dashboard/src/lib/orpc/typed-errors.ts` — never raw `error.message`:
 
 - `getErrorMessage(error, fallback)` — display-safe message (prefers the
   contract payload's `message`).
@@ -277,14 +277,14 @@ See `.github/instructions/frontend-react-uiux.instructions.md` → "ORPC Typed E
 
 | Source | Lives in |
 |--------|----------|
-| Contract (input + output schemas) | `packages/contracts/api/modules/<domain>/` |
+| Contract (input + output schemas) | `packages/contracts/<service>/modules/<domain>/` |
 | Server implementation | `apps/api/src/modules/<domain>/` (product) or `apps/api/src/system/<domain>/` (control plane) |
-| Client hooks | `apps/web/src/domains/<domain>/hooks.ts` |
-| Per-feature schema/models | `apps/web/src/app/<feature>/_models/` |
-| Per-feature components | `apps/web/src/app/<feature>/_components/` |
-| Per-feature data-table | `apps/web/src/app/<feature>/_data-table/` (columns.tsx, filter-config.ts) |
-| Per-feature utils | `apps/web/src/app/<feature>/_utils/` |
-| Per-feature hooks | `apps/web/src/app/<feature>/_hooks/` |
+| Client hooks | `apps/dashboard/src/domains/<domain>/hooks.ts` |
+| Per-feature schema/models | `apps/dashboard/src/app/<feature>/_models/` |
+| Per-feature components | `apps/dashboard/src/app/<feature>/_components/` |
+| Per-feature data-table | `apps/dashboard/src/app/<feature>/_data-table/` (columns.tsx, filter-config.ts) |
+| Per-feature utils | `apps/dashboard/src/app/<feature>/_utils/` |
+| Per-feature hooks | `apps/dashboard/src/app/<feature>/_hooks/` |
 
 **Boundary rule** (load-bearing): `src/system/**` is **internal control plane only** (mesh coordination, fleet allocator, diagnostics). Product-facing APIs go in `src/modules/**`. If a system endpoint becomes user-facing, **migrate it to `src/modules/**`**, don't expose system routes.
 
@@ -310,25 +310,25 @@ See `.github/instructions/frontend-react-uiux.instructions.md` → "ORPC Typed E
 | Package | Purpose | When to add a new export here |
 |---------|---------|--------------------------------|
 | `packages/transport/orpc` | ORPC builder helpers (`standard.zod`, error builders, mesh errors) | Adding a new error type, a new standard operation, or a new contract helper |
-| `packages/infrastructure/logger` | Pino + `ContextFilterLogger` | Adding a new logger method, env-var-gated feature, or log channel |
+| `@n0safe-labs/logger` | Pino + `ContextFilterLogger` | Adding a new logger method, env-var-gated feature, or log channel |
 | `packages/auth` | Better Auth factories | Adding a new auth provider, session helper, or permission check |
 | `packages/utils/use-safe-query-param-states-from-zod` | URL state from Zod | Adding new URL-state helpers |
 | `packages/contracts/entities` | All Zod entity schemas (docker, mesh, etc.) | Adding a new entity schema — never re-declare elsewhere |
-| `packages/contracts/api` | All ORPC contracts (input/output/error definitions) | Adding a new ORPC contract |
-| `packages/ui/base` | Shadcn components + project-specific UI primitives | Adding a new shared component via `ui-add` |
-| `packages/types` | Shared TypeScript types (no runtime) | Adding a shared type that has no runtime representation |
-| `packages/configs/{eslint,typescript,vitest,prettier,tailwind}` | Shared configs | Adding a new shared config |
+| `packages/contracts/<service>` | All ORPC contracts (input/output/error definitions) | Adding a new ORPC contract |
+| `packages/ui` | Shadcn components + project-specific UI primitives | Adding a new shared component via `ui-add` |
+| `packages/contracts/entities` | Shared TypeScript types (no runtime) | Adding a shared type that has no runtime representation |
+| `tooling/{eslint,typescript,vitest,prettier,tailwind}` | Shared configs | Adding a new shared config |
 | `packages/nest` | NestJS shared modules, decorators, guards | Adding a new shared NestJS primitive |
-| `packages/bin` | Internal CLI binaries | Adding a new internal CLI |
+| `tooling` | Internal CLI binaries | Adding a new internal CLI |
 
 **Before creating a new package**, exhaustively check whether one of the above already serves the purpose. If not, use the `create-package` MCP tool.
 
 ### Package Boundary Rules
 
 - **No circular dependencies.** Use the dependency graph (`repo://graph/uses/{name}`) to verify.
-- **Lower-level packages must not import from higher-level packages.** `packages/contracts/entities` must not import from `apps/api`. `packages/infrastructure/logger` must not import from `packages/contracts/api`.
+- **Lower-level packages must not import from higher-level packages.** `packages/contracts/entities` must not import from `apps/api`. `@n0safe-labs/logger` must not import from `packages/contracts/<service>`.
 - **Apps depend on packages; packages depend on packages; never the other way around.** `apps/*` is the top of the dependency graph.
-- **Public API of a package is its `index.ts`.** Don't reach into deep paths from outside (`import { foo } from "packages/infrastructure/logger/src/internal/foo"`).
+- **Public API of a package is its `index.ts`.** Don't reach into deep paths from outside (`import { foo } from "@n0safe-labs/logger/src/internal/foo"`).
 - **Tests are colocated.** App code: `*.spec.ts` next to source. Package code: `__tests__/*.test.ts` next to source module. Don't put tests in a separate `test/` package.
 
 ### Anti-Patterns

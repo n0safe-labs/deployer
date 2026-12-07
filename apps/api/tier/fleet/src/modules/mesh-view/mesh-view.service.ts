@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect, Schedule, Stream } from 'effect'
 import z from 'zod/v4'
 
+import { domainError } from '@n0safe-labs/effect-core'
+
 import {
     nodeAgentLookupResultSchema,
     nodeAgentOverlayAdmissionSchema,
@@ -17,7 +19,6 @@ import {
     type NodeAgentOverlayAdmission,
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
-import { AGENT_VERSION_LABEL, NODE_ID_LABEL } from '@deployer/mesh-client'
 import {
     meshAdmissionsListOutput,
     meshDescribeAdmissionOutput,
@@ -33,7 +34,7 @@ import {
     type MeshRevokeAdmissionOutput,
     type MeshRevokeJoinTokenResult,
 } from '@deployer/fleet-contracts'
-import { domainError } from '@n0safe-labs/effect-core'
+import { AGENT_VERSION_LABEL, NODE_ID_LABEL } from '@deployer/mesh-client'
 
 import { FleetInvalid } from '../../core/fleet.errors'
 
@@ -511,13 +512,11 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                 }
                 const items = [...this.issued.values()]
                     .sort((a, b) => b.issuedAt - a.issuedAt)
-                    .map(
-                        (entry): MeshJoinToken => ({
-                            id: entry.id,
-                            expiresAt: entry.expiresAt,
-                            status: tokenStatus(entry, now),
-                        })
-                    )
+                    .map((entry): MeshJoinToken => ({
+                        id: entry.id,
+                        expiresAt: entry.expiresAt,
+                        status: tokenStatus(entry, now),
+                    }))
                 return { items } satisfies MeshListJoinTokensResult
             })
         }
@@ -530,7 +529,9 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                 const entry = issued.get(id)
                 // Revoking what this node never issued is not a failure it can rule on.
                 if (entry === undefined) {
-                    return { revoked: false } satisfies MeshRevokeJoinTokenResult
+                    return {
+                        revoked: false,
+                    } satisfies MeshRevokeJoinTokenResult
                 }
                 if (entry.revoked) {
                     return { revoked: true } satisfies MeshRevokeJoinTokenResult
@@ -575,7 +576,9 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
             })
         }
 
-        retryOverlayAdmission(): ReturnType<MeshViewShape['retryOverlayAdmission']> {
+        retryOverlayAdmission(): ReturnType<
+            MeshViewShape['retryOverlayAdmission']
+        > {
             return Effect.gen(function* () {
                 // The ADMIN door: moving this node's own address is an operator act, not something every service on the
                 // node may do (the service door does not carry `node.retryOverlayAdmission`).

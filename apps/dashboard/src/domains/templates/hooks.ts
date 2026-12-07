@@ -1,66 +1,47 @@
 'use client'
 
-import { useMemo } from 'react'
+import { keepPreviousData } from '@tanstack/react-query'
 
-import { useStore } from '@/mocks/store'
-import { useMockQuery } from '@/mocks/use-mock'
+import type { TemplateListInput } from '@deployer/bff-contracts'
 
-import {
-    checkCompatibility,
-    dismissInstall,
-    findTemplate,
-    installStore,
-    startInstall,
-    TEMPLATES,
-    type InstallEnvironment,
-    type PlanItem,
-    type TemplateEntry,
-} from './mock-data'
+import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+
+import { toTemplateEntry } from './model'
 
 /**
- * Template hooks. Same shape as real query hooks (`data`, `isPending`, `isError`, `refetch`).
- * The BFF template module exists (`@deployer/bff-contracts`, served by the project tier) but is
- * not in the dashboard's app contract; once it is, swap each body for the `templates.*` procedures.
+ * Only the installable catalogue is offered: an `app` or `database` template creates a
+ * service, while the other kinds (provider, build, deploy, route, preview, dependency)
+ * configure an existing one and cannot be launched on their own. An inactive row is a
+ * catalogue draft or a retired version, not a starter.
  */
+const CATALOGUE_QUERY = {
+    limit: 100,
+    offset: 0,
+    sortBy: 'name',
+    sortDirection: 'asc',
+    filter: {
+        kind: { operator: 'in', value: ['app', 'database'] },
+        status: { operator: 'eq', value: 'active' },
+    },
+} satisfies TemplateListInput
 
+/**
+ * The selectable templates, read from the project service through the BFF.
+ *
+ * The query returns whole stored rows; `select` maps them to the launch shape once per
+ * response and drops rows that are not installable or whose config no longer matches.
+ */
 export function useTemplates() {
-    return useMockQuery(['templates'], () => TEMPLATES)
-}
-
-export function useTemplate(templateId: string) {
-    const query = useMockQuery(['templates', templateId], () => findTemplate(templateId) ?? null)
-    return {
-        data: query.data ?? undefined,
-        isPending: query.isPending,
-        /** Loaded, and no such template. */
-        notFound: query.data === null,
-        refetch: query.refetch,
-    }
-}
-
-export function useTemplateCompatibility(
-    template: TemplateEntry | undefined,
-    environment: InstallEnvironment
-) {
-    return useMemo(
-        () => (template ? checkCompatibility(template, environment) : undefined),
-        [template, environment]
-    )
-}
-
-/** The install in flight (or just finished), shared across the page and the sheet. */
-export function useInstallRun() {
-    const run = useStore(installStore)
-    return {
-        run,
-        start: (input: {
-            template: TemplateEntry
-            projectId: string
-            projectName: string
-            environment: InstallEnvironment
-            plan: PlanItem[]
-            values?: Record<string, string>
-        }) => startInstall(input),
-        dismiss: dismissInstall,
-    }
+    return useQuery({
+        ...orpc.template.list.queryOptions({
+            input: { query: CATALOGUE_QUERY },
+        }),
+        select: (answer) =>
+            answer.data.flatMap((row) => {
+                const entry = toTemplateEntry(row)
+                return entry === null ? [] : [entry]
+            }),
+        placeholderData: keepPreviousData,
+    })
 }

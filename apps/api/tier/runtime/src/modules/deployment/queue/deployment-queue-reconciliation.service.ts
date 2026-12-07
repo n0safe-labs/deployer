@@ -207,7 +207,7 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                                     swarmAdoptedAt: new Date().toISOString(),
                                     swarmAdoptedReason:
                                         'Swarm service discovered alive and healthy after restart; deployment adopted rather than failed.',
-                                } as DeploymentRow['metadata']
+                                }
                             )
                         )
 
@@ -242,7 +242,7 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                             crashReconciledAt: new Date().toISOString(),
                             crashReconciledReason:
                                 'Swarm service survived the restart but failed its health gate; not adopted.',
-                        } as DeploymentRow['metadata'])
+                        })
                     )
 
                     yield* attempt(() =>
@@ -281,7 +281,7 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                         ...(deployment.metadata ?? {}),
                         crashReconciledAt: new Date().toISOString(),
                         crashReconciledReason: reason,
-                    } as DeploymentRow['metadata'])
+                    })
                 )
 
                 yield* attempt(() =>

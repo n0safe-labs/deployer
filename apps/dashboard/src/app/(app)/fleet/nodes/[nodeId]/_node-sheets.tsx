@@ -1,12 +1,6 @@
 'use client'
 
-import {
-    useSaveAllocation,
-    useSetCapacity,
-    useUpdateNode,
-} from '@/domains/fleet/hooks'
-import { labelsPatch, labelsToText } from '@/domains/fleet/label-patch'
-
+import type { FleetAllocation, FleetNode } from '@deployer/bff-contracts'
 import {
     errorMessage,
     Field,
@@ -19,7 +13,12 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import type { FleetAllocation, FleetNode } from '@deployer/bff-contracts'
+import {
+    useSaveAllocation,
+    useSetCapacity,
+    useUpdateNode,
+} from '@/domains/fleet/hooks'
+import { labelsPatch, labelsToText } from '@/domains/fleet/label-patch'
 
 type Parsed = { ok: true; value: number | null } | { ok: false }
 
@@ -53,8 +52,16 @@ export function CeilingSheet({
         const memory = parseWhole(values.memory, 1)
         if (!cpu.ok || !memory.ok) {
             form.setServerErrors({
-                ...(cpu.ok ? {} : { cpu: 'Enter a whole number of 1 or more, or leave it empty' }),
-                ...(memory.ok ? {} : { memory: 'Enter a whole number of 1 or more, or leave it empty' }),
+                ...(cpu.ok
+                    ? {}
+                    : {
+                          cpu: 'Enter a whole number of 1 or more, or leave it empty',
+                      }),
+                ...(memory.ok
+                    ? {}
+                    : {
+                          memory: 'Enter a whole number of 1 or more, or leave it empty',
+                      }),
             })
             return
         }
@@ -80,20 +87,50 @@ export function CeilingSheet({
             onSubmit={submit}
             error={save.error ? errorMessage(save.error) : undefined}
         >
-            <Field label="CPU (millicores)" hint="1000 is one vCPU. Leave empty for no ceiling." error={form.error('cpu')} optional>
-                <TextInput {...form.bind('cpu')} inputMode="numeric" autoComplete="off" />
+            <Field
+                label="CPU (millicores)"
+                hint="1000 is one vCPU. Leave empty for no ceiling."
+                error={form.error('cpu')}
+                optional
+            >
+                <TextInput
+                    {...form.bind('cpu')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                />
             </Field>
-            <Field label="Memory (MiB)" hint="Leave empty for no ceiling." error={form.error('memory')} optional>
-                <TextInput {...form.bind('memory')} inputMode="numeric" autoComplete="off" />
+            <Field
+                label="Memory (MiB)"
+                hint="Leave empty for no ceiling."
+                error={form.error('memory')}
+                optional
+            >
+                <TextInput
+                    {...form.bind('memory')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                />
             </Field>
         </FormSheet>
     )
 }
 
 const MODES = [
-    { value: 'shared_slice', label: 'Shared slice', description: 'Services share the node with others.' },
-    { value: 'dedicated_slice', label: 'Dedicated slice', description: 'A reserved part of the node.' },
-    { value: 'dedicated_full', label: 'Dedicated node', description: 'The whole node is reserved.' },
+    {
+        value: 'shared_slice',
+        label: 'Shared slice',
+        description: 'Services share the node with others.',
+    },
+    {
+        value: 'dedicated_slice',
+        label: 'Dedicated slice',
+        description: 'A reserved part of the node.',
+    },
+    {
+        value: 'dedicated_full',
+        label: 'Dedicated node',
+        description: 'The whole node is reserved.',
+    },
 ] as const
 
 type Mode = FleetAllocation['mode']
@@ -115,7 +152,7 @@ export function BudgetSheet({
     const save = useSaveAllocation()
     const form = useFormState({
         initial: {
-            mode: (allocation?.mode ?? 'shared_slice') as string,
+            mode: allocation?.mode ?? 'shared_slice',
             cpu: allocation?.cpuMillicores.toString() ?? '0',
             memory: allocation?.memoryMb.toString() ?? '0',
             services: allocation?.maxServices?.toString() ?? '',
@@ -126,11 +163,26 @@ export function BudgetSheet({
         const cpu = parseWhole(values.cpu, 0)
         const memory = parseWhole(values.memory, 0)
         const services = parseWhole(values.services, 0)
-        if (!cpu.ok || cpu.value === null || !memory.ok || memory.value === null || !services.ok) {
+        if (
+            !cpu.ok ||
+            cpu.value === null ||
+            !memory.ok ||
+            memory.value === null ||
+            !services.ok
+        ) {
             form.setServerErrors({
-                ...(cpu.ok && cpu.value !== null ? {} : { cpu: 'Enter a whole number of 0 or more' }),
-                ...(memory.ok && memory.value !== null ? {} : { memory: 'Enter a whole number of 0 or more' }),
-                ...(services.ok ? {} : { services: 'Enter a whole number of 0 or more, or leave it empty' }),
+                ...(cpu.ok && cpu.value !== null
+                    ? {}
+                    : { cpu: 'Enter a whole number of 0 or more' }),
+                ...(memory.ok && memory.value !== null
+                    ? {}
+                    : { memory: 'Enter a whole number of 0 or more' }),
+                ...(services.ok
+                    ? {}
+                    : {
+                          services:
+                              'Enter a whole number of 0 or more, or leave it empty',
+                      }),
             })
             return
         }
@@ -163,22 +215,53 @@ export function BudgetSheet({
             <Field label="Mode" group>
                 <RadioGroup
                     value={form.values.mode}
-                    onValueChange={(mode) => form.set('mode', mode)}
+                    onValueChange={(mode) => {
+                        form.set('mode', mode as typeof form.values.mode)
+                    }}
                     options={MODES.map((mode) => ({ ...mode }))}
                 />
             </Field>
-            <Field label="CPU (millicores)" hint="1000 is one vCPU. Use 0 for none." error={form.error('cpu')} required>
-                <TextInput {...form.bind('cpu')} inputMode="numeric" autoComplete="off" />
+            <Field
+                label="CPU (millicores)"
+                hint="1000 is one vCPU. Use 0 for none."
+                error={form.error('cpu')}
+                required
+            >
+                <TextInput
+                    {...form.bind('cpu')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                />
             </Field>
-            <Field label="Memory (MiB)" hint="Use 0 for none." error={form.error('memory')} required>
-                <TextInput {...form.bind('memory')} inputMode="numeric" autoComplete="off" />
+            <Field
+                label="Memory (MiB)"
+                hint="Use 0 for none."
+                error={form.error('memory')}
+                required
+            >
+                <TextInput
+                    {...form.bind('memory')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                />
             </Field>
-            <Field label="Most services" hint="Leave empty for no limit." optional error={form.error('services')}>
-                <TextInput {...form.bind('services')} inputMode="numeric" autoComplete="off" />
+            <Field
+                label="Most services"
+                hint="Leave empty for no limit."
+                optional
+                error={form.error('services')}
+            >
+                <TextInput
+                    {...form.bind('services')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                />
             </Field>
             <Switch
                 checked={form.values.enabled}
-                onCheckedChange={(enabled) => form.set('enabled', enabled)}
+                onCheckedChange={(enabled) => {
+                    form.set('enabled', enabled)
+                }}
                 label="Budget enabled"
                 description="Turn it off to keep the numbers without letting the scheduler use them."
             />
@@ -209,7 +292,7 @@ export function NodeSettingsSheet({
     const save = useUpdateNode()
     const form = useFormState({
         initial: {
-            role: (node.platformRole ?? 'both') as string,
+            role: node.platformRole ?? 'both',
             ingress: node.isIngress,
             labels: labelsToText(node.labels),
         },
@@ -226,7 +309,9 @@ export function NodeSettingsSheet({
                 nodeId: node.swarmNodeId,
                 platformRole: values.role,
                 ingress: values.ingress,
-                ...(Object.keys(patch.patch).length === 0 ? {} : { labels: patch.patch }),
+                ...(Object.keys(patch.patch).length === 0
+                    ? {}
+                    : { labels: patch.patch }),
             },
             { onSuccess: onClose }
         )
@@ -244,16 +329,23 @@ export function NodeSettingsSheet({
             onSubmit={submit}
             error={save.error ? errorMessage(save.error) : undefined}
         >
-            <Field label="Platform role" hint="Where the platform may run its own services on this node.">
+            <Field
+                label="Platform role"
+                hint="Where the platform may run its own services on this node."
+            >
                 <Select
                     value={form.values.role}
-                    onValueChange={(role) => form.set('role', role)}
+                    onValueChange={(role) => {
+                        form.set('role', role as typeof form.values.role)
+                    }}
                     options={ROLES}
                 />
             </Field>
             <Switch
                 checked={form.values.ingress}
-                onCheckedChange={(ingress) => form.set('ingress', ingress)}
+                onCheckedChange={(ingress) => {
+                    form.set('ingress', ingress)
+                }}
                 label="Serves public traffic"
                 description="Mark the node as an ingress node."
             />

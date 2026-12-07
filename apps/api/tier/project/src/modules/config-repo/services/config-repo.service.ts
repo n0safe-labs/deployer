@@ -7,40 +7,9 @@ import type {
     ConfigCommit,
     ConfigManaged,
     ConfigPlan,
-    ConfigRepoAppliedProject,
     ConfigRepoProjectPlan,
 } from '@deployer/project-contracts'
-
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
-
-import {
-    composeConfigRepository,
-    type ComposedProject,
-    type ConfigRepoFile,
-} from '../domain/config-repo-documents'
-import {
-    ConfigRepoConflict,
-    ConfigRepoForbidden,
-    ConfigRepoInvalid,
-    ConfigRevisionMissing,
-    ConfigRevisionNotFound,
-} from '../domain/config-repo.errors'
-import {
-    describeTrustRefusal,
-    evaluateCommitTrust,
-    type ConfigRepoTrustPolicy,
-} from '../domain/config-repo-trust'
-import {
-    ConfigRepoStore,
-    type ConfigRepoProjectWrite,
-    type ConfigRepoSnapshot,
-} from '../repositories/config-revision.repository'
-
-import {
-    ConfigRepoGit,
-    type ConfigRepoCommitInfo,
-    type ConfigRepoGitShape,
-} from './config-repo-git'
 
 import {
     ConfigRevisionStore,
@@ -55,6 +24,35 @@ import {
 } from '@/modules/manifest/services/manifest-diff'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
+
+import {
+    composeConfigRepository,
+    type ComposedProject,
+    type ConfigRepoFile,
+} from '../domain/config-repo-documents'
+import {
+    describeTrustRefusal,
+    evaluateCommitTrust,
+    type ConfigRepoTrustPolicy,
+} from '../domain/config-repo-trust'
+import {
+    ConfigRepoConflict,
+    ConfigRepoForbidden,
+    ConfigRepoInvalid,
+    ConfigRevisionMissing,
+    ConfigRevisionNotFound,
+} from '../domain/config-repo.errors'
+import {
+    ConfigRepoStore,
+    type ConfigRepoProjectWrite,
+    type ConfigRepoSnapshot,
+} from '../repositories/config-revision.repository'
+
+import {
+    ConfigRepoGit,
+    type ConfigRepoCommitInfo,
+    type ConfigRepoGitShape,
+} from './config-repo-git'
 
 export type ConfigRepoActor = {
     readonly userId: string
@@ -390,7 +388,7 @@ class ConfigRepoServiceImpl {
                 loaded.plan.planHash
             )
             if (
-                previous &&
+                previous !== null &&
                 previous.commitSha !== null &&
                 previous.actualPlanHash !== null
             ) {
@@ -658,8 +656,8 @@ class ConfigRepoServiceImpl {
                     .filter((row) => row.resourceType !== null)
                     .map((row) => ({
                         id: row.id,
-                        resourceType: row.resourceType as ConfigResourceType,
-                        resourceId: row.resourceId as string,
+                        resourceType: row.resourceType!,
+                        resourceId: row.resourceId!,
                         operation: row.operation,
                         rollbackOf: row.rollbackOf,
                         parentRevisionId: row.parentRevisionId,
@@ -866,10 +864,7 @@ class ConfigRepoServiceImpl {
                     project: entry.composed.name,
                     ownerId: entry.ownerId,
                     projectId: entry.exists ? entry.projectId : null,
-                    manifest: entry.composed.manifest as unknown as Record<
-                        string,
-                        unknown
-                    >,
+                    manifest: entry.composed.manifest,
                     manifestHash: entry.diff.manifestHash,
                     resolvedConfig: entry.diff.resolvedConfig,
                     diff: entry.diff,
@@ -906,7 +901,7 @@ class ConfigRepoServiceImpl {
                 planHash: loaded.plan.planHash,
                 revisionId: row?.id ?? null,
                 applied: true,
-                projects: result.projects as ConfigRepoAppliedProject[],
+                projects: result.projects,
                 appliedAt: row?.appliedAt.toISOString() ?? appliedAt,
             } satisfies ConfigApplyResult
         })

@@ -1,26 +1,60 @@
 'use client'
 
-import { ArrowRight, Box, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Lock } from 'lucide-react'
+import {
+    ArrowRight,
+    Box,
+    ChevronRight,
+    ChevronsDownUp,
+    ChevronsUpDown,
+    Folder,
+    FolderOpen,
+    Lock,
+} from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+    Fragment,
+    useMemo,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type ReactNode,
+} from 'react'
 
-import { Button, cn, EmptyState, IconButton, ReadError, SearchInput, Skeleton } from '@deployer/ui/dashboard'
+import {
+    Button,
+    cn,
+    EmptyState,
+    IconButton,
+    ReadError,
+    SearchInput,
+    Skeleton,
+} from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
 
-import { ancestorChain, childGroups, childServices, pathOfGroup, pathOfService } from '../path'
+import {
+    ancestorChain,
+    childGroups,
+    childServices,
+    pathOfGroup,
+    pathOfService,
+} from '../path'
 import { countsOf } from '../state'
 import { useTree } from '../store'
-import type { GroupNode, ServiceNode, TreeState } from '../types'
 
 import { groupHref, serviceHref } from './path-crumbs'
+
+import type { GroupNode, ServiceNode, TreeState } from '../types'
 
 function plural(count: number, one: string, many: string): string {
     return `${String(count)} ${count === 1 ? one : many}`
 }
 
 /** Ids of every node that matches the search, and of the groups above each match. */
-function matchSet(state: TreeState, query: string): { visible: Set<string>; matched: Set<string> } {
+function matchSet(
+    state: TreeState,
+    query: string
+): { visible: Set<string>; matched: Set<string> } {
     const needle = query.trim().toLowerCase()
     const visible = new Set<string>()
     const matched = new Set<string>()
@@ -28,13 +62,19 @@ function matchSet(state: TreeState, query: string): { visible: Set<string>; matc
         for (const group of ancestorChain(state, groupId)) visible.add(group.id)
     }
     for (const group of state.groups) {
-        if (group.name.toLowerCase().includes(needle) || pathOfGroup(state, group.id).includes(needle)) {
+        if (
+            group.name.toLowerCase().includes(needle) ||
+            pathOfGroup(state, group.id).includes(needle)
+        ) {
             matched.add(group.id)
             reveal(group.id)
         }
     }
     for (const service of state.services) {
-        if (service.name.toLowerCase().includes(needle) || pathOfService(state, service.id).includes(needle)) {
+        if (
+            service.name.toLowerCase().includes(needle) ||
+            pathOfService(state, service.id).includes(needle)
+        ) {
             matched.add(service.id)
             visible.add(service.id)
             reveal(service.groupId)
@@ -44,7 +84,13 @@ function matchSet(state: TreeState, query: string): { visible: Set<string>; matc
 }
 
 /** Wraps the part of a name that matches the search. */
-function Highlight({ text, query }: { text: string; query: string }): ReactNode {
+function Highlight({
+    text,
+    query,
+}: {
+    text: string
+    query: string
+}): ReactNode {
     const needle = query.trim().toLowerCase()
     if (needle === '') return text
     const at = text.toLowerCase().indexOf(needle)
@@ -52,7 +98,9 @@ function Highlight({ text, query }: { text: string; query: string }): ReactNode 
     return (
         <>
             {text.slice(0, at)}
-            <mark className="bg-live-soft text-foreground rounded-sm px-0.5">{text.slice(at, at + needle.length)}</mark>
+            <mark className="bg-live-soft text-foreground rounded-sm px-0.5">
+                {text.slice(at, at + needle.length)}
+            </mark>
             {text.slice(at + needle.length)}
         </>
     )
@@ -70,31 +118,78 @@ interface Row {
     setSize: number
 }
 
-function flatten(state: TreeState, expanded: ReadonlySet<string>, filter: { visible: Set<string> } | null): Row[] {
+function flatten(
+    state: TreeState,
+    expanded: ReadonlySet<string>,
+    filter: { visible: Set<string> } | null
+): Row[] {
     const out: Row[] = []
-    const walk = (group: GroupNode, level: number, parentKey: string | null, pos: number, size: number) => {
-        const groups = childGroups(state, group.id).filter((entry) => filter === null || filter.visible.has(entry.id))
-        const services = childServices(state, group.id).filter((entry) => filter === null || filter.visible.has(entry.id))
+    const walk = (
+        group: GroupNode,
+        level: number,
+        parentKey: string | null,
+        pos: number,
+        size: number
+    ) => {
+        const groups = childGroups(state, group.id).filter(
+            (entry) => filter === null || filter.visible.has(entry.id)
+        )
+        const services = childServices(state, group.id).filter(
+            (entry) => filter === null || filter.visible.has(entry.id)
+        )
         const hasChildren = groups.length + services.length > 0
-        const open = hasChildren && (filter !== null ? true : expanded.has(group.id))
-        out.push({ key: group.id, level, parentKey, group, hasChildren, open, posInSet: pos, setSize: size })
+        const open =
+            hasChildren && (filter !== null ? true : expanded.has(group.id))
+        out.push({
+            key: group.id,
+            level,
+            parentKey,
+            group,
+            hasChildren,
+            open,
+            posInSet: pos,
+            setSize: size,
+        })
         if (!open) return
         const total = groups.length + services.length
         groups.forEach((child, index) => {
             walk(child, level + 1, group.id, index + 1, total)
         })
         services.forEach((service, index) => {
-            out.push({ key: service.id, level: level + 1, parentKey: group.id, service, hasChildren: false, open: false, posInSet: groups.length + index + 1, setSize: total })
+            out.push({
+                key: service.id,
+                level: level + 1,
+                parentKey: group.id,
+                service,
+                hasChildren: false,
+                open: false,
+                posInSet: groups.length + index + 1,
+                setSize: total,
+            })
         })
     }
-    const roots = state.groups.filter((entry) => entry.parentId === null && (filter === null || filter.visible.has(entry.id)))
+    const roots = state.groups.filter(
+        (entry) =>
+            entry.parentId === null &&
+            (filter === null || filter.visible.has(entry.id))
+    )
     roots.forEach((root, index) => {
         walk(root, 0, null, index + 1, roots.length)
     })
     return out
 }
 
-function Count({ icon, count, one, many }: { icon: ReactNode; count: number; one: string; many: string }) {
+function Count({
+    icon,
+    count,
+    one,
+    many,
+}: {
+    icon: ReactNode
+    count: number
+    one: string
+    many: string
+}) {
     return (
         <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
             {icon}
@@ -105,14 +200,23 @@ function Count({ icon, count, one, many }: { icon: ReactNode; count: number; one
 }
 
 function EnvChips({ state, group }: { state: TreeState; group: GroupNode }) {
-    const own = state.environments.filter((entry) => entry.nodeId === group.id).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+    const own = state.environments
+        .filter((entry) => entry.nodeId === group.id)
+        .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
     if (own.length === 0) return null
     const shown = own.slice(0, 3)
     return (
         <span className="hidden items-center gap-1 md:inline-flex">
-            <span className="sr-only">Environments declared here: {own.map((entry) => entry.name).join(', ')}</span>
+            <span className="sr-only">
+                Environments declared here:{' '}
+                {own.map((entry) => entry.name).join(', ')}
+            </span>
             {shown.map((entry) => (
-                <span key={entry.id} aria-hidden className="border-border bg-card text-muted-foreground inline-flex h-5 items-center rounded-md border px-1.5 text-xs">
+                <span
+                    key={entry.id}
+                    aria-hidden
+                    className="border-border bg-card text-muted-foreground inline-flex h-5 items-center rounded-md border px-1.5 text-xs"
+                >
                     {entry.name}
                 </span>
             ))}
@@ -143,7 +247,11 @@ function Marker({ group, level }: { group: GroupNode; level: number }) {
         )
     }
     if (level > 0) {
-        return <span className="text-muted-foreground inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-xs">Group</span>
+        return (
+            <span className="text-muted-foreground inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-xs">
+                Group
+            </span>
+        )
     }
     return null
 }
@@ -158,10 +266,29 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
     const listRef = useRef<HTMLUListElement>(null)
 
     // Until the person opens or closes something, the first two levels are open.
-    const expanded = useMemo<ReadonlySet<string>>(() => open ?? new Set(state.groups.filter((entry) => ancestorChain(state, entry.id).length <= 2).map((entry) => entry.id)), [open, state])
-    const filter = useMemo(() => (query.trim() === '' ? null : matchSet(state, query)), [state, query])
-    const rows = useMemo(() => flatten(state, expanded, filter), [state, expanded, filter])
-    const tabbable = rows.some((row) => row.key === active) ? active : (rows[0]?.key ?? null)
+    const expanded = useMemo<ReadonlySet<string>>(
+        () =>
+            open ??
+            new Set(
+                state.groups
+                    .filter(
+                        (entry) => ancestorChain(state, entry.id).length <= 2
+                    )
+                    .map((entry) => entry.id)
+            ),
+        [open, state]
+    )
+    const filter = useMemo(
+        () => (query.trim() === '' ? null : matchSet(state, query)),
+        [state, query]
+    )
+    const rows = useMemo(
+        () => flatten(state, expanded, filter),
+        [state, expanded, filter]
+    )
+    const tabbable = rows.some((row) => row.key === active)
+        ? active
+        : (rows[0]?.key ?? null)
 
     const toggle = (id: string) => {
         const next = new Set(expanded)
@@ -173,13 +300,24 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
     const focusRow = (key: string) => {
         setActive(key)
         requestAnimationFrame(() => {
-            listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`)?.focus()
+            listRef.current
+                ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`)
+                ?.focus()
         })
     }
 
-    const hrefOf = (row: Row): string => (row.group !== undefined ? groupHref(pathOfGroup(state, row.group.id)) : serviceHref(state, row.service as ServiceNode))
+    const hrefOf = (row: Row): string => {
+        if (row.group !== undefined)
+            return groupHref(pathOfGroup(state, row.group.id))
+        if (row.service === undefined) return ''
+        return serviceHref(state, row.service)
+    }
 
-    const onKeyDown = (event: KeyboardEvent<HTMLElement>, row: Row, index: number) => {
+    const onKeyDown = (
+        event: KeyboardEvent<HTMLElement>,
+        row: Row,
+        index: number
+    ) => {
         if (event.target !== event.currentTarget) return
         switch (event.key) {
             case 'ArrowDown': {
@@ -207,7 +345,8 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
                 break
             case 'ArrowRight':
                 event.preventDefault()
-                if (row.hasChildren && !row.open && filter === null) toggle(row.key)
+                if (row.hasChildren && !row.open && filter === null)
+                    toggle(row.key)
                 else if (row.open) {
                     const next = rows[index + 1]
                     if (next) focusRow(next.key)
@@ -226,19 +365,39 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
         }
     }
 
-    const total = ready ? `${plural(state.groups.length, 'group', 'groups')}, ${plural(state.services.length, 'service', 'services')}` : null
+    const total = ready
+        ? `${plural(state.groups.length, 'group', 'groups')}, ${plural(state.services.length, 'service', 'services')}`
+        : null
 
     return (
-        <section aria-label="All groups and services" className="border-border bg-card overflow-hidden rounded-lg border">
+        <section
+            aria-label="All groups and services"
+            className="border-border bg-card overflow-hidden rounded-lg border"
+        >
             <div className="border-border flex flex-wrap items-center gap-2 border-b p-3">
-                <SearchInput className="max-w-sm min-w-48 flex-1" aria-label="Search groups and services" placeholder="Search by name or path" value={query} onValueChange={setQuery} debounceMs={150} />
-                {total !== null ? <p className="text-muted-foreground order-last w-full text-xs sm:order-none sm:ml-auto sm:w-auto">{total}</p> : <span className="sm:ml-auto" />}
+                <SearchInput
+                    className="max-w-sm min-w-48 flex-1"
+                    aria-label="Search groups and services"
+                    placeholder="Search by name or path"
+                    value={query}
+                    onValueChange={setQuery}
+                    debounceMs={150}
+                />
+                {total !== null ? (
+                    <p className="text-muted-foreground order-last w-full text-xs sm:order-none sm:ml-auto sm:w-auto">
+                        {total}
+                    </p>
+                ) : (
+                    <span className="sm:ml-auto" />
+                )}
                 <div className="flex items-center gap-1">
                     <IconButton
                         aria-label="Expand all groups"
                         disabled={!ready}
                         onClick={() => {
-                            setOpen(new Set(state.groups.map((entry) => entry.id)))
+                            setOpen(
+                                new Set(state.groups.map((entry) => entry.id))
+                            )
                         }}
                     >
                         <ChevronsUpDown aria-hidden />
@@ -257,15 +416,24 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
 
             {!ready ? (
                 isError ? (
-                    <ReadError what="the groups" onRetry={() => void refetch()} />
+                    <ReadError
+                        what="the groups"
+                        onRetry={() => void refetch()}
+                    />
                 ) : (
                     <TreeSkeleton />
                 )
             ) : rows.length === 0 ? (
                 <EmptyState
                     icon={Folder}
-                    title={filter === null ? 'No groups yet' : 'Nothing matches'}
-                    hint={filter === null ? 'Create a group to organise services. Projects from the platform appear here on their own.' : 'Try a shorter name, or part of a path.'}
+                    title={
+                        filter === null ? 'No groups yet' : 'Nothing matches'
+                    }
+                    hint={
+                        filter === null
+                            ? 'Create a group to organise services. Projects from the platform appear here on their own.'
+                            : 'Try a shorter name, or part of a path.'
+                    }
                     action={
                         filter === null && onNewGroup !== undefined ? (
                             <Button variant="primary" onClick={onNewGroup}>
@@ -298,19 +466,34 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
                                 aria-level={row.level + 1}
                                 aria-posinset={row.posInSet}
                                 aria-setsize={row.setSize}
-                                aria-expanded={row.hasChildren ? row.open : undefined}
+                                aria-expanded={
+                                    row.hasChildren ? row.open : undefined
+                                }
                                 tabIndex={row.key === tabbable ? 0 : -1}
                                 onFocus={(event) => {
-                                    if (event.target === event.currentTarget) setActive(row.key)
+                                    if (event.target === event.currentTarget)
+                                        setActive(row.key)
                                 }}
                                 onKeyDown={(event) => {
                                     onKeyDown(event, row, index)
                                 }}
-                                className={cn('group/row hover:bg-muted focus-visible:bg-muted relative flex min-h-11 items-center gap-2 py-1 pr-3 focus-visible:-outline-offset-2', matched && 'bg-live-soft/40')}
-                                style={{ paddingLeft: `${String(12 + row.level * 20)}px` }}
+                                className={cn(
+                                    'group/row hover:bg-muted focus-visible:bg-muted relative flex min-h-11 items-center gap-2 py-1 pr-3 focus-visible:-outline-offset-2',
+                                    matched && 'bg-live-soft/40'
+                                )}
+                                style={{
+                                    paddingLeft: `${String(12 + row.level * 20)}px`,
+                                }}
                             >
                                 {Array.from({ length: row.level }, (_, i) => (
-                                    <span key={i} aria-hidden className="bg-border absolute inset-y-0 w-px" style={{ left: `${String(22 + i * 20)}px` }} />
+                                    <span
+                                        key={i}
+                                        aria-hidden
+                                        className="bg-border absolute inset-y-0 w-px"
+                                        style={{
+                                            left: `${String(22 + i * 20)}px`,
+                                        }}
+                                    />
                                 ))}
                                 {row.hasChildren ? (
                                     <button
@@ -322,39 +505,96 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
                                         }}
                                         className="text-muted-foreground hover:text-foreground hover:bg-card relative grid size-7 shrink-0 place-items-center rounded-md"
                                     >
-                                        <ChevronRight aria-hidden className={cn('size-4 transition-transform motion-reduce:transition-none', row.open && 'rotate-90')} />
+                                        <ChevronRight
+                                            aria-hidden
+                                            className={cn(
+                                                'size-4 transition-transform motion-reduce:transition-none',
+                                                row.open && 'rotate-90'
+                                            )}
+                                        />
                                     </button>
                                 ) : (
-                                    <span className="size-7 shrink-0" aria-hidden />
+                                    <span
+                                        className="size-7 shrink-0"
+                                        aria-hidden
+                                    />
                                 )}
                                 {group ? (
                                     group.reserved ? (
-                                        <Lock aria-hidden className="text-muted-foreground relative size-4 shrink-0" />
+                                        <Lock
+                                            aria-hidden
+                                            className="text-muted-foreground relative size-4 shrink-0"
+                                        />
                                     ) : row.open ? (
-                                        <FolderOpen aria-hidden className="text-live relative size-4 shrink-0" />
+                                        <FolderOpen
+                                            aria-hidden
+                                            className="text-live relative size-4 shrink-0"
+                                        />
                                     ) : (
-                                        <Folder aria-hidden className="text-live relative size-4 shrink-0" />
+                                        <Folder
+                                            aria-hidden
+                                            className="text-live relative size-4 shrink-0"
+                                        />
                                     )
                                 ) : (
-                                    <Box aria-hidden className="text-muted-foreground relative size-4 shrink-0" />
+                                    <Box
+                                        aria-hidden
+                                        className="text-muted-foreground relative size-4 shrink-0"
+                                    />
                                 )}
                                 <AppLink
                                     href={hrefOf(row)}
                                     tabIndex={-1}
-                                    className={cn('relative min-w-0 truncate rounded-sm hover:underline', group ? 'font-medium' : 'text-sm')}
+                                    className={cn(
+                                        'relative min-w-0 truncate rounded-sm hover:underline',
+                                        group ? 'font-medium' : 'text-sm'
+                                    )}
                                 >
                                     <Highlight text={name} query={query} />
                                 </AppLink>
-                                {group ? <Marker group={group} level={row.level} /> : null}
+                                {group ? (
+                                    <Marker group={group} level={row.level} />
+                                ) : null}
                                 <span className="ml-auto flex shrink-0 items-center gap-3">
-                                    {group ? <EnvChips state={state} group={group} /> : <span className="text-muted-foreground text-xs">Service</span>}
+                                    {group ? (
+                                        <EnvChips state={state} group={group} />
+                                    ) : (
+                                        <span className="text-muted-foreground text-xs">
+                                            Service
+                                        </span>
+                                    )}
                                     {counts !== null ? (
                                         <Fragment>
-                                            {counts.groups > 0 ? <Count icon={<Folder aria-hidden className="size-3.5" />} count={counts.groups} one="group" many="groups" /> : null}
-                                            <Count icon={<Box aria-hidden className="size-3.5" />} count={counts.services} one="service" many="services" />
+                                            {counts.groups > 0 ? (
+                                                <Count
+                                                    icon={
+                                                        <Folder
+                                                            aria-hidden
+                                                            className="size-3.5"
+                                                        />
+                                                    }
+                                                    count={counts.groups}
+                                                    one="group"
+                                                    many="groups"
+                                                />
+                                            ) : null}
+                                            <Count
+                                                icon={
+                                                    <Box
+                                                        aria-hidden
+                                                        className="size-3.5"
+                                                    />
+                                                }
+                                                count={counts.services}
+                                                one="service"
+                                                many="services"
+                                            />
                                         </Fragment>
                                     ) : null}
-                                    <span aria-hidden className="text-muted-foreground hidden items-center gap-1 text-xs opacity-0 group-focus-visible/row:opacity-100 group-hover/row:opacity-100 sm:inline-flex">
+                                    <span
+                                        aria-hidden
+                                        className="text-muted-foreground hidden items-center gap-1 text-xs opacity-0 group-focus-visible/row:opacity-100 group-hover/row:opacity-100 sm:inline-flex"
+                                    >
                                         Open
                                         <ArrowRight className="size-3.5" />
                                     </span>
@@ -374,7 +614,11 @@ export function TreeSkeleton() {
     return (
         <div aria-busy="true" className="divide-border divide-y">
             {shape.map((level, index) => (
-                <div key={index} className="flex min-h-11 items-center gap-2 py-1 pr-3" style={{ paddingLeft: `${String(12 + level * 20)}px` }}>
+                <div
+                    key={index}
+                    className="flex min-h-11 items-center gap-2 py-1 pr-3"
+                    style={{ paddingLeft: `${String(12 + level * 20)}px` }}
+                >
                     <Skeleton className="size-5" />
                     <Skeleton className="size-4" />
                     <Skeleton className={index % 2 === 0 ? 'w-40' : 'w-28'} />

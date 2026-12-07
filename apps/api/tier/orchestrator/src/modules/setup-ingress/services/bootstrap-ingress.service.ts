@@ -14,6 +14,7 @@ import {
 } from '@deployer/docker'
 import { DockerNotFound, platformNetworkName } from '@deployer/docker'
 import { EnvService } from '@deployer/shared/config/env/env.module'
+import type { ManagedServicesShape } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 
 /**
  * The BOOTSTRAP ingress — Traefik as a plain container, supervised by setup.
@@ -25,7 +26,7 @@ import { EnvService } from '@deployer/shared/config/env/env.module'
  * browser. With no ingress, that chain has no entry point:
  *
  *   setup serves the wizard on :3016, reachable only via Traefik
- *     → nothing runs Traefik (compose manages none in dev-supervised / prod)
+ *     → nothing runs Traefik (compose manages none in prod)
  *     → the wizard cannot be loaded
  *     → /setup/health never turns 200
  *     → the API never starts
@@ -131,7 +132,8 @@ class BootstrapIngressServiceImpl {
 
     constructor(
         private readonly docker: DockerEngineShape,
-        private readonly env: EnvService
+        private readonly env: EnvService,
+        private readonly managed: ManagedServicesShape
     ) {}
 
     /**
@@ -183,7 +185,7 @@ class BootstrapIngressServiceImpl {
 
     /** True when compose/operator owns Traefik, so this app must not run one. */
     isExternallyManaged(): boolean {
-        return this.env.get('MANAGED_TRAEFIK_ENABLED')
+        return this.managed.isDeployment('traefik')
     }
 
     /**

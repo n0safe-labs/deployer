@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import { StorageFailure } from '../../database/storage'
+import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 
 import {
     DomainConflictService,
     validateBasePath,
     validateSubdomain,
 } from './domain-conflict.service'
-import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 
 const row = (basePath: string | null) => ({
     serviceId: 's1',

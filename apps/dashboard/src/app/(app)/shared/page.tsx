@@ -1,15 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
-import { ExposureLabel, PortChip } from '@/domains/topology/components/atoms'
-import { consumerProjects, crossingConsumers, type SharedService } from '@/domains/topology/shared'
-import { useBindSharedToProjects, useSharedServices } from '@/domains/topology/shared-store'
-import { AppLink } from '@/lib/app-link'
-import { param } from '@/lib/url-state'
-import { useUrlState } from '@/lib/use-url-state'
-import { PreviewNote } from '@/mocks/preview-note'
+import { useMemo } from 'react'
 
 import {
     Badge,
@@ -17,235 +8,267 @@ import {
     Button,
     DataTable,
     EmptyState,
-    NotChecked,
     PageFrame,
     PageHeader,
+    ReadError,
     SearchInput,
     StatusMark,
     type ActionMenuItem,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import {
+    matchesSharedQuery,
+    SHARED_EXPOSURE_WORD,
+    sharedPortRows,
+    sortSharedPorts,
+    type SharedPortRow,
+} from '@/domains/tree/shared-ports'
+import { useTree } from '@/domains/tree/store'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
 import { DetailSheet } from './_components/detail-sheet'
-import { GrantSheet } from './_components/grant-sheet'
-import { ShareSheet } from './_components/share-sheet'
+import { GroupValue } from './_components/group-value'
 
-const LIST = { q: param.string(), open: param.string() }
+const DEFAULT_SORT = { id: 'service', direction: 'asc' } as const
 
-const STATUS = {
-    live: { tone: 'live', word: 'Running' },
-    idle: { tone: 'idle', word: 'Stopped' },
-    fault: { tone: 'fault', word: 'Failing' },
-} as const
+const LIST = {
+    q: param.string(),
+    sort: param.sort(DEFAULT_SORT),
+    open: param.string(),
+}
 
+/** Every port whose exposure reaches outside its own service, with the bindings that consume it. */
 export default function SharedServicesPage() {
-    const { state, set, reset } = useUrlState(LIST)
-    const all = useSharedServices()
-    const projectGroups = useProjectGroups()
-    const projectRows = useMemo(
-        () => projectGroups.items.map((project) => ({ id: project.id, name: project.name })),
-        [projectGroups.items]
+    const { state: view, set, reset } = useUrlState(LIST)
+    const { state, restored, isError, refetch } = useTree()
+    const rows = useMemo(() => sharedPortRows(state), [state])
+    const sort = view.sort ?? DEFAULT_SORT
+    const filtered = useMemo(
+        () =>
+            sortSharedPorts(
+                rows.filter((row) => matchesSharedQuery(row, view.q)),
+                sort
+            ),
+        [rows, view.q, sort]
     )
-    useBindSharedToProjects(projectRows)
+    const opened = rows.find((row) => row.id === view.open)
+    const emptyService =
+        state.services.find((service) =>
+            state.ports.some((port) => port.serviceId === service.id)
+        ) ?? state.services[0]
 
-    const [sharing, setSharing] = useState(false)
-    const [granting, setGranting] = useState<string | null>(null)
-
-    const needle = state.q.trim().toLowerCase()
-    const rows = all.filter(
-        (service) =>
-            needle === '' ||
-            service.name.toLowerCase().includes(needle) ||
-            service.ownerName.toLowerCase().includes(needle) ||
-            service.consumers.some((consumer) => consumer.projectName.toLowerCase().includes(needle))
-    )
-    const opened = all.find((service) => service.id === state.open)
-    const grantTarget = all.find((service) => service.id === granting)
-    const projectsUnread = all.length > 0 && projectRows.length === 0
-
-    const columns: DataTableColumn<SharedService>[] = [
+    const columns: DataTableColumn<SharedPortRow>[] = [
         {
-            id: 'name',
+            id: 'service',
             header: 'Service',
             primary: true,
-            cell: (service) => (
+            sortable: true,
+            cell: (row) => (
                 <button
                     type="button"
                     className="text-left font-medium hover:underline"
                     onClick={() => {
-                        set({ open: service.id })
+                        set({ open: row.id })
                     }}
                 >
-                    {service.name}
+                    {row.serviceName}
+                    <span className="text-muted-foreground block font-mono text-xs font-normal break-all">
+                        {row.servicePath || row.serviceId}
+                    </span>
                 </button>
             ),
         },
-        { id: 'owner', header: 'Owner project', hideBelow: 'sm', cell: (service) => service.ownerName },
         {
-            id: 'status',
-            header: 'Status',
-            cell: (service) => <StatusMark {...STATUS[service.status]} />,
+            id: 'owner',
+            header: 'Owner group',
+            sortable: true,
+            hideBelow: 'sm',
+            cell: (row) => <GroupValue group={row.ownerGroup} />,
         },
         {
-            id: 'ports',
-            header: 'Ports',
+            id: 'exposure',
+            header: 'Exposure',
+            sortable: true,
             hideBelow: 'md',
-            cell: (service) => (
-                <span className="flex flex-wrap gap-1.5">
-                    {service.ports.map((port) => (
-                        <PortChip key={`${String(port.number)}/${port.protocol}`} port={port} />
-                    ))}
+            cell: (row) => (
+                <span className="flex flex-col gap-1">
+                    <Badge>{SHARED_EXPOSURE_WORD[row.exposure]}</Badge>
+                    {row.exposure === 'ancestor' ? (
+                        <GroupValue group={row.exposureGroup} />
+                    ) : null}
                 </span>
             ),
         },
-        { id: 'exposure', header: 'Reaches', hideBelow: 'lg', cell: (service) => <ExposureLabel exposure={service.exposure} /> },
+        {
+            id: 'port',
+            header: 'Port',
+            sortable: true,
+            cell: (row) => (
+                <span className="flex flex-col gap-0.5">
+                    <span className="font-mono text-sm">{row.portName}</span>
+                    <span className="text-muted-foreground text-xs">
+                        {row.protocol} {String(row.number)}
+                    </span>
+                </span>
+            ),
+        },
+        {
+            id: 'confirmed',
+            header: 'Confirmed',
+            sortable: true,
+            hideBelow: 'lg',
+            cell: (row) => (
+                <StatusMark
+                    tone={row.confirmed ? 'live' : 'idle'}
+                    word={row.confirmed ? 'Confirmed' : 'Suggested'}
+                />
+            ),
+        },
         {
             id: 'consumers',
             header: 'Consumers',
-            align: 'end',
-            cell: (service) => {
-                const crossing = crossingConsumers(service).length
-                return (
-                    <span className="inline-flex items-center gap-2">
-                        {crossing > 0 ? <Badge>Crossing environments</Badge> : null}
-                        <span title={consumerProjects(service).join(', ')}>
-                            {service.consumers.length} in {consumerProjects(service).length}{' '}
-                            {consumerProjects(service).length === 1 ? 'project' : 'projects'}
-                        </span>
+            sortable: true,
+            cell: (row) =>
+                row.consumers.length === 0 ? (
+                    <span className="text-muted-foreground">No binding</span>
+                ) : (
+                    <span className="flex flex-col gap-1">
+                        {row.consumers.map((consumer) => (
+                            <span
+                                key={consumer.id}
+                                className="flex flex-wrap items-baseline gap-x-1.5"
+                            >
+                                <span className="font-medium">
+                                    {consumer.serviceName}
+                                </span>
+                                <span className="text-muted-foreground text-xs">
+                                    as {consumer.alias}
+                                </span>
+                                {consumer.envVar === null ? null : (
+                                    <span className="font-mono text-xs">
+                                        {consumer.envVar}
+                                    </span>
+                                )}
+                            </span>
+                        ))}
                     </span>
-                )
-            },
+                ),
         },
-        { id: 'grants', header: 'Grants', align: 'end', hideBelow: 'md', cell: (service) => String(service.grants.length) },
     ]
 
-    const rowActions = (service: SharedService): ActionMenuItem[] => [
+    const rowActions = (row: SharedPortRow): ActionMenuItem[] => [
         {
             label: 'Open details',
             onSelect: () => {
-                set({ open: service.id })
+                set({ open: row.id })
             },
         },
+        { label: 'Open service', href: `/services/${row.serviceId}` },
         {
-            label: 'Grant access',
-            onSelect: () => {
-                setGranting(service.id)
-            },
+            label: "Manage on the service's Ports tab",
+            href: `/services/${row.serviceId}/ports`,
         },
     ]
+
+    const empty =
+        rows.length === 0 ? (
+            <EmptyState
+                title="No shared port yet"
+                hint="A service becomes shared when one of its ports is set to reach beyond the service itself: its group, an ancestor group, or the public internet. Open a service's Ports tab to change a port's exposure."
+                action={
+                    emptyService === undefined ? (
+                        <Button variant="primary" asChild>
+                            <AppLink href="/services">Open Services</AppLink>
+                        </Button>
+                    ) : (
+                        <Button variant="primary" asChild>
+                            <AppLink
+                                href={`/services/${emptyService.id}/ports`}
+                            >
+                                Open {emptyService.name}’s Ports tab
+                            </AppLink>
+                        </Button>
+                    )
+                }
+            />
+        ) : (
+            <EmptyState
+                title="No shared port matches"
+                hint="Check the spelling, or clear the search."
+                action={<Button onClick={reset}>Clear search</Button>}
+            />
+        )
 
     return (
         <PageFrame>
             <PageHeader
                 title="Shared services"
-                description="Tools and databases that one project runs and other projects consume, under grants."
-                breadcrumbs={<Breadcrumbs link={AppLink} items={[{ label: 'Infrastructure', href: '/infrastructure' }, { label: 'Shared services' }]} />}
-                actions={
-                    <Button
-                        variant="primary"
-                        disabled={projectRows.length === 0}
-                        onClick={() => {
-                            setSharing(true)
-                        }}
-                    >
-                        Share a service
-                    </Button>
+                description="Ports whose reach goes beyond their own service: their group, an ancestor group, or the public internet. Consumers are the bindings that point at them."
+                breadcrumbs={
+                    <Breadcrumbs
+                        link={AppLink}
+                        items={[
+                            {
+                                label: 'Infrastructure',
+                                href: '/infrastructure',
+                            },
+                            { label: 'Shared services' },
+                        ]}
+                    />
                 }
             />
-            <PreviewNote what="Shared services, grants and consumers">
-                <p>
-                    These rows are sample data kept in this tab; the global-services backend is not built yet.
-                </p>
-            </PreviewNote>
-            {projectsUnread ? (
-                <NotChecked
-                    sources={['your projects']}
-                    onRetry={() => {}}
-                >
-                    Owners and the project picker may be incomplete until they load.
-                </NotChecked>
-            ) : null}
+
             <DataTable
-                caption="Shared services"
-                rows={rows}
-                getRowId={(service) => service.id}
+                caption="Shared ports"
+                rows={filtered}
+                getRowId={(row) => row.id}
                 columns={columns}
-                minWidth={720}
+                sort={sort}
+                onSortChange={(next) => {
+                    set({ sort: next })
+                }}
+                loading={!restored && !isError}
+                error={
+                    isError ? (
+                        <ReadError
+                            what="the service tree"
+                            onRetry={() => void refetch()}
+                        />
+                    ) : undefined
+                }
                 toolbar={
                     <SearchInput
-                        className="max-w-xs"
-                        aria-label="Search shared services"
-                        placeholder="Search by service, owner or consumer"
-                        value={state.q}
+                        className="max-w-sm"
+                        aria-label="Search shared ports"
+                        placeholder="Search by service, owner group or consumer"
+                        value={view.q}
                         onValueChange={(q) => {
                             set({ q })
                         }}
                         debounceMs={200}
                     />
                 }
-                empty={
-                    needle === '' ? (
-                        <EmptyState
-                            title="No shared service yet"
-                            hint="Share a service to let other projects use it under grants, such as a database, a cache or a mail catcher."
-                            action={
-                                <Button
-                                    variant="primary"
-                                    disabled={projectRows.length === 0}
-                                    onClick={() => {
-                                        setSharing(true)
-                                    }}
-                                >
-                                    Share a service
-                                </Button>
-                            }
-                        />
-                    ) : (
-                        <EmptyState
-                            title="No shared service matches"
-                            hint="Check the spelling, or clear the search."
-                            action={<Button onClick={reset}>Clear search</Button>}
-                        />
-                    )
-                }
+                empty={empty}
                 rowActions={rowActions}
-                rowActionsLabel={(service) => `Actions for ${service.name}`}
+                rowActionsLabel={(row) =>
+                    `Actions for ${row.serviceName} ${row.portName}`
+                }
                 link={AppLink}
+                maxHeight="none"
             />
 
-            {opened ? (
+            {opened === undefined ? null : (
                 <DetailSheet
                     key={opened.id}
-                    service={opened}
+                    row={opened}
                     onClose={() => {
                         set({ open: '' })
                     }}
-                    onGrant={() => {
-                        setGranting(opened.id)
-                    }}
                 />
-            ) : null}
-            {grantTarget ? (
-                <GrantSheet
-                    key={grantTarget.id}
-                    service={grantTarget}
-                    projects={projectRows}
-                    onClose={() => {
-                        setGranting(null)
-                    }}
-                />
-            ) : null}
-            {sharing ? (
-                <ShareSheet
-                    projects={projectRows}
-                    onClose={() => {
-                        setSharing(false)
-                    }}
-                    onShared={(id) => {
-                        set({ open: id })
-                    }}
-                />
-            ) : null}
+            )}
         </PageFrame>
     )
 }

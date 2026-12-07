@@ -1,14 +1,20 @@
 'use client'
 
+import {
+    tableFeatures,
+    useTable,
+    type ColumnDef,
+    type RowData,
+} from '@tanstack/react-table'
+import { useTanStackTableDevtools } from '@tanstack/react-table-devtools'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 
 import { EmptyState } from '../feedback/empty-state'
 import { Skeleton } from '../feedback/skeleton'
 import { Button } from '../input/button'
 import { Checkbox } from '../input/checkbox'
 import { cn } from '../lib/cn'
-import type { LinkComponent } from '../lib/types'
 import { ActionMenu, type ActionMenuItem } from '../overlay/dropdown-menu'
 
 import {
@@ -19,6 +25,8 @@ import {
     toggleId,
     type SortState,
 } from './data-table-model'
+
+import type { LinkComponent } from '../lib/types'
 
 export interface DataTableColumn<Row> {
     /** Stable id; for sortable columns it is also the sort key you send to the API. */
@@ -113,8 +121,16 @@ function isInteractive(target: EventTarget): boolean {
     )
 }
 
+/** Core-only table: the server owns sorting, filtering and paging; this is the row model. */
+const features = tableFeatures({})
+
 /**
  * The table every list in the dashboard uses.
+ *
+ * Rows and cells are produced by TanStack Table (React Table v9); the semantic markup stays
+ * ours so the sticky primary column, skeleton state and keyboard route are unchanged. Sorting
+ * remains controlled: the table shows `sort` and reports `onSortChange`, and the API does the
+ * sorting. Each table registers itself with TanStack Devtools under its caption.
  *
  * - **One primary column**, left, bold; **numbers right-aligned**; the **row menu** always last.
  * - **Sticky header**; the table scrolls INSIDE its own bordered region (both ways), so a wide
@@ -135,7 +151,7 @@ function isInteractive(target: EventTarget): boolean {
  *   loading={query.isPending} footer={<Pagination … />} />
  * ```
  */
-export function DataTable<Row>({
+export function DataTable<Row extends RowData>({
     columns,
     rows,
     getRowId,
@@ -170,16 +186,36 @@ export function DataTable<Row>({
     const bulkOpen = selection !== undefined && selection.selected.size > 0
     const stickyLeft = selection ? SELECT_COL : 0
 
+    const tableColumns = useMemo<ColumnDef<typeof features, Row>[]>(
+        () =>
+            columns.map((column) => ({
+                id: column.id,
+                header: column.header,
+                cell: (context) =>
+                    column.cell(context.row.original, context.row.index),
+            })),
+        [columns]
+    )
+    const table = useTable<typeof features, Row>({
+        key: `dashboard:${caption}`,
+        features,
+        columns: tableColumns,
+        data: rows,
+        getRowId: (row) => getRowId(row),
+    })
+    useTanStackTableDevtools(table)
+    const modelRows = table.getRowModel().rows
+
     // Truthiness, not `??`: callers write `error={failed && <ReadError … />}`, which is `false`.
     const stateSlot: ReactNode =
-        error ||
-        notChecked ||
+        error ??
+        notChecked ??
         (!loading && rows.length === 0
             ? (empty ?? <EmptyState title="Nothing to show" />)
             : null)
 
     let top: ReactNode = null
-    if (bulkOpen && selection) {
+    if (bulkOpen) {
         top = (
             <div
                 role="region"
@@ -189,7 +225,9 @@ export function DataTable<Row>({
                 <p aria-live="polite" className="font-medium">
                     {selection.selected.size} selected
                 </p>
-                <div className="flex flex-wrap items-center gap-2">{bulkActions}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                    {bulkActions}
+                </div>
                 <Button
                     variant="quiet"
                     size="sm"
@@ -207,9 +245,14 @@ export function DataTable<Row>({
     }
 
     return (
-        <div className={cn('border-border bg-card overflow-hidden rounded-lg border', className)}>
+        <div
+            className={cn(
+                'border-border bg-card overflow-hidden rounded-lg border',
+                className
+            )}
+        >
             {top}
-            {stateSlot || (
+            {stateSlot ?? (
                 <div
                     role="region"
                     aria-label={caption}
@@ -228,7 +271,10 @@ export function DataTable<Row>({
                                 {selection ? (
                                     <th
                                         scope="col"
-                                        style={{ width: SELECT_COL, minWidth: SELECT_COL }}
+                                        style={{
+                                            width: SELECT_COL,
+                                            minWidth: SELECT_COL,
+                                        }}
                                         className="border-border bg-card sticky top-0 left-0 z-20 h-10 border-b pl-4"
                                     >
                                         <Checkbox
@@ -240,10 +286,16 @@ export function DataTable<Row>({
                                                       ? 'indeterminate'
                                                       : false
                                             }
-                                            disabled={loading || selectableIds.length === 0}
+                                            disabled={
+                                                loading ||
+                                                selectableIds.length === 0
+                                            }
                                             onCheckedChange={() => {
                                                 selection.onSelectedChange(
-                                                    toggleAll(selection.selected, selectableIds)
+                                                    toggleAll(
+                                                        selection.selected,
+                                                        selectableIds
+                                                    )
                                                 )
                                             }}
                                         />
@@ -260,13 +312,19 @@ export function DataTable<Row>({
                                         }
                                         style={{
                                             width: column.width,
-                                            left: column.primary ? stickyLeft : undefined,
+                                            left: column.primary
+                                                ? stickyLeft
+                                                : undefined,
                                         }}
                                         className={cn(
                                             'border-border bg-card text-muted-foreground sticky top-0 h-10 border-b px-4 text-sm font-medium whitespace-nowrap',
-                                            column.primary ? 'z-20 left-0' : 'z-10',
-                                            column.align === 'end' && 'text-right',
-                                            column.hideBelow && HIDE[column.hideBelow],
+                                            column.primary
+                                                ? 'z-20 left-0'
+                                                : 'z-10',
+                                            column.align === 'end' &&
+                                                'text-right',
+                                            column.hideBelow &&
+                                                HIDE[column.hideBelow],
                                             column.className
                                         )}
                                     >
@@ -274,7 +332,12 @@ export function DataTable<Row>({
                                             <button
                                                 type="button"
                                                 onClick={() => {
-                                                    onSortChange(nextSort(sort, column.id))
+                                                    onSortChange(
+                                                        nextSort(
+                                                            sort,
+                                                            column.id
+                                                        )
+                                                    )
                                                 }}
                                                 className="hover:bg-muted hover:text-foreground -mx-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 [&_svg]:size-4"
                                             >
@@ -283,10 +346,15 @@ export function DataTable<Row>({
                                                     sort.direction === 'asc' ? (
                                                         <ArrowUp aria-hidden />
                                                     ) : (
-                                                        <ArrowDown aria-hidden />
+                                                        <ArrowDown
+                                                            aria-hidden
+                                                        />
                                                     )
                                                 ) : (
-                                                    <ChevronsUpDown aria-hidden className="opacity-60" />
+                                                    <ChevronsUpDown
+                                                        aria-hidden
+                                                        className="opacity-60"
+                                                    />
                                                 )}
                                             </button>
                                         ) : (
@@ -307,82 +375,137 @@ export function DataTable<Row>({
                         </thead>
                         <tbody>
                             {loading
-                                ? Array.from({ length: skeletonRows }, (_, rowIndex) => (
-                                      <tr key={rowIndex} aria-hidden className="group">
-                                          {selection ? (
-                                              <td
-                                                  className={cn(CELL, 'sticky left-0 z-[1]')}
-                                                  style={{ width: SELECT_COL }}
-                                              >
-                                                  <Skeleton className="size-4" />
-                                              </td>
-                                          ) : null}
-                                          {columns.map((column, columnIndex) => (
-                                              <td
-                                                  key={column.id}
-                                                  style={{
-                                                      left: column.primary ? stickyLeft : undefined,
-                                                  }}
-                                                  className={cn(
-                                                      CELL,
-                                                      column.primary && 'sticky z-[1]',
-                                                      column.hideBelow && HIDE[column.hideBelow]
-                                                  )}
-                                              >
-                                                  <Skeleton
+                                ? Array.from(
+                                      { length: skeletonRows },
+                                      (_, rowIndex) => (
+                                          <tr
+                                              key={rowIndex}
+                                              aria-hidden
+                                              className="group"
+                                          >
+                                              {selection ? (
+                                                  <td
                                                       className={cn(
-                                                          column.primary
-                                                              ? 'w-40'
-                                                              : (SKELETON_WIDTHS[
-                                                                    (rowIndex + columnIndex) % 3
-                                                                ] ?? 'w-20'),
-                                                          column.align === 'end' && 'ml-auto'
+                                                          CELL,
+                                                          'sticky left-0 z-[1]'
                                                       )}
-                                                  />
-                                              </td>
-                                          ))}
-                                          {rowActions ? (
-                                              <td className={cn(CELL, 'px-2')}>
-                                                  <Skeleton className="ml-auto size-6" />
-                                              </td>
-                                          ) : null}
-                                      </tr>
-                                  ))
-                                : rows.map((row, rowIndex) => {
-                                      const id = getRowId(row)
-                                      const selected = selection?.selected.has(id) ?? false
+                                                      style={{
+                                                          width: SELECT_COL,
+                                                      }}
+                                                  >
+                                                      <Skeleton className="size-4" />
+                                                  </td>
+                                              ) : null}
+                                              {columns.map(
+                                                  (column, columnIndex) => (
+                                                      <td
+                                                          key={column.id}
+                                                          style={{
+                                                              left: column.primary
+                                                                  ? stickyLeft
+                                                                  : undefined,
+                                                          }}
+                                                          className={cn(
+                                                              CELL,
+                                                              column.primary &&
+                                                                  'sticky z-[1]',
+                                                              column.hideBelow &&
+                                                                  HIDE[
+                                                                      column
+                                                                          .hideBelow
+                                                                  ]
+                                                          )}
+                                                      >
+                                                          <Skeleton
+                                                              className={cn(
+                                                                  column.primary
+                                                                      ? 'w-40'
+                                                                      : (SKELETON_WIDTHS[
+                                                                            (rowIndex +
+                                                                                columnIndex) %
+                                                                                3
+                                                                        ] ??
+                                                                            'w-20'),
+                                                                  column.align ===
+                                                                      'end' &&
+                                                                      'ml-auto'
+                                                              )}
+                                                          />
+                                                      </td>
+                                                  )
+                                              )}
+                                              {rowActions ? (
+                                                  <td
+                                                      className={cn(
+                                                          CELL,
+                                                          'px-2'
+                                                      )}
+                                                  >
+                                                      <Skeleton className="ml-auto size-6" />
+                                                  </td>
+                                              ) : null}
+                                          </tr>
+                                      )
+                                  )
+                                : modelRows.map((tableRow) => {
+                                      const row = tableRow.original
+                                      const rowIndex = tableRow.index
+                                      const id = tableRow.id
+                                      const selected =
+                                          selection?.selected.has(id) ?? false
                                       const selectable =
                                           selection?.isSelectable?.(row) ?? true
                                       const items = rowActions?.(row) ?? []
                                       return (
                                           <tr
                                               key={id}
-                                              aria-selected={selection ? selected : undefined}
+                                              aria-selected={
+                                                  selection
+                                                      ? selected
+                                                      : undefined
+                                              }
                                               onClick={
                                                   onRowClick
                                                       ? (event) => {
-                                                            if (isInteractive(event.target)) return
+                                                            if (
+                                                                isInteractive(
+                                                                    event.target
+                                                                )
+                                                            )
+                                                                return
                                                             onRowClick(row)
                                                         }
                                                       : undefined
                                               }
-                                              className={cn('group', onRowClick && 'cursor-pointer')}
+                                              className={cn(
+                                                  'group',
+                                                  onRowClick && 'cursor-pointer'
+                                              )}
                                           >
                                               {selection ? (
                                                   <td
-                                                      className={cn(CELL, 'sticky left-0 z-[1] pl-4')}
-                                                      style={{ width: SELECT_COL }}
+                                                      className={cn(
+                                                          CELL,
+                                                          'sticky left-0 z-[1] pl-4'
+                                                      )}
+                                                      style={{
+                                                          width: SELECT_COL,
+                                                      }}
                                                   >
                                                       <Checkbox
                                                           aria-label={
-                                                              selection.rowLabel?.(row) ??
-                                                              'Select row'
+                                                              selection.rowLabel?.(
+                                                                  row
+                                                              ) ?? 'Select row'
                                                           }
                                                           checked={selected}
                                                           disabled={!selectable}
                                                           onCheckedChange={() => {
                                                               selection.onSelectedChange(
-                                                                  toggleId(selection.selected, id)
+                                                                  toggleId(
+                                                                      selection.selected,
+                                                                      id
+                                                                  )
                                                               )
                                                           }}
                                                       />
@@ -392,27 +515,45 @@ export function DataTable<Row>({
                                                   <td
                                                       key={column.id}
                                                       style={{
-                                                          left: column.primary ? stickyLeft : undefined,
+                                                          left: column.primary
+                                                              ? stickyLeft
+                                                              : undefined,
                                                       }}
                                                       className={cn(
                                                           CELL,
                                                           column.primary &&
                                                               'sticky z-[1] min-w-48 font-medium',
-                                                          column.align === 'end' && 'text-right',
-                                                          column.hideBelow && HIDE[column.hideBelow],
+                                                          column.align ===
+                                                              'end' &&
+                                                              'text-right',
+                                                          column.hideBelow &&
+                                                              HIDE[
+                                                                  column
+                                                                      .hideBelow
+                                                              ],
                                                           column.className
                                                       )}
                                                   >
-                                                      {column.cell(row, rowIndex)}
+                                                      {column.cell(
+                                                          row,
+                                                          rowIndex
+                                                      )}
                                                   </td>
                                               ))}
                                               {rowActions ? (
-                                                  <td className={cn(CELL, 'px-2 text-right')}>
+                                                  <td
+                                                      className={cn(
+                                                          CELL,
+                                                          'px-2 text-right'
+                                                      )}
+                                                  >
                                                       <ActionMenu
                                                           items={items}
                                                           link={link}
                                                           label={
-                                                              rowActionsLabel?.(row) ?? 'Row actions'
+                                                              rowActionsLabel?.(
+                                                                  row
+                                                              ) ?? 'Row actions'
                                                           }
                                                       />
                                                   </td>
@@ -424,7 +565,9 @@ export function DataTable<Row>({
                     </table>
                 </div>
             )}
-            {footer ? <div className="border-border border-t">{footer}</div> : null}
+            {footer ? (
+                <div className="border-border border-t">{footer}</div>
+            ) : null}
         </div>
     )
 }

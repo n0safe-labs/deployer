@@ -4,8 +4,15 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import {
+    errorMessage,
+    Field,
+    FormSheet,
+    Textarea,
+    TextInput,
+} from '@deployer/ui/dashboard'
+
 import { orpc, orpcClient } from '@/lib/orpc'
-import { errorMessage, Field, FormSheet, Textarea, TextInput } from '@deployer/ui/dashboard'
 
 import { groupHref } from '../components/path-crumbs'
 import { pathOfGroup } from '../path'
@@ -18,7 +25,13 @@ import { useCreateProject } from '../use-create-project'
  * `groups/apply`, which rejects a new group with a project id. This sheet therefore waits
  * for the synced tree and navigates to the group the project already owns.
  */
-export function NewProjectSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function NewProjectSheet({
+    open,
+    onOpenChange,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
     const router = useRouter()
     const queryClient = useQueryClient()
     const [name, setName] = useState('')
@@ -28,14 +41,23 @@ export function NewProjectSheet({ open, onOpenChange }: { open: boolean; onOpenC
         void (async () => {
             try {
                 const saved = await orpcClient.groups.tree({})
-                queryClient.setQueryData(orpc.groups.tree.queryOptions({ input: {} }).queryKey, saved)
+                queryClient.setQueryData(
+                    orpc.groups.tree.queryOptions({ input: {} }).queryKey,
+                    saved
+                )
                 const tree = fromView(saved, treeStore().get())
                 treeStore().set(tree)
-                const group = tree.groups.find((entry) => entry.projectId === project.id)
+                const group = tree.groups.find(
+                    (entry) => entry.projectId === project.id
+                )
                 setName('')
                 setDescription('')
                 onOpenChange(false)
-                router.push(group === undefined ? '/groups' : groupHref(pathOfGroup(tree, group.id)))
+                router.push(
+                    group === undefined
+                        ? '/groups'
+                        : groupHref(pathOfGroup(tree, group.id))
+                )
             } catch {
                 // The project exists; opening Groups lets the normal tree sync find it.
                 onOpenChange(false)
@@ -64,16 +86,37 @@ export function NewProjectSheet({ open, onOpenChange }: { open: boolean; onOpenC
             onSubmit={(event) => {
                 event.preventDefault()
                 if (problem !== null) return
-                create.mutate({ name: name.trim(), ...(description.trim() === '' ? {} : { description: description.trim() }) })
+                create.mutate({
+                    name: name.trim(),
+                    ...(description.trim() === ''
+                        ? {}
+                        : { description: description.trim() }),
+                })
             }}
             error={create.error ? errorMessage(create.error) : undefined}
         >
             <div className="space-y-4">
-                <Field label="Project name" error={problem ?? undefined} required>
-                    <TextInput value={name} onChange={(event) => { setName(event.target.value) }} autoComplete="off" />
+                <Field
+                    label="Project name"
+                    error={problem ?? undefined}
+                    required
+                >
+                    <TextInput
+                        value={name}
+                        onChange={(event) => {
+                            setName(event.target.value)
+                        }}
+                        autoComplete="off"
+                    />
                 </Field>
                 <Field label="Description" optional>
-                    <Textarea value={description} onChange={(event) => { setDescription(event.target.value) }} rows={2} />
+                    <Textarea
+                        value={description}
+                        onChange={(event) => {
+                            setDescription(event.target.value)
+                        }}
+                        rows={2}
+                    />
                 </Field>
             </div>
         </FormSheet>

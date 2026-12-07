@@ -19,7 +19,9 @@ import {
     type ServiceSource,
 } from './model'
 
-function source(patch: Partial<ServiceSource> & { id: string; name: string }): ServiceSource {
+function source(
+    patch: Partial<ServiceSource> & { id: string; name: string }
+): ServiceSource {
     return {
         type: 'application',
         active: true,
@@ -37,13 +39,21 @@ const PROJECTS: ProjectServices[] = [
             source({
                 id: 's1',
                 name: 'site',
-                latestRelease: { id: 'r1', status: 'success', createdAt: '2026-11-20T10:00:00Z' },
+                latestRelease: {
+                    id: 'r1',
+                    status: 'success',
+                    createdAt: '2026-11-20T10:00:00Z',
+                },
             }),
             source({
                 id: 's2',
                 name: 'api',
                 type: 'worker',
-                latestRelease: { id: 'r2', status: 'failed', createdAt: '2026-11-22T10:00:00Z' },
+                latestRelease: {
+                    id: 'r2',
+                    status: 'failed',
+                    createdAt: '2026-11-22T10:00:00Z',
+                },
             }),
         ],
     },
@@ -55,7 +65,11 @@ const PROJECTS: ProjectServices[] = [
                 id: 's4',
                 name: 'db',
                 type: 'database',
-                latestRelease: { id: 'r4', status: 'building', createdAt: '2026-11-24T10:00:00Z' },
+                latestRelease: {
+                    id: 'r4',
+                    status: 'building',
+                    createdAt: '2026-11-24T10:00:00Z',
+                },
             }),
         ],
     },
@@ -82,14 +96,22 @@ describe('flattenServices', () => {
     it('returns nothing for no projects or empty projects', () => {
         expect(flattenServices([])).toEqual([])
         expect(
-            flattenServices([{ project: { id: 'a', name: 'A', archived: false }, services: [] }])
+            flattenServices([
+                {
+                    project: { id: 'a', name: 'A', archived: false },
+                    services: [],
+                },
+            ])
         ).toEqual([])
     })
 })
 
 describe('service keys', () => {
     it('round-trips', () => {
-        expect(parseServiceKey(serviceKey('p', 's'))).toEqual({ projectId: 'p', serviceId: 's' })
+        expect(parseServiceKey(serviceKey('p', 's'))).toEqual({
+            projectId: 'p',
+            serviceId: 's',
+        })
     })
 
     it('rejects anything that is not a key', () => {
@@ -105,119 +127,151 @@ describe('filterServices', () => {
     })
 
     it('filters by project and kind', () => {
-        expect(names(filterServices(ALL, { ...NO_FILTER, project: 'p-web' }))).toEqual(['site', 'api'])
-        expect(names(filterServices(ALL, { ...NO_FILTER, kind: 'worker' }))).toEqual(['api', 'etl'])
         expect(
-            names(filterServices(ALL, { ...NO_FILTER, kind: 'worker', project: 'p-data' }))
+            names(filterServices(ALL, { ...NO_FILTER, project: 'p-web' }))
+        ).toEqual(['site', 'api'])
+        expect(
+            names(filterServices(ALL, { ...NO_FILTER, kind: 'worker' }))
+        ).toEqual(['api', 'etl'])
+        expect(
+            names(
+                filterServices(ALL, {
+                    ...NO_FILTER,
+                    kind: 'worker',
+                    project: 'p-data',
+                })
+            )
         ).toEqual(['etl'])
     })
 
     it('filters by status', () => {
-        expect(names(filterServices(ALL, { ...NO_FILTER, status: 'active' }))).toEqual([
-            'site',
-            'api',
-            'db',
-        ])
-        expect(names(filterServices(ALL, { ...NO_FILTER, status: 'paused' }))).toEqual(['etl'])
-        expect(names(filterServices(ALL, { ...NO_FILTER, status: 'failed' }))).toEqual(['api'])
+        expect(
+            names(filterServices(ALL, { ...NO_FILTER, status: 'active' }))
+        ).toEqual(['site', 'api', 'db'])
+        expect(
+            names(filterServices(ALL, { ...NO_FILTER, status: 'paused' }))
+        ).toEqual(['etl'])
+        expect(
+            names(filterServices(ALL, { ...NO_FILTER, status: 'failed' }))
+        ).toEqual(['api'])
     })
 
     it('searches name, project and kind without regard to case', () => {
-        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'SIT' }))).toEqual(['site'])
-        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'data' }))).toEqual(['etl', 'db'])
-        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'database' }))).toEqual(['db'])
+        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'SIT' }))).toEqual([
+            'site',
+        ])
+        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'data' }))).toEqual(
+            ['etl', 'db']
+        )
+        expect(
+            names(filterServices(ALL, { ...NO_FILTER, q: 'database' }))
+        ).toEqual(['db'])
         expect(filterServices(ALL, { ...NO_FILTER, q: 'zzz' })).toEqual([])
     })
 
     it('combines every criterion', () => {
         expect(
-            names(filterServices(ALL, { q: 'a', project: 'p-web', kind: 'worker', status: 'failed' }))
+            names(
+                filterServices(ALL, {
+                    q: 'a',
+                    project: 'p-web',
+                    kind: 'worker',
+                    status: 'failed',
+                })
+            )
         ).toEqual(['api'])
     })
 })
 
 describe('distinctKinds', () => {
     it('lists each kind once, sorted', () => {
-        expect(distinctKinds(ALL)).toEqual(['application', 'database', 'worker'])
+        expect(distinctKinds(ALL)).toEqual([
+            'application',
+            'database',
+            'worker',
+        ])
     })
 })
 
 describe('sortServices', () => {
     it('sorts by name ascending by default', () => {
-        expect(names(sortServices(ALL, null))).toEqual(['api', 'db', 'etl', 'site'])
+        expect(names(sortServices(ALL, null))).toEqual([
+            'api',
+            'db',
+            'etl',
+            'site',
+        ])
     })
 
     it('sorts descending', () => {
-        expect(names(sortServices(ALL, { id: 'name', direction: 'desc' }))).toEqual([
-            'site',
-            'etl',
-            'db',
-            'api',
-        ])
+        expect(
+            names(sortServices(ALL, { id: 'name', direction: 'desc' }))
+        ).toEqual(['site', 'etl', 'db', 'api'])
     })
 
     it('sorts by project and breaks ties by service name', () => {
-        expect(names(sortServices(ALL, { id: 'project', direction: 'asc' }))).toEqual([
-            'db',
-            'etl',
-            'api',
-            'site',
-        ])
+        expect(
+            names(sortServices(ALL, { id: 'project', direction: 'asc' }))
+        ).toEqual(['db', 'etl', 'api', 'site'])
     })
 
     it('sorts by group path, falling back to the project name for an unplaced service', () => {
         // Paths by hand: site -> acme/web, api -> acme/api, etl -> '' (unplaced, project "Data"), db -> zeta/data.
-        const paths: Record<string, string> = { s1: 'acme/web', s2: 'acme/api', s3: '', s4: 'zeta/data' }
+        const paths: Record<string, string> = {
+            s1: 'acme/web',
+            s2: 'acme/api',
+            s3: '',
+            s4: 'zeta/data',
+        }
         const whereOf = (entry: ServiceEntry) => paths[entry.id] ?? ''
         // Keys: acme/api, acme/web, Data, zeta/data; "Data" sorts between "acme" and "zeta" ignoring case.
-        expect(names(sortServices(ALL, { id: 'where', direction: 'asc' }, whereOf))).toEqual([
-            'api',
-            'site',
-            'etl',
-            'db',
-        ])
-        expect(names(sortServices(ALL, { id: 'where', direction: 'desc' }, whereOf))).toEqual([
-            'db',
-            'etl',
-            'site',
-            'api',
-        ])
+        expect(
+            names(sortServices(ALL, { id: 'where', direction: 'asc' }, whereOf))
+        ).toEqual(['api', 'site', 'etl', 'db'])
+        expect(
+            names(
+                sortServices(ALL, { id: 'where', direction: 'desc' }, whereOf)
+            )
+        ).toEqual(['db', 'etl', 'site', 'api'])
     })
 
     it('maps the old project sort to where', () => {
-        expect(normalizeSort({ id: 'project', direction: 'desc' })).toEqual({ id: 'where', direction: 'desc' })
-        expect(normalizeSort({ id: 'name', direction: 'asc' })).toEqual({ id: 'name', direction: 'asc' })
+        expect(normalizeSort({ id: 'project', direction: 'desc' })).toEqual({
+            id: 'where',
+            direction: 'desc',
+        })
+        expect(normalizeSort({ id: 'name', direction: 'asc' })).toEqual({
+            id: 'name',
+            direction: 'asc',
+        })
         expect(normalizeSort(null)).toBeNull()
-        const views = parseSavedViews(JSON.stringify([{ name: 'V', sort: { id: 'project', direction: 'asc' } }]))
+        const views = parseSavedViews(
+            JSON.stringify([
+                { name: 'V', sort: { id: 'project', direction: 'asc' } },
+            ])
+        )
         expect(views[0]?.sort).toEqual({ id: 'where', direction: 'asc' })
     })
 
     it('sorts by last deploy with never-deployed services as the oldest', () => {
-        expect(names(sortServices(ALL, { id: 'deployed', direction: 'desc' }))).toEqual([
-            'db',
-            'api',
-            'site',
-            'etl',
-        ])
-        expect(names(sortServices(ALL, { id: 'deployed', direction: 'asc' }))[0]).toBe('etl')
+        expect(
+            names(sortServices(ALL, { id: 'deployed', direction: 'desc' }))
+        ).toEqual(['db', 'api', 'site', 'etl'])
+        expect(
+            names(sortServices(ALL, { id: 'deployed', direction: 'asc' }))[0]
+        ).toBe('etl')
     })
 
     it('sorts by release state, moving first and no release last', () => {
-        expect(names(sortServices(ALL, { id: 'release', direction: 'asc' }))).toEqual([
-            'db',
-            'api',
-            'site',
-            'etl',
-        ])
+        expect(
+            names(sortServices(ALL, { id: 'release', direction: 'asc' }))
+        ).toEqual(['db', 'api', 'site', 'etl'])
     })
 
     it('sorts active services before paused ones', () => {
-        expect(names(sortServices(ALL, { id: 'status', direction: 'asc' }))).toEqual([
-            'db',
-            'api',
-            'site',
-            'etl',
-        ])
+        expect(
+            names(sortServices(ALL, { id: 'status', direction: 'asc' }))
+        ).toEqual(['db', 'api', 'site', 'etl'])
     })
 
     it('does not mutate its input', () => {
@@ -227,19 +281,19 @@ describe('sortServices', () => {
     })
 
     it('falls back to name for an unknown column', () => {
-        expect(names(sortServices(ALL, { id: 'nope', direction: 'asc' }))).toEqual([
-            'api',
-            'db',
-            'etl',
-            'site',
-        ])
+        expect(
+            names(sortServices(ALL, { id: 'nope', direction: 'asc' }))
+        ).toEqual(['api', 'db', 'etl', 'site'])
     })
 })
 
 describe('groupByProject', () => {
     it('groups by project, ordered by project name, keeping entry order', () => {
         const groups = groupByProject(ALL)
-        expect(groups.map((group) => group.projectName)).toEqual(['Data', 'Web'])
+        expect(groups.map((group) => group.projectName)).toEqual([
+            'Data',
+            'Web',
+        ])
         expect(names(groups[1]?.entries ?? [])).toEqual(['site', 'api'])
         expect(groups[0]?.projectArchived).toBe(true)
     })
@@ -307,10 +361,23 @@ describe('saved views', () => {
 
     it('repairs fields and drops entries it cannot use', () => {
         const views = parseSavedViews(
-            JSON.stringify([{ name: 'A', status: 'bogus', sort: { id: 1 } }, { q: 'no name' }, 4, null])
+            JSON.stringify([
+                { name: 'A', status: 'bogus', sort: { id: 1 } },
+                { q: 'no name' },
+                4,
+                null,
+            ])
         )
         expect(views).toEqual([
-            { name: 'A', q: '', project: '', kind: '', status: 'all', group: false, sort: null },
+            {
+                name: 'A',
+                q: '',
+                project: '',
+                kind: '',
+                status: 'all',
+                group: false,
+                sort: null,
+            },
         ])
     })
 
@@ -321,11 +388,19 @@ describe('saved views', () => {
     })
 
     it('replaces a view of the same name, ignoring case', () => {
-        const base = { q: '', project: '', kind: '', status: 'all' as const, group: false, sort: null }
-        const next = upsertView(
-            [{ name: 'Failing', ...base }],
-            { name: 'failing', ...base, q: 'x' }
-        )
+        const base = {
+            q: '',
+            project: '',
+            kind: '',
+            status: 'all' as const,
+            group: false,
+            sort: null,
+        }
+        const next = upsertView([{ name: 'Failing', ...base }], {
+            name: 'failing',
+            ...base,
+            q: 'x',
+        })
         expect(next).toHaveLength(1)
         expect(next[0]).toMatchObject({ name: 'failing', q: 'x' })
     })

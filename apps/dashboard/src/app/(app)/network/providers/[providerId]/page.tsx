@@ -11,7 +11,9 @@ import { useProviderRouteId } from '@/domains/network/provider/use-provider-usag
 export default function ProviderOverviewPage() {
     const providerId = useProviderRouteId()
     const query = useNetworkDnsProviders()
-    const provider = query.data?.providers.find((entry) => entry.id === providerId)
+    const provider = query.data?.providers.find(
+        (entry) => entry.id === providerId
+    )
     if (provider === undefined) return null
     return <ProviderOverview provider={provider} />
 }

@@ -18,7 +18,9 @@ describe('settings schema', () => {
     const keys = SETTINGS_SCHEMA.specs.map((spec) => spec.key)
 
     it('parses with the wire schema', () => {
-        expect(settingsSchemaSchema.safeParse(SETTINGS_SCHEMA).success).toBe(true)
+        expect(settingsSchemaSchema.safeParse(SETTINGS_SCHEMA).success).toBe(
+            true
+        )
     })
 
     it('has at least one spec', () => {
@@ -50,7 +52,13 @@ describe('settings schema', () => {
         it('leaves on no page exactly the keys that live on other tabs', () => {
             const onPage = new Set(paged)
             const unpaged = keys.filter((key) => !onPage.has(key))
-            const otherTabs = keys.filter((key) => key.startsWith('previews.') || key.startsWith('providers.allow.') || key === 'access.roles')
+            const otherTabs = keys.filter(
+                (key) =>
+                    key.startsWith('previews.') ||
+                    key.startsWith('providers.allow.') ||
+                    key.startsWith('statusPage.') ||
+                    key === 'access.roles'
+            )
             expect([...unpaged].sort()).toEqual([...otherTabs].sort())
         })
     })
@@ -63,7 +71,10 @@ describe('settings schema', () => {
                 ...(spec.hideWhen ? [spec.hideWhen] : []),
                 ...(spec.optionRules ?? []).map((rule) => rule.availableWhen),
             ]
-            return conditions.flatMap(referencedKeys).filter((key) => !known.has(key)).map((key) => `${spec.key} -> ${key}`)
+            return conditions
+                .flatMap(referencedKeys)
+                .filter((key) => !known.has(key))
+                .map((key) => `${spec.key} -> ${key}`)
         })
         expect(missing).toEqual([])
     })

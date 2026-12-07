@@ -1,6 +1,12 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    dockerImageScannerStatusSchema,
+    dockerImageSecurityScanStageSchema,
+    dockerVulnerabilityScannerSchema,
+    dockerVulnerabilitySeveritySchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -31,7 +37,11 @@ export const fleetPresenceSchema = z.enum([
 ])
 export type FleetPresence = z.output<typeof fleetPresenceSchema>
 
-export const fleetSchedulingSchema = z.enum(['schedulable', 'paused', 'drained'])
+export const fleetSchedulingSchema = z.enum([
+    'schedulable',
+    'paused',
+    'drained',
+])
 export type FleetScheduling = z.output<typeof fleetSchedulingSchema>
 
 export const fleetNodeActionSchema = z.enum([
@@ -356,6 +366,103 @@ export const fleetImagesSchema = z.object({
 })
 export type FleetImages = z.output<typeof fleetImagesSchema>
 
+// ─── Image security scan (this node's engine) ───────────────────────────────
+
+/**
+ * One image's security scan, shaped for the scan panel.
+ *
+ * ── WHY THE STREAM OWNS THE LIVE RESULT ─────────────────────────────────────
+ * The runtime answers a subscription with the cached `complete` event while its cache
+ * window is open, so the final event is replayable and there is no second live-summary
+ * procedure to keep in sync. An empty stream means no scan result within that window:
+ * the screen says so instead of drawing zero findings as if the image were clean.
+ *
+ * The stored history is a separate read below: it never starts a scan and an empty
+ * page is "no stored scan", not "clean image".
+ */
+
+export const fleetImageScanStageSchema = dockerImageSecurityScanStageSchema
+export type FleetImageScanStage = z.output<typeof fleetImageScanStageSchema>
+
+export const fleetImageScanTypeSchema = z.enum([
+    'status',
+    'log',
+    'result',
+    'complete',
+    'error',
+])
+export type FleetImageScanType = z.output<typeof fleetImageScanTypeSchema>
+
+export const fleetImageScanFindingSchema = z.object({
+    /** The advisory id the scanner reported (a CVE, or another advisory id such as GHSA). */
+    id: z.string().min(1),
+    severity: dockerVulnerabilitySeveritySchema,
+    packageName: z.string().min(1),
+    installed: z.string().min(1),
+    fixedIn: z.string().nullable(),
+    /** The scanner's description of the issue. */
+    title: z.string().min(1),
+})
+export type FleetImageScanFinding = z.output<typeof fleetImageScanFindingSchema>
+
+export const fleetImageScanScannerResultSchema = z.object({
+    scanner: dockerVulnerabilityScannerSchema,
+    status: dockerImageScannerStatusSchema,
+    findings: z.number().int().min(0),
+    durationMs: z.number().int().min(0).nullable(),
+    executedAt: z.string(),
+    error: z.string().nullable(),
+})
+export type FleetImageScanScannerResult = z.output<
+    typeof fleetImageScanScannerResultSchema
+>
+
+export const fleetImageScanLayerEfficiencySchema = z.object({
+    wastedBytes: z.number().int().min(0).nullable(),
+    wastedPercent: z.number().min(0).max(100).nullable(),
+    score: z.number().min(0).max(100).nullable(),
+    notes: z.array(z.string()),
+})
+export type FleetImageScanLayerEfficiency = z.output<
+    typeof fleetImageScanLayerEfficiencySchema
+>
+
+export const fleetImageScanSummarySchema = z.object({
+    /** True when the runtime replayed its stored scan instead of running a new one. */
+    cached: z.boolean(),
+    scannedAt: z.string(),
+    totalFindings: z.number().int().min(0),
+    scanners: z.array(fleetImageScanScannerResultSchema),
+    layerEfficiency: fleetImageScanLayerEfficiencySchema.nullable(),
+})
+export type FleetImageScanSummary = z.output<typeof fleetImageScanSummarySchema>
+
+export const fleetImageScanSourceSchema = z.enum(['scan'])
+
+export const fleetImageScanEventSchema = z.object({
+    imageId: z.string().min(1),
+    type: fleetImageScanTypeSchema,
+    stage: fleetImageScanStageSchema,
+    progress: z.number().int().min(0).max(100).nullable(),
+    message: z.string().min(1),
+    scanner: dockerVulnerabilityScannerSchema.nullable(),
+    logLine: z.string().nullable(),
+    at: z.string(),
+    scannerResult: fleetImageScanScannerResultSchema.nullable(),
+    /** Present on `complete`; null on every other event. */
+    summary: fleetImageScanSummarySchema.nullable(),
+    /** The merged findings; empty on every event except `complete`. */
+    findings: z.array(fleetImageScanFindingSchema),
+    /**
+     * The scan result could not be read. This is not the same as a scan that found
+     * nothing, and both lists are empty on a normal event.
+     */
+    notChecked: z.array(fleetImageScanSourceSchema),
+    /** This caller may not run or read a scan on this node. */
+    denied: z.array(fleetImageScanSourceSchema),
+})
+export type FleetImageScanEvent = z.output<typeof fleetImageScanEventSchema>
+
 export const fleetVolumeSchema = z.object({
     id: z.string(),
     name: z.string(),
@@ -419,9 +526,7 @@ export const fleetSwarmUpdateStateSchema = z.enum([
     'paused',
     'none',
 ])
-export type FleetSwarmUpdateState = z.output<
-    typeof fleetSwarmUpdateStateSchema
->
+export type FleetSwarmUpdateState = z.output<typeof fleetSwarmUpdateStateSchema>
 
 export const fleetSwarmTaskSchema = z.object({
     id: z.string(),
@@ -618,7 +723,9 @@ export const fleetUpdateNodeInputSchema = z.object({
     platformRole: z.enum(['both', 'control', 'worker']).optional(),
     ingress: z.boolean().optional(),
     /** A key set to a value is written, `null` removes it, a missing key is untouched. */
-    labels: z.record(z.string().min(1).max(253), z.string().max(4096).nullable()).optional(),
+    labels: z
+        .record(z.string().min(1).max(253), z.string().max(4096).nullable())
+        .optional(),
 })
 
 export const fleetSetCapacityInputSchema = z.object({
@@ -660,6 +767,11 @@ export const fleetIssueGuestInputSchema = z.object({
     /** Hours the guest is a member, 1 to 24. */
     ttlHours: z.number().int().min(1).max(24).optional(),
     nodeId: z.string().min(1).max(128).optional(),
+    /**
+     * What the guest may reach (`mesh`, `console`, `lane:private`, …). Omitted means
+     * the issuer's default; the fleet validates every entry.
+     */
+    scope: z.array(z.string().max(128)).max(32).optional(),
 })
 
 export const fleetContainerActionInputSchema = z.object({
@@ -671,7 +783,9 @@ export const fleetPruneImagesResultSchema = z.object({
     reclaimedBytes: z.number(),
     deleted: z.number(),
 })
-export type FleetPruneImagesResult = z.output<typeof fleetPruneImagesResultSchema>
+export type FleetPruneImagesResult = z.output<
+    typeof fleetPruneImagesResultSchema
+>
 
 export const fleetPullImageResultSchema = z.object({
     reference: z.string(),
@@ -740,7 +854,9 @@ export const fleetContainersContract = standard
             z.object({
                 ...pageQuery,
                 status: fleetContainerStatusSchema.optional(),
-                sort: z.enum(['name', 'status', 'createdAt', 'updatedAt']).optional(),
+                sort: z
+                    .enum(['name', 'status', 'createdAt', 'updatedAt'])
+                    .optional(),
                 direction: z.enum(['asc', 'desc']).optional(),
             })
         )
@@ -771,6 +887,98 @@ export const fleetImagesContract = standard
     .path('/fleet/images')
     .input((b) => b.query(z.object(pageQuery)))
     .output(fleetImagesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * One image's security scan, streamed. `forceScan` starts a new scan; without it the
+ * runtime replays a cached result or joins the scan already running for this image.
+ */
+export const fleetImageScanContract = standard
+    .zod(fleetImageScanEventSchema, 'fleetImageScanEvent')
+    .list()
+    .path('/fleet/images/scan')
+    .input((b) =>
+        b.query(
+            z.object({
+                imageId: z.string().min(1),
+                forceScan: z.coerce.boolean().optional(),
+                maxCacheAgeMs: z.coerce
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(7 * 24 * 60 * 60 * 1_000)
+                    .optional(),
+                refreshIntervalMs: z.coerce
+                    .number()
+                    .int()
+                    .min(250)
+                    .max(10_000)
+                    .optional(),
+            })
+        )
+    )
+    .output((b) => b.observable(fleetImageScanEventSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetImageScanHistoryEntrySchema = z.object({
+    id: z.string().min(1),
+    imageId: z.string().min(1),
+    /** The content hash that de-duplicates the runtime's stored history rows. */
+    scanHash: z.string().min(1),
+    status: z.enum(['completed', 'error']),
+    /** When the runtime stored the scan. */
+    scannedAt: z.string().min(1),
+    /** The summary stored with the row; null when the row carries none we can read. */
+    summary: fleetImageScanSummarySchema.nullable(),
+    /** The findings stored with the row; empty when it stored none. */
+    findings: z.array(fleetImageScanFindingSchema),
+})
+export type FleetImageScanHistoryEntry = z.output<
+    typeof fleetImageScanHistoryEntrySchema
+>
+
+export const fleetImageScanHistorySchema = z.object({
+    items: z.array(fleetImageScanHistoryEntrySchema),
+    /** The cursor for the next page, or null when this page is the last. */
+    nextCursor: z.string().nullable(),
+    /** `scan`: the runtime's stored history could not be read. Empty is unknown, not none. */
+    notChecked: z.array(fleetImageScanSourceSchema),
+    generatedAt: z.string(),
+})
+export type FleetImageScanHistory = z.output<typeof fleetImageScanHistorySchema>
+
+export const fleetImageScanHistoryContract = standard
+    .zod(fleetImageScanHistorySchema, 'fleetImageScanHistory')
+    .list()
+    .path('/fleet/images/scan-history')
+    .input((b) =>
+        b.query(
+            z.object({
+                imageId: z.string().min(1),
+                limit: z.coerce.number().int().min(1).max(100).optional(),
+                cursor: z.string().min(1).optional(),
+            })
+        )
+    )
+    .output(fleetImageScanHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetActivityStreamContract = standard
+    .zod(fleetActivityItemSchema, 'fleetActivityStream')
+    .list()
+    .path('/fleet/activity/stream')
+    .input((b) =>
+        b.query(
+            z.object({
+                status: fleetActivityStatusSchema.optional(),
+                source: z.string().optional(),
+            })
+        )
+    )
+    .output((b) => b.observable(fleetActivityItemSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -895,7 +1103,7 @@ export const fleetSaveAllocationContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const fleetDeleteAllocationContract = standard
+export const bffFleetDeleteAllocationContract = standard
     .zod(fleetOkSchema, 'fleetDeleteAllocation')
     .create()
     .path('/fleet/nodes/allocation/delete')
@@ -983,9 +1191,7 @@ export const fleetPullImageContract = standard
     .zod(fleetPullImageResultSchema, 'fleetPullImage')
     .create()
     .path('/fleet/images/pull')
-    .input((b) =>
-        b.body(z.object({ reference: z.string().min(1).max(512) }))
-    )
+    .input((b) => b.body(z.object({ reference: z.string().min(1).max(512) })))
     .output(fleetPullImageResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1050,7 +1256,14 @@ export const fleetPlatformServiceSchema = z.object({
     engineName: z.string(),
     address: z.string(),
     port: z.number(),
-    role: z.enum(['control-plane', 'edge', 'data', 'interface', 'mesh', 'tooling']),
+    role: z.enum([
+        'control-plane',
+        'edge',
+        'data',
+        'interface',
+        'mesh',
+        'tooling',
+    ]),
     description: z.string(),
     /** Null when the orchestrator did not read the swarm: unknown, not zero. */
     desiredReplicas: z.number().nullable(),
@@ -1059,7 +1272,14 @@ export const fleetPlatformServiceSchema = z.object({
         z.object({
             service: z.string(),
             label: z.string(),
-            kind: z.enum(['http', 'database', 'cache', 'mesh', 'socket', 'route']),
+            kind: z.enum([
+                'http',
+                'database',
+                'cache',
+                'mesh',
+                'socket',
+                'route',
+            ]),
         })
     ),
     /** Replicas on the orchestrator's node. Empty with `engine` in `notChecked` means unknown, not stopped. */
@@ -1097,13 +1317,16 @@ export const fleetContract = oc.router({
     containers: fleetContainersContract,
     containerLogs: fleetContainerLogsContract,
     images: fleetImagesContract,
+    imageScan: fleetImageScanContract,
+    imageScanHistory: fleetImageScanHistoryContract,
     volumes: fleetVolumesContract,
     activity: fleetActivityContract,
+    activityStream: fleetActivityStreamContract,
     changeNode: fleetChangeNodeContract,
     updateNode: fleetUpdateNodeContract,
     setCapacity: fleetSetCapacityContract,
     saveAllocation: fleetSaveAllocationContract,
-    deleteAllocation: fleetDeleteAllocationContract,
+    deleteAllocation: bffFleetDeleteAllocationContract,
     resolveAdmission: fleetResolveAdmissionContract,
     issueJoinToken: fleetIssueJoinTokenContract,
     revokeJoinToken: fleetRevokeJoinTokenContract,

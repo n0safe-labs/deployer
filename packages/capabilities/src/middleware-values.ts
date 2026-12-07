@@ -95,7 +95,8 @@ export function resolveMiddlewareValue(
                 envRank(value, scope) >= 0
         )
         .sort((left, right) => {
-            const byScope = SCOPE_RANK[left.scopeKind] - SCOPE_RANK[right.scopeKind]
+            const byScope =
+                SCOPE_RANK[left.scopeKind] - SCOPE_RANK[right.scopeKind]
             if (byScope !== 0) return byScope
             const byEnv = envRank(left, scope) - envRank(right, scope)
             if (byEnv !== 0) return byEnv
