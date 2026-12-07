@@ -109,7 +109,13 @@ After the full rebuild and `up -d --force-recreate`:
 - `POST /backups` created a 3,641,485-byte completed dump and `DELETE` removed
   it;
 - `/metering` returned non-null live figures (CPU hours, memory GiB-hours,
-  egress), confirming the collector + rollup schema fix.
+  egress), confirming the collector + rollup schema fix;
+- `/audit/retention` returned 200 (disabled by default). With a temporary
+  `PLATFORM_AUDIT_RETENTION_DAYS=7` override it reported `enabled/usable` with a
+  cutoff; `/audit/prune` dry-run returned 200 with zero eligible rows, a real
+  prune without `confirm` was refused with 400, and a confirmed prune returned
+  200 with zero deleted rows and no checkpoint. The deletion/checkpoint-chain
+  paths are covered by the 43 platform-audit unit tests.
 
 ## Defects found and fixed
 
@@ -177,6 +183,4 @@ After the full rebuild and `up -d --force-recreate`:
    archiving, base-backup timeline, restore-to-time or streaming-replica
    failover. The target design and phased delivery are in
    [`docs/architecture/44-postgres-pitr-ha.md`](../architecture/44-postgres-pitr-ha.md).
-6. **Audit retention** wiring (checkpoints/prune/verify) and the remaining
-   identity/project lint baseline are being closed in the current batch; see the
-   standards audit.
+
