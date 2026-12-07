@@ -226,6 +226,22 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withNested('providerConfig', 'watchPaths', ['apps/api/**']),
     'builderConfig.strategy': () =>
         withNested('builderConfig', 'strategy', 'canary'),
+    'builderConfig.placement': () =>
+        withNested('builderConfig', 'placement', {
+            constraints: ['node.role==worker'],
+            strategy: 'spread',
+        }),
+    'builderConfig.updateConfig': () =>
+        withNested('builderConfig', 'updateConfig', {
+            parallelism: 2,
+            delayMs: 1000,
+            monitorMs: 5000,
+            order: 'start-first',
+            failureAction: 'rollback',
+            maxFailureRatio: 0.25,
+        }),
+    'builderConfig.gracefulShutdownSeconds': () =>
+        withNested('builderConfig', 'gracefulShutdownSeconds', 45),
     'builderConfig.strategyOptions': () =>
         withNested('builderConfig', 'strategyOptions', {
             canaryPauseSeconds: 30,

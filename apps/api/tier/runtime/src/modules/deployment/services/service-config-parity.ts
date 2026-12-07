@@ -181,6 +181,12 @@ export const SERVICE_CONFIG_PARITY: Readonly<
 
     // ── builderConfig.* shared execution fields ────────────────────────────
     'builderConfig.strategy': plan('options.deploymentStrategy.mode'),
+    'builderConfig.placement': plan(
+        'options.placement (constraints + spread) via parsePlacement'
+    ),
+    'builderConfig.updateConfig': plan(
+        'options.updateParallelism/delay/monitor/order/failureAction/maxFailureRatio'
+    ),
     'builderConfig.strategyOptions': plan(
         'options.deploymentStrategy numeric knobs'
     ),
@@ -219,9 +225,8 @@ export const SERVICE_CONFIG_PARITY: Readonly<
         'effectiveConfig.secretRefs -> swarm secret mounts'
     ),
     'builderConfig.networkMode': plan('options.networkMode'),
-    'builderConfig.gracefulShutdownSeconds': pending(
-        'PROJ-042',
-        'the swarm runner hardcodes a 30s stop grace period'
+    'builderConfig.gracefulShutdownSeconds': plan(
+        'options.stopGraceSeconds via resolveRuntimeRunnerOptions'
     ),
     'builderConfig.preDeployCommand': plan(
         'lifecycleCommands.preDeployCommand'
