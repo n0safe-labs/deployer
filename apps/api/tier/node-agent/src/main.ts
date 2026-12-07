@@ -57,7 +57,7 @@ function resolvePeerDoorOrExit(): PeerDoorPlan {
         })
     } catch (error) {
         if (error instanceof PeerDoorRefusedError) {
-            console.error(error.message)
+            logger.scope(NAME).error(error.message)
             process.exit(1)
         }
         throw error
@@ -160,9 +160,11 @@ void bootstrapApiServer({
     })
     .catch((error: unknown) => {
         if (error instanceof DependencyNotReadyError) {
-            console.error(error.message)
+            logger.scope(NAME).error(error.message)
             process.exit(5)
         }
-        console.error(error)
+        logger
+            .scope(NAME)
+            .error(error instanceof Error ? error : new Error(String(error)))
         process.exit(1)
     })

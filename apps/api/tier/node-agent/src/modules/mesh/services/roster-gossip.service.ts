@@ -8,6 +8,8 @@ import type {
     MeshRosterView,
 } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import {
     DEFAULT_AGENT_TTL_MS,
     DEFAULT_CALL_TIMEOUT_MS,
@@ -323,8 +325,8 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
         yield* store.rejectJoinToken(refusal).pipe(
             Effect.catch((error) =>
                 Effect.sync(() => {
-                    console.warn(
-                        `[node-agent] could not record a refused join token from gossip: ${error.operation}`
+                    nodeAgentLog.warn(
+                        `could not record a refused join token from gossip: ${error.operation}`
                     )
                 })
             )
@@ -388,8 +390,8 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
             [...stored.values()].map((setting) => ({ ...setting }))
         )
         if (contradictions.length > 0) {
-            console.warn(
-                `[node-agent] checkpoint from ${checkpoint.signer} contradicts ${String(contradictions.length)} local setting(s): ${contradictions
+            nodeAgentLog.warn(
+                `checkpoint from ${checkpoint.signer} contradicts ${String(contradictions.length)} local setting(s): ${contradictions
                     .map((found) => found.key)
                     .join(', ')}; a record was backdated or replayed`
             )
@@ -441,8 +443,8 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
                 .pipe(
                     Effect.catch((error) =>
                         Effect.sync(() => {
-                            console.warn(
-                                `[node-agent] could not persist ${setting.key} from gossip: ${error.operation}`
+                            nodeAgentLog.warn(
+                                `could not persist ${setting.key} from gossip: ${error.operation}`
                             )
                         })
                     )
@@ -508,8 +510,8 @@ const absorbBlocks = Effect.fn('RosterGossip.absorbBlocks')(function* (
         const applied = yield* store.putBlockEntry(entry).pipe(
             Effect.catch((error) =>
                 Effect.sync(() => {
-                    console.warn(
-                        `[node-agent] could not persist the block of ${entry.nodeId} from gossip: ${error.operation}`
+                    nodeAgentLog.warn(
+                        `could not persist the block of ${entry.nodeId} from gossip: ${error.operation}`
                     )
                     return false
                 })
@@ -540,8 +542,8 @@ function warnRejectedBlock(sender: string, subject: string): void {
     const id = `${sender}\u0000${subject}`
     if (rejectedBlockWarned.has(id)) return
     rejectedBlockWarned.add(id)
-    console.warn(
-        `[node-agent] refused a block of ${subject} relayed by ${sender}: its writer holds no authority; the roster authority decides who may block`
+    nodeAgentLog.warn(
+        `refused a block of ${subject} relayed by ${sender}: its writer holds no authority; the roster authority decides who may block`
     )
 }
 
@@ -601,8 +603,8 @@ function warnRejectedSetting(
     const id = `${sender}\u0000${key}`
     if (rejectedSettingWarned.has(id)) return
     rejectedSettingWarned.add(id)
-    console.warn(
-        `[node-agent] refused setting ${key} from ${sender}: ${reason}; replicated settings must be signed by a member allowed to write that key`
+    nodeAgentLog.warn(
+        `refused setting ${key} from ${sender}: ${reason}; replicated settings must be signed by a member allowed to write that key`
     )
 }
 
@@ -617,8 +619,8 @@ function warnPeerOnce(peer: string, detail: string): void {
     )
         return
     peerWarnedAt.set(peer, now)
-    console.warn(
-        `[node-agent] gossip with ${peer} failed: ${detail}; skipping it until its next round`
+    nodeAgentLog.warn(
+        `gossip with ${peer} failed: ${detail}; skipping it until its next round`
     )
 }
 
@@ -698,7 +700,7 @@ const convergeCredential = (
     }).pipe(
         Effect.catch(() =>
             Effect.sync(() => {
-                console.warn(
+                nodeAgentLog.warn(
                     '[node-agent] could not fetch the rotated credential from gossip; the next round retries'
                 )
             })
@@ -721,8 +723,8 @@ const readBlocked = (store: Pick<AgentStoreShape, 'blockedNodes'>) =>
         Effect.map((nodes) => new Set(nodes)),
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read the blocklist during gossip: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read the blocklist during gossip: ${error.operation}`
                 )
                 return new Set<string>()
             })
@@ -734,8 +736,8 @@ const readBlocks = (store: Pick<AgentStoreShape, 'blockEntries'>) =>
     store.blockEntries().pipe(
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read the roster blocks during gossip: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read the roster blocks during gossip: ${error.operation}`
                 )
                 return [] as readonly StoredBlock[]
             })
@@ -747,8 +749,8 @@ const readLabels = (labels: Pick<NodeLabelsShape, 'read'>) =>
     labels.read().pipe(
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read the node's labels: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read the node's labels: ${error.operation}`
                 )
                 return {}
             })
@@ -765,8 +767,8 @@ const readSettings = (store: {
     store.settings().pipe(
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read settings during gossip: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read settings during gossip: ${error.operation}`
                 )
                 return [] as readonly StoredSetting[]
             })
@@ -783,8 +785,8 @@ const readEvents = (store: {
     store.events().pipe(
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read the audit trail during gossip: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read the audit trail during gossip: ${error.operation}`
                 )
                 return [] as readonly MeshRosterEvent[]
             })
@@ -796,8 +798,8 @@ const readAdmission = (store: Pick<AgentStoreShape, 'admission'>) =>
     store.admission().pipe(
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read this member's admission: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read this member's admission: ${error.operation}`
                 )
                 return null
             })
@@ -819,8 +821,8 @@ const readJoinTokenRejections = (
     store.joinTokenRejections(now).pipe(
         Effect.catch((error) =>
             Effect.sync(() => {
-                console.warn(
-                    `[node-agent] could not read the refused join tokens: ${error.operation}`
+                nodeAgentLog.warn(
+                    `could not read the refused join tokens: ${error.operation}`
                 )
                 return [] as readonly StoredJoinTokenRejection[]
             })
@@ -914,8 +916,8 @@ export class RosterGossip extends Context.Service<
                         clock.now()
                     )
                     for (const gone of pruned) {
-                        console.warn(
-                            `[node-agent] pruned ${gone.nodeId} from the roster: no exchange within ${String(settings.agentTtlMs)} ms`
+                        nodeAgentLog.warn(
+                            `pruned ${gone.nodeId} from the roster: no exchange within ${String(settings.agentTtlMs)} ms`
                         )
                     }
                 }

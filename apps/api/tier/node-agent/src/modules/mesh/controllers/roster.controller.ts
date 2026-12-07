@@ -8,6 +8,8 @@ import {
     nodeAgentContract,
 } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { requireNodeDoor } from '../../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { AgentStore } from '../../../local/agent-store'
@@ -701,8 +703,8 @@ export class RosterController extends MeshController {
                     yield* (yield* CredentialRotation).rotate().pipe(
                         Effect.catch((error) =>
                             Effect.sync(() => {
-                                console.warn(
-                                    `[node-agent] could not rotate the credential after revoking ${input.nodeId} (${error.operation})`
+                                nodeAgentLog.warn(
+                                    `could not rotate the credential after revoking ${input.nodeId} (${error.operation})`
                                 )
                             })
                         )

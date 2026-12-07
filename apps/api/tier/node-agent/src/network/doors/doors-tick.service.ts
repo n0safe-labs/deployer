@@ -3,6 +3,8 @@ import { Context, Effect } from 'effect'
 import { doorImageMismatch } from '@deployer/env'
 import { primaryLanAddress } from '@deployer/node-agent-container'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore, type AgentStoreError } from '../../local/agent-store'
 import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../overlay'
 
@@ -84,8 +86,8 @@ export class DoorsTick extends Context.Service<DoorsTick, DoorsTickShape>()(
                     yield* store.setting(NODE_DOORS_SETTING_KEY)
                 )
                 if (error !== null) {
-                    console.warn(
-                        `[node-agent] ignoring malformed ${NODE_DOORS_SETTING_KEY}: ${error}`
+                    nodeAgentLog.warn(
+                        `ignoring malformed ${NODE_DOORS_SETTING_KEY}: ${error}`
                     )
                 }
                 if (setting === null) return []
@@ -96,8 +98,8 @@ export class DoorsTick extends Context.Service<DoorsTick, DoorsTickShape>()(
                 if (mismatch !== null) {
                     if (!refusedImages.has(setting.image)) {
                         refusedImages.add(setting.image)
-                        console.warn(
-                            `[node-agent] refusing ${NODE_DOORS_SETTING_KEY}: ${mismatch}`
+                        nodeAgentLog.warn(
+                            `refusing ${NODE_DOORS_SETTING_KEY}: ${mismatch}`
                         )
                     }
                     return []

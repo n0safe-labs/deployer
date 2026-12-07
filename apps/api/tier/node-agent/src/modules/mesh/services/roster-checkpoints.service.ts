@@ -6,6 +6,8 @@ import {
     type RosterCheckpoint,
 } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore } from '../../../local/agent-store'
 import {
     buildCheckpointBody,
@@ -100,7 +102,7 @@ const checkpointWarned = new Set<string>()
 function warnCheckpoint(id: string, message: string): void {
     if (checkpointWarned.has(id)) return
     checkpointWarned.add(id)
-    console.warn(`[node-agent] ${message}`)
+    nodeAgentLog.warn(message)
 }
 
 /**
@@ -136,8 +138,8 @@ export class RosterCheckpoints extends Context.Service<
                 const settings = yield* store.settings().pipe(
                     Effect.catch((error) =>
                         Effect.sync(() => {
-                            console.warn(
-                                `[node-agent] could not read settings to sign a checkpoint (${error.operation})`
+                            nodeAgentLog.warn(
+                                `could not read settings to sign a checkpoint (${error.operation})`
                             )
                             return [] as readonly StoredSetting[]
                         })
@@ -177,8 +179,8 @@ export class RosterCheckpoints extends Context.Service<
                     .pipe(
                         Effect.catch((error) =>
                             Effect.sync(() => {
-                                console.warn(
-                                    `[node-agent] could not sign the roster checkpoint (${error.operation}); keeping the previous one`
+                                nodeAgentLog.warn(
+                                    `could not sign the roster checkpoint (${error.operation}); keeping the previous one`
                                 )
                                 return undefined
                             })
@@ -192,8 +194,8 @@ export class RosterCheckpoints extends Context.Service<
                     .pipe(
                         Effect.catch((error) =>
                             Effect.sync(() => {
-                                console.warn(
-                                    `[node-agent] could not persist the roster checkpoint (${error.operation})`
+                                nodeAgentLog.warn(
+                                    `could not persist the roster checkpoint (${error.operation})`
                                 )
                             })
                         )
@@ -240,8 +242,8 @@ export class RosterCheckpoints extends Context.Service<
                         Effect.map(() => true),
                         Effect.catch((error) =>
                             Effect.sync(() => {
-                                console.warn(
-                                    `[node-agent] could not persist the checkpoint from ${incoming.signer} (${error.operation}); the next exchange retries`
+                                nodeAgentLog.warn(
+                                    `could not persist the checkpoint from ${incoming.signer} (${error.operation}); the next exchange retries`
                                 )
                                 return false
                             })

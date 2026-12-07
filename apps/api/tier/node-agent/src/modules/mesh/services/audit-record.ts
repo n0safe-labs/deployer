@@ -1,5 +1,7 @@
 import { Effect, Option } from 'effect'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import {
     AgentMetrics,
     AUDIT_COUNTERS,
@@ -22,8 +24,8 @@ export const recordAudit = (entry: AuditEntryInput) =>
         const metrics = yield* AgentMetrics
         const appended = yield* audit.append(entry).pipe(Effect.option)
         if (Option.isNone(appended)) {
-            console.warn(
-                `[node-agent] could not append the audit entry for ${entry.kind} ${entry.subject}`
+            nodeAgentLog.warn(
+                `could not append the audit entry for ${entry.kind} ${entry.subject}`
             )
             return
         }

@@ -8,6 +8,8 @@ import {
     type JoinAdmissionResult,
 } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import {
     decodeJoinToken,
@@ -289,8 +291,8 @@ export class JoinTokens extends Context.Service<JoinTokens, JoinTokensShape>()(
                     .pipe(
                         Effect.catch((error) =>
                             Effect.sync(() => {
-                                console.warn(
-                                    `[node-agent] could not read the refused-token list: ${error.operation}`
+                                nodeAgentLog.warn(
+                                    `could not read the refused-token list: ${error.operation}`
                                 )
                                 return 'revoked' as const
                             })

@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore } from '../../../local/agent-store'
 import { meshFixture, LEASE_SECRET } from '../testing/mesh.fixtures'
 
@@ -59,7 +61,7 @@ describe('CredentialRotation', () => {
 
     it('logs a peer that does not take the rotation, and rotates anyway', async () => {
         const warn = vi
-            .spyOn(console, 'warn')
+            .spyOn(nodeAgentLog, 'warn')
             .mockImplementation(() => undefined)
         const dead: Link = {
             call: () => Promise.reject(new Error('unreachable')),

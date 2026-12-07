@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore } from '../../../local/agent-store'
 import {
     ROSTER_AUTHORITY_SETTING,
@@ -59,8 +61,8 @@ export class RosterAuthority extends Context.Service<
                     // A store that cannot be read must fail closed, not read as "no policy".
                     Effect.catch((error) =>
                         Effect.sync(() => {
-                            console.warn(
-                                `[node-agent] cannot read ${ROSTER_AUTHORITY_SETTING} (${error.operation}); refusing roster writes until it can`
+                            nodeAgentLog.warn(
+                                `cannot read ${ROSTER_AUTHORITY_SETTING} (${error.operation}); refusing roster writes until it can`
                             )
                             return {
                                 ok: false as const,

@@ -2,6 +2,8 @@ import { createSocket } from 'node:dgram'
 
 import { Context, Effect } from 'effect'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 
 import { relayPortFor } from './relay-plan'
@@ -29,8 +31,8 @@ export const dgramBinder: UdpBinder = ({ bindAddress, port, onMessage }) => {
     })
     // Binding can fail (address not up yet, port taken). The relay is best effort: log once and leave the socket unbound.
     socket.on('error', (error) => {
-        console.warn(
-            `[node-agent] UDP relay socket on ${bindAddress}:${String(port)} failed: ${error.message}`
+        nodeAgentLog.warn(
+            `UDP relay socket on ${bindAddress}:${String(port)} failed: ${error.message}`
         )
     })
     socket.bind(port, bindAddress)

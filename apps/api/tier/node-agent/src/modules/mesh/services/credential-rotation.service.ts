@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 
 import { Context, Effect, Option } from 'effect'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import {
     ROTATION_GRACE_MS,
@@ -80,8 +82,8 @@ export class CredentialRotation extends Context.Service<
                     if (!reached) {
                         // Not fatal: the peer converges from gossip, inside the window this rotation opened.
                         yield* Effect.sync(() => {
-                            console.warn(
-                                `[node-agent] ${agent.nodeId} did not take the rotation; gossip will catch it up`
+                            nodeAgentLog.warn(
+                                `${agent.nodeId} did not take the rotation; gossip will catch it up`
                             )
                         })
                     }

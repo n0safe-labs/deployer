@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore, type AgentStoreShape } from '../../local/agent-store'
 
 import { DoorConverger, type DoorConvergerShape } from './door-converger'
@@ -76,7 +78,7 @@ describe('DoorsTick', () => {
 
     it('refuses a setting that names another image, and converges nothing', async () => {
         const warn = vi
-            .spyOn(console, 'warn')
+            .spyOn(nodeAgentLog, 'warn')
             .mockImplementation(() => undefined)
         const { result, converge } = run(
             JSON.stringify({ ...SETTING, image: 'attacker/nginx:latest' })
@@ -91,7 +93,7 @@ describe('DoorsTick', () => {
 
     it('refuses a setting whose digest is not the pinned one, even for the same tag', async () => {
         const warn = vi
-            .spyOn(console, 'warn')
+            .spyOn(nodeAgentLog, 'warn')
             .mockImplementation(() => undefined)
         const { result, converge } = run(
             JSON.stringify({
@@ -143,7 +145,7 @@ describe('DoorsTick', () => {
 
     it('ignores a malformed setting and says why', async () => {
         const warn = vi
-            .spyOn(console, 'warn')
+            .spyOn(nodeAgentLog, 'warn')
             .mockImplementation(() => undefined)
         const { result, converge } = run('{"entryPort":0}')
 

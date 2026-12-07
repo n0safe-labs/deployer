@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { AgentInfo, MeshRosterView } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore } from '../../../local/agent-store'
 import {
     MESH_REVOKED_SECRET,
@@ -135,7 +137,7 @@ describe('RosterGossip', () => {
     })
 
     it('refuses an unsigned setting and says who sent it (F-01)', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+        const warn = vi.spyOn(nodeAgentLog, 'warn').mockImplementation(() => {
             /* empty */
         })
         try {
@@ -167,7 +169,7 @@ describe('RosterGossip', () => {
     })
 
     it('rejects a setting tampered with after signing (F-01)', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+        const warn = vi.spyOn(nodeAgentLog, 'warn').mockImplementation(() => {
             /* empty */
         })
         try {
@@ -461,7 +463,7 @@ describe('RosterGossip', () => {
 
     it('skips a peer whose exchange outlives the call timeout, and warns once a minute rather than every round', async () => {
         const warn = vi
-            .spyOn(console, 'warn')
+            .spyOn(nodeAgentLog, 'warn')
             .mockImplementation(() => undefined)
         const hung: Link = {
             call: vi.fn(() => new Promise<never>(() => undefined)),
@@ -477,7 +479,7 @@ describe('RosterGossip', () => {
 
         expect(
             warn.mock.calls.filter(([message]) =>
-                String(message).includes('gossip with Q')
+                message.includes('gossip with Q')
             )
         ).toHaveLength(1)
         warn.mockRestore()
@@ -1306,7 +1308,7 @@ describe('RosterGossip', () => {
 
         it('keeps gossiping when the credential fetch fails', async () => {
             const warn = vi
-                .spyOn(console, 'warn')
+                .spyOn(nodeAgentLog, 'warn')
                 .mockImplementation(() => undefined)
             const link: Link = {
                 call: (path) =>

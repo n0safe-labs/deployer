@@ -6,6 +6,8 @@ import {
     type RosterEventKind,
 } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
 import {
     auditCheckpointOf,
@@ -134,8 +136,8 @@ export class AuditTrail extends Context.Service<AuditTrail, AuditTrailShape>()(
                 yield* store.putCheckpoint(pinned).pipe(
                     Effect.catch((error) =>
                         Effect.sync(() => {
-                            console.warn(
-                                `[node-agent] could not write the audit checkpoint: ${error.operation}`
+                            nodeAgentLog.warn(
+                                `could not write the audit checkpoint: ${error.operation}`
                             )
                         })
                     )

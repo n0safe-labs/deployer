@@ -69,9 +69,10 @@
   setup, reachability, mesh, local-database, supervision, BFF setup, fleet
   reachability and runtime docker modules. The rule (`docs/architecture/service-implementation-rule.md`)
   requires converting a file when it is next edited.
-- **Node-agent hygiene:** 37 `console.*` calls and 23 `process.env.*` reads in
-  non-spec code (the environment reads are mostly `main.ts` and config; five
-  are business code).
+- **Node-agent environment reads:** 23 `process.env.*` reads remain in non-spec
+  code (mostly `main.ts` and config; five are business code). The 37
+  `console.*` calls were replaced by the scoped `nodeAgentLog` (or the shared
+  logger at the process edge), and their specs now spy on that surface.
 - **Knip** runs but is noisy (832 unused-file findings, many Next/route false
   positives); it is not a CI gate yet.
 - Historical `docs/` pages and `content-archive` still contain old paths; the

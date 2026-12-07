@@ -1,6 +1,7 @@
 import { Cause, Effect } from 'effect'
 
 import { Actor } from '@n0safe-labs/effect-core'
+import { logger } from '@n0safe-labs/logger'
 
 import {
     handle,
@@ -20,10 +21,11 @@ export const serveMeshPeer =
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(
             handle((cause, correlationId) => {
-                console.error(
-                    `[svc-node-agent] defect ${correlationId}`,
-                    Cause.pretty(cause)
-                )
+                logger
+                    .scope('node-agent/orpc')
+                    .error(
+                        `[svc-node-agent] defect ${correlationId}: ${Cause.pretty(cause)}`
+                    )
             }),
             provideRequest(context, () =>
                 Effect.succeed(Actor.system('mesh-peer'))

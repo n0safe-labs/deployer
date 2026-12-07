@@ -8,6 +8,8 @@ import {
     readRedirect,
 } from '@deployer/node-agent-contracts'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import { relayDebug } from '../../../config/node-agent.env'
 import {
     traceHeaders,
@@ -230,8 +232,8 @@ const forward = (
             if (Option.isSome(answer)) {
                 yield* metrics.count('forwarded')
                 if (relayDebug()) {
-                    console.warn(
-                        `[node-agent] relayed ${target} through ${candidate.nodeId} (${String(ttl - 1)} hops left)`
+                    nodeAgentLog.warn(
+                        `relayed ${target} through ${candidate.nodeId} (${String(ttl - 1)} hops left)`
                     )
                 }
                 return {
@@ -240,15 +242,15 @@ const forward = (
                 } as const satisfies RelayOutcome
             }
             if (relayDebug()) {
-                console.warn(
-                    `[node-agent] next hop ${candidate.nodeId} did not answer for ${target}; trying another`
+                nodeAgentLog.warn(
+                    `next hop ${candidate.nodeId} did not answer for ${target}; trying another`
                 )
             }
         }
 
         yield* metrics.count('noRoute')
-        console.warn(
-            `[node-agent] no route to node ${target} from ${selfId}; hops tried: ${tried.join(', ') || 'none'}`
+        nodeAgentLog.warn(
+            `no route to node ${target} from ${selfId}; hops tried: ${tried.join(', ') || 'none'}`
         )
         return yield* Effect.fail(
             new MeshNoRoute({ nodeId: target, hops: tried })

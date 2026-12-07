@@ -1,3 +1,5 @@
+import { nodeAgentLog } from '@/observability/log'
+
 import '@orpc/effect/extensions/effect'
 
 import { Effect } from 'effect'
@@ -83,7 +85,7 @@ afterEach(() => {
 
 describe('RosterController block (NET-007, NET-010)', () => {
     it('drains this node’s copies of the revoked node’s secrets and rotates the credential', async () => {
-        vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        vi.spyOn(nodeAgentLog, 'warn').mockImplementation(() => undefined)
         const mesh = meshFixture({
             nodeId: 'A',
             nodes: { B: unreachable, target: unreachable },
@@ -123,7 +125,7 @@ describe('RosterController block (NET-007, NET-010)', () => {
     })
 
     it('answers the blocked node with only its own block entry, and absorbs nothing from it', async () => {
-        vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        vi.spyOn(nodeAgentLog, 'warn').mockImplementation(() => undefined)
         const mesh = meshFixture({
             nodeId: 'A',
             nodes: { target: unreachable },
@@ -191,7 +193,7 @@ describe('RosterController block (NET-007, NET-010)', () => {
     })
 
     it('lifts the block on unblock, and is idempotent', async () => {
-        vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        vi.spyOn(nodeAgentLog, 'warn').mockImplementation(() => undefined)
         const mesh = meshFixture({
             nodeId: 'A',
             nodes: { target: unreachable },
