@@ -1,19 +1,20 @@
 # Live acceptance — dev compose, 2026-12-06
 
-> **Status:** the dev stack is up, setup completed, auth works, and the core
-> runtime surfaces have been exercised live. Three real defects were found and
-> fixed (see “Defects found”); a few environment/WIP gaps remain.
+> **Status:** the dev stack is up from freshly rebuilt images, setup completed,
+> auth works, and the core runtime surfaces have been exercised live. The defects
+> found on the way are fixed and committed; infrastructure prerequisites that
+> cannot be satisfied on this host are listed under “Gaps”.
 
 ## Environment
 
-- Branch `rewrite-v3`; the run started at `6850932a5` and the fixes below are on
-  top of it.
+- Branch `rewrite-v3`, checkpoint `4ca94aba1`, then the refactor/scan fixes; the
+  final image build used `0db83b9d1`.
 - `docker compose -p compose --profile all -f infra/docker/compose/docker-compose.dev.yml`
   with `DEFAULT_ADMIN_EMAIL=admin@admin.com`, Colima Docker 29.5.2.
-- The dependency-builder was rebuilt from the current tree. The per-app dev
-  images predate the newest modules, so `bff`, `svc-runtime` and `svc-project`
-  were hot-patched from the current source (dev-only; no image was committed). A
-  full image rebuild is still the clean path.
+- **All eight app images were rebuilt from the committed tree** (`bff`,
+  `svc-fleet`, `svc-runtime`, `svc-identity`, `svc-project`, `svc-health`,
+  `svc-orchestrator`, `dashboard-dev`) and the stack was recreated with
+  `up -d --force-recreate`. The acceptance below ran without any hot patch.
 
 ## Setup and handover
 
@@ -43,16 +44,16 @@
 | `/projects`, `/access/users`, `/templates`, `/audit` | 200 |
 | `/fleet/overview`, `/fleet/images`, `/fleet/activity` | 200 |
 | `/fleet/provision`, `/fleet/provision/options` | 200 (empty accounts; no cloud credentials in this env) |
-| `/platform/metrics/summary`, `/metering`, `/usage` | 200 (no samples yet) |
+| `/platform/metrics/summary`, `/metering`, `/usage` | 200; metering now reports live samples |
 | `/backups` | 200 |
-| `/on-call` | 200 after the access fix |
-| `/email` | 200 after the access fix (`configured: false`, SMTP unset) |
+| `/on-call` | 200 |
+| `/email` | 200 (`configured: false`, SMTP unset) |
 | `/settings/registries` | 200 |
-| `/log-drains` | 200 after the runtime hot-patch |
+| `/log-drains` | 200 |
 
 ### Deployment, end to end
 
-With `svc-project` and `svc-runtime` hot-patched from the current source:
+From the rebuilt `svc-project` and `svc-runtime` images:
 
 1. `POST /projects` created `acceptance` (the project also creates its tree group
    and default environments).
@@ -91,6 +92,24 @@ Against the live platform database:
 `POST /log-drains` created a disabled webhook drain, the list returned it, and
 `DELETE` removed it. A target on `127.0.0.1` was refused with the SSRF guard
 (`non-public address`) as intended.
+
+### Rebuilt-image pass (no hot patches)
+
+After the full rebuild and `up -d --force-recreate`:
+
+- all tier containers and the BFF reached `healthy`; `/health/platform/ready`
+  reported `state: "healthy"` (node-agent remains the optional DNS gap);
+- `/setup/state` reported `phase: "ready"` on the configured restart;
+- a new `web` release reached `success`; its container was healthy and the
+  ingress URL served `200`;
+- `GET /releases/{id}/logs/stream` returned `200 text/event-stream` with replay
+  events;
+- `GET /fleet/images/scan?forceScan=true` returned `200 text/event-stream` with
+  three scanner result events and a terminal `complete`;
+- `POST /backups` created a 3,641,485-byte completed dump and `DELETE` removed
+  it;
+- `/metering` returned non-null live figures (CPU hours, memory GiB-hours,
+  egress), confirming the collector + rollup schema fix.
 
 ## Defects found and fixed
 
@@ -135,12 +154,29 @@ Against the live platform database:
   three, so a `failOnScannerError: true` policy still blocks. Fixing their local
   image source needs the same containerd-aware export work.
 
-## Remaining
+## Infrastructure prerequisites (not satisfiable on this host)
 
-1. Rebuild all app images from the current tree once the long export path is
-   reliable, then repeat the sweep without hot patches.
-2. Exercise auto-update, autoscaling, K8s/Nomad runners and cloud provisioning
-   with real credentials. (The basic deployment path and the scan gate are
-   covered above.)
-3. The quality ratchet now passes with its two documented baseline tasks; keep
-   it green as the dashboard rewrite lands.
+1. **Auto-update** needs an HTTPS registry reachable from both the runtime
+   container and the Docker daemon. A local `registry:2` was built, pushed and
+   deployed from (`localhost:5000/deployer-auto:1`), but the digest resolver is
+   HTTPS-only and `localhost:5000` inside the runtime is not the host registry;
+   macOS also binds port 5000 to AirPlay. Use a real registry hostname (or add a
+   trusted TLS local registry) before repeating the check.
+2. **Autoscaling** is implemented and unit-tested for an active Swarm only. The
+   dev compose profile deliberately never calls `docker swarm init` (it is
+   irreversible on the operator's engine), so no live scale-up was attempted.
+   A disposable swarm/daemon is required.
+3. **Kubernetes and Nomad runners** are implemented and tested; live use needs a
+   cluster plus `KUBERNETES_API_URL`/`KUBERNETES_TOKEN`/CA or `NOMAD_ADDR` in the
+   runtime process. Neither cluster is configured here.
+4. **Cloud provisioning** is wired and its options/account endpoints answer
+   (`/fleet/provision*`), but a real Hetzner/DigitalOcean token is required for a
+   provision; the environment has none.
+5. **Postgres PITR/HA** remains the multi-week FEAT-016 workstream. This stack
+   has encrypted snapshot backups and verified restore drills, but no WAL
+   archiving, base-backup timeline, restore-to-time or streaming-replica
+   failover. The target design and phased delivery are in
+   [`docs/architecture/44-postgres-pitr-ha.md`](../architecture/44-postgres-pitr-ha.md).
+6. **Audit retention** wiring (checkpoints/prune/verify) and the remaining
+   identity/project lint baseline are being closed in the current batch; see the
+   standards audit.
