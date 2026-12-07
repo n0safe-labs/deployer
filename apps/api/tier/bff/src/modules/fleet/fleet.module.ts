@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { FleetController } from './controllers/fleet.controller'
-import { FleetClientsPort } from './fleet.ports'
+import { FleetClientsPort, ScanClientsPort } from './fleet.ports'
 import { FleetService } from './services/fleet.service'
 
 /**
@@ -19,6 +19,11 @@ export class FleetModule extends createModuleContext({
         {
             provide: FleetClientsPort,
             useExisting: ServiceClientRegistry,
+        },
+        {
+            provide: ScanClientsPort,
+            useFactory: () =>
+                new ServiceClientRegistry({ timeoutMs: 300_000 }),
         },
         { provide: FleetService, useClass: FleetService.live },
     ],

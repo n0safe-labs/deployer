@@ -15,6 +15,7 @@ import {
 
 import type { ServiceClient, ServiceClientBinder } from '../client/types'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
+import type { StandardLinkPlugin } from '@orpc/client/standard'
 
 /**
  * How a header is supplied for an outgoing service call.
@@ -60,6 +61,15 @@ export type ServiceClientOptions = {
     readonly link?: ServiceLinkFactory
     /** Deadline for ONE outgoing call, direct or over the mesh. @default 15_000 */
     readonly timeoutMs?: number
+    /**
+     * Link plugins for the direct OpenAPI transport, built from the contract
+     * being bound. A streaming consumer (the console's Observable outputs) needs
+     * the same reconciliation plugin the dashboard installs; keeping it as a
+     * factory means the registry can build it per contract without knowing it.
+     */
+    readonly plugins?: (
+        contract: RouterContract
+    ) => StandardLinkPlugin<ClientContext>[]
     /**
      * Extra attempts for a failed connection to an IDEMPOTENT procedure (GET/HEAD/PUT/DELETE — never a POST create).
      * @default 1
@@ -214,6 +224,7 @@ export class ServiceClientRegistry implements ServiceClientBinder {
         const client = createORPCClient<ContractRouterClient<T>>(
             new OpenAPILink(contract, {
                 origin: this.originFor(service),
+                plugins: this.options.plugins?.(contract),
                 // ── WHY `fetch` AND NOT A `headers` OPTION ─────────────────────────
                 // The client is CACHED above and outlives the request that created it. A
                 // header set at construction would be whichever request happened to arrive

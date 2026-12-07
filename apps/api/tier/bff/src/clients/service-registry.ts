@@ -1,5 +1,6 @@
 import { API_SERVICES, apiServiceUrl, type ApiServiceName } from '@deployer/env'
 import { nodeAgentLink, serviceLink } from '@deployer/mesh-client'
+import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 import {
     ServiceClientRegistry as PackageRegistry,
     type ServiceClient,
@@ -51,6 +52,11 @@ const nodeAgent = relayEnabled ? nodeAgentLink() : undefined
  */
 export const bffServiceClientOptions: ServiceClientOptions = {
     resolveOrigin: (service) => apiServiceUrl(service as ApiServiceName),
+    // Reconcile Observable outputs with the SSE transport exactly as the
+    // dashboard's own client does. Without it, a streaming procedure (image
+    // scans, live logs) reaches the BFF as an AsyncIterable and the screen
+    // mapping throws instead of forwarding events.
+    plugins: (contract) => [new ObservableLinkPlugin(contract)],
     // Per request, not at construction: the identity belongs to the CALLER, and the client instances are cached across
     // requests. The service name is the claim AUDIENCE (`ARCH-054`), so one cached client still mints per peer.
     headers: (service) => serviceAuthHeaders(service),

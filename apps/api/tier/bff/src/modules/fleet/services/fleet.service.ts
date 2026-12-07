@@ -59,7 +59,7 @@ import {
     toFleetNetwork,
     type SwarmTaskSource,
 } from '../fleet.mappers'
-import { FleetClientsPort } from '../fleet.ports'
+import { FleetClientsPort, ScanClientsPort } from '../fleet.ports'
 
 type Clients = Pick<ServiceClientRegistry, 'effectFor'>
 
@@ -655,7 +655,7 @@ class FleetServiceImpl {
         refreshIntervalMs?: number | undefined
     }) {
         return Effect.gen(function* () {
-            const clients = yield* FleetClientsPort
+            const clients = yield* ScanClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
             return yield* Effect.matchEffect(
                 docker.images.security.scanning.stream({

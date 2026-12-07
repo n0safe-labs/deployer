@@ -39,6 +39,28 @@ import type {
 } from './docker-image-scanner.types'
 
 /**
+ * A registry reference can be scanned without the local Docker image store.
+ * A content-addressed ID (`sha256:…`) cannot be resolved remotely, so it is not
+ * retried with the remote source.
+ */
+function isRemoteScanTarget(target: string): boolean {
+    const value = target.trim()
+    return (
+        value !== '' &&
+        !value.startsWith('sha256:') &&
+        !value.startsWith('sha1:')
+    )
+}
+
+/** The same trivy argv with `--image-src remote` before the target. */
+function withRemoteImageSource(command: readonly string[]): string[] {
+    if (command.includes('--image-src')) return [...command]
+    const target = command[command.length - 1]
+    if (target === undefined) return [...command]
+    return [...command.slice(0, -1), '--image-src', 'remote', target]
+}
+
+/**
  * Where scan results are kept: the persisted scan a fresh one can reuse, and the store a finished one goes to.
  * The scanner knows how to scan; what is cached and for how long is the repository's business.
  */
@@ -434,40 +456,64 @@ export class DockerImageScannerService {
             )
 
             try {
-                const result = await this.executeScannerViaSharedContainer(
+                const progress = {
+                    logPollIntervalMs: options?.logPollIntervalMs,
+                    onPullLogLine: (line: string) => {
+                        options?.onEvent?.(
+                            buildScanEvent({
+                                imageId,
+                                type: 'log',
+                                stage: 'pulling-scanner',
+                                scanner: 'trivy',
+                                progress: 20,
+                                message: 'Trivy scanner image pull output',
+                                logLine: line,
+                            })
+                        )
+                    },
+                    onLogLine: (line: string) => {
+                        options?.onEvent?.(
+                            buildScanEvent({
+                                imageId,
+                                type: 'log',
+                                stage: 'scanning',
+                                scanner: 'trivy',
+                                progress: 35,
+                                message: 'Trivy output',
+                                logLine: line,
+                            })
+                        )
+                    },
+                }
+                let result = await this.executeScannerViaSharedContainer(
                     'trivy',
                     command,
                     fallbackConfig,
-                    {
-                        logPollIntervalMs: options?.logPollIntervalMs,
-                        onPullLogLine: (line) => {
-                            options?.onEvent?.(
-                                buildScanEvent({
-                                    imageId,
-                                    type: 'log',
-                                    stage: 'pulling-scanner',
-                                    scanner: 'trivy',
-                                    progress: 20,
-                                    message: 'Trivy scanner image pull output',
-                                    logLine: line,
-                                })
-                            )
-                        },
-                        onLogLine: (line) => {
-                            options?.onEvent?.(
-                                buildScanEvent({
-                                    imageId,
-                                    type: 'log',
-                                    stage: 'scanning',
-                                    scanner: 'trivy',
-                                    progress: 35,
-                                    message: 'Trivy output',
-                                    logLine: line,
-                                })
-                            )
-                        },
-                    }
+                    progress
                 )
+                // Docker's containerd image store can export an image tar
+                // without its config/layer blobs (the Colima case). Trivy's
+                // Docker source then fails with "not found in tar". A registry
+                // reference can be scanned without the local engine, so retry
+                // there before giving up on the target. Local-only IDs cannot
+                // be resolved remotely and keep the Docker result.
+                if (result.exitCode !== 0 && isRemoteScanTarget(target)) {
+                    const remoteCommand = withRemoteImageSource(command)
+                    this.logger.debug(
+                        `Retrying Trivy with the remote image source for ${target}`
+                    )
+                    result = await this.executeScannerViaSharedContainer(
+                        'trivy',
+                        remoteCommand,
+                        {
+                            ...fallbackConfig,
+                            command: withRemoteImageSource(
+                                fallbackConfig.command
+                            ),
+                        },
+                        progress
+                    )
+                }
                 if (result.exitCode !== 0) {
                     lastError = `exit_code_${String(result.exitCode)}`
                     this.logger.debug(
