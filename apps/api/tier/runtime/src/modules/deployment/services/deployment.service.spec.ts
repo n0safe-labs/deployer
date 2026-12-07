@@ -56,9 +56,12 @@ import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deplo
 import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
 
-import { makeDeploymentExecutionWorkflow } from './deployment-execution-workflow.service'
 import {
-    makeDeploymentService,
+    DeploymentExecutionWorkflow,
+    type DeploymentExecutionWorkflowShape,
+} from './deployment-execution-workflow.service'
+import {
+    DeploymentService,
     type DeploymentServiceShape,
 } from './deployment.service'
 import { PreviewTeardownService } from './preview-teardown.service'
@@ -89,22 +92,36 @@ type Awaitable<T> = {
 }
 
 function awaitable<T extends object>(shape: T): Awaitable<T> {
+    // The service is a class: its methods live on the prototype, not as own enumerable properties.
+    const names = new Set<string>()
+    for (
+        let target: object | null = shape;
+        target !== null && target !== Object.prototype;
+        target = Object.getPrototypeOf(target) as object | null
+    ) {
+        for (const name of Object.getOwnPropertyNames(target)) {
+            if (name !== 'constructor') names.add(name)
+        }
+    }
     return Object.fromEntries(
-        Object.entries(shape).map(([name, member]) => [
-            name,
-            typeof member === 'function'
-                ? (...args: unknown[]) => {
-                      const result = (member as (...a: unknown[]) => unknown)(
-                          ...args
-                      )
-                      return Effect.isEffect(result)
-                          ? runPromiseUnwrapped(
-                                result as Effect.Effect<unknown>
-                            )
-                          : result
-                  }
-                : member,
-        ])
+        [...names].map((name) => {
+            const member = (shape as Record<string, unknown>)[name]
+            return [
+                name,
+                typeof member === 'function'
+                    ? (...args: unknown[]) => {
+                          const result = (
+                              member as (...a: unknown[]) => unknown
+                          ).apply(shape, args)
+                          return Effect.isEffect(result)
+                              ? runPromiseUnwrapped(
+                                    result as Effect.Effect<unknown>
+                                )
+                              : result
+                      }
+                    : member,
+            ]
+        })
     ) as Awaitable<T>
 }
 
@@ -113,7 +130,7 @@ function awaitable<T extends object>(shape: T): Awaitable<T> {
 describe('DeploymentService', () => {
     let service: Awaitable<DeploymentServiceShape>
     let deploymentRuns: InMemoryDeploymentRunRepository
-    let workflow: ReturnType<typeof makeDeploymentExecutionWorkflow>
+    let workflow: DeploymentExecutionWorkflowShape
     let mockRepository: any
     let mockDeploymentEventService: any
     let mockCoreEventSyncService: any
@@ -526,16 +543,17 @@ describe('DeploymentService', () => {
                     )
                 ),
         }
-        workflow = makeDeploymentExecutionWorkflow({
-            deploymentRepository: mockRepository,
-            runtimeRunnerRegistry: new RuntimeRunnerRegistry.live(),
-            host: runnerHost as never,
-            deploymentEventService: mockDeploymentEventService,
-            domainRoutingService: mockDomainRoutingService,
-            egress: { external: vi.fn() } as never,
+        // Test-only construction: `live` takes its collaborators positionally, exactly as the module wires them.
+        workflow = new DeploymentExecutionWorkflow.live(
+            mockRepository,
+            new RuntimeRunnerRegistry.live(),
+            runnerHost as never,
+            mockDeploymentEventService,
+            mockDomainRoutingService,
+            { external: vi.fn() } as never,
             // DEPLOY-054: no test here configures a release phase, so the executor is never
             // reached; it only has to satisfy the workflow's port.
-            deploymentCommand: {
+            {
                 run: () =>
                     Effect.succeed({
                         exitCode: 0,
@@ -544,35 +562,35 @@ describe('DeploymentService', () => {
                         durationMs: 0,
                     }),
             },
-            imageScan: {
+            {
                 scanImage: vi.fn().mockResolvedValue({
                     vulnerabilities: [],
                     scanSummary: null,
                 }),
-            },
-        })
-        const built = makeDeploymentService({
-            deploymentRepository: mockRepository,
-            deploymentEventService: mockDeploymentEventService,
-            coreEventSyncService: mockCoreEventSyncService,
-            codeProviders: new CodeProviderRegistry.live(),
-            storageProviders: new StorageProviderRegistry.live(),
-            storagePolicies: new StoragePolicyResolverRegistry.live(),
+            }
+        )
+        // Test-only construction: `live` takes its collaborators positionally, exactly as the module wires them.
+        const built = new DeploymentService.live(
+            mockRepository,
+            mockDeploymentEventService,
+            mockCoreEventSyncService,
+            new CodeProviderRegistry.live(),
+            new StorageProviderRegistry.live(),
+            new StoragePolicyResolverRegistry.live(),
             workflow,
-            queue: new DeploymentQueueLifecycle.live(
+            new DeploymentQueueLifecycle.live(
                 new InMemoryDeploymentQueueRepository(),
                 mockDeploymentQueueEventService
             ),
             deploymentRuns,
-            deploymentStateMachineService:
-                DeploymentProviderBuilderRunnerStateMachineService.live,
+            DeploymentProviderBuilderRunnerStateMachineService.live,
             uploadBundles,
-            projectAccessService: mockProjectAccessService,
-            domainRoutingService: mockDomainRoutingService,
-            runtimeConfigurationAccessor: mockRuntimeConfigurationAccessor,
-            previewEnvOverlay: new PreviewEnvOverlayService.live(),
-            ingressRefresher: mockIngressRefresher,
-            host: {
+            mockProjectAccessService,
+            mockDomainRoutingService,
+            mockRuntimeConfigurationAccessor,
+            new PreviewEnvOverlayService.live(),
+            mockIngressRefresher,
+            {
                 // DEPLOY-077: the DELETE path reaches the teardown service through
                 // the host; the fake records what it was asked to destroy.
                 runUnwrapped: (effect: Effect.Effect<unknown>) =>
@@ -612,8 +630,8 @@ describe('DeploymentService', () => {
                     ),
             } as never,
             // Approval has its own spec; this suite's deploys are assumed approved.
-            approvalGuard: { require: () => Effect.void },
-        })
+            { require: () => Effect.void }
+        )
         service = awaitable(built)
         vi.clearAllMocks()
 

@@ -1,7 +1,10 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { makeDeploymentExecutionWorkflow } from './deployment-execution-workflow.service'
+import {
+    DeploymentExecutionWorkflow,
+    type DeploymentExecutionWorkflowShape,
+} from './deployment-execution-workflow.service'
 
 describe('DeploymentExecutionWorkflow', () => {
     let deploymentRepository: {
@@ -32,51 +35,37 @@ describe('DeploymentExecutionWorkflow', () => {
     let service: {
         markBuildExecutionStarted: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['markBuildExecutionStarted']
+                DeploymentExecutionWorkflowShape['markBuildExecutionStarted']
             >
         ) => Promise<void>
         persistBuildExecutionResult: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['persistBuildExecutionResult']
+                DeploymentExecutionWorkflowShape['persistBuildExecutionResult']
             >
         ) => Promise<void>
         persistDeploymentExecutionFailure: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['persistDeploymentExecutionFailure']
+                DeploymentExecutionWorkflowShape['persistDeploymentExecutionFailure']
             >
         ) => Promise<boolean>
         persistDeploymentRetry: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['persistDeploymentRetry']
+                DeploymentExecutionWorkflowShape['persistDeploymentRetry']
             >
         ) => Promise<void>
         probeDeployedDomain: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['probeDeployedDomain']
+                DeploymentExecutionWorkflowShape['probeDeployedDomain']
             >
         ) => Promise<void>
         executeRollbackDeployment: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['executeRollbackDeployment']
+                DeploymentExecutionWorkflowShape['executeRollbackDeployment']
             >
         ) => Promise<{ containerImage: string }>
         deployFromManifest: (
             ...args: Parameters<
-                ReturnType<
-                    typeof makeDeploymentExecutionWorkflow
-                >['deployFromManifest']
+                DeploymentExecutionWorkflowShape['deployFromManifest']
             >
         ) => Promise<{ replayed: boolean; containerImage: string | null }>
     }
@@ -220,9 +209,9 @@ describe('DeploymentExecutionWorkflow', () => {
             buildVariableMap: vi.fn(() => Effect.succeed({})),
         }
 
-        const workflow = makeDeploymentExecutionWorkflow({
-            deploymentRepository: deploymentRepository as never,
-            runtimeRunnerRegistry: {
+        const workflow = new DeploymentExecutionWorkflow.live(
+            deploymentRepository as never,
+            {
                 execute: (kind, input) =>
                     Effect.tryPromise({
                         try: () =>
@@ -234,16 +223,16 @@ describe('DeploymentExecutionWorkflow', () => {
                         catch: (cause) => cause,
                     }),
             },
-            host: {
+            {
                 run: (effect) =>
                     Effect.runPromise(effect as Effect.Effect<never>),
                 runUnwrapped: (effect) =>
                     Effect.runPromise(effect as Effect.Effect<never>),
             },
-            deploymentEventService: deploymentEventService as never,
-            domainRoutingService: domainRoutingService as never,
-            egress: egress as never,
-            deploymentCommand: {
+            deploymentEventService as never,
+            domainRoutingService as never,
+            egress as never,
+            {
                 run: (input) =>
                     Effect.tryPromise({
                         try: () =>
@@ -255,9 +244,9 @@ describe('DeploymentExecutionWorkflow', () => {
                         catch: (cause) => cause,
                     }),
             },
-            imageScan: imageScan as never,
-            operatorNotifier: operatorNotifier as never,
-        })
+            imageScan as never,
+            operatorNotifier as never
+        )
         service = {
             markBuildExecutionStarted: (...args) =>
                 Effect.runPromise(workflow.markBuildExecutionStarted(...args)),

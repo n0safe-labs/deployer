@@ -118,10 +118,7 @@ import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentContainerLinkService } from './services/container-link.service'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
 import { DeploymentCommand } from './services/deployment-command.service'
-import {
-    DeploymentExecutionWorkflow,
-    makeDeploymentExecutionWorkflow,
-} from './services/deployment-execution-workflow.service'
+import { DeploymentExecutionWorkflow } from './services/deployment-execution-workflow.service'
 import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from './services/deployment-preview.service'
 import { DeploymentProbeService } from './services/deployment-probe.service'
@@ -133,10 +130,7 @@ import {
 } from './services/deployment-retention.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
-import {
-    DeploymentService,
-    makeDeploymentService,
-} from './services/deployment.service'
+import { DeploymentService } from './services/deployment.service'
 import {
     IMAGE_GARBAGE_COLLECTION,
     ImageGarbageCollectionService,
@@ -339,7 +333,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 >,
                 operatorNotifier: OperatorWebhookNotifierShape
             ) =>
-                makeDeploymentExecutionWorkflow({
+                new DeploymentExecutionWorkflow.live(
                     deploymentRepository,
                     runtimeRunnerRegistry,
                     host,
@@ -348,8 +342,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     egress,
                     deploymentCommand,
                     imageScan,
-                    operatorNotifier,
-                }),
+                    operatorNotifier
+                ),
             inject: [
                 DeploymentRepositoryPort,
                 RuntimeRunnerRegistry,
@@ -427,7 +421,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 host: EffectHostShape,
                 approvalGuard: Context.Service.Shape<typeof ApprovalGuard>
             ) =>
-                makeDeploymentService({
+                new DeploymentService.live(
                     deploymentRepository,
                     deploymentEventService,
                     coreEventSyncService,
@@ -445,8 +439,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     previewEnvOverlay,
                     ingressRefresher,
                     host,
-                    approvalGuard,
-                }),
+                    approvalGuard
+                ),
             inject: [
                 DeploymentRepositoryPort,
                 DeploymentEventService,
