@@ -132,6 +132,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // ── project: the aggregate an operator creates first ─────────────────────
     projects: 'project',
     services: 'project',
+    service_patches: 'project',
     service_dependencies: 'project',
     project_collaborators: 'project',
     project_domains: 'project',
@@ -184,6 +185,17 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     managed_databases: 'runtime',
     database_backup_schedules: 'runtime',
     database_backup_executions: 'runtime',
+    // PITR (design 44 phases 1–2): archive config, physical bases, WAL segments and
+    // verified restore points. Separate from the logical backup tables above.
+    database_pitr_config: 'runtime',
+    database_base_backups: 'runtime',
+    database_wal_segments: 'runtime',
+    database_restore_points: 'runtime',
+    // Streaming replication (design 44 phase 4): one set per database, its members
+    // and the fencing/promotion audit trail.
+    database_replica_sets: 'runtime',
+    database_replica_members: 'runtime',
+    database_replica_set_events: 'runtime',
     // Scheduled one-shot workloads of a service: configuration + the run ledger.
     service_schedules: 'runtime',
     service_schedule_runs: 'runtime',
@@ -348,6 +360,12 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'project',
         readers: ['fleet', 'runtime'],
         reason: "a preview run needs the declared dependency graph (which services to start and in which order) and runtime has to know a service's declared dependencies to order a deployment (a dependency must be running first). project owns the declaration; fleet and runtime only read the graph.",
+    },
+    {
+        table: 'service_patches',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime applies the saved file overlays to the build checkout, so it reads the content; the service aggregate (and therefore its overlay list) is owned and written by project. Runtime never edits a patch.',
     },
     {
         table: 'preview_environments',

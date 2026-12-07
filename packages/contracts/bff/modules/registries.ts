@@ -252,7 +252,7 @@ export const registryCheckContract = registryCheckOps
  * from the service that owns them. `rotate` answers identity and time only: the generated password
  * is sealed and never readable through this API.
  */
-export const embeddedRegistryStatusContract = embeddedRegistryOps
+const registryEmbeddedStatusContract = embeddedRegistryOps
     .read()
     .path('/settings/registries/embedded')
     .input(z.object({}))
@@ -260,7 +260,7 @@ export const embeddedRegistryStatusContract = embeddedRegistryOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const embeddedRegistryEnableContract = embeddedRegistryOps
+const registryEmbeddedEnableContract = embeddedRegistryOps
     .create()
     .path('/settings/registries/embedded/enable')
     .input(z.object({}))
@@ -268,7 +268,7 @@ export const embeddedRegistryEnableContract = embeddedRegistryOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const embeddedRegistryDisableContract = embeddedRegistryOps
+const registryEmbeddedDisableContract = embeddedRegistryOps
     .create()
     .path('/settings/registries/embedded/disable')
     .input(z.object({}))
@@ -276,7 +276,7 @@ export const embeddedRegistryDisableContract = embeddedRegistryOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const embeddedRegistryRotateContract = embeddedRegistryRotationOps
+const registryEmbeddedRotateContract = embeddedRegistryRotationOps
     .create()
     .path('/settings/registries/embedded/rotate')
     .input(z.object({}))
@@ -284,7 +284,7 @@ export const embeddedRegistryRotateContract = embeddedRegistryRotationOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const embeddedRegistryTestContract = embeddedRegistryConnectionOps
+const registryEmbeddedTestContract = embeddedRegistryConnectionOps
     .create()
     .path('/settings/registries/embedded/test')
     .input(z.object({}))
@@ -325,11 +325,11 @@ export const registriesContract = oc.router({
     update: registryUpdateContract,
     remove: registryRemoveContract,
     check: registryCheckContract,
-    embeddedStatus: embeddedRegistryStatusContract,
-    embeddedEnable: embeddedRegistryEnableContract,
-    embeddedDisable: embeddedRegistryDisableContract,
-    embeddedRotate: embeddedRegistryRotateContract,
-    embeddedTest: embeddedRegistryTestContract,
+    embeddedStatus: registryEmbeddedStatusContract,
+    embeddedEnable: registryEmbeddedEnableContract,
+    embeddedDisable: registryEmbeddedDisableContract,
+    embeddedRotate: registryEmbeddedRotateContract,
+    embeddedTest: registryEmbeddedTestContract,
     repositories: registryRepositoriesContract,
     tags: registryTagsContract,
     manifest: registryManifestContract,

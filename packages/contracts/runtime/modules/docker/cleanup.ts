@@ -259,7 +259,7 @@ const runListOps = standard.zod(dockerCleanupRunListSchema, 'dockerCleanupRun')
 
 export const dockerCleanupPolicyContract = policyOps
     .read()
-    .path('/cleanup/policy')
+    .path('/policy')
     .input(z.object({}))
     .output(dockerCleanupPolicyObjectSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -271,8 +271,9 @@ export const dockerCleanupPolicyContract = policyOps
  * policy must carry a disk trigger. Operators edit the whole document.
  */
 export const dockerCleanupPolicyUpdateContract = policyOps
-    .patch()
-    .path('/cleanup/policy')
+    .create()
+    .method('PATCH')
+    .path('/policy')
     .input((b) => b.body(dockerCleanupPolicySchema))
     .output(dockerCleanupPolicyObjectSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -280,7 +281,7 @@ export const dockerCleanupPolicyUpdateContract = policyOps
 
 export const dockerCleanupStatusContract = statusOps
     .read()
-    .path('/cleanup/status')
+    .path('/status')
     .input(z.object({}))
     .output(dockerCleanupStatusSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -289,7 +290,7 @@ export const dockerCleanupStatusContract = statusOps
 /** Manual trigger. It bypasses the disk threshold, never the enabled/dry-run policy. */
 export const dockerCleanupRunContract = triggerOps
     .create()
-    .path('/cleanup/run')
+    .path('/run')
     .input((b) => b.body(dockerCleanupRunBodySchema))
     .output(dockerCleanupTriggerResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -297,7 +298,7 @@ export const dockerCleanupRunContract = triggerOps
 
 export const dockerCleanupRunsContract = runListOps
     .list()
-    .path('/cleanup/runs')
+    .path('/runs')
     .input((b) => b.query(dockerCleanupRunQuerySchema))
     .output(dockerCleanupRunListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -305,7 +306,7 @@ export const dockerCleanupRunsContract = runListOps
 
 export const dockerCleanupRunDetailContract = runOps
     .read()
-    .path('/cleanup/runs/{id}')
+    .path('/runs/{id}')
     .input((b) => b.params(dockerCleanupRunDetailQuerySchema))
     .output(dockerCleanupRunSchema.nullable())
     .errors((e) => [...standardDomainErrorContracts(e)])

@@ -653,7 +653,7 @@ export class DockerController {
             .effect(function* ({ input, context }) {
                 const cleanup = yield* DockerCleanup
                 return yield* cleanup.updatePolicy(
-                    input.body,
+                    input,
                     context.auth.user.id
                 )
             })
