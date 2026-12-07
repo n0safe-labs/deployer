@@ -53,6 +53,9 @@ export class PublishedBuilderStrategy implements BuilderStrategy {
                 cacheTag: createImageCacheTag(context.serviceId),
                 ...(context.commitTag ? { commitTag: context.commitTag } : {}),
                 registryCredentials: context.registryCredentials ?? [],
+                // FEAT-044: a remote build leaves the image on the remote daemon,
+                // so the tag/push/inspect must happen there too.
+                ...(context.engine ? { engine: context.engine } : {}),
                 ...(context.onProgressLine
                     ? { onProgressLine: context.onProgressLine }
                     : {}),

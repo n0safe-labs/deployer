@@ -4,6 +4,7 @@ import { accessContract } from './modules/access'
 import { authContract } from './modules/auth'
 import { backupsContract } from './modules/backups'
 import { boardContract } from './modules/board'
+import { buildServersContract } from './modules/build-servers'
 import { configContract } from './modules/config'
 import { containersContract } from './modules/containers'
 import { databasesContract } from './modules/databases'
@@ -85,6 +86,7 @@ type BffContractShape = {
     metering: typeof bffMeteringContract
     provisioning: typeof provisioningContract
     registries: typeof registriesContract
+    buildServers: typeof buildServersContract
     containers: typeof containersContract
     databases: typeof databasesContract
     dockerCleanup: typeof dockerCleanupBffContract
@@ -126,6 +128,7 @@ export const bffContract: BffContractShape = oc.router({
     metering: bffMeteringContract,
     provisioning: provisioningContract,
     registries: registriesContract,
+    buildServers: buildServersContract,
     containers: containersContract,
     databases: databasesContract,
     dockerCleanup: dockerCleanupBffContract,
@@ -177,6 +180,7 @@ export * from './modules/containers'
 export * from './modules/databases'
 export * from './modules/docker-cleanup'
 export * from './modules/registries'
+export * from './modules/build-servers'
 export * from './modules/service-build'
 export * from './modules/service-runtime'
 export * from './modules/service-observability'

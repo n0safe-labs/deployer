@@ -29,6 +29,7 @@ import { AuthSessionModule } from './modules/auth/auth-session.module'
 import { BackupsModule } from './modules/backups/backups.module'
 import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bitbucket-integrations.module'
 import { BoardModule } from './modules/board/board.module'
+import { BuildServersModule } from './modules/build-servers/build-servers.module'
 import { ConfigModule } from './modules/config/config.module'
 import { ContainersModule } from './modules/containers/containers.module'
 import { DatabasesModule } from './modules/databases/databases.module'
@@ -178,6 +179,7 @@ export class BffModule extends createModuleContext({
         BoardModule,
         BackupsModule,
         BitbucketIntegrationsModule,
+        BuildServersModule,
         GroupsModule,
         ServicesModule,
         ServiceBuildModule,

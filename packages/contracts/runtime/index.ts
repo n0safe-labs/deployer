@@ -11,6 +11,7 @@ export * from './modules/docker'
 export * from './modules/database'
 export * from './modules/backups'
 export * from './modules/backup-destination'
+export * from './modules/build-servers'
 export * from './modules/observability'
 export * from './modules/schedule'
 export * from './modules/preview'
@@ -19,6 +20,7 @@ export * from './modules/registry'
 import { oc } from '@orpc/contract'
 
 import { platformDbBackupContract } from './modules/backups'
+import { buildServerContract } from './modules/build-servers'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
@@ -52,6 +54,7 @@ export const runtimeContract: {
     logDrains: typeof logDrainContract
     serviceVolumes: typeof serviceVolumeContract
     backups: typeof platformDbBackupContract
+    buildServers: typeof buildServerContract
     docker: typeof dockerContract
     observability: typeof observabilityContract
     schedules: typeof scheduleContract
@@ -62,6 +65,7 @@ export const runtimeContract: {
     logDrains: logDrainContract,
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,
+    buildServers: buildServerContract,
     docker: dockerContract,
     observability: observabilityContract,
     schedules: scheduleContract,

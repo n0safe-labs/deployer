@@ -5,6 +5,7 @@ import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
+    buildServerContract,
     databaseContract,
     deploymentContract,
     deploymentPeerContract,
@@ -20,6 +21,7 @@ import {
     scheduleContract,
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
+import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
 import {
     collectControllerRoutes,
     collectContractRoutes,
@@ -33,6 +35,7 @@ import {
  * composed here and why the gap list shrinks in both directions.
  */
 const contract = oc.router({
+    buildServers: buildServerContract,
     deployment: deploymentContract,
     metering: meteringContract,
     logDrains: logDrainContract,
@@ -47,6 +50,7 @@ const contract = oc.router({
     previewGatewayState: previewGatewayStateContract,
     previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,
+    requests: requestsContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

@@ -56,6 +56,7 @@ import { SwarmCluster } from '@deployer/swarm'
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
 import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
 import { RuntimeDb, runtimeDbOver } from '../../core/database/runtime-db'
+import { BuildServersModule } from '../build-servers/build-servers.module'
 import { DockerRepositoriesModule } from '../docker/repositories/docker-repositories.module'
 import { DockerRepository } from '../docker/repositories/facade/docker.repository'
 import { CodeProviderRegistry } from '../providers/code/shared/code-provider-registry.service'
@@ -204,6 +205,8 @@ export class DeploymentDomainModule extends createModuleContext({
         // FEAT-067: the deployment workflow calls the Docker image scanner through a port; the
         // repositories module owns the engine/scanner/cache wiring.
         DockerRepositoriesModule,
+        // FEAT-044: the artifact builder asks where a dockerfile/static build runs.
+        BuildServersModule,
         // D-6: NO Bull — the queue is the typed in-process lifecycle store +
         // this module's typed worker (DeploymentQueueWorker), driven by the
         // lifecycle's `jobQueued` Stream. No Redis/queue IO to configure.

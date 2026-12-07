@@ -309,7 +309,11 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                     }),
             })
 
-            yield* this.engine.build.image(
+            // FEAT-044: a static build is a plain image build, so the selector
+            // can send it to the remote daemon; the generated files are already
+            // inside the context dockerode tars and uploads.
+            const engine = context.engine ?? this.engine
+            yield* engine.build.image(
                 context.buildContextPath,
                 context.imageTag,
                 {

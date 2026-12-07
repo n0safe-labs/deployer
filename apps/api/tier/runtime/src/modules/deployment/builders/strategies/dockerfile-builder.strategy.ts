@@ -34,7 +34,10 @@ export class DockerfileBuilderStrategy implements BuilderStrategy {
     build(
         context: BuilderStrategyContext
     ): ReturnType<BuilderStrategy['build']> {
-        return this.engine.build
+        // FEAT-044: the selector passes the remote engine for a remote build; the
+        // constructor engine remains the local/default path.
+        const engine = context.engine ?? this.engine
+        return engine.build
             .image(context.buildContextPath, context.imageTag, {
                 ...(context.dockerfileName !== null
                     ? { dockerfileName: context.dockerfileName }

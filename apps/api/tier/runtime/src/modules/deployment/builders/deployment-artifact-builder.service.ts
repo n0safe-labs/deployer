@@ -15,6 +15,11 @@ import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import {
+    BuildServerSelector,
+    type BuildServerDecision,
+} from '../../build-servers/build-server.selector'
+import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
 import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
@@ -133,6 +138,8 @@ export type DeploymentArtifactBuilderRequirements =
     | BuilderGitPort
     | BuilderStateMachinePort
     | BuilderRegistry
+    | BuildServerSelector
+    | BuildServerConfigStore
     | RegistryCredentials
     | BuildCacheProbePort
     | GitlabCredentials
@@ -422,21 +429,23 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // Everything above is builder-independent (checkout, extraction, guard, custom-command
                 // Dockerfile); only artifact production lives in a strategy.
                 const builderRegistry = yield* BuilderRegistry
-                const strategy = yield* builderRegistry
-                    .resolve(effectiveBuilder, {
-                        // A generated Dockerfile does not need the builder's toolchain.
-                        allowUnavailable: customDockerfileName !== null,
-                    })
-                    // The registry knows whether the toolchain is installed; the caller knows WHY this
-                    // builder was picked. One message answers both ("detected Node… installed?").
-                    .pipe(
-                        Effect.mapError(
-                            (error) =>
-                                new RuntimeInvalid({
-                                    reason: `${builderSelection.reason}. ${error.reason}`,
-                                })
+                const strategy = yield* (
+                    builderRegistry
+                        .resolve(effectiveBuilder, {
+                            // A generated Dockerfile does not need the builder's toolchain.
+                            allowUnavailable: customDockerfileName !== null,
+                        })
+                        // The registry knows whether the toolchain is installed; the caller knows WHY this
+                        // builder was picked. One message answers both ("detected Node… installed?").
+                        .pipe(
+                            Effect.mapError(
+                                (error) =>
+                                    new RuntimeInvalid({
+                                        reason: `${builderSelection.reason}. ${error.reason}`,
+                                    })
+                            )
                         )
-                    )
+                )
 
                 const builder = effectiveBuilder
                 // Read once: the build's base images resolve against every credential, and the push
@@ -543,85 +552,160 @@ export class DeploymentArtifactBuilder extends Context.Service<
                               ...buildArgs,
                           }
                         : buildArgs
+                // FEAT-044: choose the engine before the heavy build starts. The
+                // selector owns the registry refusal, the health probe, the
+                // concurrency lease and the fallback policy; the builder only
+                // carries the resulting engine into the strategy and publisher.
+                //
+                // Selection is the OUTER acquire: a remote slot must be released
+                // even if the build is interrupted between the probe and the
+                // heavy-work acquisition.
+                const remoteEligible = buildRunsOnRemoteEngine(
+                    builder,
+                    customDockerfileName
+                )
+                const buildServerDecision: Effect.Effect<
+                    BuildServerDecision,
+                    RuntimeInvalid,
+                    BuildServerConfigStore | RuntimeDb | RuntimeDatabasePort
+                > = remoteEligible
+                    ? (yield* BuildServerSelector).select()
+                    : Effect.succeed({
+                          mode: 'local',
+                          reason: 'Compose and buildpack-toolchain builds stay on the local Docker engine',
+                      })
                 const result = yield* Effect.acquireUseRelease(
-                    Effect.sync(() => beginHeavyWork('build')),
-                    () =>
-                        strategy
-                            .build({
-                                buildContextPath,
-                                deploymentId: input.deploymentId,
-                                serviceId: input.serviceId,
-                                dockerfileName:
-                                    customDockerfileName ??
-                                    (input.dockerfilePath?.trim()
-                                        ? input.dockerfilePath.trim()
-                                        : null),
-                                imageTag: createImageTag({
-                                    serviceId: input.serviceId,
-                                    deploymentId: input.deploymentId,
-                                    builder,
-                                }),
-                                // Only registry descriptors: a single-node build already has the
-                                // daemon's own layer cache, and passing the service's local tag as
-                                // `cachefrom` makes the engine try to RESTORE it as a cache image. On
-                                // a containerd image store that restore fails ("creating image
-                                // moby-dangling@… failed because it already exists, but failed to
-                                // resolve") and the whole build dies — the cache must never be able
-                                // to fail the build it was meant to speed up.
-                                cacheFrom: cacheRefs.importRefs,
-                                ...(cacheRefs.exportRefs.length > 0
-                                    ? { cacheTo: cacheRefs.exportRefs }
-                                    : {}),
-                                ...(commitTag !== null ? { commitTag } : {}),
-                                registryConfig: toRegistryConfig(credentials),
-                                registryCredentials: credentials,
-                                ...(Object.keys(effectiveBuildArgs).length > 0
-                                    ? { buildArgs: effectiveBuildArgs }
-                                    : {}),
-                                ...(Object.keys(buildSecrets).length > 0
-                                    ? { buildSecrets }
-                                    : {}),
-                                ...(input.staticSite === null ||
-                                input.staticSite === undefined
-                                    ? {}
-                                    : { staticSite: input.staticSite }),
-                                ...(input.composeFile === null ||
-                                input.composeFile === undefined
-                                    ? {}
-                                    : { composeFile: input.composeFile }),
-                                ...(input.composeProfiles === null ||
-                                input.composeProfiles === undefined
-                                    ? {}
-                                    : {
-                                          composeProfiles:
-                                              input.composeProfiles,
-                                      }),
-                                onProgressLine: input.onProgressLine,
-                                signal: input.signal,
-                            })
-                            // DEPLOY-049: a build that never ends starves the node. The ceiling is
-                            // configurable, and hitting it is a failure with an actionable reason.
-                            .pipe(
-                                Effect.timeoutOrElse({
-                                    duration: Duration.millis(
-                                        resolveBuildTimeoutMs()
-                                    ),
-                                    orElse: () =>
-                                        Effect.fail(
-                                            // DEPLOY-021: typed, and classified as infrastructure by
-                                            // the queue, so a hung build is retried instead of being
-                                            // reported as a validation failure.
-                                            deploymentTimeout({
-                                                phase: 'build',
+                    buildServerDecision,
+                    (decision) =>
+                        Effect.gen(function* () {
+                            if (decision.mode === 'remote') {
+                                yield* Effect.logInfo(
+                                    `Building on remote build server '${decision.serverName}'`
+                                )
+                                input.onProgressLine?.(
+                                    `Building on remote build server ${decision.serverName}`
+                                )
+                            } else {
+                                yield* Effect.logInfo(
+                                    `Building on the local Docker engine: ${decision.reason}`
+                                )
+                                if (
+                                    remoteEligible &&
+                                    decision.fallback === true
+                                ) {
+                                    input.onProgressLine?.(decision.reason)
+                                }
+                            }
+                            return yield* Effect.acquireUseRelease(
+                                Effect.sync(() => beginHeavyWork('build')),
+                                () =>
+                                    strategy
+                                        .build({
+                                            buildContextPath,
+                                            deploymentId: input.deploymentId,
+                                            serviceId: input.serviceId,
+                                            dockerfileName:
+                                                customDockerfileName ??
+                                                (input.dockerfilePath?.trim()
+                                                    ? input.dockerfilePath.trim()
+                                                    : null),
+                                            imageTag: createImageTag({
+                                                serviceId: input.serviceId,
                                                 deploymentId:
                                                     input.deploymentId,
-                                                timeoutMs:
-                                                    resolveBuildTimeoutMs(),
+                                                builder,
+                                            }),
+                                            // Only registry descriptors: a single-node build already has the
+                                            // daemon's own layer cache, and passing the service's local tag as
+                                            // `cachefrom` makes the engine try to RESTORE it as a cache image. On
+                                            // a containerd image store that restore fails ("creating image
+                                            // moby-dangling@… failed because it already exists, but failed to
+                                            // resolve") and the whole build dies — the cache must never be able
+                                            // to fail the build it was meant to speed up.
+                                            cacheFrom: cacheRefs.importRefs,
+                                            ...(cacheRefs.exportRefs.length > 0
+                                                ? {
+                                                      cacheTo:
+                                                          cacheRefs.exportRefs,
+                                                  }
+                                                : {}),
+                                            ...(commitTag !== null
+                                                ? { commitTag }
+                                                : {}),
+                                            registryConfig:
+                                                toRegistryConfig(credentials),
+                                            registryCredentials: credentials,
+                                            ...(Object.keys(effectiveBuildArgs)
+                                                .length > 0
+                                                ? {
+                                                      buildArgs:
+                                                          effectiveBuildArgs,
+                                                  }
+                                                : {}),
+                                            ...(Object.keys(buildSecrets)
+                                                .length > 0
+                                                ? { buildSecrets }
+                                                : {}),
+                                            ...(input.staticSite === null ||
+                                            input.staticSite === undefined
+                                                ? {}
+                                                : {
+                                                      staticSite:
+                                                          input.staticSite,
+                                                  }),
+                                            ...(input.composeFile === null ||
+                                            input.composeFile === undefined
+                                                ? {}
+                                                : {
+                                                      composeFile:
+                                                          input.composeFile,
+                                                  }),
+                                            ...(input.composeProfiles ===
+                                                null ||
+                                            input.composeProfiles === undefined
+                                                ? {}
+                                                : {
+                                                      composeProfiles:
+                                                          input.composeProfiles,
+                                                  }),
+                                            // FEAT-044: remote image builds use the remote daemon for
+                                            // the build, and the same engine reaches the publisher.
+                                            ...(decision.mode === 'remote'
+                                                ? { engine: decision.engine }
+                                                : {}),
+                                            onProgressLine:
+                                                input.onProgressLine,
+                                            signal: input.signal,
+                                        })
+                                        // DEPLOY-049: a build that never ends starves the node. The ceiling is
+                                        // configurable, and hitting it is a failure with an actionable reason.
+                                        .pipe(
+                                            Effect.timeoutOrElse({
+                                                duration: Duration.millis(
+                                                    resolveBuildTimeoutMs()
+                                                ),
+                                                orElse: () =>
+                                                    Effect.fail(
+                                                        // DEPLOY-021: typed, and classified as infrastructure by
+                                                        // the queue, so a hung build is retried instead of being
+                                                        // reported as a validation failure.
+                                                        deploymentTimeout({
+                                                            phase: 'build',
+                                                            deploymentId:
+                                                                input.deploymentId,
+                                                            timeoutMs:
+                                                                resolveBuildTimeoutMs(),
+                                                        })
+                                                    ),
                                             })
                                         ),
-                                })
-                            ),
-                    (release) => Effect.sync(release)
+                                (release) => Effect.sync(release)
+                            )
+                        }),
+                    (decision) =>
+                        decision.mode === 'remote'
+                            ? decision.release
+                            : Effect.void
                 )
 
                 // `null` is a legitimate result for compose: the runtime is addressed by project name.
@@ -629,6 +713,23 @@ export class DeploymentArtifactBuilder extends Context.Service<
             })
         }
     }
+}
+
+/**
+ * FEAT-044: which builds may leave this node.
+ *
+ * Only an IMAGE build can be sent to the remote daemon. A generated Dockerfile
+ * (custom commands) is an image build even when the registered builder is
+ * nixpacks/buildpack/railpack. Compose (a local `docker compose` CLI run) and a
+ * buildpack TOOLCHAIN build (a local binary driving the local daemon) stay
+ * local, deliberately, because neither has a remote implementation.
+ */
+export function buildRunsOnRemoteEngine(
+    builder: DeploymentBuilderKind,
+    generatedDockerfileName: string | null
+): boolean {
+    if (generatedDockerfileName !== null) return true
+    return builder === 'dockerfile' || builder === 'static'
 }
 
 function reportBuilderSelection(

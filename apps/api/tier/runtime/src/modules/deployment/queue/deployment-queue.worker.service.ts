@@ -44,6 +44,8 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { BuildServerSelector } from '../../build-servers/build-server.selector'
+import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
 import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
@@ -539,6 +541,10 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 RegistryCredentials,
                 // DEPLOY-050: the commit-skip probe is answered by the engine.
                 BuildCacheProbePort,
+                // FEAT-044: the artifact builder asks the selector where an image
+                // build runs; the selector reads the stored config through its store.
+                BuildServerSelector,
+                BuildServerConfigStore,
                 // DEPLOY-028/034: the clone credential is resolved per service, server-side.
                 GithubCredentials,
                 GitlabCredentials,

@@ -15,6 +15,7 @@ const TABS = [
     { href: '/settings/notifications', label: 'Notifications' },
     { href: '/settings/preferences', label: 'Preferences' },
     { href: '/settings/node', label: 'This node' },
+    { href: '/settings/build-servers', label: 'Build servers' },
     { href: '/settings/secrets', label: 'Secrets' },
     { href: '/settings/integrations', label: 'Integrations' },
     { href: '/settings/registries', label: 'Registries' },

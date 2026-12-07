@@ -20,6 +20,12 @@ export type PublishArtifactInput = {
     readonly deploymentId: string
     /** The locally built tag, e.g. `deployer/<service>:<deployment>-<builder>`. */
     readonly image: string
+    /**
+     * FEAT-044: the engine that holds the image. A remote build's image exists on
+     * the remote daemon only, so tagging, pushing and inspecting must run there.
+     * Absent means the publisher's constructor engine (the local daemon).
+     */
+    readonly engine?: DockerEngineShape | undefined
     /** Cache tag to re-point at this image after a successful build. */
     readonly cacheTag?: string | undefined
     /**
@@ -81,12 +87,15 @@ export class RegistryPublisher {
         input: PublishArtifactInput
     ): Effect.Effect<string, DockerError | RuntimeInvalid> {
         return Effect.gen({ self: this }, function* () {
+            // The engine that holds the image. A remote build's layers never reach
+            // the local daemon, so using `this.engine` here would fail on a tag.
+            const engine = input.engine ?? this.engine
             // Both tags point at the image THIS build produced: the next build imports its layers
             // (`cacheTag`) and recognises a repeat build of the same commit (`commitTag`).
             for (const seed of [input.cacheTag, input.commitTag]) {
                 if (seed === undefined) continue
                 const { repository, tag } = splitImageReference(seed)
-                yield* this.engine.images
+                yield* engine.images
                     .tag(input.image, { repository, tag })
                     .pipe(
                         Effect.catch((error) =>
@@ -102,7 +111,7 @@ export class RegistryPublisher {
                 // Single node: the tag is the artifact, and the engine can still name the exact
                 // bytes (repo digest when the base was pulled, else the local image id), so the
                 // row gets a digest without a registry.
-                const info = yield* this.engine.images.inspect(input.image)
+                const info = yield* engine.images.inspect(input.image)
                 yield* this.record(input.deploymentId, {
                     image: input.image,
                     digest: imageDigestOf(info),
@@ -113,7 +122,7 @@ export class RegistryPublisher {
             const { repository, tag } = splitImageReference(input.image)
             const targetRepository = `${config.prefix}/${repository}`
             const target = `${targetRepository}:${tag}`
-            yield* this.engine.images.tag(input.image, {
+            yield* engine.images.tag(input.image, {
                 repository: targetRepository,
                 tag,
             })
@@ -121,7 +130,7 @@ export class RegistryPublisher {
                 target,
                 input.registryCredentials
             )
-            const pushed: PushedImage = yield* this.engine.images.push(target, {
+            const pushed: PushedImage = yield* engine.images.push(target, {
                 ...(credential === null
                     ? {}
                     : { registryAuth: toRegistryAuthConfig(credential) }),

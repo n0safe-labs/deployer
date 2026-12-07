@@ -12,6 +12,8 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { BuildServerSelector } from '../../build-servers/build-server.selector'
+import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
@@ -24,12 +26,14 @@ import {
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
 import {
     DeploymentArtifactBuilder,
+    buildRunsOnRemoteEngine,
     createImageTag,
     type BuildArtifactInput,
 } from './deployment-artifact-builder.service'
 import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
+import { StaticSiteBuilderStrategy } from './strategies/static-site-builder.strategy'
 import {
     NIXPACKS,
     PACK,
@@ -91,6 +95,7 @@ const createRegistry = (dockerService: {
         // constructor type would weaken the production contract to suit a test.
         new DockerfileBuilderStrategy(dockerService as never),
         new DockerComposeBuilderStrategy(dockerService as never),
+        new StaticSiteBuilderStrategy(dockerService as never),
         new BuildpackFamilyBuilderStrategy(
             'nixpacks',
             dockerService as never,
@@ -120,6 +125,10 @@ const createService = (
     registry?: BuilderRegistryShape,
     gitlabCredentials?: {
         forRepository: ReturnType<typeof vi.fn>
+    },
+    buildServerSelector?: {
+        select: ReturnType<typeof vi.fn>
+        inUse?: ReturnType<typeof vi.fn>
     }
 ) => {
     const dockerService = withEngine(rawDockerService)
@@ -141,6 +150,18 @@ const createService = (
                 list: () => Effect.succeed([]),
                 authForImage: () => Effect.succeed(null),
             } as never),
+            Effect.provideService(
+                BuildServerSelector,
+                (buildServerSelector ?? {
+                    select: () =>
+                        Effect.succeed({
+                            mode: 'local',
+                            reason: 'test: local build',
+                        }),
+                    inUse: () => 0,
+                }) as never
+            ),
+            Effect.provideService(BuildServerConfigStore, {} as never),
             // The credential service yields these when it runs; this fake does not read them.
             Effect.provideService(RuntimeDb, {} as never),
             Effect.provideService(RuntimeDatabasePort, {} as never),
@@ -924,6 +945,297 @@ describe('DeploymentArtifactBuilder', () => {
         expect(dockerService.buildImage).not.toHaveBeenCalled()
     })
 })
+
+describe('FEAT-044 build-engine routing', () => {
+    const remoteSelector = (engine: unknown) => ({
+        select: vi.fn(() =>
+            Effect.succeed({
+                mode: 'remote',
+                engine,
+                serverName: 'builder-1',
+                release: Effect.void,
+            })
+        ),
+        inUse: vi.fn(() => 1),
+    })
+
+    it('names exactly which builders may leave the node', () => {
+        expect(buildRunsOnRemoteEngine('dockerfile', null)).toBe(true)
+        expect(buildRunsOnRemoteEngine('static', null)).toBe(true)
+        expect(buildRunsOnRemoteEngine('buildpack', 'Dockerfile.custom')).toBe(
+            true
+        )
+        expect(buildRunsOnRemoteEngine('nixpacks', 'Dockerfile.custom')).toBe(
+            true
+        )
+        expect(buildRunsOnRemoteEngine('docker_compose', null)).toBe(false)
+        expect(buildRunsOnRemoteEngine('buildpack', null)).toBe(false)
+    })
+
+    it('builds a dockerfile image on the remote engine, not the local one', async () => {
+        const local = { buildImage: vi.fn() }
+        const remote = withEngine({
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        })
+        const selector = remoteSelector(remote)
+        const service = createService(
+            local,
+            undefined,
+            undefined,
+            undefined,
+            selector
+        )
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-remote-dockerfile-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'Dockerfile'),
+            'FROM scratch\n',
+            'utf8'
+        )
+
+        const image = await service.buildContainerizedArtifact({
+            deploymentId: 'dep-remote-1',
+            serviceId: 'svc-remote-1',
+            builder: 'dockerfile',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-remote-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(image).toContain('deployer/')
+        expect(remote.buildImage).toHaveBeenCalledWith(
+            uploadDir,
+            expect.stringContaining('deployer/'),
+            expect.any(Object)
+        )
+        expect(local.buildImage).not.toHaveBeenCalled()
+        expect(selector.select).toHaveBeenCalledOnce()
+    })
+
+    it('builds a static image on the remote engine', async () => {
+        const local = { buildImage: vi.fn() }
+        const remote = withEngine({
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        })
+        const service = createService(
+            local,
+            undefined,
+            undefined,
+            undefined,
+            remoteSelector(remote)
+        )
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-remote-static-')
+        )
+
+        await service.buildContainerizedArtifact({
+            deploymentId: 'dep-remote-static',
+            serviceId: 'svc-remote-static',
+            builder: 'static',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-remote-static',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            staticSite: {
+                buildCommand: 'npm run build',
+                outputDir: 'dist',
+            },
+        })
+
+        expect(remote.buildImage).toHaveBeenCalledWith(
+            uploadDir,
+            expect.stringContaining('deployer/'),
+            expect.objectContaining({
+                dockerfileName: 'Dockerfile.deployer.static',
+            })
+        )
+        expect(local.buildImage).not.toHaveBeenCalled()
+    })
+
+    it('keeps a compose build local and never asks the build server', async () => {
+        const local = {
+            buildImage: vi.fn(),
+            buildCompose: vi.fn().mockResolvedValue(undefined),
+        }
+        const selector = remoteSelector(healthyRemote())
+        const service = createService(
+            local,
+            undefined,
+            undefined,
+            undefined,
+            selector
+        )
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-local-compose-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'docker-compose.yml'),
+            'services: {}\n',
+            'utf8'
+        )
+
+        const image = await service.buildContainerizedArtifact({
+            deploymentId: 'dep-local-compose',
+            serviceId: 'svc-local-compose',
+            builder: 'docker_compose',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-local-compose',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(image).toBeNull()
+        expect(local.buildCompose).toHaveBeenCalled()
+        expect(selector.select).not.toHaveBeenCalled()
+    })
+
+    it('keeps a buildpack toolchain build local and never asks the build server', async () => {
+        const local = { buildImage: vi.fn() }
+        const selector = remoteSelector(healthyRemote())
+        const buildpack = {
+            builderType: 'buildpack',
+            isAvailable: () => true,
+            unavailableReason: () => '',
+            build: vi.fn(() =>
+                Effect.succeed({ image: 'deployer/svc-toolchain:dep' })
+            ),
+        }
+        const service = createService(
+            local,
+            undefined,
+            new BuilderRegistry.live([buildpack]),
+            undefined,
+            selector
+        )
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-local-toolchain-')
+        )
+
+        await service.buildContainerizedArtifact({
+            deploymentId: 'dep-local-toolchain',
+            serviceId: 'svc-local-toolchain',
+            builder: 'buildpack',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-local-toolchain',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(buildpack.build).toHaveBeenCalled()
+        expect(selector.select).not.toHaveBeenCalled()
+        expect(local.buildImage).not.toHaveBeenCalled()
+    })
+
+    it('releases the remote slot when the remote build fails', async () => {
+        const local = { buildImage: vi.fn() }
+        const remote = withEngine({
+            buildImage: vi.fn().mockRejectedValue(new Error('layer failed')),
+        })
+        let released = 0
+        const selector = {
+            select: vi.fn(() =>
+                Effect.succeed({
+                    mode: 'remote',
+                    engine: remote,
+                    serverName: 'builder-1',
+                    release: Effect.sync(() => {
+                        released += 1
+                    }),
+                })
+            ),
+            inUse: vi.fn(() => 1),
+        }
+        const service = createService(
+            local,
+            undefined,
+            undefined,
+            undefined,
+            selector
+        )
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-remote-failure-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'Dockerfile'),
+            'FROM scratch\n',
+            'utf8'
+        )
+
+        const failure = await service.failure({
+            deploymentId: 'dep-remote-failure',
+            serviceId: 'svc-remote-failure',
+            builder: 'dockerfile',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-remote-failure',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(failure).toBeInstanceOf(Error)
+        expect(released).toBe(1)
+    })
+
+    it('sends a custom-command generated Dockerfile to the remote engine', async () => {
+        const local = { buildImage: vi.fn() }
+        const remote = withEngine({
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        })
+        const service = createService(
+            local,
+            undefined,
+            undefined,
+            undefined,
+            remoteSelector(remote)
+        )
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-remote-custom-')
+        )
+
+        await service.buildContainerizedArtifact({
+            deploymentId: 'dep-remote-custom',
+            serviceId: 'svc-remote-custom',
+            builder: 'nixpacks',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-remote-custom',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            customCommands: {
+                cli: { bun: true },
+                buildCommand: 'bun install && bun run build',
+                runCommand: 'bun run start',
+            },
+        })
+
+        expect(remote.buildImage).toHaveBeenCalledWith(
+            uploadDir,
+            expect.stringContaining('deployer/'),
+            expect.objectContaining({
+                dockerfileName: 'Dockerfile.deployer.custom',
+            })
+        )
+        expect(local.buildImage).not.toHaveBeenCalled()
+    })
+})
+
+function healthyRemote() {
+    return withEngine({
+        buildImage: vi.fn().mockResolvedValue(undefined),
+    })
+}
 
 describe('createImageTag', () => {
     it('never ends a tag component on a separator after slicing', () => {

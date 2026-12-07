@@ -1,4 +1,8 @@
-import type { DockerError, RegistryCredential } from '@deployer/docker'
+import type {
+    DockerEngineShape,
+    DockerError,
+    RegistryCredential,
+} from '@deployer/docker'
 
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 import type Docker from 'dockerode'
@@ -64,6 +68,16 @@ export type BuilderStrategyFailure = RuntimeInvalid | DockerError
 export type BuilderStrategyContext = {
     /** Absolute path to the checked-out/extracted build context. */
     readonly buildContextPath: string
+    /**
+     * FEAT-044: the engine a remote-eligible build selected. Present only when
+     * the build server supplied it; a strategy that builds an image must use
+     * this engine instead of its constructor engine, so the image (and the
+     * publisher's tag/push/inspect) lands on the remote daemon.
+     *
+     * Compose and buildpack-toolchain builds never receive one: they stay local
+     * by design.
+     */
+    readonly engine?: DockerEngineShape | undefined
     /** The deployment this artifact belongs to (for tagging). */
     readonly deploymentId: string
     /** The service being deployed (for tagging). */

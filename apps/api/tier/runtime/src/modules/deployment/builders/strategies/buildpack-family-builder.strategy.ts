@@ -51,8 +51,13 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
         return Effect.gen({ self: this }, function* () {
             // Present only when the operator supplied custom commands — the caller writes it
             // in `prepareCustomBuilderDockerfileIfNeeded`.
+            //
+            // FEAT-044: this is a generated-Dockerfile IMAGE build, so it may use
+            // the remote engine. The toolchain path below does NOT: nixpacks/pack
+            // is a local binary that drives the local daemon.
             if (context.dockerfileName !== null) {
-                yield* this.engine.build.image(
+                const engine = context.engine ?? this.engine
+                yield* engine.build.image(
                     context.buildContextPath,
                     context.imageTag,
                     {

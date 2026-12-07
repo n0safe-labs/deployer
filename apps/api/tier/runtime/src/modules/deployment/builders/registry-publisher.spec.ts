@@ -185,3 +185,83 @@ describe('RegistryPublisher', () => {
         )
     })
 })
+
+describe('RegistryPublisher remote engine (FEAT-044)', () => {
+    it('tags, pushes and inspects on the engine that holds the image', async () => {
+        const local = engine()
+        const remote = engine()
+        const record = recorder()
+        const publisher = new RegistryPublisher(local as never, record, config)
+
+        const image = await Effect.runPromise(
+            publisher.publish({
+                deploymentId: 'dep-remote',
+                image: 'deployer/svc:dep-remote-dockerfile',
+                cacheTag: 'deployer/svc:cache',
+                registryCredentials: credentials,
+                engine: remote as never,
+            })
+        )
+
+        expect(image).toBe(`ghcr.io/acme/deployer/svc@sha256:${'a'.repeat(64)}`)
+        expect(remote.images.tag).toHaveBeenCalledWith(
+            'deployer/svc:dep-remote-dockerfile',
+            {
+                repository: 'ghcr.io/acme/deployer/svc',
+                tag: 'dep-remote-dockerfile',
+            }
+        )
+        expect(remote.images.push).toHaveBeenCalledWith(
+            'ghcr.io/acme/deployer/svc:dep-remote-dockerfile',
+            expect.objectContaining({
+                registryAuth: {
+                    username: 'robot',
+                    password: 'secret',
+                    serveraddress: 'ghcr.io',
+                },
+            })
+        )
+        // The real `Images.push` inspects the pushed reference on this same
+        // engine to read the repo digest; the fake push answers directly, so the
+        // assertion here is that the push (and therefore its inspect) happened
+        // remotely.
+        expect(remote.images.push).toHaveBeenCalled()
+        // The local daemon never held this image, so nothing may run there.
+        expect(local.images.tag).not.toHaveBeenCalled()
+        expect(local.images.push).not.toHaveBeenCalled()
+        expect(local.images.inspect).not.toHaveBeenCalled()
+        expect(record.recordReleaseArtifact).toHaveBeenCalledWith(
+            'dep-remote',
+            expect.objectContaining({
+                digest: `sha256:${'a'.repeat(64)}`,
+            })
+        )
+    })
+
+    it('keeps using the constructor engine when no override is supplied', async () => {
+        const local = engine({
+            inspect: vi.fn(() =>
+                Effect.succeed({ Id: LOCAL_ID, RepoDigests: [] })
+            ),
+        })
+        const record = recorder()
+        const publisher = new RegistryPublisher(local as never, record, null)
+
+        const image = await Effect.runPromise(
+            publisher.publish({
+                deploymentId: 'dep-local',
+                image: 'deployer/svc:dep-local-dockerfile',
+                registryCredentials: credentials,
+            })
+        )
+
+        expect(image).toBe('deployer/svc:dep-local-dockerfile')
+        expect(local.images.inspect).toHaveBeenCalledWith(
+            'deployer/svc:dep-local-dockerfile'
+        )
+        expect(record.recordReleaseArtifact).toHaveBeenCalledWith(
+            'dep-local',
+            expect.objectContaining({ digest: LOCAL_ID })
+        )
+    })
+})

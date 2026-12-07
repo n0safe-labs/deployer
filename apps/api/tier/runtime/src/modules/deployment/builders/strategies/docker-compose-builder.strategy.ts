@@ -91,6 +91,10 @@ export class DockerComposeBuilderStrategy implements BuilderStrategy {
                 })
             }
 
+            // FEAT-044: compose builds are deliberately LOCAL. `docker compose build`
+            // runs a CLI on this host against this host's daemon; there is no
+            // remote-compose implementation, so the build server is not used and
+            // `context.engine` is never passed to this strategy.
             yield* this.engine.build.compose(context.buildContextPath, {
                 composeFileName: composeFile,
                 projectName: `deployer-${context.deploymentId.slice(0, 12)}`,
