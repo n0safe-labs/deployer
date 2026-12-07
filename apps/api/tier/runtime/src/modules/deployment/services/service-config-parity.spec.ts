@@ -185,6 +185,10 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
                 content: 'maxmemory 256mb\n',
             },
         ]),
+    patches: () =>
+        withField('patches', [
+            { path: 'Dockerfile', content: 'FROM alpine:3.20\n' },
+        ]),
     resourceLimits: () =>
         withField('resourceLimits', { cpu: '1', memory: '1g' }),
     healthCheckPath: () => withField('healthCheckPath', '/healthz'),

@@ -18,6 +18,7 @@ const settings = (
     runtimeRunnerOptions: { runner: 'docker' },
     lifecycleCommands: null,
     securityScan: DEFAULT_SECURITY_SCAN_POLICY,
+    patches: [],
     effectiveConfig: {},
     ...overrides,
 })

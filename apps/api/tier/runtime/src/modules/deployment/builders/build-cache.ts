@@ -72,12 +72,28 @@ export function createCommitImageTag(input: {
     readonly builder: string
     readonly customCommands?: object | null
     readonly buildArgs?: Readonly<Record<string, string>> | null
+    /**
+     * FEAT-046: the applied overlays, by path + SHA-256. A changed patch changes
+     * the image even when the commit did not; content itself never reaches a tag.
+     */
+    readonly patches?:
+        readonly { readonly path: string; readonly sha256: string }[] | null
 }): string {
     const inputsHash = createHash('sha256')
         .update(
             JSON.stringify({
                 customCommands: input.customCommands ?? null,
                 buildArgs: input.buildArgs ?? null,
+                ...(input.patches !== undefined &&
+                input.patches !== null &&
+                input.patches.length > 0
+                    ? {
+                          patches: input.patches.map((patch) => ({
+                              path: patch.path,
+                              sha256: patch.sha256,
+                          })),
+                      }
+                    : {}),
             })
         )
         .digest('hex')

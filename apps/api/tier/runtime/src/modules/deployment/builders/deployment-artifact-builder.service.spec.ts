@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -847,6 +847,80 @@ describe('DeploymentArtifactBuilder', () => {
         // Both halves matter: WHY this builder (the detected evidence) and WHY it cannot run.
         expect(reason).toContain('Node.js project (package.json)')
         expect(reason).toContain('not available on this node')
+        expect(dockerService.buildImage).not.toHaveBeenCalled()
+    })
+
+    it('applies a patch before detection, so an added Dockerfile selects the dockerfile builder', async () => {
+        const dockerService = {
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-patch-detect-')
+        )
+        const applied: { path: string; sha256: string }[] = []
+
+        const image = await service.buildContainerizedArtifact({
+            deploymentId: 'dep-patch-detect-1',
+            serviceId: 'svc-patch-detect-1',
+            builder: null,
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-patch-detect-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            patches: [
+                {
+                    path: 'Dockerfile',
+                    content: 'FROM alpine:3.20\nCMD ["true"]\n',
+                },
+            ],
+            onPatchesApplied: (summaries) =>
+                Effect.sync(() => {
+                    applied.push(...summaries)
+                }),
+        })
+
+        expect(image).toContain('deployer/')
+        expect(readFileSync(path.join(uploadDir, 'Dockerfile'), 'utf8')).toBe(
+            'FROM alpine:3.20\nCMD ["true"]\n'
+        )
+        expect(dockerService.buildImage).toHaveBeenCalled()
+        expect(applied).toEqual([
+            expect.objectContaining({
+                path: 'Dockerfile',
+                sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+            }),
+        ])
+        expect(JSON.stringify(applied)).not.toContain('FROM alpine')
+    })
+
+    it('refuses to build when a patch cannot be applied', async () => {
+        const dockerService = { buildImage: vi.fn() }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-patch-fail-')
+        )
+        mkdirSync(path.join(uploadDir, 'public'))
+
+        const failure = await service.failure({
+            deploymentId: 'dep-patch-fail-1',
+            serviceId: 'svc-patch-fail-1',
+            builder: 'dockerfile',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-patch-fail-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            patches: [{ path: 'public', content: 'not a file' }],
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        expect((failure as RuntimeInvalid).reason).toContain(
+            'cannot overwrite a directory'
+        )
         expect(dockerService.buildImage).not.toHaveBeenCalled()
     })
 })

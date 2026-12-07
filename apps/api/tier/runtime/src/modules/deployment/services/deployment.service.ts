@@ -2120,6 +2120,12 @@ export class DeploymentServiceImpl {
                             ),
                             runtimeRunnerOptions: settings.runtimeRunnerOptions,
                             customCommands: null,
+                            // FEAT-046: the overlays travel with the job so a
+                            // retry applies exactly the bytes the plan sealed.
+                            patches:
+                                settings.patches.length > 0
+                                    ? [...settings.patches]
+                                    : null,
                             buildArgs:
                                 Object.keys(buildInputs.buildArgs).length > 0
                                     ? buildInputs.buildArgs

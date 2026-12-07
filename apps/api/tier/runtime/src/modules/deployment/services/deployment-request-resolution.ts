@@ -11,6 +11,7 @@ import type {
     RuntimeRunnerOptions,
     RuntimeRunnerKind,
     ServiceConfigFile,
+    ServicePatch,
     ServicePortMapping,
     ServiceProcess,
     ServiceProviderExecution,
@@ -24,6 +25,7 @@ import {
     autoSleepScheduleSchema,
     runtimeRunnerOptionsSchema,
     serviceConfigFilesSchema,
+    servicePatchesSchema,
     servicePodIssues,
     servicePortMappingsSchema,
     serviceProcessesSchema,
@@ -32,6 +34,11 @@ import {
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import {
+    servicePatchesInvalidReason,
+    summarizeServicePatches,
+    type AppliedServicePatch,
+} from '../builders/service-patches'
 
 import { resolveSecurityScanPolicy } from './deployment-security-scan.policy'
 
@@ -96,6 +103,12 @@ export type SavedServiceConfig = {
     readonly sidecars?: readonly ServiceSidecar[] | null
     /** POD: files bind-mounted read-only into the pod containers (compose runner only). */
     readonly configFiles?: readonly ServiceConfigFile[] | null
+    /**
+     * FEAT-046: file overlays written into the build checkout before the
+     * builder detects or guards anything. Re-validated here because this is the
+     * last read before the plan is sealed.
+     */
+    readonly patches?: readonly ServicePatch[] | null
 }
 
 /**
@@ -120,6 +133,11 @@ export type ResolvedDeploymentSettings = {
     readonly lifecycleCommands: DeployLifecycleCommands | null
     /** FEAT-067: the image-scan gate sealed into the release plan. Always present (disabled by default). */
     readonly securityScan: SecurityScanPolicy
+    /**
+     * FEAT-046: the overlays the build will apply. They travel with the queue job
+     * so a retry applies the same bytes; the manifest records only their hashes.
+     */
+    readonly patches: readonly ServicePatch[]
     /** Every saved value the plan consumed; the manifest records it. */
     readonly effectiveConfig: Record<string, unknown>
 }
@@ -239,6 +257,21 @@ function resolvePodConfig(service: SavedServiceConfig): {
         })
     }
     return { sidecars: sidecars.data, configFiles: configFiles.data }
+}
+
+/**
+ * FEAT-046: re-parse the stored overlay list before a plan is sealed. The
+ * contract already bounded the write, but a legacy/hand-edited row must not
+ * reach a build with a path the applier would refuse halfway through.
+ */
+function resolveServicePatches(value: unknown): ServicePatch[] {
+    const parsed = servicePatchesSchema.safeParse(value ?? [])
+    if (!parsed.success) {
+        throw new RuntimeInvalid({
+            reason: servicePatchesInvalidReason(parsed.error),
+        })
+    }
+    return parsed.data
 }
 
 /** What the sealed plan records about a config file: identity + hash, never the content. */
@@ -1237,6 +1270,7 @@ function resolveEffectiveConfig(input: {
     lifecycleCommands: DeployLifecycleCommands | null
     sidecars: ServiceSidecar[]
     configFiles: ServiceConfigFile[]
+    patches: readonly ServicePatch[]
 }): Record<string, unknown> {
     const providerConfig = input.service.providerConfig
     const builderConfig = input.service.builderConfig
@@ -1271,6 +1305,13 @@ function resolveEffectiveConfig(input: {
         // Content is deliberately replaced by its hash: the manifest is a plan,
         // not a copy of every mounted file.
         configFiles: input.configFiles.map(summarizeConfigFile),
+        // FEAT-046: same rule for build overlays. Omitted when empty so a
+        // service that never used patches keeps its existing plan shape/hash.
+        ...(input.patches.length === 0
+            ? {}
+            : {
+                  patches: summarizeServicePatches(input.patches),
+              }),
         healthCheck: {
             path: input.service.healthCheckPath,
             intervalSeconds: input.service.healthCheckInterval,
@@ -1323,6 +1364,7 @@ export function resolveDeploymentRequest(input: {
         source
     )
     const { sidecars, configFiles } = resolvePodConfig(input.service)
+    const patches = resolveServicePatches(input.service.patches)
     const builderConfig = input.service.builderConfig
     const metadata = isRecord(input.service.metadata ?? null)
         ? input.service.metadata
@@ -1410,6 +1452,7 @@ export function resolveDeploymentRequest(input: {
         }),
         lifecycleCommands,
         securityScan,
+        patches,
         effectiveConfig: resolveEffectiveConfig({
             service: input.service,
             source,
@@ -1419,6 +1462,7 @@ export function resolveDeploymentRequest(input: {
             lifecycleCommands,
             sidecars,
             configFiles,
+            patches,
         }),
     }
 }
@@ -1537,6 +1581,15 @@ export type ReleaseManifest = {
     effectiveConfig: Record<string, unknown>
     /** Key + ref + hash only: a manifest never carries a secret value. */
     environmentVariables: Record<string, { ref: string; hash: string }>
+    /**
+     * FEAT-046: the overlays actually written into the checkout, merged after the
+     * build context exists. Paths + SHA-256 only; the content never leaves the
+     * `service_patches` row.
+     */
+    patches?: {
+        applied: readonly AppliedServicePatch[]
+        recordedAt: string
+    }
     planHash: string
 }
 

@@ -136,6 +136,17 @@ describe('buildServiceCreate', () => {
         expect(configString(input.providerConfig, 'image')).toBe('redis:7')
     })
 
+    it('forwards the service file overlays (FEAT-046)', () => {
+        const patches = [{ path: 'default.conf', content: 'server {}\n' }]
+        const input = buildServiceCreate('p1', {
+            name: 'edge',
+            source: 'image',
+            image: 'nginx:1',
+            patches,
+        })
+        expect(input.patches).toEqual(patches)
+    })
+
     it('stores the kind, start command, limits and restart policy', () => {
         const input = buildServiceCreate('p1', {
             name: 'jobs',

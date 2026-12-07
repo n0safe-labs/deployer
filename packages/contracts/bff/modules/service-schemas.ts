@@ -4,6 +4,8 @@ import {
     deploymentStrategyModeSchema,
     serviceConfigFileSchema,
     serviceConfigFilesInputSchema,
+    servicePatchSchema,
+    servicePatchesInputSchema,
     servicePortMappingSchema,
     serviceProcessSchema,
     serviceSidecarSchema,
@@ -257,6 +259,8 @@ export const projectServiceViewSchema = z.object({
         sidecars: z.array(serviceSidecarSchema).nullable().optional(),
         /** POD: files mounted read-only at their target in every pod container. */
         configFiles: z.array(serviceConfigFileSchema).nullable().optional(),
+        /** FEAT-046: file overlays applied to the checkout before the build. */
+        patches: z.array(servicePatchSchema).nullable().optional(),
         /** PROJ-048: the declared process roles (empty = one implicit process). */
         processes: z.array(serviceProcessSchema).nullable().optional(),
         /** PROJ-048: extra container ports / host-port mappings. */
@@ -483,6 +487,13 @@ export const projectServiceCreateInputSchema = z.object({
     /** POD: files materialized per deployment and bind-mounted read-only. */
     configFiles: serviceConfigFilesInputSchema.optional(),
     /**
+     * FEAT-046: files written into the checkout before the builder runs.
+     * Each patch adds or replaces one relative path; the same count/byte bounds
+     * as the entity contract apply. Omitting the field leaves a stored list as
+     * it is (create has none).
+     */
+    patches: servicePatchesInputSchema.optional(),
+    /**
      * PROJ-048: the process list of a multi-process service. A declared list
      * runs one container per process; the single `web` process owns the route
      * and the health gate.
@@ -586,6 +597,8 @@ export const projectServiceUpdateInputSchema = z.object({
     sidecars: serviceSidecarsInputSchema.nullable().optional(),
     /** POD: replace the whole config-file list (`[]` or null clears it). */
     configFiles: serviceConfigFilesInputSchema.nullable().optional(),
+    /** FEAT-046: replace the whole patch list (`[]` or null clears it). */
+    patches: servicePatchesInputSchema.nullable().optional(),
     /** PROJ-048: replace the whole process list (`[]` or null clears it). */
     processes: z.array(serviceProcessSchema).nullable().optional(),
     /** PROJ-048: replace the whole port-mapping list (`[]` or null clears it). */

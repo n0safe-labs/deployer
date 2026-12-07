@@ -26,6 +26,7 @@ import {
     deploymentStreamSchema,
     type DeploymentStream,
     type EnvironmentTrigger,
+    type ServicePatch,
     type ServicePortMapping,
     type ServiceProcess,
     type ServiceSidecar,
@@ -39,6 +40,7 @@ import {
     projects,
     projectCollaborators,
     serviceDependencies,
+    servicePatches,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
 import {
@@ -1283,6 +1285,8 @@ export class DeploymentRepository {
             sidecars?: ServiceSidecar[] | null
             /** POD: files bind-mounted read-only into the pod containers. */
             configFiles?: ServiceConfigFile[] | null
+            /** FEAT-046: file overlays applied to the checkout before the build. */
+            patches?: ServicePatch[] | null
         }
     } | null> {
         const db = this.databaseService.db
@@ -1342,6 +1346,17 @@ export class DeploymentRepository {
             })
             .from(serviceSettings)
             .where(eq(serviceSettings.serviceId, serviceId))
+
+        // FEAT-046: the overlays are re-validated by the resolver before they
+        // can become a plan. Ordered by path so the applied order is stable.
+        const patchRows = await db
+            .select({
+                path: servicePatches.path,
+                content: servicePatches.content,
+            })
+            .from(servicePatches)
+            .where(eq(servicePatches.serviceId, serviceId))
+            .orderBy(asc(servicePatches.path))
 
         // Group settings are part of the effective configuration: a group value applies to
         // every service below it, and an `enforced` row wins over the service's own value.
@@ -1463,6 +1478,7 @@ export class DeploymentRepository {
                     row.healthCheckExpectedStatus ?? null,
                 healthCheckExpectedText: row.healthCheckExpectedText ?? null,
                 healthCheckCommand: row.healthCheckCommand ?? null,
+                patches: patchRows,
             },
         }
     }
@@ -2091,6 +2107,43 @@ export class DeploymentRepository {
                     ...manifest,
                     plan: { ...plan, resolvedBuilder: selection },
                 },
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+    }
+
+    /**
+     * FEAT-046: record the file overlays actually written into the build
+     * context. The manifest keeps the path, byte size and SHA-256 of each
+     * applied patch — never the content, which stays on the service row.
+     */
+    async recordReleasePatches(
+        id: string,
+        patches: {
+            applied: {
+                path: string
+                sizeBytes: number
+                sha256: string
+            }[]
+            recordedAt: string
+        }
+    ): Promise<void> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ releaseManifest: deployments.releaseManifest })
+            .from(deployments)
+            .where(eq(deployments.id, id))
+            .limit(1)
+        if (!row) {
+            return
+        }
+        const manifest = isRecord(row.releaseManifest)
+            ? row.releaseManifest
+            : {}
+        await db
+            .update(deployments)
+            .set({
+                releaseManifest: { ...manifest, patches },
                 updatedAt: new Date(),
             })
             .where(eq(deployments.id, id))

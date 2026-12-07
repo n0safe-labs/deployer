@@ -26,7 +26,9 @@ import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import {
     RUNTIME_RUNNER_KINDS,
     runtimeRunnerOptionsSchema,
+    servicePatchesSchema,
     type RuntimeRunnerOptions,
+    type ServicePatch,
 } from '@deployer/contracts-entities'
 import { deploymentSourceCheckoutContextSchema } from '@deployer/contracts-entities'
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
@@ -82,6 +84,7 @@ import { JobRunner } from './worker/job-runner'
 
 import type { DeploymentQueueLifecycleShape } from './deployment-queue-lifecycle.service'
 import type { BuilderSelection } from '../builders/detect/builder-detection'
+import type { AppliedServicePatch } from '../builders/service-patches'
 
 type ClaimedJob = {
     readonly id: string
@@ -135,6 +138,12 @@ const executionPlanSchema = z.object({
         })
         .nullable()
         .optional(),
+    /**
+     * FEAT-046: service file overlays applied to the checkout before detection.
+     * Carried with the job so a retry re-applies the sealed bytes; the release
+     * manifest keeps only their paths and hashes.
+     */
+    patches: servicePatchesSchema.nullable().optional(),
     /** DEPLOY-048: build-time vars (`ARG`), never a secret. */
     buildArgs: z.record(z.string(), z.string()).nullable().optional(),
     /** DEPLOY-048: BuildKit secrets, name → value; mounted per RUN, never a build arg. */
@@ -591,6 +600,38 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         }
                     )
                 })
+            // FEAT-046: the overlay is part of the release, so the log and the
+            // sealed manifest name every applied path. Content is never logged:
+            // the manifest stores the path, byte size and SHA-256 only.
+            const recordPatchesApplied = (
+                applied: readonly AppliedServicePatch[]
+            ) =>
+                Effect.promise(async () => {
+                    if (applied.length === 0) return
+                    const paths = applied.map((patch) => patch.path)
+                    await deploymentsRepository.insertLog(deploymentId, {
+                        level: 'info',
+                        message: `Applied ${String(applied.length)} service file patch(es): ${paths.join(', ')}`,
+                        phase: 'building',
+                        step: 'service_patches',
+                        stage: 'build',
+                        correlationId:
+                            job.payload.observability?.correlationId ??
+                            deploymentId,
+                        metadata: {
+                            patchCount: applied.length,
+                            paths,
+                            structured: true,
+                        },
+                    })
+                    await deploymentsRepository.recordReleasePatches(
+                        deploymentId,
+                        {
+                            applied: [...applied],
+                            recordedAt: new Date().toISOString(),
+                        }
+                    )
+                })
             let failure: unknown = undefined
             const outcome = yield* this.runner
                 .run(job, () =>
@@ -598,7 +639,8 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         builder,
                         job,
                         insertBuildLog,
-                        recordBuilderSelection
+                        recordBuilderSelection,
+                        recordPatchesApplied
                     ).pipe(Effect.provideContext(buildContext))
                 )
                 .pipe(
@@ -717,10 +759,16 @@ function resolveContainerImageWithPolicy(
         > | null
         executionPlan: DeploymentExecutionPlan | null
         fallbackContainerImage: string | null
+        /** FEAT-046: overlays carried by the sealed plan. */
+        patches: readonly ServicePatch[] | null
         onProgressLine?: ((line: string) => void) | undefined
         /** DEPLOY-010: records which builder the checkout implied, and why. */
         onBuilderSelected?:
             ((selection: BuilderSelection) => Effect.Effect<void>) | undefined
+        /** FEAT-046: records the applied overlays (paths + hashes only). */
+        onPatchesApplied?:
+            | ((patches: readonly AppliedServicePatch[]) => Effect.Effect<void>)
+            | undefined
     },
     policy: PhaseRetryPolicy
 ): Effect.Effect<
@@ -739,6 +787,7 @@ function resolveContainerImageWithPolicy(
             sourceCheckout: input.sourceCheckout,
             fallbackContainerImage: input.fallbackContainerImage,
             customCommands: input.executionPlan?.customCommands ?? null,
+            patches: input.patches,
             staticSite:
                 input.executionPlan?.runtimeRunnerOptions?.runner === 'static'
                     ? (input.executionPlan.runtimeRunnerOptions.staticSite ??
@@ -760,6 +809,7 @@ function resolveContainerImageWithPolicy(
             buildSecrets: input.executionPlan?.buildSecrets ?? null,
             onProgressLine: input.onProgressLine,
             onBuilderSelected: input.onBuilderSelected,
+            onPatchesApplied: input.onPatchesApplied,
         })
     )
     const attemptBuild = (
@@ -795,7 +845,12 @@ function executeJob(
     builder: DeploymentArtifactBuilderShape,
     job: DeploymentQueueJob,
     insertBuildLog: (message: string, lineCount: number) => Promise<unknown>,
-    recordBuilderSelection: (selection: BuilderSelection) => Effect.Effect<void>
+    recordBuilderSelection: (
+        selection: BuilderSelection
+    ) => Effect.Effect<void>,
+    recordPatchesApplied: (
+        patches: readonly AppliedServicePatch[]
+    ) => Effect.Effect<void>
 ): Effect.Effect<
     Record<string, unknown>,
     unknown,
@@ -857,8 +912,10 @@ function executeJob(
                 fallbackContainerImage: extractContainerImageFromPayload(
                     job.payload
                 ),
+                patches: executionPlan?.patches ?? null,
                 onProgressLine: buildLogs.push,
                 onBuilderSelected: recordBuilderSelection,
+                onPatchesApplied: recordPatchesApplied,
             },
             buildHealthPolicy
         ).pipe(Effect.ensuring(Effect.promise(() => buildLogs.flush())))

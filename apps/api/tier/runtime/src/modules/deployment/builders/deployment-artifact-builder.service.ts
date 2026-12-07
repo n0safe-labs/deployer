@@ -7,6 +7,7 @@ import { Context, Duration, Effect } from 'effect'
 import type {
     DeploymentBuilderKind,
     DeploymentSourceCheckoutContext,
+    ServicePatch,
 } from '@deployer/contracts-entities'
 import { toRegistryConfig } from '@deployer/docker'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
@@ -15,8 +16,8 @@ import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { BitbucketCredentials } from '../../providers/code/bitbucket/services/bitbucket-credentials.service'
-import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GiteaCredentials } from '../../providers/code/gitea/services/gitea-credentials.service'
+import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
@@ -33,6 +34,10 @@ import {
     type BuilderSelection,
 } from './detect/builder-detection'
 import { registryPushConfig } from './registry-config'
+import {
+    applyServicePatches,
+    type AppliedServicePatch,
+} from './service-patches'
 
 import type { StaticSiteBuildInput } from './base/builder-strategy.interface'
 import type {
@@ -106,6 +111,19 @@ export type BuildArtifactInput = {
      */
     onBuilderSelected?:
         ((selection: BuilderSelection) => Effect.Effect<void>) | undefined
+    /**
+     * FEAT-046: service-owned file overlays written into the checkout BEFORE
+     * builder detection and the builder guards. A patch can therefore add the
+     * Dockerfile or compose file that decides the build.
+     */
+    patches?: readonly ServicePatch[] | null
+    /**
+     * Called after the overlays are applied, with paths and SHA-256 only. The
+     * caller records them on the release manifest; content never travels.
+     */
+    onPatchesApplied?:
+        | ((patches: readonly AppliedServicePatch[]) => Effect.Effect<void>)
+        | undefined
     /** Aborts the build (cancel, lost lease). */
     signal?: AbortSignal | undefined
 }
@@ -313,6 +331,20 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     })
                 }
 
+                // FEAT-046: the overlays land before detection and the builder guards, so a
+                // patch that adds a Dockerfile (or compose file) is visible to both. A failure
+                // here fails the build: no partially-applied context reaches a builder.
+                let appliedPatches: readonly AppliedServicePatch[] = []
+                if (input.patches !== undefined && input.patches !== null) {
+                    appliedPatches = yield* applyServicePatches({
+                        buildContextPath,
+                        patches: input.patches,
+                    })
+                    if (input.onPatchesApplied !== undefined) {
+                        yield* input.onPatchesApplied(appliedPatches)
+                    }
+                }
+
                 // No configured builder: the checkout decides, and the reason travels with the choice.
                 // Before this, the only signal was a root Dockerfile and a Node or static repository
                 // failed with a sentence that named nothing it had.
@@ -450,6 +482,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                               builder,
                               customCommands: input.customCommands ?? null,
                               buildArgs,
+                              patches: appliedPatches,
                           })
                         : null
                 // A registry deploy is pinned by digest, so it never skips: the digest must come from

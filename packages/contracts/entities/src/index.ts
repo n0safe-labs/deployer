@@ -135,6 +135,16 @@ export {
     serviceConfigFilesSchema,
     serviceConfigFilesInputSchema,
     servicePodIssues,
+    SERVICE_PATCH_MAX_BYTES,
+    SERVICE_PATCH_MAX_COUNT,
+    SERVICE_PATCH_MAX_PATH_LENGTH,
+    SERVICE_PATCH_TOTAL_MAX_BYTES,
+    servicePatchPathIssue,
+    servicePatchPathSchema,
+    servicePatchSchema,
+    servicePatchIssues,
+    servicePatchesInputSchema,
+    servicePatchesSchema,
 } from './entities/service.schema'
 
 export type {
@@ -146,6 +156,8 @@ export type {
     ServicePodIssue,
     ServiceSidecar,
     ServiceConfigFile,
+    ServicePatch,
+    ServicePatchIssue,
     Service,
     ServiceEffectiveConfig,
     ServiceWithEffectiveConfig,

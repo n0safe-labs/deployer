@@ -89,6 +89,9 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     configFiles: plan(
         'effectiveConfig.configFiles (name/target/sha256) + options.configFiles (content)'
     ),
+    patches: plan(
+        'effectiveConfig.patches (path/sha256) + executionPlan.patches (content); applied to the checkout before builder detection'
+    ),
     replicas: plan('effectiveConfig.replicas + options.replicas'),
     restartPolicy: plan('effectiveConfig.restartPolicy + options.restart*'),
     resourceLimits: plan(

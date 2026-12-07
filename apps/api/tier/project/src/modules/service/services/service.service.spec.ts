@@ -638,6 +638,55 @@ describe('ServiceService', () => {
             expect(store.create).toHaveBeenCalled()
         })
 
+        it('persists the file overlays through the service store (FEAT-046)', async () => {
+            const patches = [
+                { path: 'Dockerfile', content: 'FROM alpine:3.20\n' },
+            ]
+
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                        patches,
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalledWith(
+                expect.objectContaining({ patches }),
+                'user-1'
+            )
+        })
+
+        it('refuses an overlay list over the contract bounds (FEAT-046)', async () => {
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                            patches: [
+                                {
+                                    path: 'Dockerfile',
+                                    content: 'x'.repeat(256 * 1024 + 1),
+                                },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
         /** PROJ-082: a new service starts with the project's default limits. */ it('applies the project resource defaults to a service that sets none', async () => {
             store.getProjectSettings = vi.fn(() =>
                 Effect.succeed({
@@ -904,6 +953,37 @@ describe('ServiceService', () => {
                 { sidecars, configFiles: null },
                 'user-1'
             )
+        })
+
+        it('forwards the file overlays to the service store (FEAT-046)', async () => {
+            const patches = [
+                { path: 'Dockerfile', content: 'FROM alpine:3.20\n' },
+                { path: 'nginx.conf', content: 'server {}\n' },
+            ]
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+
+            await run(service.updateService('svc-1', { patches }, 'user-1'))
+
+            expect(store.update).toHaveBeenCalledWith(
+                'svc-1',
+                { patches },
+                'user-1'
+            )
+        })
+
+        it('refuses an invalid overlay path on update (FEAT-046)', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+
+            await expect(
+                run(
+                    service.updateService(
+                        'svc-1',
+                        { patches: [{ path: '../escape', content: 'x' }] },
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.update).not.toHaveBeenCalled()
         })
 
         it('refuses clearing the runner while a pod is stored', async () => {

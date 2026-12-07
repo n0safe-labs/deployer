@@ -357,6 +357,7 @@ class ProjectsReadServiceImpl {
                     builderConfig: service.builderConfig ?? null,
                     sidecars: service.sidecars ?? null,
                     configFiles: service.configFiles ?? null,
+                    patches: service.patches ?? null,
                     processes: service.processes ?? null,
                     portMappings: service.portMappings ?? null,
                     replicas: service.replicas ?? 1,

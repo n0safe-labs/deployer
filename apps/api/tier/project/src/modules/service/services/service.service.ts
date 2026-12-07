@@ -70,6 +70,7 @@ import {
     describeServiceConfigIssues,
     builderConfigIssues,
     builderExecutorIssues,
+    patchConfigIssues,
     podConfigIssues,
     providerConfigIssues,
     providerExecutorIssues,
@@ -964,6 +965,7 @@ export class ServiceServiceImpl {
                 portMappings: input.portMappings ?? null,
                 sidecars: input.sidecars ?? null,
                 configFiles: input.configFiles ?? null,
+                patches: input.patches,
                 children: input.children ?? [],
             })
             if (configIssues.length > 0) {
@@ -1144,6 +1146,19 @@ export class ServiceServiceImpl {
                     return yield* Effect.fail(
                         new ProjectInvalid({
                             reason: describeServiceConfigIssues(issues),
+                        })
+                    )
+                }
+            }
+
+            // FEAT-046: the overlay is re-validated on every write that names it,
+            // so a service can never store more than the deploy applier accepts.
+            if (input.patches !== undefined) {
+                const patchIssue = patchConfigIssues(input.patches)
+                if (patchIssue !== null) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: `${patchIssue.field} is invalid (${patchIssue.issues.join('; ')})`,
                         })
                     )
                 }

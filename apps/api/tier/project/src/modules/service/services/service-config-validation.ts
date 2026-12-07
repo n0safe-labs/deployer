@@ -7,6 +7,7 @@ import {
     providerConfigSchemaById,
     runnerConfigSchemaById,
     serviceConfigFilesInputSchema,
+    servicePatchesInputSchema,
     servicePortMappingsSchema,
     serviceProcessesSchema,
     serviceSidecarsInputSchema,
@@ -206,7 +207,20 @@ export type ServiceConfigInput = {
     portMappings?: unknown
     sidecars?: unknown
     configFiles?: unknown
+    /** FEAT-046: file overlays, bounded by count and total bytes. */
+    patches?: unknown
     children?: readonly ServiceConfigInput[]
+}
+
+/** FEAT-046: re-validate the stored overlay list at the write seam. */
+export function patchConfigIssues(
+    patches: unknown
+): ServiceConfigIssues | null {
+    if (patches === null || patches === undefined) return null
+    const parsed = servicePatchesInputSchema.safeParse(patches)
+    return parsed.success
+        ? null
+        : { field: 'patches', issues: zodIssues(parsed.error) }
 }
 
 export function serviceConfigIssues(
@@ -237,6 +251,8 @@ export function serviceConfigIssues(
             configFiles: input.configFiles,
         })
     )
+    const patches = patchConfigIssues(input.patches)
+    if (patches) issues.push(patches)
     for (const child of input.children ?? []) {
         issues.push(...serviceConfigIssues(child))
     }

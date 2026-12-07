@@ -12,15 +12,19 @@ import {
     implementedContractSchema,
     previewSourceTemplateSchema,
     serviceConfigFilesSchema,
+    servicePatchSchema,
+    servicePatchesSchema,
     servicePortMappingsSchema,
     serviceProcessesSchema,
     serviceSidecarsSchema,
+    type ServicePatch,
 } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { readTraefikConfig } from '@deployer/nest-schema/codecs/codec-registry'
 import {
     services,
     serviceDependencies,
+    servicePatches,
     projects,
 } from '@deployer/nest-schema/global/project/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
@@ -63,7 +67,7 @@ type DbTransaction = GlobalDatabase
  * spec asserts a secret row leaves masked, and every read method goes through
  * here.
  */
-export function toDto(row: ServiceRow) {
+export function toDto(row: ServiceRow, patches: readonly ServicePatch[] = []) {
     // The schema package's column is typed `unknown` (it cannot name this app's
     // builder), so the type is re-applied here through the package's generic
     // reader — no cast at the call site, and the app's builder type is enforced.
@@ -148,9 +152,77 @@ export function toDto(row: ServiceRow) {
         portMappings,
         sidecars,
         configFiles,
+        // FEAT-046: the overlay belongs to the service's saved config; an empty
+        // list (rather than null) is the stable read for "no patches".
+        patches: [...patches],
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
+}
+
+/**
+ * FEAT-046: load the saved overlays for a page of services in ONE query.
+ *
+ * Rows are re-validated individually on read: a legacy row whose path or size
+ * no longer satisfies the contract is dropped instead of widening a DTO or a
+ * deploy plan. Paths are ordered so a caller that renders them is stable.
+ */
+async function loadServicePatches(
+    db: DbTransaction,
+    serviceIds: readonly string[]
+): Promise<Map<string, ServicePatch[]>> {
+    const byService = new Map<string, ServicePatch[]>()
+    if (serviceIds.length === 0) return byService
+
+    const rows = await db
+        .select({
+            serviceId: servicePatches.serviceId,
+            path: servicePatches.path,
+            content: servicePatches.content,
+        })
+        .from(servicePatches)
+        .where(inArray(servicePatches.serviceId, [...serviceIds]))
+        .orderBy(asc(servicePatches.path))
+
+    for (const row of rows) {
+        const parsed = servicePatchSchema.safeParse({
+            path: row.path,
+            content: row.content,
+        })
+        if (!parsed.success) continue
+        const list = byService.get(row.serviceId) ?? []
+        list.push(parsed.data)
+        byService.set(row.serviceId, list)
+    }
+    return byService
+}
+
+/**
+ * FEAT-046: replace a service's whole overlay list inside the caller's
+ * transaction. `undefined` means "not addressed" (leave the rows alone);
+ * `null`/`[]` clears them.
+ */
+async function replaceServicePatches(
+    tx: DbTransaction,
+    serviceId: string,
+    patches: readonly ServicePatch[] | null | undefined,
+    now: Date
+): Promise<void> {
+    if (patches === undefined) return
+    await tx
+        .delete(servicePatches)
+        .where(eq(servicePatches.serviceId, serviceId))
+    const rows = patches ?? []
+    if (rows.length === 0) return
+    await tx.insert(servicePatches).values(
+        rows.map((patch) => ({
+            serviceId,
+            path: patch.path,
+            content: patch.content,
+            createdAt: now,
+            updatedAt: now,
+        }))
+    )
 }
 
 /** Compute the materialized parent path for a child of `parentPath` at `depth`. */
@@ -434,6 +506,12 @@ async function insertChildrenRecursive(
 
         if (row) {
             await insertCreatedEvent(tx, row)
+            await replaceServicePatches(
+                tx,
+                row.id,
+                child.patches,
+                new Date(now)
+            )
             insertedLevel.push({ input: child, row })
             inserted.push(row)
         }
@@ -542,8 +620,14 @@ export class ServiceStoreImpl {
                     .pagination({ limit, offset })
                     .execute(db, services)
 
+                const patches = await loadServicePatches(
+                    db,
+                    result.data.map((row) => row.id)
+                )
                 return {
-                    data: result.data.map(toDto),
+                    data: result.data.map((row) =>
+                        toDto(row, patches.get(row.id) ?? [])
+                    ),
                     meta: result.meta,
                 }
             })
@@ -559,7 +643,9 @@ export class ServiceStoreImpl {
                     .from(services)
                     .where(eq(services.id, id))
                     .limit(1)
-                return row ? toDto(row) : null
+                if (!row) return null
+                const patches = await loadServicePatches(db, [row.id])
+                return toDto(row, patches.get(row.id) ?? [])
             })
         })
     }
@@ -654,10 +740,14 @@ export class ServiceStoreImpl {
                     .from(services)
                     .where(inArray(services.id, ancestorIds))
                 const byId = new Map(rows.map((r) => [r.id, r]))
+                const patches = await loadServicePatches(
+                    db,
+                    rows.map((r) => r.id)
+                )
                 return ancestorIds
                     .map((id) => byId.get(id))
                     .filter((r): r is ServiceRow => Boolean(r))
-                    .map(toDto)
+                    .map((row) => toDto(row, patches.get(row.id) ?? []))
             })
         })
     }
@@ -800,6 +890,12 @@ export class ServiceStoreImpl {
                             }
 
                             await insertCreatedEvent(tx, created)
+                            await replaceServicePatches(
+                                tx,
+                                created.id,
+                                input.patches,
+                                new Date(now)
+                            )
 
                             // 3) Recursively insert children in the same transaction.
                             const allRows: ServiceRow[] = [created]
@@ -824,7 +920,15 @@ export class ServiceStoreImpl {
                     new ProjectConflict({ reason: 'Failed to create service' })
                 )
             }
-            return toDto(firstRow)
+            // The rows were just written from the validated input, so the input
+            // list is the read model here without a second query.
+            const createdPatches = servicePatchesSchema.safeParse(
+                input.patches ?? []
+            )
+            return toDto(
+                firstRow,
+                createdPatches.success ? createdPatches.data : []
+            )
         })
     }
 
@@ -838,7 +942,13 @@ export class ServiceStoreImpl {
                     .from(services)
                     .where(eq(services.parentId, parentId))
                     .orderBy(asc(services.name))
-                return result.map(toDto)
+                const patches = await loadServicePatches(
+                    db,
+                    result.map((row) => row.id)
+                )
+                return result.map((row) =>
+                    toDto(row, patches.get(row.id) ?? [])
+                )
             })
         })
     }
@@ -875,11 +985,21 @@ export class ServiceStoreImpl {
                 type TreeNode = ReturnType<typeof toDto> & {
                     children: TreeNode[]
                 }
+                const patches = await loadServicePatches(db, [
+                    root.id,
+                    ...descendants.map((row) => row.id),
+                ])
                 const byId = new Map<string, TreeNode>()
                 // Include the root itself so direct children can attach to it.
-                byId.set(root.id, { ...toDto(root), children: [] })
+                byId.set(root.id, {
+                    ...toDto(root, patches.get(root.id) ?? []),
+                    children: [],
+                })
                 for (const row of descendants) {
-                    byId.set(row.id, { ...toDto(row), children: [] })
+                    byId.set(row.id, {
+                        ...toDto(row, patches.get(row.id) ?? []),
+                        children: [],
+                    })
                 }
 
                 const rootNode = byId.get(id)
@@ -894,7 +1014,12 @@ export class ServiceStoreImpl {
                     }
                 }
 
-                return rootNode ?? { ...toDto(root), children: [] }
+                return (
+                    rootNode ?? {
+                        ...toDto(root, patches.get(root.id) ?? []),
+                        children: [],
+                    }
+                )
             })
         })
     }
@@ -916,6 +1041,7 @@ export class ServiceStoreImpl {
                             environmentVariables: incomingEnv,
                             secretEnvironmentVariables: incomingSecretKeys,
                             environmentVariableScopes: incomingScopes,
+                            patches: incomingPatches,
                             ...restInput
                         } = input
                         const rows = await (async (tx: typeof db) => {
@@ -1048,6 +1174,18 @@ export class ServiceStoreImpl {
                                 return []
                             }
 
+                            // FEAT-046: the patch list is replaced as a whole when
+                            // the caller addressed it; an omitted list keeps rows.
+                            await replaceServicePatches(
+                                tx,
+                                updated.id,
+                                incomingPatches,
+                                new Date()
+                            )
+                            const savedPatches = await loadServicePatches(tx, [
+                                updated.id,
+                            ])
+
                             // Re-stamp descendants so materialized paths stay consistent.
                             if (needsSubtreeRebuild) {
                                 await rebuildSubtreePaths(tx, updated)
@@ -1073,9 +1211,15 @@ export class ServiceStoreImpl {
                                 updatedAt: new Date(),
                             })
 
-                            return [updated]
+                            return [
+                                {
+                                    row: updated,
+                                    patches: savedPatches.get(updated.id) ?? [],
+                                },
+                            ]
                         })(db)
-                        return rows[0] ? toDto(rows[0]) : null
+                        const saved = rows[0]
+                        return saved ? toDto(saved.row, saved.patches) : null
                     })
                 )
             )
@@ -1191,12 +1335,20 @@ export class ServiceStoreImpl {
                             updatedAt: new Date(),
                         })
 
-                        return [updated]
+                        const patches = await loadServicePatches(tx, [
+                            updated.id,
+                        ])
+                        return [
+                            {
+                                row: updated,
+                                patches: patches.get(updated.id) ?? [],
+                            },
+                        ]
                     })(db)
                     return updated
                 })
             )
-            return row ? toDto(row) : null
+            return row ? toDto(row.row, row.patches) : null
         })
     }
 

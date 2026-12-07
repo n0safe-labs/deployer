@@ -9,6 +9,7 @@ import type { ProjectDeploymentStrategyInput } from '@deployer/bff-contracts'
 import {
     POD_PRIMARY_CONTAINER_NAME,
     type ServiceConfigFile,
+    type ServicePatch,
     type ServicePortMapping,
     type ServiceProcess,
     type ServiceSidecar,
@@ -200,6 +201,8 @@ export interface ServiceCreateFields {
     sidecars?: ServiceSidecar[] | undefined
     /** POD: files bind-mounted read-only in every container of the pod. */
     configFiles?: ServiceConfigFile[] | undefined
+    /** FEAT-046: files written into the checkout before the builder runs. */
+    patches?: ServicePatch[] | undefined
     /** PROJ-048: process roles (web/worker) run from the same image. */
     processes?: ServiceProcess[] | undefined
     /** PROJ-048: extra container ports / host-port mappings. */
@@ -453,6 +456,7 @@ export function buildServiceCreate(
         ...(fields.configFiles === undefined
             ? {}
             : { configFiles: fields.configFiles }),
+        ...(fields.patches === undefined ? {} : { patches: fields.patches }),
         ...(fields.processes === undefined
             ? {}
             : { processes: fields.processes }),

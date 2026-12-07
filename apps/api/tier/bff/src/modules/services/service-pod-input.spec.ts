@@ -102,6 +102,48 @@ describe('BFF service create — pod maps to the project tier', () => {
     })
 })
 
+describe('BFF service create/update — file patches (FEAT-046)', () => {
+    const patches = [
+        { path: 'Dockerfile', content: 'FROM alpine:3.20\n' },
+        { path: 'deploy/nginx.conf', content: 'server {}\n' },
+    ]
+
+    it('accepts the overlay and maps it to the project create input', () => {
+        const bff = serviceCreateInputSchema.parse({
+            ...createBody,
+            patches,
+        })
+        const { groupId: _groupId, ...fields } = bff
+        const mapped = buildServiceCreate(createBody.groupId, fields)
+
+        expect(mapped.patches).toEqual(patches)
+        expect(projectCreateInputSchema.safeParse(mapped).success).toBe(true)
+    })
+
+    it('uses the entity bounds on create and update', () => {
+        expect(
+            serviceCreateInputSchema.safeParse({
+                ...createBody,
+                patches: [{ path: '../escape', content: 'x' }],
+            }).success
+        ).toBe(false)
+        expect(
+            serviceCreateInputSchema.safeParse({
+                ...createBody,
+                patches: [
+                    { path: 'big.txt', content: 'x'.repeat(256 * 1024 + 1) },
+                ],
+            }).success
+        ).toBe(false)
+        expect(
+            serviceUpdateInputSchema.safeParse({ patches: [] }).success
+        ).toBe(true)
+        expect(
+            serviceUpdateInputSchema.safeParse({ patches: null }).success
+        ).toBe(true)
+    })
+})
+
 const configImage = (
     input: ReturnType<typeof buildServiceCreate>
 ): string | null => {

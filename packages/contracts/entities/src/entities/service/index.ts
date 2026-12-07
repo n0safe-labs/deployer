@@ -75,6 +75,21 @@ export type {
 } from './process.schema'
 
 export {
+    SERVICE_PATCH_MAX_BYTES,
+    SERVICE_PATCH_MAX_COUNT,
+    SERVICE_PATCH_MAX_PATH_LENGTH,
+    SERVICE_PATCH_TOTAL_MAX_BYTES,
+    servicePatchPathIssue,
+    servicePatchPathSchema,
+    servicePatchSchema,
+    servicePatchIssues,
+    servicePatchesInputSchema,
+    servicePatchesSchema,
+} from './patch.schema'
+
+export type { ServicePatch, ServicePatchIssue } from './patch.schema'
+
+export {
     POD_PRIMARY_CONTAINER_NAME,
     SERVICE_CONFIG_FILE_MAX_BYTES,
     serviceSidecarNameSchema,

@@ -12,6 +12,7 @@ import { serviceNetworkConfigSchema } from '../project/network.schema'
 import { traefikDynamicConfigSchema } from '../traefik/index'
 
 import { implementedContractSchema } from './mock-config.schema'
+import { servicePatchesSchema } from './patch.schema'
 import {
     serviceConfigFileSchema,
     servicePodIssues,
@@ -76,6 +77,12 @@ export const serviceObjectShape = z.object({
      * (the compose runner's ConfigMap equivalent).
      */
     configFiles: z.array(serviceConfigFileSchema).nullable().optional(),
+    /**
+     * FEAT-046: file overlays applied to the checkout BEFORE the builder runs.
+     * Optional so every fixture and caller that predates patches keeps working;
+     * absent and `null` both mean "no overlay".
+     */
+    patches: servicePatchesSchema.nullable().optional(),
     /**
      * PROJ-043: the desired replica count. Optional in the schema only so the
      * fixtures written before the column keep type-checking; the column is

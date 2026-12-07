@@ -826,6 +826,9 @@ class ProjectsWriteServiceImpl {
                 ...(input.configFiles === undefined
                     ? {}
                     : { configFiles: input.configFiles }),
+                ...(input.patches === undefined
+                    ? {}
+                    : { patches: input.patches }),
                 ...(input.processes === undefined
                     ? {}
                     : { processes: input.processes }),

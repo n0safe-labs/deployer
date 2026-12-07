@@ -90,4 +90,18 @@ describe('commit image tag (DEPLOY-050)', () => {
             createCommitImageTag({ ...base, buildArgs: { PUBLIC_FLAG: '1' } })
         ).not.toBe(createCommitImageTag(base))
     })
+
+    it('changes when an applied patch changes (FEAT-046)', () => {
+        const withPatch = createCommitImageTag({
+            ...base,
+            patches: [{ path: 'Dockerfile', sha256: 'a'.repeat(64) }],
+        })
+        expect(withPatch).not.toBe(createCommitImageTag(base))
+        expect(withPatch).not.toBe(
+            createCommitImageTag({
+                ...base,
+                patches: [{ path: 'Dockerfile', sha256: 'b'.repeat(64) }],
+            })
+        )
+    })
 })

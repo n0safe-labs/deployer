@@ -411,6 +411,42 @@ export const services = pgTable(
     ]
 )
 
+/**
+ * FEAT-046: service-owned file overlays written into the build checkout before
+ * the builder runs. One row per relative path; a patch adds or replaces a file
+ * and never carries a mode or a target outside the context. Content stays in
+ * this table (never in a manifest or a log): the deployment records only the
+ * path and its SHA-256.
+ */
+export const servicePatches = pgTable(
+    'service_patches',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        /** Relative path inside the checkout; validated by contracts-entities. */
+        path: text('path').notNull(),
+        /** UTF-8 text; bounded by the contract (256 KiB per file, 1 MiB per service). */
+        content: text('content').notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // One overlay per path: saving the list replaces a path instead of
+        // leaving two rows whose order would decide the applied bytes.
+        uniqueIndex('service_patches_service_path_uniq').on(
+            table.serviceId,
+            table.path
+        ),
+        index('service_patches_service_idx').on(table.serviceId),
+    ]
+)
+
 // Service dependencies - defines deployment order and relationships
 export const serviceDependencies = pgTable('service_dependencies', {
     id: uuid('id').primaryKey().defaultRandom(),

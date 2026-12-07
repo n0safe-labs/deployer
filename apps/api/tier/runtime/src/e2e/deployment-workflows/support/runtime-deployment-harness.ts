@@ -141,6 +141,7 @@ export function sealedManifest(input: {
         // release phase — the harness stays generic by declaring the absent form.
         lifecycleCommands: null,
         securityScan: DEFAULT_SECURITY_SCAN_POLICY,
+        patches: [],
         effectiveConfig: {},
     }
     return buildReleaseManifest({

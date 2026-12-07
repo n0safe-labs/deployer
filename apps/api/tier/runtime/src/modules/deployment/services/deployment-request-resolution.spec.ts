@@ -489,6 +489,85 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
     })
 })
 
+describe('service file patches (FEAT-046)', () => {
+    it('resolves the saved overlays and seals only their hashes into the plan', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                patches: [
+                    { path: 'Dockerfile', content: 'FROM alpine:3.20\n' },
+                    { path: 'deploy/nginx.conf', content: 'server {}\n' },
+                ],
+            },
+        })
+
+        expect(settings.patches).toEqual([
+            { path: 'Dockerfile', content: 'FROM alpine:3.20\n' },
+            { path: 'deploy/nginx.conf', content: 'server {}\n' },
+        ])
+        const planned = settings.effectiveConfig.patches as {
+            path: string
+            sha256: string
+        }[]
+        expect(planned.map((entry) => entry.path)).toEqual([
+            'Dockerfile',
+            'deploy/nginx.conf',
+        ])
+        expect(planned[0]?.sha256).toMatch(/^[0-9a-f]{64}$/)
+        expect(JSON.stringify(settings.effectiveConfig)).not.toContain(
+            'FROM alpine'
+        )
+    })
+
+    it('keeps the plan shape unchanged when the service has no patches', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        expect(settings.patches).toEqual([])
+        expect(settings.effectiveConfig).not.toHaveProperty('patches')
+    })
+
+    it('refuses an unsafe stored path before a plan is sealed', () => {
+        expect(() =>
+            resolveDeploymentRequest({
+                service: {
+                    ...savedService(),
+                    patches: [{ path: '../escape.txt', content: 'x' }],
+                },
+            })
+        ).toThrow(RuntimeInvalid)
+    })
+
+    it('never writes patch content into the release manifest', () => {
+        const content = 'secret-build-instruction'
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                patches: [{ path: 'Dockerfile', content }],
+            },
+        })
+
+        const manifest = buildReleaseManifest({
+            deploymentId: 'dep-patcher',
+            serviceId: 'svc-patcher',
+            environment: 'production',
+            environmentId: null,
+            actorUserId: null,
+            settings,
+            environmentVariables: {},
+        })
+
+        expect(JSON.stringify(manifest)).not.toContain(content)
+        expect(manifest.effectiveConfig).toMatchObject({
+            patches: [
+                expect.objectContaining({
+                    path: 'Dockerfile',
+                    sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+                }),
+            ],
+        })
+    })
+})
+
 describe('resolveBuildInputs (DEPLOY-048)', () => {
     it('takes literal build args and resolves declared build secrets from the environment', () => {
         expect(
