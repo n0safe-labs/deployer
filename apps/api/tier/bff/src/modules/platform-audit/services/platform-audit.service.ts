@@ -1,24 +1,46 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    PlatformAuditCheckpoint,
     PlatformAuditEvent,
     PlatformAuditExport,
+    PlatformAuditExportBoundary,
     PlatformAuditExportQuery,
     PlatformAuditListQuery,
     PlatformAuditPage,
+    PlatformAuditPruneBody,
+    PlatformAuditPruneResult,
+    PlatformAuditRetention,
     PlatformAuditVerification,
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
 import type { PlatformAuditMetadata } from '@deployer/nest-schema/global/platform/platform-audit'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
+import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
+import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
     PlatformAuditRepository,
+    type PlatformAuditBoundary,
+    type PlatformAuditCheckpointDraft,
+    type PlatformAuditCheckpointRow,
     type PlatformAuditRow,
 } from '../repositories/platform-audit.repository'
 
-import { hashPlatformAuditEvent } from './platform-audit.hash'
+import {
+    hashPlatformAuditCheckpoint,
+    hashPlatformAuditEvent,
+} from './platform-audit.hash'
 import { sanitizePlatformAuditMetadata } from './platform-audit.metadata'
+import {
+    PLATFORM_AUDIT_PRUNE_ROW_CAP,
+    PLATFORM_AUDIT_RETENTION_MAX_DAYS,
+    PLATFORM_AUDIT_RETENTION_MIN_DAYS,
+    readPlatformAuditRetentionConfig,
+} from './platform-audit.retention'
 import { verifyPlatformAuditChain } from './platform-audit.verify'
 
 /**
@@ -81,6 +103,29 @@ export type PlatformAuditServiceShape = {
     ) => Effect.Effect<
         PlatformAuditExport,
         unknown,
+        PlatformAuditRepository | DatabasePort
+    >
+
+    /** The retention policy, the stored window and the newest checkpoint. */
+    readonly retention: () => Effect.Effect<
+        PlatformAuditRetention,
+        StorageFailure,
+        PlatformAuditRepository | DatabasePort
+    >
+
+    /**
+     * Dry-run or delete the prefix older than the configured cutoff.
+     *
+     * A dry run is the default and deletes nothing. A real prune requires `confirm: true` and a
+     * usable retention window; both refusals are typed domain errors.
+     */
+    readonly prune: (
+        input: PlatformAuditPruneBody
+    ) => Effect.Effect<
+        PlatformAuditPruneResult,
+        | PlatformAuditPruneUnconfirmedError
+        | PlatformAuditRetentionUnavailableError
+        | StorageFailure,
         PlatformAuditRepository | DatabasePort
     >
 }
@@ -187,7 +232,55 @@ function toEvent(row: PlatformAuditRow): PlatformAuditEvent {
     }
 }
 
+function toBoundary(row: PlatformAuditBoundary): PlatformAuditExportBoundary {
+    return {
+        id: row.id,
+        occurredAt: iso(row.occurredAt),
+        prevHash: row.prevHash,
+        hash: row.hash,
+    }
+}
+
+function toCheckpoint(
+    row: PlatformAuditCheckpointRow
+): PlatformAuditCheckpoint {
+    return {
+        id: row.id,
+        createdAt: iso(row.createdAt),
+        cutoff: iso(row.cutoff),
+        lastPrunedId: row.lastPrunedId,
+        lastPrunedHash: row.lastPrunedHash,
+        prunedCount: row.prunedCount,
+        checkpointHash: row.checkpointHash,
+        previousCheckpointHash: row.previousCheckpointHash,
+    }
+}
+
+/** A dry run computes the checkpoint but has no row to give it an id or creation instant. */
+function toCheckpointPreview(
+    row: PlatformAuditCheckpointDraft
+): PlatformAuditCheckpoint {
+    return {
+        id: null,
+        createdAt: null,
+        cutoff: iso(row.cutoff),
+        lastPrunedId: row.lastPrunedId,
+        lastPrunedHash: row.lastPrunedHash,
+        prunedCount: row.prunedCount,
+        checkpointHash: row.checkpointHash,
+        previousCheckpointHash: row.previousCheckpointHash,
+    }
+}
+
 class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
+    /**
+     * The row cap is a policy constant, injectable so a unit test can exercise truncation and a
+     * multi-call continuation without seeding ten thousand rows. Production wires the default.
+     */
+    constructor(
+        private readonly pruneRowCap: number = PLATFORM_AUDIT_PRUNE_ROW_CAP
+    ) {}
+
     append(
         input: PlatformAuditEventInput
     ): ReturnType<PlatformAuditServiceShape['append']> {
@@ -263,12 +356,20 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
     ): ReturnType<PlatformAuditServiceShape['verify']> {
         return Effect.gen(function* () {
             const repository = yield* PlatformAuditRepository
-            const window = yield* repository.window({
-                fromId: query.fromId,
-                toId: query.toId,
-                limit: query.limit,
-            })
-            return verifyPlatformAuditChain(window.rows, window.predecessorHash)
+            const [window, checkpoints] = yield* Effect.all([
+                repository.window({
+                    fromId: query.fromId,
+                    toId: query.toId,
+                    limit: query.limit,
+                }),
+                repository.checkpoints(query.limit),
+            ])
+            return verifyPlatformAuditChain(
+                window.rows,
+                window.predecessorHash,
+                checkpoints.rows,
+                checkpoints.hasOlder
+            )
         })
     }
 
@@ -327,6 +428,81 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                                   hash: events[events.length - 1]?.hash ?? '',
                               },
                 },
+            }
+        })
+    }
+
+    retention(): ReturnType<PlatformAuditServiceShape['retention']> {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* PlatformAuditRepository
+            const now = new Date()
+            const config = readPlatformAuditRetentionConfig(process.env, now)
+            const stats = yield* repository.stats()
+            return {
+                enabled: config.enabled,
+                usable: config.usable,
+                retentionDays: config.retentionDays,
+                minimumRetentionDays: PLATFORM_AUDIT_RETENTION_MIN_DAYS,
+                maximumRetentionDays: PLATFORM_AUDIT_RETENTION_MAX_DAYS,
+                rowCap: this.pruneRowCap,
+                cutoff:
+                    config.cutoff === null ? null : config.cutoff.toISOString(),
+                configurationError: config.configurationError,
+                eventCount: stats.eventCount,
+                oldest: stats.oldest === null ? null : toBoundary(stats.oldest),
+                newest: stats.newest === null ? null : toBoundary(stats.newest),
+                checkpointCount: stats.checkpointCount,
+                latestCheckpoint:
+                    stats.latestCheckpoint === null
+                        ? null
+                        : toCheckpoint(stats.latestCheckpoint),
+            }
+        })
+    }
+
+    prune(
+        input: PlatformAuditPruneBody
+    ): ReturnType<PlatformAuditServiceShape['prune']> {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* PlatformAuditRepository
+            const now = new Date()
+            const config = readPlatformAuditRetentionConfig(process.env, now)
+            const cutoff = config.cutoff
+            const retentionDays = config.retentionDays
+            if (!config.usable || cutoff === null || retentionDays === null) {
+                return yield* new PlatformAuditRetentionUnavailableError({
+                    configurationError: config.configurationError,
+                })
+            }
+
+            const dryRun = input.dryRun ?? true
+            if (!dryRun && input.confirm !== true) {
+                return yield* new PlatformAuditPruneUnconfirmedError({})
+            }
+
+            const outcome = yield* repository.prune({
+                cutoff,
+                rowCap: this.pruneRowCap,
+                dryRun,
+                buildCheckpoint: (facts) => ({
+                    ...facts,
+                    checkpointHash: hashPlatformAuditCheckpoint(facts),
+                }),
+            })
+            return {
+                dryRun,
+                retentionDays,
+                cutoff: cutoff.toISOString(),
+                deleted: outcome.deleted,
+                eligible: outcome.eligible,
+                truncated: outcome.truncated,
+                checkpoint:
+                    outcome.checkpoint !== null
+                        ? toCheckpoint(outcome.checkpoint)
+                        : outcome.preview !== null
+                          ? toCheckpointPreview(outcome.preview)
+                          : null,
+                generatedAt: now.toISOString(),
             }
         })
     }

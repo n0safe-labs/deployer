@@ -358,6 +358,8 @@ export const platformAuditContract = oc.router({
     list: platformAuditListContract,
     verify: platformAuditVerifyContract,
     export: platformAuditExportContract,
+    retention: platformAuditRetentionContract,
+    prune: platformAuditPruneContract,
 })
 
 export type PlatformAuditContract = typeof platformAuditContract

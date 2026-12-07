@@ -111,3 +111,53 @@ export function hashPlatformAuditEvent(event: PlatformAuditHashInput): string {
         .update(canonicalPlatformAuditEvent(event), 'utf8')
         .digest('hex')
 }
+
+/**
+ * The checkpoint hash version. Like the event version, a change to the field order is an explicit
+ * migration: an old checkpoint must keep verifying, so its canonical form may not silently move.
+ */
+export const PLATFORM_AUDIT_CHECKPOINT_HASH_VERSION =
+    'platform-audit-checkpoint/v1'
+
+/**
+ * The fields a retention checkpoint commits to.
+ *
+ * `previousCheckpointHash` is part of the hash, so checkpoints form a chain of their own: deleting
+ * or editing one in the middle breaks the next checkpoint, and dropping the newest leaves the
+ * retained first event pointing at a hash no checkpoint proves.
+ */
+export type PlatformAuditCheckpointFacts = {
+    /** The age boundary the prune used. */
+    readonly cutoff: Date | string
+    /** The highest event id the prune removed. */
+    readonly lastPrunedId: number
+    /** That event's stored hash; the retained chain's first event points at it. */
+    readonly lastPrunedHash: string
+    /** How many events the checkpoint covers. */
+    readonly prunedCount: number
+    /** The previous checkpoint's hash; null only for the first checkpoint. */
+    readonly previousCheckpointHash: string | null
+}
+
+/** The exact string a checkpoint hash covers: positional, versioned, no object key order. */
+export function canonicalPlatformAuditCheckpoint(
+    facts: PlatformAuditCheckpointFacts
+): string {
+    return JSON.stringify([
+        PLATFORM_AUDIT_CHECKPOINT_HASH_VERSION,
+        isoOf(facts.cutoff),
+        facts.lastPrunedId,
+        facts.lastPrunedHash,
+        facts.prunedCount,
+        facts.previousCheckpointHash,
+    ])
+}
+
+/** SHA-256, lowercase hex, over the canonical checkpoint fields. */
+export function hashPlatformAuditCheckpoint(
+    facts: PlatformAuditCheckpointFacts
+): string {
+    return createHash('sha256')
+        .update(canonicalPlatformAuditCheckpoint(facts), 'utf8')
+        .digest('hex')
+}

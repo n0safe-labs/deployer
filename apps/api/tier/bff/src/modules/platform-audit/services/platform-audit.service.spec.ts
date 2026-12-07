@@ -1,19 +1,29 @@
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+    PlatformAuditEvent,
     PlatformAuditListQuery,
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
+import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
     PlatformAuditRepository,
+    type PlatformAuditCheckpointRow,
     type PlatformAuditRepositoryShape,
     type PlatformAuditRow,
     type NewPlatformAuditRow,
+    type PruneInput,
 } from '../repositories/platform-audit.repository'
 
+import { hashPlatformAuditCheckpoint } from './platform-audit.hash'
+import {
+    PLATFORM_AUDIT_RETENTION_ENV,
+    readPlatformAuditRetentionConfig,
+} from './platform-audit.retention'
 import {
     PlatformAuditService,
     type PlatformAuditEventInput,
@@ -22,7 +32,9 @@ import {
 /** A repository with the same append/list/window contract, held in memory for the chain tests. */
 class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
     readonly rows: PlatformAuditRow[] = []
+    readonly checkpointRows: PlatformAuditCheckpointRow[] = []
     lastListQuery: PlatformAuditListQuery | null = null
+    private nextCheckpointId = 1
 
     append(
         build: (prevHash: string | null) => NewPlatformAuditRow
@@ -186,6 +198,118 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
             return { rows, predecessorHash: predecessor }
         })
     }
+
+    stats(): ReturnType<PlatformAuditRepositoryShape['stats']> {
+        return Effect.sync(() => {
+            const oldest = this.rows[0]
+            const newest = this.rows[this.rows.length - 1]
+            const boundary = (row: PlatformAuditRow | undefined) =>
+                row === undefined
+                    ? null
+                    : {
+                          id: row.id,
+                          occurredAt: row.occurredAt,
+                          prevHash: row.prevHash,
+                          hash: row.hash,
+                      }
+            return {
+                eventCount: this.rows.length,
+                oldest: boundary(oldest),
+                newest: boundary(newest),
+                checkpointCount: this.checkpointRows.length,
+                latestCheckpoint:
+                    this.checkpointRows[this.checkpointRows.length - 1] ?? null,
+            }
+        })
+    }
+
+    checkpoints(
+        limit: number
+    ): ReturnType<PlatformAuditRepositoryShape['checkpoints']> {
+        return Effect.sync(() => {
+            const capped = Math.max(1, Math.trunc(limit))
+            return {
+                rows: this.checkpointRows.slice(-capped),
+                hasOlder: this.checkpointRows.length > capped,
+            }
+        })
+    }
+
+    prune(
+        input: PruneInput
+    ): ReturnType<PlatformAuditRepositoryShape['prune']> {
+        return Effect.sync(() => {
+            const rowCap = Math.max(1, Math.trunc(input.rowCap))
+            const cutoff = input.cutoff.getTime()
+            const ordered = [...this.rows].sort((a, b) => a.id - b.id)
+            // Mirror the SQL: only the id-ordered prefix that is older than the cutoff.
+            const firstRetained = ordered.find(
+                (row) => row.occurredAt.getTime() >= cutoff
+            )
+            const bound = firstRetained?.id ?? Number.POSITIVE_INFINITY
+            const deletable = ordered.filter(
+                (row) => row.occurredAt.getTime() < cutoff && row.id < bound
+            )
+            const batch = deletable.slice(0, rowCap)
+            const eligible = deletable.length
+            const truncated = eligible > rowCap
+            const previousCheckpointHash =
+                this.checkpointRows[this.checkpointRows.length - 1]
+                    ?.checkpointHash ?? null
+            const last = batch[batch.length - 1]
+            const draft =
+                last === undefined
+                    ? null
+                    : input.buildCheckpoint({
+                          cutoff: input.cutoff,
+                          lastPrunedId: last.id,
+                          lastPrunedHash: last.hash,
+                          prunedCount: batch.length,
+                          previousCheckpointHash,
+                      })
+
+            if (input.dryRun) {
+                return {
+                    eligible,
+                    deleted: 0,
+                    truncated,
+                    checkpoint: null,
+                    preview: draft,
+                }
+            }
+            if (draft === null) {
+                return {
+                    eligible,
+                    deleted: 0,
+                    truncated,
+                    checkpoint: null,
+                    preview: null,
+                }
+            }
+
+            const deletedIds = new Set(batch.map((row) => row.id))
+            for (let index = this.rows.length - 1; index >= 0; index -= 1) {
+                const row = this.rows[index]
+                if (row !== undefined && deletedIds.has(row.id)) {
+                    this.rows.splice(index, 1)
+                }
+            }
+            const written: PlatformAuditCheckpointRow = {
+                id: this.nextCheckpointId,
+                createdAt: new Date('2026-12-07T12:00:00.000Z'),
+                ...draft,
+            }
+            this.nextCheckpointId += 1
+            this.checkpointRows.push(written)
+            return {
+                eligible,
+                deleted: batch.length,
+                truncated,
+                checkpoint: written,
+                preview: null,
+            }
+        })
+    }
 }
 
 const event = (
@@ -203,9 +327,12 @@ const event = (
     ...patch,
 })
 
-function harness() {
+function harness(pruneRowCap?: number) {
     const repository = new MemoryPlatformAuditRepository()
-    const service = new PlatformAuditService.live()
+    const service =
+        pruneRowCap === undefined
+            ? new PlatformAuditService.live()
+            : new PlatformAuditService.live(pruneRowCap)
     const run = <A>(effect: Effect.Effect<A, unknown>) =>
         Effect.runPromise(effect)
     const provide = <A, E>(
@@ -221,6 +348,17 @@ function harness() {
         )
     return { repository, service, provide }
 }
+
+const DAY_MS = 86_400_000
+const oldInstant = (days = 100): Date => new Date(Date.now() - days * DAY_MS)
+
+beforeEach(() => {
+    vi.stubEnv(PLATFORM_AUDIT_RETENTION_ENV, undefined)
+})
+
+afterEach(() => {
+    vi.unstubAllEnvs()
+})
 
 describe('the platform audit hash chain', () => {
     it('links each event to the previous hash and verifies an intact window', async () => {
@@ -535,6 +673,583 @@ describe('the platform audit export', () => {
             truncated: false,
             first: null,
             last: null,
+        })
+    })
+})
+
+describe('the platform audit retention configuration', () => {
+    const now = new Date('2026-12-07T12:00:00.000Z')
+
+    it('is disabled when the variable is absent', () => {
+        expect(readPlatformAuditRetentionConfig({}, now)).toEqual({
+            enabled: false,
+            usable: false,
+            retentionDays: null,
+            cutoff: null,
+            configurationError: null,
+        })
+    })
+
+    it('accepts both bounds and computes the exact cutoff', () => {
+        expect(
+            readPlatformAuditRetentionConfig(
+                { [PLATFORM_AUDIT_RETENTION_ENV]: '7' },
+                now
+            )
+        ).toEqual({
+            enabled: true,
+            usable: true,
+            retentionDays: 7,
+            cutoff: new Date('2026-11-30T12:00:00.000Z'),
+            configurationError: null,
+        })
+        expect(
+            readPlatformAuditRetentionConfig(
+                { [PLATFORM_AUDIT_RETENTION_ENV]: '3650' },
+                now
+            )
+        ).toMatchObject({ enabled: true, usable: true, retentionDays: 3650 })
+    })
+
+    it('reports an out-of-range value as enabled but unusable', () => {
+        const tooSmall = readPlatformAuditRetentionConfig(
+            { [PLATFORM_AUDIT_RETENTION_ENV]: '6' },
+            now
+        )
+        expect(tooSmall).toMatchObject({
+            enabled: true,
+            usable: false,
+            retentionDays: null,
+            cutoff: null,
+        })
+        expect(tooSmall.configurationError).toContain('at least 7 days')
+
+        const tooLarge = readPlatformAuditRetentionConfig(
+            { [PLATFORM_AUDIT_RETENTION_ENV]: '3651' },
+            now
+        )
+        expect(tooLarge).toMatchObject({
+            enabled: true,
+            usable: false,
+            retentionDays: null,
+        })
+        expect(tooLarge.configurationError).toContain('at most 3650 days')
+    })
+
+    it('names a malformed or blank value instead of treating it as disabled', () => {
+        for (const raw of ['abc', '7.5', '']) {
+            const config = readPlatformAuditRetentionConfig(
+                { [PLATFORM_AUDIT_RETENTION_ENV]: raw },
+                now
+            )
+            expect(config.enabled).toBe(true)
+            expect(config.usable).toBe(false)
+            expect(config.retentionDays).toBeNull()
+            expect(config.configurationError).toContain('whole number')
+        }
+    })
+
+    it('trims the value before parsing it', () => {
+        expect(
+            readPlatformAuditRetentionConfig(
+                { [PLATFORM_AUDIT_RETENTION_ENV]: ' 30 ' },
+                now
+            )
+        ).toMatchObject({ usable: true, retentionDays: 30 })
+    })
+})
+
+describe('the platform audit retention status', () => {
+    it('reports a disabled policy with the stored window and no cutoff', async () => {
+        const { service, provide } = harness()
+        await provide(service.append(event({ occurredAt: oldInstant(100) })))
+        await provide(service.append(event({ occurredAt: new Date() })))
+
+        const status = await provide(service.retention())
+
+        expect(status).toMatchObject({
+            enabled: false,
+            usable: false,
+            retentionDays: null,
+            minimumRetentionDays: 7,
+            maximumRetentionDays: 3650,
+            rowCap: 10_000,
+            cutoff: null,
+            configurationError: null,
+            eventCount: 2,
+            checkpointCount: 0,
+            latestCheckpoint: null,
+        })
+        expect(status.oldest).toMatchObject({ id: 1 })
+        expect(status.newest).toMatchObject({ id: 2 })
+    })
+
+    it('reports the cutoff and the newest checkpoint when retention is usable', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { service, provide } = harness()
+        const old = await provide(
+            service.append(event({ occurredAt: oldInstant(100) }))
+        )
+        const recent = await provide(
+            service.append(event({ occurredAt: new Date() }))
+        )
+        const pruned = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+
+        const status = await provide(service.retention())
+
+        expect(status).toMatchObject({
+            enabled: true,
+            usable: true,
+            retentionDays: 30,
+            eventCount: 1,
+            checkpointCount: 1,
+            configurationError: null,
+        })
+        expect(status.oldest?.id).toBe(recent.id)
+        expect(status.newest?.id).toBe(recent.id)
+        expect(status.latestCheckpoint).toEqual(pruned.checkpoint)
+        expect(status.cutoff).not.toBeNull()
+        const expectedCutoff = Date.now() - 30 * DAY_MS
+        expect(
+            Math.abs(new Date(status.cutoff ?? '').getTime() - expectedCutoff)
+        ).toBeLessThan(5_000)
+        expect(old.id).toBe(1)
+    })
+})
+
+describe('the platform audit prune', () => {
+    it('defaults to a dry run: it previews the checkpoint and deletes nothing', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness()
+        const old = await provide(
+            service.append(event({ occurredAt: oldInstant(100) }))
+        )
+        const recent = await provide(
+            service.append(event({ occurredAt: new Date() }))
+        )
+
+        const result = await provide(service.prune({}))
+
+        expect(result).toMatchObject({
+            dryRun: true,
+            retentionDays: 30,
+            deleted: 0,
+            eligible: 1,
+            truncated: false,
+        })
+        expect(result.checkpoint).toMatchObject({
+            id: null,
+            createdAt: null,
+            lastPrunedId: old.id,
+            lastPrunedHash: old.hash,
+            prunedCount: 1,
+            previousCheckpointHash: null,
+        })
+        expect(result.checkpoint?.checkpointHash).toBe(
+            hashPlatformAuditCheckpoint({
+                cutoff: new Date(result.cutoff),
+                lastPrunedId: old.id,
+                lastPrunedHash: old.hash,
+                prunedCount: 1,
+                previousCheckpointHash: null,
+            })
+        )
+        expect(repository.rows.map((row) => row.id)).toEqual([
+            old.id,
+            recent.id,
+        ])
+        expect(repository.checkpointRows).toHaveLength(0)
+    })
+
+    it('refuses a real prune without confirm: true', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness()
+        await provide(service.append(event({ occurredAt: oldInstant(100) })))
+        await provide(service.append(event({ occurredAt: new Date() })))
+
+        const failure = await provide(
+            Effect.flip(service.prune({ dryRun: false }))
+        )
+
+        expect(failure).toBeInstanceOf(PlatformAuditPruneUnconfirmedError)
+        expect(repository.rows).toHaveLength(2)
+        expect(repository.checkpointRows).toHaveLength(0)
+    })
+
+    it('refuses any prune while retention is disabled', async () => {
+        const { service, provide } = harness()
+        await provide(service.append(event({ occurredAt: oldInstant(100) })))
+
+        const failure = await provide(
+            Effect.flip(service.prune({ dryRun: true }))
+        )
+
+        expect(failure).toBeInstanceOf(PlatformAuditRetentionUnavailableError)
+        expect(failure.message).toContain('not configured')
+    })
+
+    it('deletes the prefix oldest-first, caps one call, and continues over calls', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness(2)
+        const oldIds: number[] = []
+        for (let index = 0; index < 5; index += 1) {
+            const appended = await provide(
+                service.append(
+                    event({
+                        occurredAt: oldInstant(100),
+                        summary: `Old event ${String(index)}`,
+                    })
+                )
+            )
+            oldIds.push(appended.id)
+        }
+        const recent = await provide(
+            service.append(
+                event({ occurredAt: new Date(), summary: 'Recent event' })
+            )
+        )
+
+        const first = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+        expect(first).toMatchObject({
+            dryRun: false,
+            eligible: 5,
+            deleted: 2,
+            truncated: true,
+        })
+        expect(first.checkpoint).toMatchObject({
+            lastPrunedId: oldIds[1],
+            prunedCount: 2,
+            previousCheckpointHash: null,
+        })
+        expect(first.checkpoint?.id).toBe(1)
+        expect(first.checkpoint?.createdAt).not.toBeNull()
+
+        const second = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+        expect(second).toMatchObject({
+            eligible: 3,
+            deleted: 2,
+            truncated: true,
+        })
+        expect(second.checkpoint).toMatchObject({
+            lastPrunedId: oldIds[3],
+            prunedCount: 2,
+            previousCheckpointHash: first.checkpoint?.checkpointHash,
+        })
+
+        const third = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+        expect(third).toMatchObject({
+            eligible: 1,
+            deleted: 1,
+            truncated: false,
+        })
+        expect(third.checkpoint).toMatchObject({
+            lastPrunedId: oldIds[4],
+            prunedCount: 1,
+            previousCheckpointHash: second.checkpoint?.checkpointHash,
+        })
+
+        for (const checkpoint of [
+            first.checkpoint,
+            second.checkpoint,
+            third.checkpoint,
+        ]) {
+            if (checkpoint === null) throw new Error('expected a checkpoint')
+            expect(checkpoint.checkpointHash).toBe(
+                hashPlatformAuditCheckpoint({
+                    cutoff: new Date(checkpoint.cutoff),
+                    lastPrunedId: checkpoint.lastPrunedId,
+                    lastPrunedHash: checkpoint.lastPrunedHash,
+                    prunedCount: checkpoint.prunedCount,
+                    previousCheckpointHash: checkpoint.previousCheckpointHash,
+                })
+            )
+        }
+
+        expect(repository.rows.map((row) => row.id)).toEqual([recent.id])
+        expect(repository.checkpointRows).toHaveLength(3)
+
+        const verification = await provide(service.verify({ limit: 100 }))
+        expect(verification).toEqual({
+            checked: 1,
+            ok: true,
+            broken: null,
+        })
+
+        const status = await provide(service.retention())
+        expect(status.eventCount).toBe(1)
+        expect(status.checkpointCount).toBe(3)
+        expect(status.latestCheckpoint?.id).toBe(third.checkpoint?.id)
+    })
+
+    it('writes nothing when no event is older than the cutoff', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness()
+        await provide(service.append(event({ occurredAt: new Date() })))
+
+        const result = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+
+        expect(result).toMatchObject({
+            eligible: 0,
+            deleted: 0,
+            truncated: false,
+            checkpoint: null,
+        })
+        expect(repository.checkpointRows).toHaveLength(0)
+    })
+})
+
+describe('the platform audit verify checkpoint anchors', () => {
+    async function prunedChain(pruneRowCap?: number) {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const chain = harness(pruneRowCap)
+        const old: PlatformAuditEvent[] = []
+        for (let index = 0; index < 3; index += 1) {
+            const appended = await chain.provide(
+                chain.service.append(
+                    event({
+                        occurredAt: oldInstant(100),
+                        summary: `Old event ${String(index)}`,
+                    })
+                )
+            )
+            old.push(appended)
+        }
+        const recent = await chain.provide(
+            chain.service.append(
+                event({ occurredAt: new Date(), summary: 'Recent event' })
+            )
+        )
+        const pruned = await chain.provide(
+            chain.service.prune({ dryRun: false, confirm: true })
+        )
+        return { ...chain, old, recent, pruned }
+    }
+
+    it('accepts a retained first event anchored by the newest checkpoint', async () => {
+        const { repository, service, provide, old, recent } =
+            await prunedChain()
+
+        const firstCheckpoint = repository.checkpointRows[0]
+        expect(firstCheckpoint).toMatchObject({
+            lastPrunedId: old[2]?.id,
+            lastPrunedHash: old[2]?.hash,
+            prunedCount: 3,
+        })
+
+        const verification = await provide(service.verify({ limit: 100 }))
+
+        expect(verification).toEqual({
+            checked: 1,
+            ok: true,
+            broken: null,
+        })
+        expect(repository.rows.map((row) => row.id)).toEqual([recent.id])
+        expect(repository.rows[0]?.prevHash).toBe(
+            firstCheckpoint?.lastPrunedHash
+        )
+    })
+
+    it('reports checkpoint-hash-mismatch with the checkpoint id', async () => {
+        const { repository, service, provide } = await prunedChain()
+        const checkpoint = repository.checkpointRows[0]
+        if (checkpoint === undefined) throw new Error('expected a checkpoint')
+        repository.checkpointRows[0] = { ...checkpoint, prunedCount: 99 }
+
+        const verification = await provide(service.verify({ limit: 100 }))
+
+        expect(verification).toEqual({
+            checked: 0,
+            ok: false,
+            broken: {
+                id: checkpoint.id,
+                occurredAt: checkpoint.createdAt.toISOString(),
+                action: 'audit.prune',
+                reason: 'checkpoint-hash-mismatch',
+                checkpointId: checkpoint.id,
+            },
+        })
+    })
+
+    it('reports checkpoint-chain-mismatch when a valid checkpoint points at the wrong predecessor', async () => {
+        const { repository, service, provide } = await prunedChain()
+        const first = repository.checkpointRows[0]
+        if (first === undefined) throw new Error('expected a checkpoint')
+        const draft = {
+            cutoff: new Date(first.cutoff),
+            lastPrunedId: first.lastPrunedId + 1,
+            lastPrunedHash: 'b'.repeat(64),
+            prunedCount: 1,
+            previousCheckpointHash: 'c'.repeat(64),
+        }
+        repository.checkpointRows.push({
+            id: 2,
+            createdAt: new Date('2026-12-07T12:05:00.000Z'),
+            ...draft,
+            checkpointHash: hashPlatformAuditCheckpoint(draft),
+        })
+
+        const verification = await provide(service.verify({ limit: 100 }))
+
+        expect(verification.broken).toMatchObject({
+            id: 2,
+            reason: 'checkpoint-chain-mismatch',
+            checkpointId: 2,
+        })
+        expect(verification.checked).toBe(0)
+    })
+
+    it('reports checkpoint-missing when the oldest loaded checkpoint claims a predecessor', async () => {
+        const { repository, service, provide } = await prunedChain()
+        const first = repository.checkpointRows[0]
+        if (first === undefined) throw new Error('expected a checkpoint')
+        const draft = {
+            cutoff: new Date(first.cutoff),
+            lastPrunedId: first.lastPrunedId,
+            lastPrunedHash: first.lastPrunedHash,
+            prunedCount: first.prunedCount,
+            previousCheckpointHash: 'd'.repeat(64),
+        }
+        repository.checkpointRows[0] = {
+            ...first,
+            ...draft,
+            checkpointHash: hashPlatformAuditCheckpoint(draft),
+        }
+
+        const verification = await provide(service.verify({ limit: 100 }))
+
+        expect(verification.broken).toMatchObject({
+            id: first.id,
+            reason: 'checkpoint-missing',
+            checkpointId: first.id,
+        })
+    })
+
+    it('reports checkpoint-gap on the oldest retained event when no checkpoint anchors it', async () => {
+        const { repository, service, provide, recent } = await prunedChain()
+        const first = repository.checkpointRows[0]
+        if (first === undefined) throw new Error('expected a checkpoint')
+        const draft = {
+            cutoff: new Date(first.cutoff),
+            lastPrunedId: first.lastPrunedId,
+            lastPrunedHash: '0'.repeat(64),
+            prunedCount: first.prunedCount,
+            previousCheckpointHash: first.previousCheckpointHash,
+        }
+        repository.checkpointRows[0] = {
+            ...first,
+            ...draft,
+            checkpointHash: hashPlatformAuditCheckpoint(draft),
+        }
+
+        const verification = await provide(service.verify({ limit: 100 }))
+
+        expect(verification).toMatchObject({
+            checked: 0,
+            ok: false,
+            broken: {
+                id: recent.id,
+                reason: 'checkpoint-gap',
+            },
+        })
+        expect(verification.broken?.checkpointId).toBeUndefined()
+    })
+
+    it('reports the edited retained event before blaming the checkpoint anchor', async () => {
+        const { repository, service, provide, recent } = await prunedChain()
+        const first = repository.rows[0]
+        if (first === undefined) throw new Error('expected a retained row')
+        repository.rows[0] = { ...first, prevHash: 'f'.repeat(64) }
+
+        const verification = await provide(service.verify({ limit: 100 }))
+
+        expect(verification).toEqual({
+            checked: 1,
+            ok: false,
+            broken: {
+                id: recent.id,
+                occurredAt: recent.occurredAt,
+                action: recent.action,
+                reason: 'hash-mismatch',
+            },
+        })
+    })
+
+    it('bounds checkpoint loading by the verify limit and accepts an older prefix', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness(1)
+        for (let index = 0; index < 3; index += 1) {
+            await provide(
+                service.append(
+                    event({
+                        occurredAt: oldInstant(100),
+                        summary: `Old event ${String(index)}`,
+                    })
+                )
+            )
+        }
+        const recent = await provide(
+            service.append(
+                event({ occurredAt: new Date(), summary: 'Recent event' })
+            )
+        )
+        for (let index = 0; index < 3; index += 1) {
+            await provide(service.prune({ dryRun: false, confirm: true }))
+        }
+        expect(repository.checkpointRows).toHaveLength(3)
+
+        const verification = await provide(service.verify({ limit: 1 }))
+
+        expect(verification).toEqual({
+            checked: 1,
+            ok: true,
+            broken: null,
+        })
+        expect(repository.rows.map((row) => row.id)).toEqual([recent.id])
+    })
+
+    it('reports a chain mismatch when a truncated prefix claims to be genesis', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness(1)
+        for (let index = 0; index < 3; index += 1) {
+            await provide(
+                service.append(event({ occurredAt: oldInstant(100) }))
+            )
+        }
+        await provide(service.append(event({ occurredAt: new Date() })))
+        for (let index = 0; index < 3; index += 1) {
+            await provide(service.prune({ dryRun: false, confirm: true }))
+        }
+        const newest = repository.checkpointRows[2]
+        if (newest === undefined) throw new Error('expected a checkpoint')
+        const draft = {
+            cutoff: new Date(newest.cutoff),
+            lastPrunedId: newest.lastPrunedId,
+            lastPrunedHash: newest.lastPrunedHash,
+            prunedCount: newest.prunedCount,
+            previousCheckpointHash: null,
+        }
+        repository.checkpointRows[2] = {
+            ...newest,
+            ...draft,
+            checkpointHash: hashPlatformAuditCheckpoint(draft),
+        }
+
+        const verification = await provide(service.verify({ limit: 1 }))
+
+        expect(verification.broken).toMatchObject({
+            id: newest.id,
+            reason: 'checkpoint-chain-mismatch',
+            checkpointId: newest.id,
         })
     })
 })

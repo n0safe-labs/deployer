@@ -1,11 +1,25 @@
-import { and, asc, desc, eq, gte, ilike, lt, lte, or, sql } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    count,
+    desc,
+    eq,
+    gte,
+    ilike,
+    lt,
+    lte,
+    or,
+    sql,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { PlatformAuditListQuery } from '@deployer/bff-contracts'
 import { platformAuditEvents } from '@deployer/nest-schema/global/platform/platform-audit'
+import { platformAuditCheckpoints } from '@deployer/nest-schema/global/platform/platform-audit-checkpoint'
 import {
     DatabasePort,
     storage,
+    type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
 /** One stored event, exactly as the table returns it. */
@@ -13,6 +27,84 @@ export type PlatformAuditRow = typeof platformAuditEvents.$inferSelect
 
 /** The row the hash chain appends. `prevHash` and `hash` are decided by the caller's builder. */
 export type NewPlatformAuditRow = typeof platformAuditEvents.$inferInsert
+
+/** One stored retention checkpoint, exactly as the table returns it. */
+export type PlatformAuditCheckpointRow =
+    typeof platformAuditCheckpoints.$inferSelect
+
+/**
+ * The checkpoint fields the service hashes and the repository inserts.
+ *
+ * Deliberately not `$inferInsert`: a dry run returns this object with no row id or createdAt, and
+ * the service must share exactly the fields the hash covers with the writer.
+ */
+export type PlatformAuditCheckpointDraft = {
+    readonly cutoff: Date
+    readonly lastPrunedId: number
+    readonly lastPrunedHash: string
+    readonly prunedCount: number
+    readonly checkpointHash: string
+    readonly previousCheckpointHash: string | null
+}
+
+/** What a prune tells the service before it builds the checkpoint hash. */
+export type PlatformAuditPruneFacts = {
+    readonly cutoff: Date
+    readonly lastPrunedId: number
+    readonly lastPrunedHash: string
+    readonly prunedCount: number
+    readonly previousCheckpointHash: string | null
+}
+
+/** The boundary the retention panel shows for the oldest/newest stored event. */
+export type PlatformAuditBoundary = {
+    readonly id: number
+    readonly occurredAt: Date
+    readonly prevHash: string | null
+    readonly hash: string
+}
+
+/** The counts and checkpoints the retention status is composed from. */
+export type PlatformAuditStats = {
+    readonly eventCount: number
+    readonly oldest: PlatformAuditBoundary | null
+    readonly newest: PlatformAuditBoundary | null
+    readonly checkpointCount: number
+    readonly latestCheckpoint: PlatformAuditCheckpointRow | null
+}
+
+/** The newest checkpoints, oldest first, plus whether an older one was left out. */
+export type PlatformAuditCheckpointWindow = {
+    readonly rows: readonly PlatformAuditCheckpointRow[]
+    readonly hasOlder: boolean
+}
+
+/** What one prune call actually did (or, on a dry run, what it would do). */
+export type PlatformAuditPruneOutcome = {
+    /** Rows older than the cutoff in the deletable prefix (may exceed the cap). */
+    readonly eligible: number
+    /** Rows deleted by this call; always 0 on a dry run. */
+    readonly deleted: number
+    /** True when eligible > rowCap; another call can continue the prefix. */
+    readonly truncated: boolean
+    /** The written checkpoint on a real prune; null otherwise. */
+    readonly checkpoint: PlatformAuditCheckpointRow | null
+    /** The computed checkpoint on a dry run; null otherwise. */
+    readonly preview: PlatformAuditCheckpointDraft | null
+}
+
+export type PruneInput = {
+    readonly cutoff: Date
+    readonly rowCap: number
+    readonly dryRun: boolean
+    /**
+     * Runs INSIDE the prune transaction with the previous checkpoint hash it must commit to. The
+     * service owns the canonical form and SHA-256; the repository owns the serialization.
+     */
+    readonly buildCheckpoint: (
+        facts: PlatformAuditPruneFacts
+    ) => PlatformAuditCheckpointDraft
+}
 
 type ListResult = {
     readonly rows: readonly PlatformAuditRow[]
@@ -70,7 +162,42 @@ export type PlatformAuditRepositoryShape = {
     readonly exportRows: (
         input: ExportInput
     ) => Effect.Effect<ExportResult, unknown, DatabasePort>
+
+    /** Counts, the two chain boundaries and the newest checkpoint, in one read. */
+    readonly stats: () => Effect.Effect<
+        PlatformAuditStats,
+        StorageFailure,
+        DatabasePort
+    >
+
+    /** The newest `limit` checkpoints, oldest first, and whether an older one exists. */
+    readonly checkpoints: (
+        limit: number
+    ) => Effect.Effect<
+        PlatformAuditCheckpointWindow,
+        StorageFailure,
+        DatabasePort
+    >
+
+    /**
+     * Delete the oldest prefix older than `cutoff`, capped at `rowCap`, and append its checkpoint.
+     *
+     * Selection, deletion and checkpoint insertion share one transaction and the audit chain's
+     * advisory lock, so an append cannot slip between "the last deleted hash" and "the checkpoint
+     * that records it". A dry run reads the same snapshot but writes nothing.
+     */
+    readonly prune: (
+        input: PruneInput
+    ) => Effect.Effect<PlatformAuditPruneOutcome, StorageFailure, DatabasePort>
 }
+
+/** The columns the retention panel and the chain anchor need from a boundary row. */
+const BOUNDARY_COLUMNS = {
+    id: platformAuditEvents.id,
+    occurredAt: platformAuditEvents.occurredAt,
+    prevHash: platformAuditEvents.prevHash,
+    hash: platformAuditEvents.hash,
+} as const
 
 /** Postgres `hashtext` gives the advisory lock a stable int key without a magic number in code. */
 const AUDIT_CHAIN_LOCK = sql`SELECT pg_advisory_xact_lock(hashtext('platform_audit_events'))`
@@ -245,6 +372,181 @@ class PlatformAuditRepositoryImpl implements PlatformAuditRepositoryShape {
                     truncated: rows.length > input.limit,
                 }
             })
+        })
+    }
+
+    stats(): ReturnType<PlatformAuditRepositoryShape['stats']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async (db) => {
+                const [eventCount, oldest, newest, checkpointCount, latest] =
+                    await Promise.all([
+                        db.select({ value: count() }).from(platformAuditEvents),
+                        db
+                            .select(BOUNDARY_COLUMNS)
+                            .from(platformAuditEvents)
+                            .orderBy(asc(platformAuditEvents.id))
+                            .limit(1),
+                        db
+                            .select(BOUNDARY_COLUMNS)
+                            .from(platformAuditEvents)
+                            .orderBy(desc(platformAuditEvents.id))
+                            .limit(1),
+                        db
+                            .select({ value: count() })
+                            .from(platformAuditCheckpoints),
+                        db
+                            .select()
+                            .from(platformAuditCheckpoints)
+                            .orderBy(desc(platformAuditCheckpoints.id))
+                            .limit(1),
+                    ])
+                return {
+                    eventCount: eventCount[0]?.value ?? 0,
+                    oldest: oldest[0] ?? null,
+                    newest: newest[0] ?? null,
+                    checkpointCount: checkpointCount[0]?.value ?? 0,
+                    latestCheckpoint: latest[0] ?? null,
+                }
+            })
+        })
+    }
+
+    checkpoints(
+        limit: number
+    ): ReturnType<PlatformAuditRepositoryShape['checkpoints']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async (db) => {
+                const capped = Math.max(1, Math.trunc(limit))
+                const rows = await db
+                    .select()
+                    .from(platformAuditCheckpoints)
+                    .orderBy(desc(platformAuditCheckpoints.id))
+                    .limit(capped + 1)
+                const hasOlder = rows.length > capped
+                return {
+                    rows: (hasOlder ? rows.slice(0, capped) : rows).reverse(),
+                    hasOlder,
+                }
+            })
+        })
+    }
+
+    prune(
+        input: PruneInput
+    ): ReturnType<PlatformAuditRepositoryShape['prune']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, () =>
+                database.db.transaction(async (tx) => {
+                    // The same lock `append` takes: an event cannot be appended between reading
+                    // the batch's last hash and writing the checkpoint that commits to it.
+                    await tx.execute(AUDIT_CHAIN_LOCK)
+                    const rowCap = Math.max(1, Math.trunc(input.rowCap))
+
+                    // The deletable set is a PREFIX of the id-ordered chain. If a row is newer
+                    // than the cutoff, no later id may be removed before it: that would leave a
+                    // retained row pointing at a deleted predecessor.
+                    const firstRetained = await tx
+                        .select({ id: platformAuditEvents.id })
+                        .from(platformAuditEvents)
+                        .where(
+                            gte(platformAuditEvents.occurredAt, input.cutoff)
+                        )
+                        .orderBy(asc(platformAuditEvents.id))
+                        .limit(1)
+                    const prefixBound = firstRetained[0]?.id
+                    const deletable = and(
+                        lt(platformAuditEvents.occurredAt, input.cutoff),
+                        prefixBound === undefined
+                            ? undefined
+                            : lt(platformAuditEvents.id, prefixBound)
+                    )
+
+                    const eligibleRows = await tx
+                        .select({ value: count() })
+                        .from(platformAuditEvents)
+                        .where(deletable)
+                    const eligible = eligibleRows[0]?.value ?? 0
+                    const truncated = eligible > rowCap
+
+                    const batch = await tx
+                        .select({
+                            id: platformAuditEvents.id,
+                            hash: platformAuditEvents.hash,
+                        })
+                        .from(platformAuditEvents)
+                        .where(deletable)
+                        .orderBy(asc(platformAuditEvents.id))
+                        .limit(rowCap)
+
+                    const previous = await tx
+                        .select({
+                            hash: platformAuditCheckpoints.checkpointHash,
+                        })
+                        .from(platformAuditCheckpoints)
+                        .orderBy(desc(platformAuditCheckpoints.id))
+                        .limit(1)
+                    const previousCheckpointHash = previous[0]?.hash ?? null
+                    const last = batch[batch.length - 1]
+                    const draft =
+                        last === undefined
+                            ? null
+                            : input.buildCheckpoint({
+                                  cutoff: input.cutoff,
+                                  lastPrunedId: last.id,
+                                  lastPrunedHash: last.hash,
+                                  prunedCount: batch.length,
+                                  previousCheckpointHash,
+                              })
+
+                    if (input.dryRun) {
+                        return {
+                            eligible,
+                            deleted: 0,
+                            truncated,
+                            checkpoint: null,
+                            preview: draft,
+                        }
+                    }
+
+                    if (draft === null || last === undefined) {
+                        // Nothing older than the cutoff: no prefix to delete and no
+                        // `lastPrunedId` to commit to, so no checkpoint is written.
+                        return {
+                            eligible,
+                            deleted: 0,
+                            truncated,
+                            checkpoint: null,
+                            preview: null,
+                        }
+                    }
+
+                    await tx
+                        .delete(platformAuditEvents)
+                        .where(
+                            and(deletable, lte(platformAuditEvents.id, last.id))
+                        )
+                    const inserted = await tx
+                        .insert(platformAuditCheckpoints)
+                        .values(draft)
+                        .returning()
+                    const written = inserted[0]
+                    if (written === undefined) {
+                        throw new Error(
+                            'The platform audit checkpoint insert returned no row'
+                        )
+                    }
+                    return {
+                        eligible,
+                        deleted: batch.length,
+                        truncated,
+                        checkpoint: written,
+                        preview: null,
+                    }
+                })
+            )
         })
     }
 }
