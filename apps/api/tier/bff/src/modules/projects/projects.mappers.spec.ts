@@ -230,6 +230,7 @@ describe('buildServiceCreate', () => {
         })
         expect(input.builderId).toBe('static')
         expect(input.builderConfig).toMatchObject({
+            strategy: 'recreate',
             buildCommand: 'npm run build',
             outputDir: 'dist',
             indexFile: 'app.html',

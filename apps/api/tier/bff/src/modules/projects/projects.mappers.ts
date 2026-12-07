@@ -351,6 +351,10 @@ export function buildServiceCreate(
     const staticConfig: Record<string, unknown> | null = isStatic
         ? {
               ...strategyConfig,
+              // A static site has no old version to roll beside: the stored config
+              // must say `recreate`, not the default `rolling`, or the owner's
+              // static config schema rejects the create.
+              strategy: 'recreate',
               networkMode: 'bridge',
               gracefulShutdownSeconds: 30,
               ports: [],
