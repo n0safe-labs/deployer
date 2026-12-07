@@ -31,6 +31,8 @@ import { BitbucketIntegrationsModule } from './modules/bitbucket-integrations/bi
 import { BoardModule } from './modules/board/board.module'
 import { ConfigModule } from './modules/config/config.module'
 import { ContainersModule } from './modules/containers/containers.module'
+import { DatabasesModule } from './modules/databases/databases.module'
+import { DockerCleanupModule } from './modules/docker-cleanup/docker-cleanup.module'
 import { DocsModule } from './modules/docs/docs.module'
 import { EmailModule } from './modules/email/email.module'
 import { FleetModule } from './modules/fleet/fleet.module'
@@ -201,6 +203,8 @@ export class BffModule extends createModuleContext({
         MeteringModule,
         RegistriesModule,
         ContainersModule,
+        DatabasesModule,
+        DockerCleanupModule,
         TemplateModule,
         StatusPageModule,
         InboxModule,

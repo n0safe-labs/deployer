@@ -29,6 +29,7 @@ import type {
 import type { DockerRuntimeEventSource } from '@deployer/contracts-entities'
 import {
     clusterContract,
+    type ClusterTriggerNodeEvacuationInput,
     meshContract,
     nodesContract,
 } from '@deployer/fleet-contracts'
@@ -1139,6 +1140,30 @@ class FleetServiceImpl {
     }
 
     // ─── Mutations: the fleet service validates and enforces ────────────────
+
+    /**
+     * The evacuation reconciler's configuration and last sweep.
+     *
+     * The fleet service owns the grace period, the target-node decision and the
+     * per-service reasons; the BFF forwards the shape so an operator sees exactly
+     * what the reconciler recorded.
+     */
+    nodeEvacuation() {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            return yield* cluster.getNodeEvacuationStatus({})
+        })
+    }
+
+    /** Run one sweep now; the fleet service applies the same policy and audit. */
+    triggerNodeEvacuation(input: ClusterTriggerNodeEvacuationInput) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            return yield* cluster.triggerNodeEvacuation(input)
+        })
+    }
 
     changeNode(nodeId: string, action: FleetNodeAction) {
         return Effect.gen(function* () {

@@ -6,6 +6,8 @@ import { backupsContract } from './modules/backups'
 import { boardContract } from './modules/board'
 import { configContract } from './modules/config'
 import { containersContract } from './modules/containers'
+import { databasesContract } from './modules/databases'
+import { dockerCleanupBffContract } from './modules/docker-cleanup'
 import { emailContract } from './modules/email'
 import { fleetContract } from './modules/fleet'
 import { groupsContract } from './modules/groups'
@@ -84,6 +86,8 @@ type BffContractShape = {
     provisioning: typeof provisioningContract
     registries: typeof registriesContract
     containers: typeof containersContract
+    databases: typeof databasesContract
+    dockerCleanup: typeof dockerCleanupBffContract
     serviceBuild: typeof serviceBuildContract
     serviceRuntime: typeof serviceRuntimeContract
     serviceObservability: typeof serviceObservabilityContract
@@ -123,6 +127,8 @@ export const bffContract: BffContractShape = oc.router({
     provisioning: provisioningContract,
     registries: registriesContract,
     containers: containersContract,
+    databases: databasesContract,
+    dockerCleanup: dockerCleanupBffContract,
     serviceBuild: serviceBuildContract,
     serviceRuntime: serviceRuntimeContract,
     serviceObservability: serviceObservabilityContract,
@@ -168,6 +174,8 @@ export * from './modules/template'
 export * from './modules/usage'
 export * from './modules/metering'
 export * from './modules/containers'
+export * from './modules/databases'
+export * from './modules/docker-cleanup'
 export * from './modules/registries'
 export * from './modules/service-build'
 export * from './modules/service-runtime'

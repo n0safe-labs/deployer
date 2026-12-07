@@ -1,0 +1,212 @@
+import { Context, Effect } from 'effect'
+
+import { databaseContract } from '@deployer/runtime-contracts'
+
+import { DatabasesClientsPort } from '../databases.ports'
+
+import type { ContractRouterClient } from '@orpc/contract'
+
+type DatabaseClient = ContractRouterClient<typeof databaseContract>
+type DatabaseInput<K extends keyof DatabaseClient> = Parameters<
+    DatabaseClient[K]
+>[0]
+
+function databaseClient() {
+    return Effect.gen(function* () {
+        const clients = yield* DatabasesClientsPort
+        return clients.effectFor('runtime', databaseContract)
+    })
+}
+
+/**
+ * The runtime's managed-database client, resolved once per method.
+ *
+ * The runtime owns every rule — project read/manage access, the list's
+ * operator-only unfiltered read, volume retention, the one-time connection-string
+ * reveal, backup scheduling, the PITR archive and the HA reconciler. This service
+ * forwards the caller's credentials and the exact input; it never re-implements a
+ * check and never re-shapes a response.
+ */
+class DatabasesServiceImpl {
+    list(input: DatabaseInput<'list'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.list(input)
+        })
+    }
+
+    create(input: DatabaseInput<'create'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.create(input)
+        })
+    }
+
+    findById(input: DatabaseInput<'findById'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.findById(input)
+        })
+    }
+
+    remove(input: DatabaseInput<'delete'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.delete(input)
+        })
+    }
+
+    start(input: DatabaseInput<'start'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.start(input)
+        })
+    }
+
+    stop(input: DatabaseInput<'stop'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.stop(input)
+        })
+    }
+
+    restart(input: DatabaseInput<'restart'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.restart(input)
+        })
+    }
+
+    /**
+     * The one-shot reveal. The plaintext URL/password crosses this method and is
+     * returned to the caller; it is deliberately never logged, cached or copied
+     * into another field by the BFF.
+     */
+    connectionString(input: DatabaseInput<'connectionString'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.connectionString(input)
+        })
+    }
+
+    backupScheduleList(input: DatabaseInput<'backupScheduleList'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleList(input)
+        })
+    }
+
+    backupScheduleCreate(input: DatabaseInput<'backupScheduleCreate'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleCreate(input)
+        })
+    }
+
+    backupScheduleDelete(input: DatabaseInput<'backupScheduleDelete'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleDelete(input)
+        })
+    }
+
+    backupExecutionList(input: DatabaseInput<'backupExecutionList'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupExecutionList(input)
+        })
+    }
+
+    backupRun(input: DatabaseInput<'backupRun'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupRun(input)
+        })
+    }
+
+    pitrStatus(input: DatabaseInput<'pitrStatus'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrStatus(input)
+        })
+    }
+
+    pitrEnable(input: DatabaseInput<'pitrEnable'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrEnable(input)
+        })
+    }
+
+    pitrDisable(input: DatabaseInput<'pitrDisable'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrDisable(input)
+        })
+    }
+
+    pitrBaseBackup(input: DatabaseInput<'pitrBaseBackup'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrBaseBackup(input)
+        })
+    }
+
+    pitrRestorePlan(input: DatabaseInput<'pitrRestorePlan'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrRestorePlan(input)
+        })
+    }
+
+    pitrRestore(input: DatabaseInput<'pitrRestore'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrRestore(input)
+        })
+    }
+
+    pitrWal(input: DatabaseInput<'pitrWal'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrWal(input)
+        })
+    }
+
+    haStatus(input: DatabaseInput<'haStatus'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.haStatus(input)
+        })
+    }
+
+    haEnable(input: DatabaseInput<'haEnable'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.haEnable(input)
+        })
+    }
+
+    haDisable(input: DatabaseInput<'haDisable'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.haDisable(input)
+        })
+    }
+
+    haFailover(input: DatabaseInput<'haFailover'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.haFailover(input)
+        })
+    }
+}
+
+export type DatabasesServiceShape = DatabasesServiceImpl
+
+export class DatabasesService extends Context.Service<
+    DatabasesService,
+    DatabasesServiceShape
+>()('bff/DatabasesService') {
+    static readonly live = DatabasesServiceImpl
+}

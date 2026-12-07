@@ -1,0 +1,294 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import { bffContract } from '@deployer/bff-contracts'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
+
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+
+import { DatabasesService } from '../services/databases.service'
+
+/**
+ * Managed databases, their backups and point-in-time recovery.
+ *
+ * The runtime owns every rule: project membership for reads, project manage access
+ * for lifecycle/backup/restore/connection-string, the operator-only unfiltered list,
+ * the backup scheduler, and the PITR archive, restore verification and HA
+ * reconciler. The BFF forwards the caller's credentials and the runtime's own
+ * shapes; a refusal reaches the person unchanged.
+ *
+ * The connection string is a one-shot reveal. This controller passes it straight
+ * through and never logs it: the central audit interceptor records only the HTTP
+ * method, path and status for this route, not the response body.
+ */
+const DELEGATED =
+    'the runtime owns project membership and manage access for managed databases, their backups and PITR; the BFF forwards the caller credentials'
+
+const contract = bffContract.databases
+
+@Controller()
+export class DatabasesController {
+    @Implement(contract.list)
+    list() {
+        return procedure(contract.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.list(input)
+            })
+    }
+
+    @Implement(contract.create)
+    create() {
+        return procedure(contract.create)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.create(input)
+            })
+    }
+
+    @Implement(contract.findById)
+    findById() {
+        return procedure(contract.findById)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.findById(input)
+            })
+    }
+
+    @Implement(contract.delete)
+    delete() {
+        return procedure(contract.delete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.remove(input)
+            })
+    }
+
+    @Implement(contract.start)
+    start() {
+        return procedure(contract.start)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.start(input)
+            })
+    }
+
+    @Implement(contract.stop)
+    stop() {
+        return procedure(contract.stop)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.stop(input)
+            })
+    }
+
+    @Implement(contract.restart)
+    restart() {
+        return procedure(contract.restart)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.restart(input)
+            })
+    }
+
+    @Implement(contract.connectionString)
+    connectionString() {
+        return procedure(contract.connectionString)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.connectionString(input)
+            })
+    }
+
+    @Implement(contract.backupScheduleList)
+    backupScheduleList() {
+        return procedure(contract.backupScheduleList)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupScheduleList(input)
+            })
+    }
+
+    @Implement(contract.backupScheduleCreate)
+    backupScheduleCreate() {
+        return procedure(contract.backupScheduleCreate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupScheduleCreate(input)
+            })
+    }
+
+    @Implement(contract.backupScheduleDelete)
+    backupScheduleDelete() {
+        return procedure(contract.backupScheduleDelete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupScheduleDelete(input)
+            })
+    }
+
+    @Implement(contract.backupExecutionList)
+    backupExecutionList() {
+        return procedure(contract.backupExecutionList)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupExecutionList(input)
+            })
+    }
+
+    @Implement(contract.backupRun)
+    backupRun() {
+        return procedure(contract.backupRun)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupRun(input)
+            })
+    }
+
+    @Implement(contract.pitrStatus)
+    pitrStatus() {
+        return procedure(contract.pitrStatus)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrStatus(input)
+            })
+    }
+
+    @Implement(contract.pitrEnable)
+    pitrEnable() {
+        return procedure(contract.pitrEnable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrEnable(input)
+            })
+    }
+
+    @Implement(contract.pitrDisable)
+    pitrDisable() {
+        return procedure(contract.pitrDisable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrDisable(input)
+            })
+    }
+
+    @Implement(contract.pitrBaseBackup)
+    pitrBaseBackup() {
+        return procedure(contract.pitrBaseBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrBaseBackup(input)
+            })
+    }
+
+    @Implement(contract.pitrRestorePlan)
+    pitrRestorePlan() {
+        return procedure(contract.pitrRestorePlan)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrRestorePlan(input)
+            })
+    }
+
+    @Implement(contract.pitrRestore)
+    pitrRestore() {
+        return procedure(contract.pitrRestore)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrRestore(input)
+            })
+    }
+
+    @Implement(contract.pitrWal)
+    pitrWal() {
+        return procedure(contract.pitrWal)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrWal(input)
+            })
+    }
+
+    @Implement(contract.haStatus)
+    haStatus() {
+        return procedure(contract.haStatus)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.haStatus(input)
+            })
+    }
+
+    @Implement(contract.haEnable)
+    haEnable() {
+        return procedure(contract.haEnable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.haEnable(input)
+            })
+    }
+
+    @Implement(contract.haDisable)
+    haDisable() {
+        return procedure(contract.haDisable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.haDisable(input)
+            })
+    }
+
+    @Implement(contract.haFailover)
+    haFailover() {
+        return procedure(contract.haFailover)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.haFailover(input)
+            })
+    }
+}

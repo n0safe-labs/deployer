@@ -7,7 +7,23 @@ import {
     dockerVulnerabilityScannerSchema,
     dockerVulnerabilitySeveritySchema,
 } from '@deployer/contracts-entities'
+import {
+    clusterNodeEvacuationStatusSchema,
+    clusterNodeEvacuationSweepSchema,
+    clusterTriggerNodeEvacuationInputSchema,
+} from '@deployer/fleet-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+export {
+    clusterNodeEvacuationStatusSchema,
+    clusterNodeEvacuationSweepSchema,
+    clusterTriggerNodeEvacuationInputSchema,
+} from '@deployer/fleet-contracts'
+export type {
+    ClusterNodeEvacuationStatus,
+    ClusterNodeEvacuationSweep,
+    ClusterTriggerNodeEvacuationInput,
+} from '@deployer/fleet-contracts'
 
 /**
  * Fleet — screen-shaped procedures for the dashboard's Fleet section: the nodes, their
@@ -1232,6 +1248,31 @@ export const fleetRollbackSwarmServiceContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Automatic node evacuation (the fleet cluster reconciler) ───────────────
+//
+// The fleet service owns the reconciler, its configuration, the per-node decisions
+// and the audit-shaped sweep record. These procedures preserve those response
+// shapes exactly, because the operator reads the reconciler's own reasons (grace
+// period, no target node, dry run, stateful volume) rather than a BFF paraphrase.
+
+export const fleetNodeEvacuationContract = standard
+    .zod(clusterNodeEvacuationStatusSchema, 'fleetNodeEvacuation')
+    .list()
+    .path('/fleet/nodes/evacuation')
+    .input(z.object({}).optional())
+    .output(clusterNodeEvacuationStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetTriggerNodeEvacuationContract = standard
+    .zod(clusterNodeEvacuationSweepSchema, 'fleetTriggerNodeEvacuation')
+    .create()
+    .path('/fleet/nodes/evacuation/trigger')
+    .input((b) => b.body(clusterTriggerNodeEvacuationInputSchema))
+    .output(clusterNodeEvacuationSweepSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── The platform's own services (owned by the orchestrator) ────────────────
 
 export const fleetPlatformProcessSchema = z.object({
@@ -1323,6 +1364,8 @@ export const fleetContract = oc.router({
     activity: fleetActivityContract,
     activityStream: fleetActivityStreamContract,
     changeNode: fleetChangeNodeContract,
+    nodeEvacuation: fleetNodeEvacuationContract,
+    triggerNodeEvacuation: fleetTriggerNodeEvacuationContract,
     updateNode: fleetUpdateNodeContract,
     setCapacity: fleetSetCapacityContract,
     saveAllocation: fleetSaveAllocationContract,

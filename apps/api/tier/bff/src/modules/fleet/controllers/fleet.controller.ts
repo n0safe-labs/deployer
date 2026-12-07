@@ -4,9 +4,12 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth, requirePlatformRole } from '@/core/modules/auth/orpc/middlewares'
 
 import { FleetService } from '../services/fleet.service'
+
+/** Swarm membership and node evacuation are operational acts; a viewer keeps the reads. */
+const CLUSTER_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator'] as const
 
 /**
  * The Fleet section's procedures.
@@ -290,6 +293,37 @@ export class FleetController {
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.changeNode(input.nodeId, input.action)
+            })
+    }
+
+    @Implement(bffContract.fleet.nodeEvacuation)
+    nodeEvacuation() {
+        return procedure(bffContract.fleet.nodeEvacuation)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns the evacuation reconciler and decides whether this caller may read its configuration and last sweep; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* () {
+                const fleet = yield* FleetService
+                return yield* fleet.nodeEvacuation()
+            })
+    }
+
+    @Implement(bffContract.fleet.triggerNodeEvacuation)
+    triggerNodeEvacuation() {
+        return procedure(bffContract.fleet.triggerNodeEvacuation)
+            .use(requireAuth())
+            .use(requirePlatformRole([...CLUSTER_OPERATOR_ROLES]))
+            .use(
+                accessDelegated(
+                    'the fleet service decides whether this caller may operate the cluster and runs the sweep; the BFF forwards the credentials and re-checks the platform role'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.triggerNodeEvacuation(input)
             })
     }
 
