@@ -8,8 +8,6 @@ import { ApprovalRepository } from './approval.repository'
 import { ApprovalService } from './approval.service'
 import { ApprovalController } from './controllers/approval.controller'
 
-import type { ApprovalRepositoryShape } from './approval.repository'
-
 /** Approvals (`SEC-072`): the ledger and its decide/consume surface. */
 export class ApprovalDomainModule extends createModuleContext(
     {
@@ -17,13 +15,8 @@ export class ApprovalDomainModule extends createModuleContext(
         exports: [ApprovalService, ApprovalRepository],
         imports: [StepUpDomainModule, AuditDomainModule],
         providers: [
-            // The service takes its repository as a constructor argument (see the class doc).
-            {
-                provide: ApprovalService,
-                useFactory: (repository: ApprovalRepositoryShape) =>
-                    new ApprovalService.live(repository),
-                inject: [ApprovalRepository],
-            },
+            // The repository is yielded per operation, so the service is a plain class.
+            { provide: ApprovalService, useClass: ApprovalService.live },
             { provide: ApprovalRepository, useClass: ApprovalRepository.live },
         ],
     },

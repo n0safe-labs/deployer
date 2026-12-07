@@ -48,11 +48,13 @@ import {
     DatabasePort,
     type DatabaseShape,
 } from '@identity/core/database/database.port'
+import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleRepository } from '@identity/modules/role/role.repository'
 import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
+import { GrantsService } from '@identity/modules/user/services/grants.service'
 
 /** Run a user use case as `actor` against the real repository, outside the oRPC context. */
 function runUsers<T>(
@@ -68,9 +70,11 @@ function runUsers<T>(
         | DatabasePort
         | StepUpService
         | RoleService
+        | GrantsService
         | AuditService
         | HttpRequest
         | ApprovalService
+        | ApprovalRepository
     >
 ): Promise<T> {
     return Effect.runPromise(
@@ -78,10 +82,7 @@ function runUsers<T>(
             const users = yield* UserService
             return yield* use(users)
         }).pipe(
-            Effect.provideService(
-                UserService,
-                new UserService.live(new UserRepository.live())
-            ),
+            Effect.provideService(UserService, new UserService.live()),
             Effect.provideService(UserRepository, new UserRepository.live()),
             Effect.provideService(DatabasePort, database),
             Effect.provideService(
@@ -107,6 +108,9 @@ function runUsers<T>(
             Effect.provideService(ApprovalService, {
                 require: () => Effect.void,
             } as unknown as ApprovalService['Service']),
+            // The fake never yields it; the shape names it because the real guard reads the ledger.
+            Effect.provideService(ApprovalRepository, {} as never),
+            Effect.provideService(GrantsService, new GrantsService.live()),
             Effect.provideService(RoleRepository, new RoleRepository.live())
         )
     )

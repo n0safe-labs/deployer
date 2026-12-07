@@ -82,7 +82,7 @@ export type ApprovalServiceShape = {
     ) => Effect.Effect<
         void,
         ApprovalFailure,
-        CurrentActor | DatabasePort | HttpRequest
+        ApprovalRepository | CurrentActor | DatabasePort | HttpRequest
     >
     /**
      * The same guard for a PEER service, which names the actor it authenticated (`SEC-069`).
@@ -97,7 +97,7 @@ export type ApprovalServiceShape = {
     ) => Effect.Effect<
         void,
         ApprovalFailure,
-        CurrentActor | DatabasePort | HttpRequest
+        ApprovalRepository | CurrentActor | DatabasePort | HttpRequest
     >
     readonly consume: (
         actionHash: string
@@ -117,65 +117,78 @@ export type ApprovalServiceShape = {
  *
  * Asking is not a permission: an account that cannot do something is exactly the account that needs to ask. Deciding is
  * `approval:approve`, requires a fresh passkey proof, and is refused to the requester — one person cannot be two.
+ *
+ * Tag and implementation together: the tag is the contract, `live` the one implementation. The repository is yielded by
+ * each use case at the point it reads or writes the ledger.
  */
-const makeApprovalService = (
-    repository: ApprovalRepository['Service']
-): ApprovalServiceShape => {
-    /**
-     * The one guard, for both callers: an in-process actor and a peer that names the actor it authenticated.
-     */
-    const guard = (
-        requesterId: string,
-        permission: string,
-        actionHash: string
-    ): Effect.Effect<void, ApprovalFailure, DatabasePort> =>
-        Effect.gen(function* () {
-            // The named capability must exist, or the guard would be protecting something nothing enforces.
-            if (!isPermission(permission)) {
-                return yield* Effect.fail(
-                    new ApprovalForbidden({
-                        reason: `"${permission}" is not a permission this platform declares`,
-                    })
+export class ApprovalService extends Context.Service<
+    ApprovalService,
+    ApprovalServiceShape
+>()('identity/ApprovalService') {
+    static readonly live = class ApprovalServiceImpl implements ApprovalServiceShape {
+        /**
+         * The one guard, for both callers: an in-process actor and a peer that names the actor it authenticated.
+         */
+        private guard(
+            requesterId: string,
+            permission: string,
+            actionHash: string
+        ): Effect.Effect<
+            void,
+            ApprovalFailure,
+            ApprovalRepository | DatabasePort
+        > {
+            return Effect.gen(function* () {
+                // The named capability must exist, or the guard would be protecting something nothing enforces.
+                if (!isPermission(permission)) {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({
+                            reason: `"${permission}" is not a permission this platform declares`,
+                        })
+                    )
+                }
+
+                const repository = yield* ApprovalRepository
+
+                // Holding the capability is the normal path: an approval is only for what the caller cannot do alone.
+                const role = yield* repository.roleOf(requesterId)
+                if (role !== null && roleHasPermission(role, permission)) return
+
+                // Without a policy there is no second-person route: the refusal is the ordinary one, not "approval required".
+                if (approvalPolicyFor(permission) === null) {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({
+                            reason: `actor lacks ${permission}`,
+                        })
+                    )
+                }
+
+                // SOLO MODE (`DEC-AUTH-16`): with fewer than two people able to approve, a second person cannot exist, so
+                // demanding one would lock the only administrator out. The caller has already demanded the passkey proof.
+                const approvers = yield* repository.countApprovers(
+                    roleNamesWithPermission('approval:approve')
                 )
-            }
+                if (approvers < 2) return
 
-            // Holding the capability is the normal path: an approval is only for what the caller cannot do alone.
-            const role = yield* repository.roleOf(requesterId)
-            if (role !== null && roleHasPermission(role, permission)) return
-
-            // Without a policy there is no second-person route: the refusal is the ordinary one, not "approval required".
-            if (approvalPolicyFor(permission) === null) {
-                return yield* Effect.fail(
-                    new ApprovalForbidden({
-                        reason: `actor lacks ${permission}`,
-                    })
+                const consumed = yield* repository.consume(
+                    requesterId,
+                    actionHash,
+                    new Date()
                 )
-            }
+                if (!consumed) {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({
+                            reason: `approval required: ask another admin to approve action ${actionHash}`,
+                        })
+                    )
+                }
+            })
+        }
 
-            // SOLO MODE (`DEC-AUTH-16`): with fewer than two people able to approve, a second person cannot exist, so
-            // demanding one would lock the only administrator out. The caller has already demanded the passkey proof.
-            const approvers = yield* repository.countApprovers(
-                roleNamesWithPermission('approval:approve')
-            )
-            if (approvers < 2) return
-
-            const consumed = yield* repository.consume(
-                requesterId,
-                actionHash,
-                new Date()
-            )
-            if (!consumed) {
-                return yield* Effect.fail(
-                    new ApprovalForbidden({
-                        reason: `approval required: ask another admin to approve action ${actionHash}`,
-                    })
-                )
-            }
-        })
-
-    return {
-        request: (input): ReturnType<ApprovalServiceShape['request']> =>
-            Effect.gen(function* () {
+        request(
+            input: ApprovalRequestInput
+        ): ReturnType<ApprovalServiceShape['request']> {
+            return Effect.gen(function* () {
                 const actor = yield* CurrentActor
                 if (actor.kind !== 'user') {
                     return yield* Effect.fail(
@@ -204,6 +217,7 @@ const makeApprovalService = (
                     )
                 }
 
+                const repository = yield* ApprovalRepository
                 const now = Date.now()
                 const ttlSec = Math.min(input.ttlSec, policy.ttlSec)
                 const created = yield* repository.create({
@@ -235,10 +249,13 @@ const makeApprovalService = (
                     },
                 })
                 return created
-            }),
+            })
+        }
 
-        list: (filter): ReturnType<ApprovalServiceShape['list']> =>
-            Effect.gen(function* () {
+        list(
+            filter: AccessRequestFilter
+        ): ReturnType<ApprovalServiceShape['list']> {
+            return Effect.gen(function* () {
                 const actor = yield* CurrentActor
                 if (
                     actor.kind !== 'user' ||
@@ -251,17 +268,19 @@ const makeApprovalService = (
                     )
                 }
 
+                const repository = yield* ApprovalRepository
                 // Expire before reading, so the queue never shows a request that can no longer be approved.
                 yield* repository.expireStale(new Date())
                 return yield* repository.list(filter)
-            }),
+            })
+        }
 
-        decide: (
-            id,
-            decision,
-            reason
-        ): ReturnType<ApprovalServiceShape['decide']> =>
-            Effect.gen(function* () {
+        decide(
+            id: string,
+            decision: AccessRequestVote,
+            reason?: string
+        ): ReturnType<ApprovalServiceShape['decide']> {
+            return Effect.gen(function* () {
                 const actor = yield* CurrentActor
                 if (
                     actor.kind !== 'user' ||
@@ -284,6 +303,7 @@ const makeApprovalService = (
                     )
                 )
 
+                const repository = yield* ApprovalRepository
                 const request = yield* repository.findById(id)
                 if (request === null)
                     return yield* Effect.fail(new ApprovalNotFound({ id }))
@@ -347,13 +367,14 @@ const makeApprovalService = (
                     },
                 })
                 return decided
-            }),
+            })
+        }
 
-        require: (
-            permission,
-            actionHash
-        ): ReturnType<ApprovalServiceShape['require']> =>
-            Effect.gen(function* () {
+        require(
+            permission: string,
+            actionHash: string
+        ): ReturnType<ApprovalServiceShape['require']> {
+            return Effect.gen({ self: this }, function* () {
                 const actor = yield* CurrentActor
                 if (actor.kind !== 'user') {
                     return yield* Effect.fail(
@@ -362,18 +383,22 @@ const makeApprovalService = (
                         })
                     )
                 }
-                return yield* guard(actor.id, permission, actionHash)
-            }),
+                return yield* this.guard(actor.id, permission, actionHash)
+            })
+        }
 
-        requireFor: (
-            requesterId,
-            permission,
-            actionHash
-        ): ReturnType<ApprovalServiceShape['requireFor']> =>
-            guard(requesterId, permission, actionHash),
+        requireFor(
+            requesterId: string,
+            permission: string,
+            actionHash: string
+        ): ReturnType<ApprovalServiceShape['requireFor']> {
+            return this.guard(requesterId, permission, actionHash)
+        }
 
-        consume: (actionHash): ReturnType<ApprovalServiceShape['consume']> =>
-            Effect.gen(function* () {
+        consume(
+            actionHash: string
+        ): ReturnType<ApprovalServiceShape['consume']> {
+            return Effect.gen(function* () {
                 const actor = yield* CurrentActor
                 if (actor.kind !== 'user') {
                     return yield* Effect.fail(
@@ -382,6 +407,7 @@ const makeApprovalService = (
                         })
                     )
                 }
+                const repository = yield* ApprovalRepository
                 const consumed = yield* repository.consume(
                     actor.id,
                     actionHash,
@@ -395,42 +421,7 @@ const makeApprovalService = (
                     detail: { actionHash, consumed },
                 })
                 return { consumed }
-            }),
-    }
-}
-
-/**
- * The approval ledger's use cases (`SEC-072`).
- *
- * The repository is a constructor argument, not something the methods yield: the previous factory form settled it and the
- * shape's channel says so, so yielding the tag would widen every channel and ripple into every caller. The module wires it
- * with a factory that only does `new ApprovalService.live(repository)`.
- */
-export class ApprovalService extends Context.Service<
-    ApprovalService,
-    ApprovalServiceShape
->()('identity/ApprovalService') {
-    /** `make…` returns the shape, so the class is typed by that return; the members are bound at construction. */
-    static readonly live = class ApprovalServiceImpl {
-        private readonly shape: ApprovalServiceShape
-
-        constructor(repository: ApprovalRepository['Service']) {
-            this.shape = makeApprovalService(repository)
-            // A caller may hold a method detached from the instance (a spec does), so each is bound.
-            for (const key of Object.keys(
-                this.shape
-            ) as (keyof ApprovalServiceShape)[]) {
-                const member = this.shape[key]
-                if (typeof member === 'function')
-                    Object.defineProperty(this, key, {
-                        value: (member as (...a: unknown[]) => unknown).bind(
-                            this.shape
-                        ),
-                        // `provideTo` proxies the instance; a non-configurable
-                        // own property breaks the proxy invariant on read.
-                        configurable: true,
-                    })
-            }
+            })
         }
     }
 }

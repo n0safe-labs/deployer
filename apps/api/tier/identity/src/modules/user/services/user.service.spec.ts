@@ -13,6 +13,7 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 import { capabilitiesOfRole, platformRoleRank } from '@deployer/auth/authz'
 
 import { DatabasePort } from '@identity/core/database/database.port'
+import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
@@ -26,6 +27,7 @@ import {
 } from '../domain/user.errors'
 import { UserRepository } from '../repositories/user.repository'
 
+import { GrantsService } from './grants.service'
 import {
     UserService,
     type UserFailure,
@@ -102,7 +104,8 @@ describe('UserService', () => {
         get:
             (_target, key: keyof UserServiceShape) =>
             (actor: Acting, ...args: unknown[]) => {
-                const method = new UserService.live(repo)[key] as (
+                const instance = new UserService.live()
+                const method = instance[key] as (
                     ...a: unknown[]
                 ) => Effect.Effect<
                     unknown,
@@ -112,11 +115,13 @@ describe('UserService', () => {
                     | Correlation
                     | StepUpService
                     | RoleService
+                    | GrantsService
                     | AuditService
                     | HttpRequest
                     | ApprovalService
+                    | ApprovalRepository
                 >
-                return method(...args).pipe(
+                return method.call(instance, ...args).pipe(
                     Effect.provideService(UserRepository, repo),
                     Effect.provideService(
                         CurrentActor,
@@ -136,25 +141,25 @@ describe('UserService', () => {
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
                         platformRole: (name: string) =>
-                            Effect.succeed(
-                                true
-                                    ? {
-                                          name,
-                                          rank: platformRoleRank(name),
-                                          permissions: [
-                                              ...capabilitiesOfRole(name),
-                                          ],
-                                      }
-                                    : null
-                            ),
+                            Effect.succeed({
+                                name,
+                                rank: platformRoleRank(name),
+                                permissions: [...capabilitiesOfRole(name)],
+                            }),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
                         record: () => Effect.void,
                     } as unknown as AuditService['Service']),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(ApprovalService, {
                         require: () => Effect.void,
-                    } as unknown as ApprovalService['Service'])
+                    } as unknown as ApprovalService['Service']),
+                    // The fake never yields it; the shape names it because the real guard reads the ledger.
+                    Effect.provideService(ApprovalRepository, {} as never)
                 )
             },
     })
@@ -262,7 +267,7 @@ describe('UserService', () => {
 
     describe('deleteSelf', () => {
         const asSystem = () =>
-            new UserService.live(repo).deleteSelf().pipe(
+            new UserService.live().deleteSelf().pipe(
                 Effect.provideService(UserRepository, repo),
                 Effect.provideService(CurrentActor, Actor.system('scheduler')),
                 Effect.provideService(Correlation, { id: 'test' }),
@@ -274,17 +279,11 @@ describe('UserService', () => {
                 Effect.provideService(RoleService, {
                     isKnownPlatformRole: () => Effect.succeed(true),
                     platformRole: (name: string) =>
-                        Effect.succeed(
-                            true
-                                ? {
-                                      name,
-                                      rank: platformRoleRank(name),
-                                      permissions: [
-                                          ...capabilitiesOfRole(name),
-                                      ],
-                                  }
-                                : null
-                        ),
+                        Effect.succeed({
+                            name,
+                            rank: platformRoleRank(name),
+                            permissions: [...capabilitiesOfRole(name)],
+                        }),
                     list: () => Effect.succeed([]),
                 } as unknown as RoleService['Service']),
                 Effect.provideService(AuditService, {
@@ -372,7 +371,7 @@ describe('UserService', () => {
         })
 
         it('refuses a system actor: it has no data of its own', async () => {
-            const effect = new UserService.live(repo).exportSelf().pipe(
+            const effect = new UserService.live().exportSelf().pipe(
                 Effect.provideService(UserRepository, repo),
                 Effect.provideService(CurrentActor, Actor.system('scheduler')),
                 Effect.provideService(Correlation, { id: 'test' }),
@@ -384,17 +383,11 @@ describe('UserService', () => {
                 Effect.provideService(RoleService, {
                     isKnownPlatformRole: () => Effect.succeed(true),
                     platformRole: (name: string) =>
-                        Effect.succeed(
-                            true
-                                ? {
-                                      name,
-                                      rank: platformRoleRank(name),
-                                      permissions: [
-                                          ...capabilitiesOfRole(name),
-                                      ],
-                                  }
-                                : null
-                        ),
+                        Effect.succeed({
+                            name,
+                            rank: platformRoleRank(name),
+                            permissions: [...capabilitiesOfRole(name)],
+                        }),
                     list: () => Effect.succeed([]),
                 } as unknown as RoleService['Service']),
                 Effect.provideService(AuditService, {
@@ -415,7 +408,7 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'user' }))
             )
 
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .setRole('user-1', 'admin')
                 .pipe(
                     Effect.provideService(UserRepository, repo),
@@ -432,23 +425,16 @@ describe('UserService', () => {
                     // A deployment that renames a role in code but has not re-seeded must not write the old name.
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(false),
-                        platformRole: (name: string) =>
-                            Effect.succeed(
-                                false
-                                    ? {
-                                          name,
-                                          rank: platformRoleRank(name),
-                                          permissions: [
-                                              ...capabilitiesOfRole(name),
-                                          ],
-                                      }
-                                    : null
-                            ),
+                        platformRole: () => Effect.succeed(null),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
                         record: () => Effect.void,
-                    } as unknown as AuditService['Service'])
+                    } as unknown as AuditService['Service']),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    )
                 )
 
             await expect(run(Effect.flip(effect))).resolves.toBeInstanceOf(
@@ -458,7 +444,7 @@ describe('UserService', () => {
         })
 
         it('refuses to create a privileged account without a fresh passkey proof', async () => {
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .create({
                     name: 'New Admin',
                     email: 'admin@example.com',
@@ -480,22 +466,20 @@ describe('UserService', () => {
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
                         platformRole: (name: string) =>
-                            Effect.succeed(
-                                true
-                                    ? {
-                                          name,
-                                          rank: platformRoleRank(name),
-                                          permissions: [
-                                              ...capabilitiesOfRole(name),
-                                          ],
-                                      }
-                                    : null
-                            ),
+                            Effect.succeed({
+                                name,
+                                rank: platformRoleRank(name),
+                                permissions: [...capabilitiesOfRole(name)],
+                            }),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
                         record: () => Effect.void,
                     } as unknown as AuditService['Service']),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    ),
                     Effect.provideService(ApprovalService, {
                         require: () => Effect.void,
                     } as unknown as ApprovalService['Service'])
@@ -512,7 +496,7 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ email: 'old@example.com' }))
             )
 
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .update('user-1', { email: 'new@example.com' }, {})
                 .pipe(
                     Effect.provideService(UserRepository, repo),
@@ -530,22 +514,20 @@ describe('UserService', () => {
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
                         platformRole: (name: string) =>
-                            Effect.succeed(
-                                true
-                                    ? {
-                                          name,
-                                          rank: platformRoleRank(name),
-                                          permissions: [
-                                              ...capabilitiesOfRole(name),
-                                          ],
-                                      }
-                                    : null
-                            ),
+                            Effect.succeed({
+                                name,
+                                rank: platformRoleRank(name),
+                                permissions: [...capabilitiesOfRole(name)],
+                            }),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
                         record: () => Effect.void,
-                    } as unknown as AuditService['Service'])
+                    } as unknown as AuditService['Service']),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    )
                 )
 
             await expect(run(Effect.flip(effect))).resolves.toBeInstanceOf(
@@ -559,7 +541,7 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'viewer' }))
             )
 
-            const effect = new UserService.live(repo).delete('user-1').pipe(
+            const effect = new UserService.live().delete('user-1').pipe(
                 Effect.provideService(UserRepository, repo),
                 Effect.provideService(
                     CurrentActor,
@@ -574,17 +556,11 @@ describe('UserService', () => {
                 Effect.provideService(RoleService, {
                     isKnownPlatformRole: () => Effect.succeed(true),
                     platformRole: (name: string) =>
-                        Effect.succeed(
-                            true
-                                ? {
-                                      name,
-                                      rank: platformRoleRank(name),
-                                      permissions: [
-                                          ...capabilitiesOfRole(name),
-                                      ],
-                                  }
-                                : null
-                        ),
+                        Effect.succeed({
+                            name,
+                            rank: platformRoleRank(name),
+                            permissions: [...capabilitiesOfRole(name)],
+                        }),
                     list: () => Effect.succeed([]),
                 } as unknown as RoleService['Service']),
                 Effect.provideService(AuditService, {
@@ -593,7 +569,9 @@ describe('UserService', () => {
                 Effect.provideService(ApprovalService, {
                     // The guard's refusal is its tagged domain error; the service maps it to the user domain's.
                     require: () => Effect.fail({ _tag: 'ApprovalForbidden' }),
-                } as unknown as ApprovalService['Service'])
+                } as unknown as ApprovalService['Service']),
+                // The fake never yields it; the shape names it because the real guard reads the ledger.
+                Effect.provideService(ApprovalRepository, {} as never)
             )
 
             const outcome = await run(Effect.flip(effect))
@@ -610,7 +588,7 @@ describe('UserService', () => {
                 Effect.succeed(userRow({ role: 'user' }))
             )
 
-            const effect = new UserService.live(repo)
+            const effect = new UserService.live()
                 .setRole('user-1', 'admin')
                 .pipe(
                     Effect.provideService(UserRepository, repo),
@@ -628,22 +606,20 @@ describe('UserService', () => {
                     Effect.provideService(RoleService, {
                         isKnownPlatformRole: () => Effect.succeed(true),
                         platformRole: (name: string) =>
-                            Effect.succeed(
-                                true
-                                    ? {
-                                          name,
-                                          rank: platformRoleRank(name),
-                                          permissions: [
-                                              ...capabilitiesOfRole(name),
-                                          ],
-                                      }
-                                    : null
-                            ),
+                            Effect.succeed({
+                                name,
+                                rank: platformRoleRank(name),
+                                permissions: [...capabilitiesOfRole(name)],
+                            }),
                         list: () => Effect.succeed([]),
                     } as unknown as RoleService['Service']),
                     Effect.provideService(AuditService, {
                         record: () => Effect.void,
-                    } as unknown as AuditService['Service'])
+                    } as unknown as AuditService['Service']),
+                    Effect.provideService(
+                        GrantsService,
+                        new GrantsService.live()
+                    )
                 )
 
             await expect(run(Effect.flip(effect))).resolves.toBeInstanceOf(
