@@ -13,7 +13,7 @@
 | `@deployer` package subpath exports | **fixed** for Gitea/Bitbucket/log-drain; script passes |
 | Table ownership for provider webhook tables | **fixed** (`gitea_*`, `bitbucket_*`, `gitlab_webhook_events`) |
 | Contract implementation guard | **fixed** — parses nested/aliased routers; 1,007 procedures covered; 6 external/deferred warnings |
-| Workspace lint coverage | **fixed** — every workspace (including dashboard, setup and setup/ui) has the standard gate; the missing Nest/Effect presets remain |
+| Workspace lint coverage | **fixed** — every workspace has the standard gate and the quality baseline is empty; the missing Nest/Effect presets remain |
 | Hard service-implementation rule | **fixed** — `make*`, forwarding layers and `Effect.context<Ports>` are gone; one-class-per-file holds in the audit targets |
 | Build path | **fixed** — tier apps run from source; `build` is the type-check gate |
 | Docs/AGENTS accuracy | **partial** — root, service anatomy, 16-web-data and doc AGENTS fixed; `apps/api`/`shared` and 17 are user WIP |
@@ -43,7 +43,10 @@ external/deferred surfaces in the script's allowlist, not CI failures.
 Every workspace now has the standard `lint` scripts/config and the dashboard
 rewrite is committed and lint/type-check clean (807 files, 884 type-checked).
 Measured pre-existing violations were capabilities 38, config/env 24 and
-contracts/entities 161 (149 zod-v4 deprecations); all are zero.
+contracts/entities 161 (149 zod-v4 deprecations); all are zero. The two tasks
+left in `.quality-baseline.json` (`svc-identity#lint`, `svc-project#lint`) were
+converted, so the baseline is now empty; only the separate pre-existing test
+ratchet remains.
 
 The orchestrator still omits the Nest/Effect lint presets; `bff`, `runtime` and
 `node-agent` omit `effectConventions`. Those presets stay as the remaining
