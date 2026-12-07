@@ -376,7 +376,7 @@ export class ProjectServiceImpl {
             if (serviceCount > 0) {
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason: `This project still owns ${serviceCount} service${
+                        reason: `This project still owns ${String(serviceCount)} service${
                             serviceCount === 1 ? '' : 's'
                         }; deleting it would destroy them (and their deployment history). Delete the services first.`,
                     })
@@ -500,7 +500,7 @@ export class ProjectServiceImpl {
                     new ProjectConflict({
                         reason:
                             outcome.reason === 'limit'
-                                ? `A project may have at most ${projectRules.collaboratorLimit} collaborators`
+                                ? `A project may have at most ${String(projectRules.collaboratorLimit)} collaborators`
                                 : 'User is already a collaborator on this project',
                     })
                 )
@@ -990,7 +990,7 @@ export class ProjectServiceImpl {
             // trigger. Only check it when this patch touches kind or trigger, so a
             // legacy row does not fail an unrelated rename.
             if (data.kind !== undefined || data.trigger !== undefined) {
-                const effectiveKind = data.kind ?? env.kind ?? 'stable'
+                const effectiveKind = data.kind ?? env.kind
                 const effectiveTrigger =
                     data.trigger !== undefined ? patch.trigger : env.trigger
                 if (effectiveKind === 'stable' && effectiveTrigger != null) {
@@ -1059,7 +1059,7 @@ export class ProjectServiceImpl {
             if (linkCount > 0) {
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason: `This environment is still linked to ${linkCount} service${
+                        reason: `This environment is still linked to ${String(linkCount)} service${
                             linkCount === 1 ? '' : 's'
                         }; disabling or removing those links first keeps their overrides explicit.`,
                     })

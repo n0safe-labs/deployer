@@ -109,8 +109,11 @@ function etagOf(
 ): string {
     const relevant = rows
         .filter((row) => lineageIds.includes(row.groupId))
-        .map((row) => [row.id, row.key, row.value, row.enforced, row.envKind])
-        .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
+        .map(
+            (row) =>
+                [row.id, row.key, row.value, row.enforced, row.envKind] as const
+        )
+        .sort((left, right) => left[0].localeCompare(right[0]))
     return canonicalJson(relevant)
 }
 

@@ -55,7 +55,7 @@ function world(options: { snapshot?: Record<string, unknown> } = {}) {
         capture: vi.fn(() => Effect.succeed(state.snapshot)),
         append: vi.fn((input: { snapshotHash: string }) => {
             const row = revision({
-                id: `rev-${state.rows.size + 1}`,
+                id: `rev-${String(state.rows.size + 1)}`,
                 snapshot: state.snapshot,
                 snapshotHash: input.snapshotHash,
                 parentRevisionId: state.latest?.id ?? null,

@@ -62,7 +62,7 @@ function lockFor(manifest: DeployerManifest): ManifestLock {
 function convergedState(manifest: DeployerManifest): ManifestState {
     const groupIdByName = new Map(
         manifest.groups.map(
-            (group, index) => [group.name, `group-${index}`] as const
+            (group, index) => [group.name, `group-${String(index)}`] as const
         )
     )
     return {
@@ -74,20 +74,20 @@ function convergedState(manifest: DeployerManifest): ManifestState {
             lock: lockFor(manifest),
         },
         environments: manifest.environments.map((environment, index) => ({
-            id: `env-${index}`,
+            id: `env-${String(index)}`,
             name: environment.name,
             kind: environment.kind,
             description: environment.description ?? null,
         })),
         groups: manifest.groups.map((group, index) => ({
-            id: `group-${index}`,
+            id: `group-${String(index)}`,
             name: group.name,
             parent: group.parent ?? null,
             description: group.description ?? null,
         })),
         projectGroupId: 'project-group',
         services: manifest.services.map((service, index) => ({
-            id: `service-${index}`,
+            id: `service-${String(index)}`,
             name: service.name,
             groupId: service.group
                 ? (groupIdByName.get(service.group) ?? null)
@@ -114,7 +114,7 @@ function convergedState(manifest: DeployerManifest): ManifestState {
             preview: service.preview ?? null,
             metadata: serviceManifestMetadata(null, hashManifest(manifest)),
             dependsOn: service.dependencies.map((dependency, edge) => ({
-                id: `edge-${index}-${edge}`,
+                id: `edge-${String(index)}-${String(edge)}`,
                 name: dependency.service,
                 targetConfig: {
                     mode: dependency.mode,

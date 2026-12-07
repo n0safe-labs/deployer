@@ -641,7 +641,7 @@ async function applyProject(
                             typeof defaultProviderConfig
                         >[0]
                     ),
-                    ...(create.providerConfig ?? {}),
+                    ...create.providerConfig,
                 },
                 builderId:
                     create.builderId as typeof services.$inferInsert.builderId,
@@ -651,7 +651,7 @@ async function applyProject(
                             typeof defaultRunnerConfig
                         >[0]
                     ),
-                    ...(create.builderConfig ?? {}),
+                    ...create.builderConfig,
                 },
                 port: create.port,
                 environmentVariables: create.environmentVariables,

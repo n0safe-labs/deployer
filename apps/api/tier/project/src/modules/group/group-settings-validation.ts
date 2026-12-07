@@ -1,7 +1,13 @@
+import type { CapabilityFacts } from '@deployer/capabilities'
+import { validateSettings } from '@deployer/capabilities'
 import {
     SETTING_SPEC_BY_KEY,
     SETTING_SPECS,
 } from '@deployer/contracts-entities'
+import type {
+    SettingConditionView,
+    SettingControlView,
+} from '@deployer/project-contracts'
 
 import { SETTINGS_SCHEMA } from './settings-schema.data'
 
@@ -69,13 +75,6 @@ export function validateGroupSettingRows(
 // capability facts a group cannot know neutralised (a default is not refused for a runner it may
 // not end up on).
 
-import { validateSettings } from '@deployer/capabilities'
-import type { CapabilityFacts } from '@deployer/capabilities'
-import type {
-    SettingConditionView,
-    SettingControlView,
-} from '@deployer/project-contracts'
-
 const GROUP_FACTS: CapabilityFacts = {
     runner: 'swarm',
     builder: 'dockerfile',
@@ -140,20 +139,19 @@ function evaluateCondition(
     }
     if (condition.scope !== 'self') return null
 
-    const present = Object.prototype.hasOwnProperty.call(values, condition.key)
-    if (condition.op === 'set') return present
-    if (condition.op === 'unset') return !present
     const value = values[condition.key]
-    if (condition.op === 'eq') {
-        return sameConditionValue(value, condition.value)
+    switch (condition.op) {
+        case 'set':
+            return Object.hasOwn(values, condition.key)
+        case 'unset':
+            return !Object.hasOwn(values, condition.key)
+        case 'eq':
+            return sameConditionValue(value, condition.value)
+        case 'ne':
+            return !sameConditionValue(value, condition.value)
+        case 'in':
+            return typeof value === 'string' && condition.values.includes(value)
     }
-    if (condition.op === 'ne') {
-        return !sameConditionValue(value, condition.value)
-    }
-    if (condition.op === 'in') {
-        return typeof value === 'string' && condition.values.includes(value)
-    }
-    return null
 }
 
 function sameConditionValue(
@@ -167,20 +165,17 @@ function sameConditionValue(
             left.every((entry, index) => entry === right[index])
         )
     }
-    if (right !== null && typeof right === 'object') {
-        if (left === null || typeof left !== 'object' || Array.isArray(left)) {
-            return false
-        }
-        const entries = Object.entries(right)
-        return (
-            entries.length === Object.keys(left).length &&
-            entries.every(
-                ([key, value]) =>
-                    (left as Record<string, unknown>)[key] === value
-            )
-        )
+    if (typeof right !== 'object') return left === right
+    if (left === null || typeof left !== 'object' || Array.isArray(left)) {
+        return false
     }
-    return left === right
+    const entries = Object.entries(right)
+    return (
+        entries.length === Object.keys(left).length &&
+        entries.every(
+            ([key, value]) => (left as Record<string, unknown>)[key] === value
+        )
+    )
 }
 
 function controlProblems(

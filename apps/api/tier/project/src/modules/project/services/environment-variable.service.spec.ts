@@ -54,7 +54,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
             | ProjectDb
         >
     ) =>
-        Effect.runPromise(
+        Effect.runPromise<A, E>(
             effect.pipe(
                 Effect.provideService(
                     EnvironmentVariableStore,
@@ -72,7 +72,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                 Effect.provideService(DatabasePort, { db: {} as never }),
                 Effect.provideService(ProjectDb, {} as never)
             )
-        ) as Promise<A>
+        )
 
     const written = (): EnvironmentVariableWrite[] =>
         variables.replaceForEnvironment.mock.calls[0]?.[1] ?? []

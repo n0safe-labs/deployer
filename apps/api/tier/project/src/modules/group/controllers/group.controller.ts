@@ -247,7 +247,7 @@ export class GroupController {
                         dependsOnGroupId: input.body.dependsOnGroupId ?? null,
                         dependsOnServiceId:
                             input.body.dependsOnServiceId ?? null,
-                        isRequired: input.body.isRequired ?? true,
+                        isRequired: input.body.isRequired,
                     }
                 )
             })
@@ -321,9 +321,9 @@ export class GroupController {
                     actorFromContext(context).userId,
                     input.params.groupId,
                     {
-                        set: input.body.set ?? {},
-                        unset: input.body.unset ?? [],
-                        enforced: input.body.enforced ?? false,
+                        set: input.body.set,
+                        unset: input.body.unset,
+                        enforced: input.body.enforced,
                         ...(input.body.envKind === undefined
                             ? {}
                             : { envKind: input.body.envKind }),
@@ -345,7 +345,7 @@ export class GroupController {
                 return yield* settings.explain(
                     actorFromContext(context).userId,
                     input.params.groupId,
-                    input.query.key ?? ''
+                    input.query.key
                 )
             })
     }

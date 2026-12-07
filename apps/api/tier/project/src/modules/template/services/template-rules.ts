@@ -587,7 +587,7 @@ function deleteAtPath(
         if (!isPlainRecord(next)) return
         current = next
     }
-    delete current[leaf]
+    Reflect.deleteProperty(current, leaf)
 }
 
 /** Apply a transform's declared operations to a config, or report why it cannot. */

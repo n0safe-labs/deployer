@@ -158,7 +158,8 @@ export class ConfigRepoGit extends Context.Service<
                         }),
                 })
                 if (yield* this.hasGitDir()) return
-                if (this.remoteUrl !== null) {
+                const remoteUrl = this.remoteUrl
+                if (remoteUrl !== null) {
                     yield* Effect.tryPromise({
                         try: () =>
                             run(
@@ -167,14 +168,14 @@ export class ConfigRepoGit extends Context.Service<
                                     'clone',
                                     '--branch',
                                     this.branch,
-                                    this.remoteUrl!,
+                                    remoteUrl,
                                     this.root,
                                 ],
                                 { env: GIT_ENV }
                             ),
                         catch: (error) =>
                             new ConfigRepoUnavailable({
-                                reason: `git clone ${this.remoteUrl} failed: ${
+                                reason: `git clone ${remoteUrl} failed: ${
                                     error instanceof Error
                                         ? error.message
                                         : String(error)

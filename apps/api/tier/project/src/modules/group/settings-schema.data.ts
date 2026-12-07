@@ -1117,5 +1117,5 @@ const SERVICE_DEFAULTS_PAGE: SettingsPageView = {
 export const SETTINGS_SCHEMA: SettingsSchemaView = {
     ...BASE_SETTINGS_SCHEMA,
     pages: [...(BASE_SETTINGS_SCHEMA.pages ?? []), SERVICE_DEFAULTS_PAGE],
-    specs: [...(BASE_SETTINGS_SCHEMA.specs ?? []), ...SERVICE_DEFAULT_SPECS],
+    specs: [...BASE_SETTINGS_SCHEMA.specs, ...SERVICE_DEFAULT_SPECS],
 }

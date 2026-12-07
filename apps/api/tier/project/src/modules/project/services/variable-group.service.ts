@@ -247,7 +247,7 @@ export class VariableGroupServiceImpl {
                     new ProjectInvalid({
                         reason:
                             `Variable group '${aggregate.group.name}' is attached to ` +
-                            `${services} service(s) and ${environments} environment(s); ` +
+                            `${String(services)} service(s) and ${String(environments)} environment(s); ` +
                             'detach it first, or delete with detach=true',
                     })
                 )

@@ -388,9 +388,8 @@ class ConfigRepoServiceImpl {
                 loaded.plan.planHash
             )
             if (
-                previous !== null &&
-                previous.commitSha !== null &&
-                previous.actualPlanHash !== null
+                previous?.commitSha != null &&
+                previous.actualPlanHash != null
             ) {
                 return {
                     commit: previous.commitSha,
@@ -653,11 +652,19 @@ class ConfigRepoServiceImpl {
             )
             return {
                 revisions: rows
-                    .filter((row) => row.resourceType !== null)
+                    .filter(
+                        (
+                            row
+                        ): row is typeof row & {
+                            resourceType: ConfigResourceType
+                            resourceId: string
+                        } =>
+                            row.resourceType !== null && row.resourceId !== null
+                    )
                     .map((row) => ({
                         id: row.id,
-                        resourceType: row.resourceType!,
-                        resourceId: row.resourceId!,
+                        resourceType: row.resourceType,
+                        resourceId: row.resourceId,
                         operation: row.operation,
                         rollbackOf: row.rollbackOf,
                         parentRevisionId: row.parentRevisionId,

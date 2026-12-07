@@ -83,9 +83,9 @@ export function builderConfigIssues(
     config: unknown
 ): ServiceConfigIssues | null {
     if (config === null || config === undefined) return null
-    const schema:
-        (typeof runnerConfigSchemaById)[ServiceRunnerType] | undefined =
-        runnerConfigSchemaById[builderId]
+    const schema = Object.hasOwn(runnerConfigSchemaById, builderId)
+        ? runnerConfigSchemaById[builderId]
+        : undefined
     // A stored id the runner table does not know cannot be validated; say which
     // ids exist instead of throwing a TypeError on `undefined.safeParse`.
     if (!schema) {

@@ -249,7 +249,7 @@ class ConfigRevisionStoreImpl {
                             providerId: restored(
                                 snapshot.providerId,
                                 row.providerId
-                            ) as ServiceInsert['providerId'],
+                            ),
                             providerConfig: restored(
                                 snapshot.providerConfig,
                                 row.providerConfig
@@ -257,7 +257,7 @@ class ConfigRevisionStoreImpl {
                             builderId: restored(
                                 snapshot.builderId,
                                 row.builderId
-                            ) as ServiceInsert['builderId'],
+                            ),
                             builderConfig: restored(
                                 snapshot.builderConfig,
                                 row.builderConfig

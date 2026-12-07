@@ -172,14 +172,14 @@ export type ManifestLock = ProjectManifestLock
 export function mergeConfigLevels(
     levels: readonly Record<string, ManifestConfigValue>[]
 ): Record<string, ManifestConfigValue> {
-    const merged: Record<string, ManifestConfigValue> = {}
+    const merged = new Map<string, ManifestConfigValue>()
     for (const level of levels) {
         for (const [key, value] of Object.entries(level)) {
-            if (value === null) delete merged[key]
-            else merged[key] = value
+            if (value === null) merged.delete(key)
+            else merged.set(key, value)
         }
     }
-    return merged
+    return Object.fromEntries(merged)
 }
 
 export function resolveManifestConfig(

@@ -492,42 +492,36 @@ export function resolvePreviewTopology(
         }
 
         // Mock: replace the dep with a mock implementing the same contract.
-        if (resolution.mode === 'mock') {
-            const mock = ctx.services.get(resolution.mockRef)
-            const depContract = dep?.implementsContract?.contractRef
-            const mockContract = mock?.implementsContract?.contractRef
-            const validated = Boolean(
-                depContract && mockContract && depContract === mockContract
-            )
+        const mock = ctx.services.get(resolution.mockRef)
+        const depContract = dep?.implementsContract?.contractRef
+        const mockContract = mock?.implementsContract?.contractRef
+        const validated = Boolean(
+            depContract && mockContract && depContract === mockContract
+        )
 
-            let reason: string
-            if (!mock) {
-                reason = `Mock "${resolution.mockRef}" not found`
-            } else if (!depContract) {
-                reason = `Mock swap skipped — "${dep?.name}" declares no contract`
-            } else if (mockContract === depContract) {
-                reason = `DI swap valid: "${mock.name}" implements ${mockContract} (same as "${dep.name}")`
-            } else {
-                reason = `CONTRACT MISMATCH: "${mock.name}" implements ${mockContract ?? 'none'}, "${dep.name}" needs ${depContract}`
-            }
-
-            emit({
-                serviceId: resolution.mockRef,
-                serviceName: mock?.name ?? resolution.mockRef,
-                resolution: 'mock',
-                mockRef: resolution.mockRef,
-                mockValidated: validated,
-                contractRef: depContract ?? undefined,
-                teardown: 'none',
-                depth: childDepth,
-                path: childPath,
-                reason,
-            })
-            return
+        let reason: string
+        if (!mock) {
+            reason = `Mock "${resolution.mockRef}" not found`
+        } else if (!depContract) {
+            reason = `Mock swap skipped — "${dep?.name ?? depId}" declares no contract`
+        } else if (mockContract === depContract) {
+            reason = `DI swap valid: "${mock.name}" implements ${mockContract} (same as "${dep.name}")`
+        } else {
+            reason = `CONTRACT MISMATCH: "${mock.name}" implements ${mockContract ?? 'none'}, "${dep.name}" needs ${depContract}`
         }
 
-        // Unreachable — discriminated union exhaustiveness.
-        resolveNode(depId, 'linked-preview', childDepth, childPath)
+        emit({
+            serviceId: resolution.mockRef,
+            serviceName: mock?.name ?? resolution.mockRef,
+            resolution: 'mock',
+            mockRef: resolution.mockRef,
+            mockValidated: validated,
+            contractRef: depContract ?? undefined,
+            teardown: 'none',
+            depth: childDepth,
+            path: childPath,
+            reason,
+        })
     }
 
     resolveNode(rootId, 'root', 0, 'root')

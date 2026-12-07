@@ -462,7 +462,9 @@ export class ServiceSettingsService extends Context.Service<
                     for (const [key, value] of Object.entries(options.set)) {
                         values[key] = value
                     }
-                    for (const key of options.unset) delete values[key]
+                    for (const key of options.unset) {
+                        Reflect.deleteProperty(values, key)
+                    }
                     return values
                 }
 
@@ -656,7 +658,7 @@ export class ServiceSettingsService extends Context.Service<
                     proposed[key] = value
                 }
                 for (const key of options.unset) {
-                    delete proposed[key]
+                    Reflect.deleteProperty(proposed, key)
                 }
 
                 const facts = factsOf(context, environmentKind)

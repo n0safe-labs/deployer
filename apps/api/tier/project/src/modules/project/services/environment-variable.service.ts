@@ -575,7 +575,14 @@ export class EnvironmentVariableServiceImpl {
              * environment, already ordered by priority then name, so a later
              * group wins a shared key inside the `group` layer.
              */
-            const loadGroups = (serviceId: string, environmentId: string) => {
+            const loadGroups = (
+                serviceId: string,
+                environmentId: string
+            ): Effect.Effect<
+                AttachedVariableGroup[],
+                AttemptFailure,
+                ProjectDb | DatabasePort
+            > => {
                 const cacheKey = `${serviceId}:${environmentId}`
                 const cached = groupCache.get(cacheKey)
                 if (cached !== undefined) return Effect.succeed(cached)

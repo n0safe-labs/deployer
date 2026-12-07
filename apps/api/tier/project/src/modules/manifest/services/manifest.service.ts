@@ -93,9 +93,7 @@ function loadState(projectId: string, actor: Actor, environment: string) {
                     metadata: service.metadata,
                     dependsOn: edges.dependencies.map((dependency) => ({
                         id: dependency.id,
-                        name:
-                            dependency.dependsOnService.name ??
-                            dependency.dependsOnServiceId,
+                        name: dependency.dependsOnService.name,
                         targetConfig:
                             (dependency.targetConfig as ManifestState['services'][number]['dependsOn'][number]['targetConfig']) ??
                             null,
@@ -104,7 +102,7 @@ function loadState(projectId: string, actor: Actor, environment: string) {
             })
         )
 
-        if (page.meta && 'total' in page.meta && page.meta.total > 100) {
+        if ('total' in page.meta && page.meta.total > 100) {
             return yield* Effect.fail(
                 new ProjectInvalid({
                     reason: 'Manifest plan/apply supports up to 100 services per project; split the project before adopting it as a file.',

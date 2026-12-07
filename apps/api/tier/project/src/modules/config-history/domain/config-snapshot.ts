@@ -119,7 +119,7 @@ type Leaf = { path: string; value: unknown }
 function flatten(value: unknown, path = ''): Leaf[] {
     if (Array.isArray(value)) {
         return value.flatMap((entry, index) =>
-            flatten(entry, `${path}[${index}]`)
+            flatten(entry, `${path}[${String(index)}]`)
         )
     }
     if (value !== null && typeof value === 'object') {
@@ -173,7 +173,7 @@ export function redactedPaths(snapshot: unknown, path = ''): string[] {
     if (isRedacted(snapshot)) return path === '' ? [] : [path]
     if (Array.isArray(snapshot)) {
         return snapshot.flatMap((entry, index) =>
-            redactedPaths(entry, `${path}[${index}]`)
+            redactedPaths(entry, `${path}[${String(index)}]`)
         )
     }
     if (snapshot !== null && typeof snapshot === 'object') {
