@@ -35,6 +35,7 @@ standalone but assumes the vocabulary of the previous.
 | 34 | [Platform operational metrics](./34-platform-metrics.md) | The JSON summary, the Prometheus scrape, alert codes and thresholds, auth and what a missing source means |
 | 35 | [GitLab webhooks](./35-gitlab-webhooks.md) | Signed GitLab deliveries, push → deployment, merge-request previews, idempotency, gates, teardown and known gaps |
 | 43 | [On-call & escalation](./43-on-call-escalation.md) | Weekly schedules, timezones and overrides; policy steps and repeats; acknowledgement/recovery; dedupe and bounded history |
+| 44 | [Postgres PITR & HA](./44-postgres-pitr-ha.md) | WAL archiving, base backups and restore-to-time; streaming standbys, lease/failover and the phased path from snapshot backups |
 | 38 | [Bitbucket Cloud provider](./38-bitbucket-provider.md) | Workspace accounts, signed Bitbucket deliveries, push policy, pull-request previews, clone credentials and the wiring note |
 | 42 | [Cloud node provisioning](./42-cloud-provisioning.md) | Hetzner/DigitalOcean accounts, cloud-init join, contract ownership checks, reconcile limits and the `CLOUD_NODE_*` block |
 | 41 | [Metering & quotas](./41-metering-and-quotas.md) | Collected metrics and units, sample → hourly/daily rollups, retention, read honesty, quota semantics and failure behavior |
