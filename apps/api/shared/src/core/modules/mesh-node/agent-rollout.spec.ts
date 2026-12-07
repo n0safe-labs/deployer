@@ -141,7 +141,7 @@ describe('planAgentRollout', () => {
                 members: failed,
                 selfNodeId: 'n2',
             })
-        ).toEqual({ kind: 'upgrade-self', image: 'agent:v3' })
+        ).toEqual({ kind: 'waiting', nodeId: 'n1', image: 'agent:v3' })
     })
 })
 

@@ -220,22 +220,22 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     // ── Runtime quotas ─────────────────────────────────────────────────────
     maxCpuLimit: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts#projectQuotaFromSettings',
         visibleInUi: true,
     },
     maxMemoryLimit: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts#projectQuotaFromSettings',
         visibleInUi: true,
     },
     maxReplicasPerService: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts#projectQuotaFromSettings',
         visibleInUi: true,
     },
     maxStorageBytes: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts',
+        readBy: 'apps/api/tier/runtime/src/modules/metering/quota.policy.ts#projectQuotaFromSettings',
         visibleInUi: true,
     },
 

@@ -1,39 +1,18 @@
 import type { Effect } from 'effect'
 
-/**
- * The event types a notification may be built from (`OBS-004` emits more over time;
- * this list is what the dispatcher understands TODAY).
- *
- * Success events are deliberately not notifiable by default: a deployment that
- * succeeded is a state, not an incident, and a channel that only wants failures
- * should not have to filter it. They exist so a rule can opt in.
- */
-export const NOTIFIABLE_EVENT_TYPES = [
-    'deployment.failed',
-    'deployment.succeeded',
-    'service.down',
-    'service.up',
-    'node.down',
-    'node.up',
-    'mesh.link.down',
-    'mesh.link.up',
-    'mesh.link.relayed',
-    'mesh.handshake.stale',
-    'certificate.expiring',
-    'certificate.expired',
-    'certificate.renewed',
-] as const
+import {
+    RECOVERY_EVENT_TYPES,
+    eventDefinition,
+    type NotifiableEventType,
+} from './events.registry'
 
-export type NotifiableEventType = (typeof NOTIFIABLE_EVENT_TYPES)[number]
-
-/** Recovery events close an incident instead of opening one. */
-export const RECOVERY_EVENT_TYPES: readonly string[] = [
-    'service.up',
-    'deployment.recovered',
-    'node.up',
-    'mesh.link.up',
-    'certificate.renewed',
-]
+export {
+    NOTIFIABLE_EVENT_TYPES,
+    TOGGLABLE_EVENT_TYPES,
+    RECOVERY_EVENT_TYPES,
+    eventDefinition,
+    type NotifiableEventType,
+} from './events.registry'
 
 export type ChannelKind = 'slack' | 'discord' | 'webhook' | 'push' | 'email'
 
@@ -90,9 +69,9 @@ export type ChannelAdapter = {
 export function isNotifiableEvent(
     eventType: string
 ): eventType is NotifiableEventType {
-    return (NOTIFIABLE_EVENT_TYPES as readonly string[]).includes(eventType)
+    return eventDefinition(eventType) !== null
 }
 
 export function isRecoveryEvent(eventType: string): boolean {
-    return RECOVERY_EVENT_TYPES.includes(eventType)
+    return (RECOVERY_EVENT_TYPES as readonly string[]).includes(eventType)
 }

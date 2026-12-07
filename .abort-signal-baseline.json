@@ -429,37 +429,32 @@
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "e1755ba063fcad635e931fcef2bf868dcfde5c3c6ac9ddadc95f92fa9ffa6f41",
-            "line": 103
+            "line": 104
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "cb9abd7021020269c9a349b368a4bb641032aaa53a91640d7274d7a944852563",
-            "line": 125
+            "line": 126
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "27bb55eee58981f3ee736418473d26dfdbf679f239881512317bfd2d42b5bb3c",
-            "line": 149
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "9572b67c34377dd43072cf493d95cd4a154c10c1811da165af9e2dab66cc1643",
-            "line": 162
+            "line": 150
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "395e27b55e70c36aa8f2eeb2e5086a198019d51c821ec91310d841bab9f550c9",
-            "line": 191
+            "line": 193
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "9a3d08ff7ba6a0762318a38a3b1c52004cb0c9e9a4c55dd0e0335d879f997de5",
-            "line": 313
+            "line": 315
         },
         {
             "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
             "hash": "8e27c7a5464526a2eb6eaf701e13f6d6b54bcfd21eef1598bd06cb4649f3e68d",
-            "line": 368
+            "line": 370
         },
         {
             "file": "apps/api/tier/project/src/modules/project/project-effects.ts",
@@ -657,19 +652,14 @@
             "line": 67
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/docker/domains/entity/orchestration/docker-entity-domain.service.ts",
-            "hash": "b3192e29eb56877bf7b3e4f738e622c7f8a1fa7cd666921c1b1ba464905ee098",
-            "line": 166
-        },
-        {
             "file": "apps/api/tier/runtime/src/modules/docker/domains/images/orchestration/docker-images.service.ts",
             "hash": "5486a3b45c7da2e64ad05b6e0e3de42508e6f4104b34c56d34bd75a20a9b2a57",
-            "line": 64
+            "line": 61
         },
         {
             "file": "apps/api/tier/runtime/src/modules/docker/domains/images/orchestration/docker-images.service.ts",
             "hash": "4515821a10958f00418e876aa11a6243aa4e6fd967a1ff633f3a0b8e2ed66f38",
-            "line": 76
+            "line": 73
         },
         {
             "file": "apps/api/tier/runtime/src/modules/docker/domains/images/security/docker-image-security-scan.service.ts",

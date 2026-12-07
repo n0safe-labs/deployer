@@ -37,6 +37,8 @@ describe('EVENT_REGISTRY', () => {
             'deployment.recovered',
             'service.up',
             'node.up',
+            'mesh.link.up',
+            'certificate.renewed',
             'platform.health.up',
         ])
     })

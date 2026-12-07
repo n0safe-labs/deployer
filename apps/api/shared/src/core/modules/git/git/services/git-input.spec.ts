@@ -132,7 +132,7 @@ describe('git input validation', () => {
         ])
         // DEPLOY-029: `clone --branch` cannot reach a commit; the sha is the ref that is fetched.
         expect(argv[2]).toEqual(['fetch', '--depth', '1', 'origin', 'v1.2.3'])
-        expect(argv[3]).toEqual(['checkout', '--detach', 'v1.2.3'])
+        expect(argv[3]).toEqual(['checkout', '--detach', 'FETCH_HEAD'])
         expect(argv.join(' ')).not.toContain('--branch')
 
         raw.mockClear()

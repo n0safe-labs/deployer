@@ -91,8 +91,12 @@ const asRole = (role: string, permissions: readonly Permission[]) => ({
 
 describe('shared mesh request authorization (NET-098)', () => {
     it('covers every authed procedure the controller mounts', () => {
+        const declaration = auditController(controller, 'mesh')
+        const publicPaths = new Set(
+            declaration.publicSurface.map((entry) => entry.path)
+        )
         expect(authedRoutes.map(([name]) => `mesh.${name}`).sort()).toEqual(
-            [...auditController(controller, 'mesh').declared].sort()
+            declaration.declared.filter((name) => !publicPaths.has(name)).sort()
         )
     })
 

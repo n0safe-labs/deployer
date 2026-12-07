@@ -1,17 +1,14 @@
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import {
-    isNotifiableEvent,
-    isRecoveryEvent,
-    type NotificationMessage,
-    type NotificationSeverity,
-} from './types'
+import { eventDefinition } from './events.registry'
+import { isRecoveryEvent, type NotificationMessage } from './types'
 
 /** The payload shape the events we understand carry. Everything is optional: payloads evolve. */
 type EventPayload = {
     readonly service?: unknown
     readonly deploymentId?: unknown
     readonly projectId?: unknown
+    readonly approvalId?: unknown
     readonly environment?: unknown
     readonly commitSha?: unknown
     readonly status?: unknown
@@ -43,7 +40,15 @@ const labelFor = (
     if (event.aggregateType === 'service')
         return asString(payload.service) ?? event.aggregateId
     if (event.aggregateType === 'deployment')
-        return asString(payload.deploymentId) ?? event.aggregateId
+        return (
+            asString(payload.service) ??
+            asString(payload.deploymentId) ??
+            event.aggregateId
+        )
+    if (event.aggregateType === 'approval')
+        return asString(payload.approvalId) ?? event.aggregateId
+    if (event.aggregateType === 'node')
+        return asString(payload.nodeId) ?? event.aggregateId
     if (event.aggregateType === 'certificate')
         return asString(payload.host) ?? event.aggregateId
     if (event.aggregateType === 'mesh-link')
@@ -54,50 +59,6 @@ const labelFor = (
             event.aggregateId
         )
     return event.aggregateId
-}
-
-const titleFor = (eventType: string, label: string): string => {
-    switch (eventType) {
-        case 'deployment.failed':
-            return `Deployment failed — ${label}`
-        case 'deployment.succeeded':
-            return `Deployment succeeded — ${label}`
-        case 'service.down':
-            return `Service down — ${label}`
-        case 'service.up':
-            return `Service recovered — ${label}`
-        case 'node.down':
-            return `Node down — ${label}`
-        case 'node.up':
-            return `Node recovered — ${label}`
-        case 'mesh.link.down':
-            return `Mesh link down — ${label}`
-        case 'mesh.link.up':
-            return `Mesh link recovered — ${label}`
-        case 'mesh.link.relayed':
-            return `Mesh link relayed — ${label}`
-        case 'mesh.handshake.stale':
-            return `Mesh handshake stale — ${label}`
-        case 'certificate.expiring':
-            return `Certificate expiring — ${label}`
-        case 'certificate.expired':
-            return `Certificate expired — ${label}`
-        case 'certificate.renewed':
-            return `Certificate renewed — ${label}`
-        default:
-            return `${eventType} — ${label}`
-    }
-}
-
-const severityFor = (eventType: string): NotificationSeverity => {
-    if (isRecoveryEvent(eventType)) return 'resolved'
-    if (eventType === 'certificate.expiring') return 'warning'
-    if (eventType === 'mesh.handshake.stale') return 'warning'
-    if (eventType === 'mesh.link.relayed') return 'warning'
-    if (eventType.endsWith('.failed') || eventType.endsWith('.down'))
-        return 'critical'
-    if (eventType.endsWith('.expired')) return 'critical'
-    return 'info'
 }
 
 /** A one-line summary of the facts the payload actually carries. */
@@ -140,17 +101,21 @@ const bodyFor = (
 export function buildNotificationMessage(
     event: CoreDomainEventEnvelope
 ): NotificationMessage | null {
-    if (!isNotifiableEvent(event.eventType)) return null
+    const definition = eventDefinition(event.eventType)
+    if (definition === null) return null
 
     const payload = payloadOf(event)
     const label = labelFor(event, payload)
-    const link = asString(payload.link)
+    const link = definition.link({
+        aggregateId: event.aggregateId,
+        payload: { ...payload },
+    })
 
     return {
         eventId: event.eventId,
         eventType: event.eventType,
-        severity: severityFor(event.eventType),
-        title: titleFor(event.eventType, label),
+        severity: definition.severity,
+        title: definition.title(label),
         body: bodyFor(event, payload),
         resourceKey: `${event.aggregateType}:${event.aggregateId}`,
         projectId: asString(payload.projectId),

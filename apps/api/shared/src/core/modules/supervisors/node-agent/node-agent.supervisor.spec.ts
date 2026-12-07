@@ -98,7 +98,13 @@ describe('mesh agent swarm registration', () => {
             image: 'agent:test',
             networks: [{ target: 'host' }],
             capabilitiesDrop: ['ALL'],
-            capabilitiesAdd: ['NET_ADMIN', 'NET_BIND_SERVICE'],
+            capabilitiesAdd: [
+                'NET_ADMIN',
+                'NET_BIND_SERVICE',
+                'DAC_OVERRIDE',
+                'CHOWN',
+                'FOWNER',
+            ],
             readOnlyRootfs: true,
         })
     })

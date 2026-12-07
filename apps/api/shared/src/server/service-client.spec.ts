@@ -16,10 +16,12 @@ const contract = {
 type PingClient = { ping: () => Promise<unknown> }
 
 /** The module reads where the agent's socket is when it loads, so each case loads a fresh copy under its own environment. */
-async function load(socket: string | undefined) {
+async function load(socket: string | undefined, relay = false) {
     vi.resetModules()
     if (socket === undefined) delete process.env.NODE_AGENT_SOCKET
     else process.env.NODE_AGENT_SOCKET = socket
+    if (relay) process.env.MESH_SERVICE_RELAY = 'on'
+    else delete process.env.MESH_SERVICE_RELAY
     return (await import('./service-client')).ServiceClient
 }
 
@@ -44,6 +46,7 @@ describe('ServiceClient', () => {
     afterEach(() => {
         vi.unstubAllGlobals()
         delete process.env.NODE_AGENT_SOCKET
+        delete process.env.MESH_SERVICE_RELAY
         rmSync(directory, { recursive: true, force: true })
     })
 
@@ -68,7 +71,7 @@ describe('ServiceClient', () => {
     it("sends the call to the agent and never to the service's HTTP surface when the node has one", async () => {
         const socket = join(directory, 'agent.sock')
         writeFileSync(socket, '')
-        const ServiceClient = await load(socket)
+        const ServiceClient = await load(socket, true)
 
         const client = new ServiceClient.live().clientFor(
             'project',

@@ -1,8 +1,4 @@
 {
     "$comment": "Test ratchet: test tasks that were already red when the CI test job was added. Regenerate with `bun scripts/check-test-ratchet.ts --write` ONLY after shrinking it.",
-    "tasks": [
-        "@deployer/shared#test",
-        "@deployer/svc-node-agent#test",
-        "@deployer/svc-project#test"
-    ]
+    "tasks": []
 }
