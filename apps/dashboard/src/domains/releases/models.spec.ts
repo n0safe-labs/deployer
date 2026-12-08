@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import type { ReleaseLogs } from '@deployer/bff-contracts'
 
 import {
+    approvalProgressLabel,
+    approvalVoteLabel,
+    approvalVoteName,
     changeSentence,
     diagnosisCount,
     diagnosisEvidenceSource,
@@ -91,6 +94,38 @@ describe('labels', () => {
                 environment: 'staging',
             })
         ).toBe('run 1 in staging')
+    })
+})
+
+describe('approval wording', () => {
+    it('counts approvals against the number the gate needs', () => {
+        expect(
+            approvalProgressLabel({ approvals: 0, requiredApprovals: 2 })
+        ).toBe('0 of 2 approvals')
+        expect(
+            approvalProgressLabel({ approvals: 1, requiredApprovals: 2 })
+        ).toBe('1 of 2 approvals')
+        expect(
+            approvalProgressLabel({ approvals: 2, requiredApprovals: 2 })
+        ).toBe('2 of 2 approvals')
+        expect(
+            approvalProgressLabel({ approvals: 1, requiredApprovals: 1 })
+        ).toBe('1 approval')
+    })
+
+    it('words each decision', () => {
+        expect(approvalVoteLabel('approved')).toBe('Approved')
+        expect(approvalVoteLabel('rejected')).toBe('Rejected')
+        expect(approvalVoteLabel('break_glass')).toBe('Break glass')
+    })
+
+    it('calls the viewer "You" and names everyone else when it can', () => {
+        const vote = { userId: 'user-1', name: 'Ada' }
+        expect(approvalVoteName(vote, 'user-1')).toBe('You')
+        expect(approvalVoteName(vote, 'user-2')).toBe('Ada')
+        expect(approvalVoteName({ userId: 'user-1', name: null }, null)).toBe(
+            'Someone'
+        )
     })
 })
 

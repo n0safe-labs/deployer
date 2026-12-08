@@ -291,6 +291,46 @@ export function releaseTitle(release: {
     return `${release.serviceName ?? release.name} in ${release.environment}`
 }
 
+/** The decision a person recorded on a release approval. */
+export type ApprovalVoteDecision = 'approved' | 'rejected' | 'break_glass'
+
+/**
+ * How far an approval gate has got: "1 of 2 approvals".
+ *
+ * A gate that needs one approval says so without the arithmetic; a gate that needs
+ * none cannot exist, so a single-approval request reads truthfully before and after.
+ */
+export function approvalProgressLabel(progress: {
+    approvals: number
+    requiredApprovals: number
+}): string {
+    const required = Math.max(1, progress.requiredApprovals)
+    if (required === 1) {
+        return progress.approvals >= 1 ? '1 approval' : '0 of 1 approval'
+    }
+    return `${String(progress.approvals)} of ${String(required)} approvals`
+}
+
+const APPROVAL_VOTE_LABEL: Record<ApprovalVoteDecision, string> = {
+    approved: 'Approved',
+    rejected: 'Rejected',
+    break_glass: 'Break glass',
+}
+
+/** A recorded vote in the words the approval panel uses. */
+export function approvalVoteLabel(decision: ApprovalVoteDecision): string {
+    return APPROVAL_VOTE_LABEL[decision]
+}
+
+/** A voter's name to this reader: "You" for their own vote, else the recorded name. */
+export function approvalVoteName(
+    vote: { userId: string; name: string | null },
+    viewerId: string | null
+): string {
+    if (viewerId !== null && vote.userId === viewerId) return 'You'
+    return vote.name ?? 'Someone'
+}
+
 export const RANGE_OPTIONS = [
     { value: '1d', label: '24 hours' },
     { value: '7d', label: '7 days' },

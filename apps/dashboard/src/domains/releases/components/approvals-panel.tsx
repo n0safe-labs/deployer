@@ -13,6 +13,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useReleaseApprovals } from '@/domains/releases/hooks'
+import { approvalProgressLabel } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
 
 /**
@@ -96,7 +97,12 @@ export function ApprovalsPanel() {
                             </p>
                         </div>
                         <div className="flex items-center gap-2">
-                            <Badge>Needs a {item.requiredRole}</Badge>
+                            <div className="space-y-1 text-right">
+                                <Badge>{approvalProgressLabel(item)}</Badge>
+                                <p className="text-muted-foreground text-xs">
+                                    Needs a {item.requiredRole}
+                                </p>
+                            </div>
                             <Button asChild variant="secondary" size="sm">
                                 <AppLink href={`/releases/${item.releaseId}`}>
                                     Review deployment

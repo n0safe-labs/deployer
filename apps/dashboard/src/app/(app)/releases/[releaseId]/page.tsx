@@ -53,8 +53,10 @@ import {
 
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import { usePromotionEligibility } from '@/domains/insights/hooks'
+import { ApprovalVotes } from '@/domains/releases/components/approval-votes'
 import {
     useApproveRelease,
+    useBreakGlassRelease,
     useCancelRelease,
     useDiagnoseRelease,
     useDownloadReleaseLogs,
@@ -69,6 +71,7 @@ import {
     useRollbackRelease,
 } from '@/domains/releases/hooks'
 import {
+    approvalProgressLabel,
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
@@ -80,6 +83,7 @@ import {
 } from '@/domains/releases/models'
 import { useServiceLogStream } from '@/domains/service-config/observability-hooks'
 import { AppLink } from '@/lib/app-link'
+import { useSession } from '@/lib/auth'
 import { useNow } from '@/lib/use-now'
 
 import { ReplicasPanel } from './_components/replicas-panel'
@@ -192,6 +196,7 @@ function ReleaseView({
     settledAt: string | null
 }) {
     const router = useRouter()
+    const { data: session } = useSession()
     const title = release.serviceName ?? release.name
     // Changes when the deployment settles; the replica panels re-read and re-subscribe on it.
     const revision = `${release.status}:${settledAt ?? ''}`
@@ -204,6 +209,7 @@ function ReleaseView({
     const [targetId, setTargetId] = useState('')
     const [approveOpen, setApproveOpen] = useState(false)
     const [rejectOpen, setRejectOpen] = useState(false)
+    const [breakGlassOpen, setBreakGlassOpen] = useState(false)
     const [promoteOpen, setPromoteOpen] = useState(false)
     const now = useNow()
 
@@ -241,6 +247,11 @@ function ReleaseView({
             setRejectOpen(false)
         },
     })
+    const breakGlass = useBreakGlassRelease({
+        onDone: () => {
+            setBreakGlassOpen(false)
+        },
+    })
     const probe = useProbeRelease()
     const diagnose = useDiagnoseRelease()
     // Fail-closed: the service's promotion policy decides whether the action exists at all.
@@ -250,6 +261,16 @@ function ReleaseView({
         initial: { reason: '' },
         rules: {
             reason: [rules.required('Say why you are rejecting this release')],
+        },
+    })
+
+    const breakGlassForm = useFormState({
+        initial: { reason: '' },
+        rules: {
+            reason: [
+                rules.required('Say why you are breaking glass'),
+                rules.maxLength(2000, 'Use at most 2000 characters'),
+            ],
         },
     })
 
@@ -272,6 +293,11 @@ function ReleaseView({
 
     const approval = release.approval
     const awaitingDecision = approval?.status === 'pending'
+    const viewerId = session?.user.id ?? null
+    const viewerHasVoted =
+        approval !== null &&
+        viewerId !== null &&
+        approval.votes.some((vote) => vote.userId === viewerId)
 
     const facts: KeyValueItem[] = [
         {
@@ -549,20 +575,22 @@ function ReleaseView({
                     actions={
                         awaitingDecision ? (
                             <>
-                                <Button
-                                    variant="primary"
-                                    disabled={approval.requestedByYou}
-                                    title={
-                                        approval.requestedByYou
-                                            ? 'You asked for this deployment, so a different approver has to decide it.'
-                                            : undefined
-                                    }
-                                    onClick={() => {
-                                        setApproveOpen(true)
-                                    }}
-                                >
-                                    Approve deployment
-                                </Button>
+                                {!viewerHasVoted ? (
+                                    <Button
+                                        variant="primary"
+                                        disabled={approval.requestedByYou}
+                                        title={
+                                            approval.requestedByYou
+                                                ? 'You asked for this deployment, so a different approver has to decide it.'
+                                                : undefined
+                                        }
+                                        onClick={() => {
+                                            setApproveOpen(true)
+                                        }}
+                                    >
+                                        Approve deployment
+                                    </Button>
+                                ) : null}
                                 <Button
                                     variant="danger"
                                     onClick={() => {
@@ -571,6 +599,16 @@ function ReleaseView({
                                 >
                                     Reject deployment
                                 </Button>
+                                {approval.canBreakGlass ? (
+                                    <Button
+                                        variant="quiet"
+                                        onClick={() => {
+                                            setBreakGlassOpen(true)
+                                        }}
+                                    >
+                                        Break glass
+                                    </Button>
+                                ) : null}
                             </>
                         ) : undefined
                     }
@@ -618,6 +656,10 @@ function ReleaseView({
                                     value: approval.requiredRole,
                                 },
                                 {
+                                    label: 'Approvals',
+                                    value: approvalProgressLabel(approval),
+                                },
+                                {
                                     label: 'Asked',
                                     value: <Time value={approval.createdAt} />,
                                 },
@@ -647,6 +689,19 @@ function ReleaseView({
                                 },
                             ]}
                         />
+                        {approval.votes.length > 0 ? (
+                            <ApprovalVotes
+                                votes={approval.votes}
+                                viewerId={viewerId}
+                            />
+                        ) : null}
+                        {approval.status === 'pending' &&
+                        approval.approvals > 0 ? (
+                            <p className="text-muted-foreground text-sm">
+                                {approvalProgressLabel(approval)} recorded; the
+                                deployment starts when the last one approves.
+                            </p>
+                        ) : null}
                         {awaitingDecision && approval.requestedByYou ? (
                             <div className="border-border rounded-lg border border-dashed px-3 py-2 text-sm">
                                 <p>
@@ -1160,6 +1215,43 @@ function ReleaseView({
                     required
                 >
                     <Textarea rows={4} {...rejectForm.bind('reason')} />
+                </Field>
+            </FormSheet>
+
+            <FormSheet
+                open={breakGlassOpen}
+                onOpenChange={(next) => {
+                    setBreakGlassOpen(next)
+                    if (!next) breakGlassForm.reset()
+                }}
+                title={`Break glass for ${releaseTitle(release)}`}
+                description="This releases the deployment without the remaining approvals. It is recorded in the audit trail, and it needs a reason."
+                submitLabel="Break glass"
+                pending={breakGlass.pending}
+                error={
+                    breakGlass.error === null
+                        ? undefined
+                        : errorMessage(breakGlass.error)
+                }
+                onSubmit={breakGlassForm.submit((values) => {
+                    breakGlass.mutate({
+                        id: release.id,
+                        reason: values.reason.trim(),
+                    })
+                })}
+            >
+                <InlineAlert tone="danger" title="This skips the approval gate">
+                    The deployment starts without every approval the policy asks
+                    for. The reason below is written to the audit trail with
+                    your name.
+                </InlineAlert>
+                <Field
+                    label="Reason"
+                    error={breakGlassForm.error('reason')}
+                    hint="Stored with the decision, so the record says why the gate was skipped."
+                    required
+                >
+                    <Textarea rows={4} {...breakGlassForm.bind('reason')} />
                 </Field>
             </FormSheet>
         </PageFrame>

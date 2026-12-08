@@ -263,6 +263,24 @@ export function useRejectRelease(options: { onDone?: () => void } = {}) {
     })
 }
 
+/**
+ * Release a deployment without the approvals the gate still needs. The runtime
+ * decides who may: `canBreakGlass` on the approval is the only gate this screen honours.
+ */
+export function useBreakGlassRelease(options: { onDone?: () => void } = {}) {
+    return useMutationToast({
+        label: 'Break glass',
+        success: 'Deployment released with break glass',
+        mutationFn: (input: { id: string; reason: string }) =>
+            orpcClient.releases.breakGlass({
+                params: { id: input.id },
+                body: { reason: input.reason },
+            }),
+        invalidate: ALL,
+        onSuccess: () => options.onDone?.(),
+    })
+}
+
 export function useProbeRelease() {
     return useMutationToast({
         label: 'Check health',
