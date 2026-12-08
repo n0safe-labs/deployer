@@ -1,4 +1,5 @@
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, Fiber, Stream } from 'effect'
+import { Observable } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
@@ -9,6 +10,7 @@ import type {
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
+import type { DeploymentProgressEvent } from '@deployer/runtime-contracts/modules/deployment/stream'
 
 import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
@@ -93,7 +95,6 @@ describe('trigger', () => {
 
         expect(trigger).toHaveBeenCalledWith({
             serviceId: SERVICE_ID,
-            environment: 'production',
             environmentId: ENVIRONMENT_ID,
         })
         expect(answer).toEqual({
@@ -117,7 +118,6 @@ describe('trigger', () => {
 
         expect(trigger).toHaveBeenCalledWith({
             serviceId: SERVICE_ID,
-            environment: 'production',
             environmentId: ENVIRONMENT_ID,
             source: {
                 sourceType: 'github',
@@ -137,12 +137,16 @@ describe('trigger', () => {
         })
 
         await Effect.runPromise(
-            service.trigger({ serviceId: SERVICE_ID, branch: 'main' })
+            service.trigger({
+                serviceId: SERVICE_ID,
+                environmentId: ENVIRONMENT_ID,
+                branch: 'main',
+            })
         )
 
         expect(trigger).toHaveBeenCalledWith({
             serviceId: SERVICE_ID,
-            environment: 'production',
+            environmentId: ENVIRONMENT_ID,
             source: {
                 sourceType: 'gitlab',
                 repositoryUrl: 'https://gitlab.com/acme/api',
@@ -160,7 +164,11 @@ describe('trigger', () => {
         })
 
         await Effect.runPromise(
-            service.trigger({ serviceId: SERVICE_ID, branch: 'main' })
+            service.trigger({
+                serviceId: SERVICE_ID,
+                environmentId: ENVIRONMENT_ID,
+                branch: 'main',
+            })
         )
 
         const sent = trigger.mock.calls[0]?.[0] as object
@@ -365,5 +373,184 @@ describe('diagnose', () => {
                 ReleaseNotFoundError
             )
         }
+    })
+})
+
+/**
+ * The release log stream is a FORWARDER: the runtime emits the deployment's log events,
+ * this service filters/maps them to screen lines. These cases fake that upstream bus and
+ * pin the three promises the screen relies on — no poll, cursor resume, one row once.
+ */
+describe('logStream forwarding', () => {
+    const LOG_TIMESTAMP = '2026-12-08T10:00:00.000Z'
+
+    const log = (id: string, index: number) => ({
+        id,
+        deploymentId: RELEASE_ID,
+        level: 'info' as const,
+        message: `line ${String(index)}`,
+        phase: 'building',
+        step: null,
+        service: null,
+        stage: null,
+        correlationId: null,
+        traceId: null,
+        spanId: null,
+        metadata: null,
+        timestamp: new Date(
+            Date.parse(LOG_TIMESTAMP) + index * 1_000
+        ).toISOString(),
+    })
+
+    const sourceOf = (
+        events: readonly DeploymentProgressEvent[],
+        onUnsubscribe?: () => void
+    ) =>
+        new Observable<DeploymentProgressEvent>((subscriber) => {
+            for (const event of events) subscriber.next(event)
+            if (onUnsubscribe === undefined) subscriber.complete()
+            return onUnsubscribe
+        })
+
+    function makeStreamService(source: Observable<DeploymentProgressEvent>) {
+        const stream = vi.fn(() => Effect.succeed(source))
+        const getLogs = vi.fn()
+        const effectFor = vi.fn(() => ({
+            stream,
+            getLogs,
+        }))
+        const service = provideTo(new ReleasesService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(ReleasesClientsPort, {
+                    effectFor,
+                } as unknown as ReleasesClientsPort['Service'])
+            )
+        )
+        return {
+            service: service as unknown as {
+                logStream: (
+                    id: string,
+                    query: {
+                        level?: 'debug' | 'info' | 'warn' | 'error'
+                        phase?: string
+                        afterId?: string
+                    },
+                    cursors: { lastEventId: string | null }
+                ) => Effect.Effect<Stream.Stream<{ id: string }>, unknown>
+            },
+            stream,
+            getLogs,
+            effectFor,
+        }
+    }
+
+    it('follows the runtime observable instead of polling the log read', async () => {
+        const { service, stream, getLogs, effectFor } = makeStreamService(
+            sourceOf([
+                { type: 'logAppended', log: log('log-1', 1) },
+                { type: 'logAppended', log: log('log-2', 2) },
+                {
+                    type: 'statusChanged',
+                    status: 'success',
+                    replayed: false,
+                },
+            ])
+        )
+
+        const lines = await Effect.runPromise(
+            Effect.flatMap(
+                service.logStream(RELEASE_ID, {}, { lastEventId: null }),
+                (events) => Stream.runCollect(events)
+            )
+        )
+
+        expect([...lines].map((line) => line.id)).toEqual(['log-1', 'log-2'])
+        expect(stream).toHaveBeenCalledWith({
+            params: { id: RELEASE_ID },
+            query: { replay: true, replayLimit: 500 },
+        })
+        expect(getLogs).not.toHaveBeenCalled()
+        // The client is resolved per call, so the registry's per-call headers apply.
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+    })
+
+    it('resumes after Last-Event-ID inside the replayed window', async () => {
+        const { service } = makeStreamService(
+            sourceOf([
+                {
+                    type: 'logAppended',
+                    log: log('log-1', 1),
+                    replayed: true,
+                },
+                {
+                    type: 'logAppended',
+                    log: log('log-2', 2),
+                    replayed: true,
+                },
+                {
+                    type: 'logAppended',
+                    log: log('log-3', 3),
+                    replayed: true,
+                },
+            ])
+        )
+
+        const lines = await Effect.runPromise(
+            Effect.flatMap(
+                service.logStream(RELEASE_ID, {}, { lastEventId: 'log-2' }),
+                (events) => Stream.runCollect(events)
+            )
+        )
+
+        expect([...lines].map((line) => line.id)).toEqual(['log-3'])
+    })
+
+    it('applies the level and phase filters without a second read', async () => {
+        const { service, getLogs } = makeStreamService(
+            sourceOf([
+                { type: 'logAppended', log: log('log-1', 1) },
+                {
+                    type: 'logAppended',
+                    log: {
+                        ...log('log-2', 2),
+                        level: 'error' as const,
+                        phase: 'failed',
+                    },
+                },
+            ])
+        )
+
+        const lines = await Effect.runPromise(
+            Effect.flatMap(
+                service.logStream(
+                    RELEASE_ID,
+                    { level: 'error', phase: 'failed' },
+                    { lastEventId: null }
+                ),
+                (events) => Stream.runCollect(events)
+            )
+        )
+
+        expect([...lines].map((line) => line.id)).toEqual(['log-2'])
+        expect(getLogs).not.toHaveBeenCalled()
+    })
+
+    it('unsubscribes from the runtime stream when the caller cancels', async () => {
+        const unsubscribe = vi.fn()
+        const { service } = makeStreamService(
+            sourceOf(
+                [{ type: 'logAppended', log: log('log-1', 1) }],
+                unsubscribe
+            )
+        )
+
+        const stream = await Effect.runPromise(
+            service.logStream(RELEASE_ID, {}, { lastEventId: null })
+        )
+        const fiber = Effect.runFork(Stream.runDrain(stream))
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        expect(unsubscribe).toHaveBeenCalled()
     })
 })

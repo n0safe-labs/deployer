@@ -9,15 +9,16 @@ import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 import { TemplateService } from '../services/template.service'
 
 const DELEGATED =
-    'the project service owns the template catalogue checks: reads use the caller session, catalogue writes assert a platform operator, and install checks membership on the target project'
+    'the project service owns the template catalogue checks: reads use the caller session, catalogue writes assert a platform operator, the registry import follows the owner trust policy, and install checks membership on the target project'
 
 /**
  * Templates, mounted for the catalogue and detail screens.
  *
  * Access is delegated exactly as before. Reads are composed by the BFF
- * (`catalogue`, `detail`); the writes and the migration preview/apply pair are the
- * project contract's own procedures, edge-gated here. The project service's answer
- * is final, so a refusal reaches the person unchanged.
+ * (`catalogue`, `detail`); the writes, the migration preview/apply pair and the
+ * registry manifest import are the project contract's own procedures, edge-gated
+ * here. The project service's answer is final, so a refusal reaches the person
+ * unchanged.
  */
 @Controller()
 export class TemplateController {
@@ -106,6 +107,18 @@ export class TemplateController {
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.install(input)
+            })
+    }
+
+    /** The project service owns the trust policy; the edge only authenticates. */
+    @Implement(bffContract.template.importRegistryManifest)
+    importRegistryManifest() {
+        return procedure(bffContract.template.importRegistryManifest)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.importRegistryManifest(input)
             })
     }
 }

@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
-import type { ApiEnv } from '@deployer/env'
 import type {
     EmailSettings,
     EmailSettingsUpdate,
     EmailTestInput,
     EmailTestResult,
 } from '@deployer/bff-contracts'
+import type { ApiEnv } from '@deployer/env'
 import {
     NotificationChannelInvalid,
     NotificationRepository,

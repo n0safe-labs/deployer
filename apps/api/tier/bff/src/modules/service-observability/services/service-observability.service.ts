@@ -1,3 +1,4 @@
+import { withEventMeta } from '@orpc/server'
 import { Context, Duration, Effect, Result, Stream } from 'effect'
 
 import type {
@@ -81,10 +82,41 @@ function selectContainers(
     )
 }
 
+/** The containers a read may look at: the service's, narrowed to one deployment when named. */
+type ContainerScope = {
+    serviceId: string
+    deploymentId?: string | undefined
+}
+
+/**
+ * One inventory filter, built once for every tab.
+ *
+ * A release page needs its OWN replicas, and the runtime records that link on the container
+ * (`managedDeploymentId`), so the BFF narrows there instead of guessing by name. Absent the
+ * deployment, only the service filter is sent: the old behaviour, unchanged.
+ */
+function containerListFilter(scope: ContainerScope): {
+    serviceId: { operator: 'eq'; value: string }
+    managedDeploymentId?: { operator: 'eq'; value: string }
+} {
+    return {
+        serviceId: { operator: 'eq', value: scope.serviceId },
+        ...(scope.deploymentId === undefined
+            ? {}
+            : {
+                  managedDeploymentId: {
+                      operator: 'eq' as const,
+                      value: scope.deploymentId,
+                  },
+              }),
+    }
+}
+
 class ServiceObservabilityServiceImpl {
     /** The service's containers plus the merged tail of their recent output. */
     logs(input: {
         serviceId: string
+        deploymentId?: string | undefined
         containers?: readonly string[] | undefined
         since?: Date | undefined
         limit: number
@@ -112,12 +144,7 @@ class ServiceObservabilityServiceImpl {
                             query: {
                                 limit: CONTAINER_PAGE,
                                 offset: 0,
-                                filter: {
-                                    serviceId: {
-                                        operator: 'eq',
-                                        value: input.serviceId,
-                                    },
-                                },
+                                filter: containerListFilter(input),
                             },
                         })
                     ),
@@ -174,7 +201,11 @@ class ServiceObservabilityServiceImpl {
     }
 
     /** Every selected container's live output, merged as it arrives. */
-    logsStream(serviceId: string, selected: readonly string[] | undefined) {
+    logsStream(input: {
+        serviceId: string
+        deploymentId?: string | undefined
+        containers?: readonly string[] | undefined
+    }) {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
@@ -182,12 +213,10 @@ class ServiceObservabilityServiceImpl {
                 query: {
                     limit: CONTAINER_PAGE,
                     offset: 0,
-                    filter: {
-                        serviceId: { operator: 'eq', value: serviceId },
-                    },
+                    filter: containerListFilter(input),
                 },
             })
-            const containers = selectContainers(page.data, selected)
+            const containers = selectContainers(page.data, input.containers)
             if (containers.length === 0) {
                 return Stream.empty
             }
@@ -203,9 +232,13 @@ class ServiceObservabilityServiceImpl {
                                 toAsyncIteratorFromObservable(observable),
                                 (error) => error
                             ).pipe(
-                                Stream.map((entry) =>
-                                    toLogLine(container, entry)
-                                )
+                                Stream.map((entry) => {
+                                    // The line id is stable across reconnects, so emitting it as
+                                    // the SSE event id lets `Last-Event-ID` resume the merged
+                                    // stream instead of replaying from the start.
+                                    const line = toLogLine(container, entry)
+                                    return withEventMeta(line, { id: line.id })
+                                })
                             )
                     )
                 ),
@@ -222,7 +255,11 @@ class ServiceObservabilityServiceImpl {
      * feed and returns what arrived. A container that produced no sample keeps `null`: the
      * screen says "no sample", never 0 %.
      */
-    metrics(serviceId: string) {
+    metrics(input: {
+        serviceId: string
+        deploymentId?: string | undefined
+        containers?: readonly string[] | undefined
+    }) {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
             const screenRead = yield* ScreenReadService
@@ -236,7 +273,7 @@ class ServiceObservabilityServiceImpl {
                         notChecked,
                         denied,
                         'service',
-                        screenRead.findService(serviceId)
+                        screenRead.findService(input.serviceId)
                     ),
                     readBlock(
                         notChecked,
@@ -246,12 +283,7 @@ class ServiceObservabilityServiceImpl {
                             query: {
                                 limit: CONTAINER_PAGE,
                                 offset: 0,
-                                filter: {
-                                    serviceId: {
-                                        operator: 'eq',
-                                        value: serviceId,
-                                    },
-                                },
+                                filter: containerListFilter(input),
                             },
                         })
                     ),
@@ -259,7 +291,10 @@ class ServiceObservabilityServiceImpl {
                 { concurrency: 'unbounded' }
             )
 
-            const containers = page?.data ?? []
+            const containers = selectContainers(
+                page?.data ?? [],
+                input.containers
+            )
             const names = new Map(
                 containers.map((container) => [container.id, container.name])
             )
@@ -322,8 +357,12 @@ class ServiceObservabilityServiceImpl {
         })
     }
 
-    /** The service's live container samples, from subscription onwards. */
-    metricsStream(serviceId: string) {
+    /** The service's (or one deployment's) live container samples, from subscription onwards. */
+    metricsStream(input: {
+        serviceId: string
+        deploymentId?: string | undefined
+        containers?: readonly string[] | undefined
+    }) {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
@@ -331,17 +370,16 @@ class ServiceObservabilityServiceImpl {
                 query: {
                     limit: CONTAINER_PAGE,
                     offset: 0,
-                    filter: {
-                        serviceId: { operator: 'eq', value: serviceId },
-                    },
+                    filter: containerListFilter(input),
                 },
             })
-            if (page.data.length === 0) {
+            const containers = selectContainers(page.data, input.containers)
+            if (containers.length === 0) {
                 return Stream.empty
             }
 
             const names = new Map(
-                page.data.map((container) => [container.id, container.name])
+                containers.map((container) => [container.id, container.name])
             )
             const events = yield* docker.runtime.stream({
                 query: {
@@ -350,7 +388,7 @@ class ServiceObservabilityServiceImpl {
                         action: { operator: 'eq', value: 'metrics' },
                         containerId: {
                             operator: 'in',
-                            value: page.data.map((container) => container.id),
+                            value: containers.map((container) => container.id),
                         },
                     },
                 },

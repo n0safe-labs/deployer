@@ -1,4 +1,4 @@
-import { and, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import { services } from '@deployer/nest-schema/global/project/deployment'
@@ -6,7 +6,10 @@ import {
     groupSettings,
     groups,
 } from '@deployer/nest-schema/global/project/group'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import {
     type StatusPageProjectReads,
@@ -23,9 +26,14 @@ const STATUS_PAGE_KEYS = [
 type GroupRow = {
     readonly id: string
     readonly parentId: string | null
+    readonly reserved: boolean
+}
+
+type PublishedRootRow = {
+    readonly id: string
     readonly ownerId: string
     readonly name: string
-    readonly reserved: boolean
+    readonly updatedAt: Date
 }
 
 /** Every group at or below `roots`, including the roots themselves. */
@@ -62,51 +70,89 @@ function textSetting(
     return typeof value === 'string' ? value.trim() : ''
 }
 
+/** The newest timestamp among the root row and its published settings. */
+function settingsUpdatedAtOf(
+    root: PublishedRootRow,
+    settings: readonly { readonly updatedAt: Date }[]
+): Date {
+    let newest = root.updatedAt
+    for (const setting of settings) {
+        if (setting.updatedAt > newest) newest = setting.updatedAt
+    }
+    return newest
+}
+
 /**
  * The published tree, read from the project rows the root settings live on.
  *
- * One query for groups, one for the four `statusPage.*` settings, one for the stored
- * services of the matched owner. The port's shape is the whole public projection: a
- * disabled page or a slug that matches nothing answers `null`, and the caller turns that
- * into a 404.
+ * ── WHY THE READ IS BOUNDED ────────────────────────────────────────────────
+ * This is the anonymous page's only path into project tables, so it must not scan
+ * every group and every service for each visitor. It first selects only root groups
+ * whose `statusPage.slug` equals the requested address, then reads the four
+ * `statusPage.*` settings of those candidates, and finally narrows to the published
+ * owner's groups and services. A disabled page, a missing slug and two roots claiming
+ * one slug all answer `null`, which the caller turns into a 404.
+ *
+ * ── WHY EVERY QUERY IS `storage(...)` ──────────────────────────────────────
+ * A Drizzle rejection is a typed `StorageFailure`, not a defect: the anonymous
+ * controller can then classify "the store is unavailable" instead of an unhandled 500.
+ * The BFF still does not read project tables anywhere else; this is a deliberately
+ * narrow read-only port because `group.tree` requires a session.
  */
 class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
     read(slug: string): ReturnType<StatusPageProjectReads['read']> {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
+            const database = yield* DatabasePort
             const requested = slug.trim()
             if (requested === '') return null
 
-            const groupRows = yield* Effect.promise(() =>
+            // Only root groups are candidates; the slug comparison stays in the
+            // database rather than loading every owner's settings.
+            const candidates = yield* storage(database, (db) =>
                 db
                     .select({
                         id: groups.id,
-                        parentId: groups.parentId,
                         ownerId: groups.ownerId,
                         name: groups.name,
-                        reserved: groups.reserved,
+                        updatedAt: groups.updatedAt,
                     })
                     .from(groups)
+                    .innerJoin(
+                        groupSettings,
+                        and(
+                            eq(groupSettings.groupId, groups.id),
+                            eq(groupSettings.key, 'statusPage.slug')
+                        )
+                    )
+                    .where(
+                        and(
+                            isNull(groups.parentId),
+                            isNull(groupSettings.envKind),
+                            // The stored value is a JSON string; compare its text after
+                            // trimming, the same normalization `textSetting` applied when
+                            // the tree was read in memory. A non-string cannot be a slug.
+                            sql`jsonb_typeof(${groupSettings.value}) = 'string'`,
+                            sql`btrim(${groupSettings.value} #>> '{}') = ${requested}`
+                        )
+                    )
             )
+            if (candidates.length === 0) return null
 
-            if (groupRows.length === 0) return null
-
-            const rootIds = groupRows
-                .filter((group) => group.parentId === null)
-                .map((group) => group.id)
-            if (rootIds.length === 0) return null
-
-            const settingsRows = yield* Effect.promise(() =>
+            const settingsRows = yield* storage(database, (db) =>
                 db
                     .select({
                         groupId: groupSettings.groupId,
                         key: groupSettings.key,
                         value: groupSettings.value,
+                        updatedAt: groupSettings.updatedAt,
                     })
                     .from(groupSettings)
                     .where(
                         and(
-                            inArray(groupSettings.groupId, rootIds),
+                            inArray(
+                                groupSettings.groupId,
+                                candidates.map((candidate) => candidate.id)
+                            ),
                             inArray(groupSettings.key, [...STATUS_PAGE_KEYS]),
                             isNull(groupSettings.envKind)
                         )
@@ -114,19 +160,24 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
             )
 
             const byGroup = new Map<string, Map<string, unknown>>()
+            const settingsByGroup = new Map<
+                string,
+                { updatedAt: Date; key: string; value: unknown }[]
+            >()
             for (const row of settingsRows) {
                 const own =
                     byGroup.get(row.groupId) ?? new Map<string, unknown>()
                 own.set(row.key, row.value)
                 byGroup.set(row.groupId, own)
+                const rows = settingsByGroup.get(row.groupId) ?? []
+                rows.push(row)
+                settingsByGroup.set(row.groupId, rows)
             }
 
-            const publishedRoots = groupRows.filter((group) => {
-                if (group.parentId !== null) return false
-                const own = byGroup.get(group.id)
+            const publishedRoots = candidates.filter((candidate) => {
+                const own = byGroup.get(candidate.id)
                 if (own === undefined) return false
-                if (own.get('statusPage.enabled') !== true) return false
-                return textSetting(own, 'statusPage.slug') === requested
+                return own.get('statusPage.enabled') === true
             })
             // One address, one page. Two roots claiming the same slug is a configuration
             // mistake, not a reason to pick one owner's services at random.
@@ -134,9 +185,15 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
             const published = publishedRoots[0]
             if (published === undefined) return null
 
-            const settings = byGroup.get(published.id) ?? new Map()
-            const ownerGroups = groupRows.filter(
-                (group) => group.ownerId === published.ownerId
+            const ownerGroups = yield* storage(database, (db) =>
+                db
+                    .select({
+                        id: groups.id,
+                        parentId: groups.parentId,
+                        reserved: groups.reserved,
+                    })
+                    .from(groups)
+                    .where(eq(groups.ownerId, published.ownerId))
             )
             const excluded = subtree(
                 ownerGroups,
@@ -145,7 +202,7 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                     .map((group) => group.id)
             )
 
-            const serviceRows = yield* Effect.promise(() =>
+            const serviceRows = yield* storage(database, (db) =>
                 db
                     .select({
                         id: services.id,
@@ -162,6 +219,7 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                     )
             )
 
+            const settings = byGroup.get(published.id) ?? new Map()
             const view: StatusPageProjectView = {
                 settings: {
                     slug: requested,
@@ -171,6 +229,10 @@ class StatusPageProjectRepositoryImpl implements StatusPageProjectReads {
                         'Status',
                     message: textSetting(settings, 'statusPage.message'),
                 },
+                settingsUpdatedAt: settingsUpdatedAtOf(
+                    published,
+                    settingsByGroup.get(published.id) ?? []
+                ),
                 services: serviceRows
                     .filter(
                         (service) =>

@@ -80,10 +80,7 @@ function storedFilter(
  */
 function storedEventRules(
     rules: Readonly<Record<string, IntegrationChannelEventRuleInput>>
-): Record<
-    string,
-    { enabled: boolean; minSeverity?: IntegrationSeverity }
-> {
+): Record<string, { enabled: boolean; minSeverity?: IntegrationSeverity }> {
     return Object.fromEntries(
         Object.entries(rules).map(([type, rule]) => [
             type,
@@ -194,9 +191,7 @@ class NotificationsServiceImpl {
                 ...(input.secrets === undefined
                     ? {}
                     : { secrets: input.secrets }),
-                ...(input.config === undefined
-                    ? {}
-                    : { config: input.config }),
+                ...(input.config === undefined ? {} : { config: input.config }),
                 ...(input.userIds === undefined
                     ? {}
                     : { userIds: input.userIds }),

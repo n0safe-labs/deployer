@@ -7,7 +7,11 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
-import { recordServiceVariableChange } from '../platform-audit/services/platform-audit.recorded-events'
+import {
+    promotionPolicyAuditFacts,
+    recordPromotionPolicyChange,
+    recordServiceVariableChange,
+} from '../platform-audit/services/platform-audit.recorded-events'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
@@ -260,9 +264,9 @@ export class ServicesController {
         return procedure(contract.patchSettings)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.patchServiceSettings(
+                const result = yield* writes.patchServiceSettings(
                     input.params.serviceId,
                     {
                         set: input.body.set,
@@ -275,6 +279,23 @@ export class ServicesController {
                             : { expectedEtag: input.body.expectedEtag }),
                     }
                 )
+                if (
+                    promotionPolicyAuditFacts(
+                        input.body.set,
+                        input.body.unset
+                    ) !== null
+                ) {
+                    const { user } = context.auth.requireAuth()
+                    yield* recordPromotionPolicyChange({
+                        serviceId: input.params.serviceId,
+                        actorUserId: user.id,
+                        actorLabel: user.name.trim() || user.email || user.id,
+                        set: input.body.set,
+                        unset: input.body.unset,
+                        path: `/services/${input.params.serviceId}/settings`,
+                    })
+                }
+                return result
             })
     }
 

@@ -71,6 +71,125 @@ export function recordServiceVariableChange(
     })
 }
 
+const PROMOTION_SETTING_PREFIX = 'promotion.'
+
+/** The audit summary names the keys; it is not a dump of the setting values. */
+const PROMOTION_AUDIT_KEY_CAP = 16
+
+type PromotionPolicyAuditFacts = {
+    readonly changedKeys: readonly string[]
+    readonly summary: string
+}
+
+/**
+ * The facts an audit row can safely carry about a settings patch: which promotion keys changed,
+ * never their values. Returns null when the patch does not touch `promotion.*` at all, so the
+ * caller records nothing for an unrelated settings write.
+ */
+export function promotionPolicyAuditFacts(
+    set: Readonly<Record<string, unknown>>,
+    unset: readonly string[]
+): PromotionPolicyAuditFacts | null {
+    const promotionKeys = [...Object.keys(set), ...unset].filter((key) =>
+        key.startsWith(PROMOTION_SETTING_PREFIX)
+    )
+    if (promotionKeys.length === 0) {
+        return null
+    }
+    const changedKeys = [...new Set(promotionKeys)]
+        .sort()
+        .slice(0, PROMOTION_AUDIT_KEY_CAP)
+    const enabled = set[`${PROMOTION_SETTING_PREFIX}enabled`]
+    const summary =
+        enabled === true
+            ? 'Enabled promotion for a service'
+            : enabled === false
+              ? 'Disabled promotion for a service'
+              : 'Changed the promotion policy of a service'
+    return { changedKeys, summary }
+}
+
+export type PromotionPolicyChange = {
+    readonly serviceId: string
+    readonly actorUserId: string
+    readonly actorLabel: string
+    readonly set: Readonly<Record<string, unknown>>
+    readonly unset: readonly string[]
+    readonly path: string
+}
+
+/**
+ * Record a promotion-policy settings change as its own event.
+ *
+ * `PATCH /services/{serviceId}/settings` is also recorded by the central interceptor as a generic
+ * `service.settings.update`, but that row cannot see the body and so cannot name the policy keys.
+ * This helper is the additional, specific row: the generic one stays, and this one carries the
+ * promotion keys (never their values). An unrelated settings write records nothing here.
+ */
+export function recordPromotionPolicyChange(
+    input: PromotionPolicyChange
+): Effect.Effect<void, never, AuditRequirements> {
+    return Effect.gen(function* () {
+        const facts = promotionPolicyAuditFacts(input.set, input.unset)
+        if (facts === null) return
+        const audit: PlatformAuditServiceShape = yield* PlatformAuditService
+        yield* audit.recordQuietly({
+            actorUserId: input.actorUserId,
+            actorLabel: input.actorLabel,
+            action: 'service.promotion.policy.update',
+            resourceType: 'service',
+            serviceId: input.serviceId,
+            summary: facts.summary,
+            metadata: requestAuditMetadata(
+                'PATCH',
+                input.path,
+                200,
+                facts.changedKeys
+            ),
+        })
+    })
+}
+
+export type GroupPromotionPolicyChange = {
+    readonly groupId: string
+    readonly actorUserId: string
+    readonly actorLabel: string
+    readonly set: Readonly<Record<string, unknown>>
+    readonly unset: readonly string[]
+    readonly path: string
+}
+
+/**
+ * Record a promotion-policy change made on a GROUP default as its own event.
+ *
+ * Same gap as the service path: the central interceptor writes the generic group row but cannot
+ * see the request body. This additional row names `promotion.*` keys only (never their values)
+ * and puts the group id in `resourceId`, which is how group events identify their subject.
+ */
+export function recordGroupPromotionPolicyChange(
+    input: GroupPromotionPolicyChange
+): Effect.Effect<void, never, AuditRequirements> {
+    return Effect.gen(function* () {
+        const facts = promotionPolicyAuditFacts(input.set, input.unset)
+        if (facts === null) return
+        const audit: PlatformAuditServiceShape = yield* PlatformAuditService
+        yield* audit.recordQuietly({
+            actorUserId: input.actorUserId,
+            actorLabel: input.actorLabel,
+            action: 'group.promotion.policy.update',
+            resourceType: 'group',
+            resourceId: input.groupId,
+            summary: facts.summary,
+            metadata: requestAuditMetadata(
+                'PATCH',
+                input.path,
+                200,
+                facts.changedKeys
+            ),
+        })
+    })
+}
+
 export type DeployTriggerEvent = {
     readonly serviceId: string
     readonly releaseId: string | null

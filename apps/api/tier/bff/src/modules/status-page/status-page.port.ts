@@ -2,10 +2,14 @@ import { Context, Effect } from 'effect'
 
 import type {
     StatusCheckPublicView,
+    StatusCheckRefreshResult,
     StatusCheckService,
     StatusCheckView,
 } from '@deployer/fleet-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import type { ServiceClientRegistry } from '@/clients/service-registry'
 
@@ -25,13 +29,25 @@ export type StatusPageComponentView = {
 
 export type StatusPageProjectView = {
     readonly settings: StatusPageSettingsView
+    /**
+     * When the published settings last changed.
+     *
+     * The anonymous answer's `generatedAt` is the newest of this, an open incident and
+     * the last check sample, so an unchanged page keeps the same timestamp instead of
+     * looking fresh on every read.
+     */
+    readonly settingsUpdatedAt: Date | null
     readonly services: readonly StatusPageComponentView[]
 }
 
 export type StatusPageProjectReads = {
     readonly read: (
         slug: string
-    ) => Effect.Effect<StatusPageProjectView | null, unknown, DatabasePort>
+    ) => Effect.Effect<
+        StatusPageProjectView | null,
+        StorageFailure,
+        DatabasePort
+    >
 }
 
 /**
@@ -77,9 +93,13 @@ export type StatusPageChecksReads = {
     readonly list: (
         serviceIds: readonly string[]
     ) => Effect.Effect<StatusCheckView, unknown, StatusPageClientsPort>
+    /**
+     * Accept a manual sweep. Fleet answers with a token immediately and owns the probes
+     * in its scheduler/refresh fiber; the BFF never waits for the full sweep.
+     */
     readonly refresh: (
         serviceIds?: readonly string[]
-    ) => Effect.Effect<StatusCheckView, unknown, StatusPageClientsPort>
+    ) => Effect.Effect<StatusCheckRefreshResult, unknown, StatusPageClientsPort>
     readonly setEnabled: (
         serviceId: string,
         enabled: boolean

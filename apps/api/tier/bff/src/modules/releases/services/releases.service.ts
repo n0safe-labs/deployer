@@ -1,5 +1,5 @@
 import { withEventMeta } from '@orpc/server'
-import { Context, Effect, Schedule, Stream } from 'effect'
+import { Context, Effect, Result, Stream } from 'effect'
 
 import type {
     ReleaseApprovals,
@@ -25,6 +25,7 @@ import type {
     DeploymentDeadLetterJob,
     DeploymentQueueJob,
 } from '@deployer/contracts-entities'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
@@ -64,6 +65,22 @@ const ROLLBACK_TARGETS = 5
 
 /** The recent successes of a service+environment we look through for rollback targets. */
 const TARGET_WINDOW = 100
+
+/**
+ * How much of a deployment's history the runtime replays when a log stream opens.
+ *
+ * The runtime's contract bounds this at 500, which is the replay buffer as well as the
+ * catch-up window: a reconnect resumes from the cursor inside it, not from the start.
+ */
+const LOG_STREAM_REPLAY_LIMIT = 500
+
+/**
+ * How many log ids this connection remembers for de-duplication.
+ *
+ * The replay and the live tail must never deliver one row twice; the bound keeps a
+ * long-lived stream's memory flat even for a noisy deployment.
+ */
+const LOG_STREAM_SEEN_LIMIT = 5_000
 
 const NO_NAMES: ReleaseNames = {
     serviceName: null,
@@ -610,13 +627,18 @@ class ReleasesServiceImpl {
     }
 
     /**
-     * The live tail of one release's log, as an effect stream the edge turns into SSE.
+     * The live tail of one release's log, as the SSE stream the release page keeps open.
      *
-     * The runtime only exposes a paginated read, so the tail is read here once a second
-     * and only the rows this connection has not sent yet are emitted. Each event carries
-     * its log row id: the browser resumes with `Last-Event-ID` (oRPC hands it to the
-     * handler) and a client that reconnects itself passes the same value as `afterId`.
-     * A failed read is a skipped beat, never the end of the stream.
+     * The runtime serves the deployment's progress as an observable: the replay window
+     * (status/phase plus the newest log rows) followed by the live bus. This forwarder
+     * subscribes to that stream and emits the `logAppended` events as screen lines. There
+     * is no interval read and no second source: the runtime's event bus is what makes a
+     * line appear, so a build that writes nothing sends nothing.
+     *
+     * Each line carries its log row id as the SSE event id. `Last-Event-ID` (oRPC hands it
+     * to the handler) and `afterId` both resume after that row; the replay is bounded by
+     * the runtime contract, so a long disconnect resumes inside the newest window and a
+     * row is never sent twice on one connection.
      */
     logStream(
         id: string,
@@ -630,63 +652,72 @@ class ReleasesServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
             const deployments = clients.effectFor('runtime', deploymentContract)
+            const events = yield* deployments.stream({
+                params: { id },
+                query: {
+                    replay: true,
+                    replayLimit: LOG_STREAM_REPLAY_LIMIT,
+                },
+            })
+
+            const cursor = cursors.lastEventId ?? query.afterId ?? null
+            // A cursor filters the replayed window only; the live tail is always fresh.
+            let resumed = cursor === null
             const seen = new Set<string>()
-            let cursor = cursors.lastEventId ?? query.afterId ?? null
-            let first = true
+            const order: string[] = []
 
-            const readNew = Effect.gen(function* () {
-                const page = yield* deployments.getLogs({
-                    params: { id },
-                    query: {
-                        limit: 300,
-                        offset: 0,
-                        tail: true,
-                        includeRetrySummary: false,
-                        ...(query.level === undefined
-                            ? {}
-                            : { level: query.level }),
-                        ...(query.phase === undefined
-                            ? {}
-                            : { phase: query.phase }),
-                    },
-                })
-                let lines = page.logs
-                    .map(toLogLine)
-                    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-                if (first) {
-                    first = false
-                    if (cursor !== null) {
-                        const at = lines.findIndex((line) => line.id === cursor)
-                        lines = at === -1 ? [] : lines.slice(at + 1)
-                    }
+            const remember = (lineId: string): boolean => {
+                if (seen.has(lineId)) return false
+                seen.add(lineId)
+                order.push(lineId)
+                if (order.length > LOG_STREAM_SEEN_LIMIT) {
+                    const oldest = order.shift()
+                    if (oldest !== undefined) seen.delete(oldest)
                 }
-                const fresh = lines.filter((line) => !seen.has(line.id))
-                for (const line of fresh) seen.add(line.id)
-                if (fresh.length > 0)
-                    cursor = fresh[fresh.length - 1]?.id ?? cursor
-                return fresh
-            }).pipe(
-                // A missed beat is not the end of the log: the next tick retries from the
-                // same cursor, and the client resumes by event id if the link drops.
-                Effect.catch((error) =>
-                    Effect.logWarning(
-                        `log stream ${id} read failed: ${error instanceof Error ? error.message : String(error)}`
-                    ).pipe(Effect.as([] as ReleaseLogLine[]))
-                )
-            )
+                return true
+            }
 
-            return Stream.fromEffectSchedule(
-                readNew,
-                Schedule.spaced('1 second')
+            return Stream.fromAsyncIterable(
+                toAsyncIteratorFromObservable(events),
+                (error) => error
             ).pipe(
-                Stream.filter((lines) => lines.length > 0),
-                Stream.flatMap((lines) =>
-                    Stream.fromIterable(
-                        lines.map((line) =>
-                            withEventMeta(line, { id: line.id })
-                        )
-                    )
-                )
+                Stream.filterMap((event) => {
+                    if (event.type !== 'logAppended') {
+                        return Result.fail(undefined)
+                    }
+
+                    const line = toLogLine(event.log)
+
+                    if (event.replayed === true) {
+                        // Replay is a snapshot: wait for the row the client last saw,
+                        // then emit everything after it. A row outside the window means
+                        // the window moved on; the live tail continues from here.
+                        if (!resumed) {
+                            if (line.id === cursor) resumed = true
+                            return Result.fail(undefined)
+                        }
+                    } else {
+                        resumed = true
+                    }
+
+                    if (
+                        query.level !== undefined &&
+                        line.level !== query.level
+                    ) {
+                        return Result.fail(undefined)
+                    }
+                    if (
+                        query.phase !== undefined &&
+                        line.phase !== query.phase
+                    ) {
+                        return Result.fail(undefined)
+                    }
+                    if (!remember(line.id)) {
+                        return Result.fail(undefined)
+                    }
+
+                    return Result.succeed(withEventMeta(line, { id: line.id }))
+                })
             )
         })
     }
@@ -739,10 +770,10 @@ class ReleasesServiceImpl {
                 input.commitSha
             )
             // The runtime's trigger is a BODY-ONLY contract, so its input IS the body (no `{ body }` wrapper).
+            // The caller names the environment by id. Nothing is assumed here: if no id came, the
+            // runtime rejects the trigger with its typed "choose an environment" error.
             const started = yield* deployments.trigger({
                 serviceId: input.serviceId,
-                // The runtime reads `environmentId` first; the name only matters when no id came.
-                environment: 'production',
                 ...(input.environmentId === undefined
                     ? {}
                     : { environmentId: input.environmentId }),

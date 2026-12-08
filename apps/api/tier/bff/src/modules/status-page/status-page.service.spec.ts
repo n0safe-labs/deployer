@@ -39,6 +39,7 @@ function checks(
 }
 
 interface PublicView {
+    readonly generatedAt: string
     readonly notChecked: string[]
     readonly overall: string
     readonly services: {
@@ -68,6 +69,7 @@ function get(checkReads: StatusPageChecksReads): Promise<PublicView> {
                             title: 'Acme status',
                             message: '',
                         },
+                        settingsUpdatedAt: new Date('2026-12-08T11:55:00.000Z'),
                         services: [
                             { id: SERVICE_ID, name: 'Web', active: true },
                         ],
@@ -134,6 +136,43 @@ describe('the public status page composes checks', () => {
             },
         ])
         expect(view.notChecked).toEqual([])
+        // The newest evidence is the check sample, not the read clock.
+        expect(view.generatedAt).toBe('2026-12-08T12:00:00.000Z')
+    })
+
+    it('serves a burst from one composed read and re-reads after the TTL', async () => {
+        let clock = new Date('2026-12-08T12:00:00.000Z').getTime()
+        const projectRead = vi.fn(() =>
+            Effect.succeed({
+                settings: {
+                    slug: SLUG,
+                    title: 'Acme status',
+                    message: '',
+                },
+                settingsUpdatedAt: new Date('2026-12-08T11:55:00.000Z'),
+                services: [{ id: SERVICE_ID, name: 'Web', active: true }],
+            })
+        )
+        const service = new StatusPageService.live(() => clock, 5_000, 8)
+        const view = service.get(SLUG).pipe(
+            Effect.provideService(StatusPageProjectPort, { read: projectRead }),
+            Effect.provideService(StatusPageChecksPort, checks()),
+            Effect.provideService(IncidentService, {
+                list: () => Effect.succeed(emptyIncidents),
+            } as never),
+            Effect.provideService(IncidentRepository, {} as never),
+            Effect.provideService(AttentionClientsPort, {} as never),
+            Effect.provideService(StatusPageClientsPort, {} as never),
+            Effect.provideService(DatabasePort, { db: {} as never })
+        )
+
+        await Effect.runPromise(view as unknown as Effect.Effect<PublicView>)
+        await Effect.runPromise(view as unknown as Effect.Effect<PublicView>)
+        expect(projectRead).toHaveBeenCalledTimes(1)
+
+        clock += 5_001
+        await Effect.runPromise(view as unknown as Effect.Effect<PublicView>)
+        expect(projectRead).toHaveBeenCalledTimes(2)
     })
 
     it('says checks were not read instead of inventing an all-clear', async () => {

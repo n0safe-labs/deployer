@@ -378,7 +378,7 @@ describe('honesty', () => {
 
         expect(result.findings).toEqual([])
         expect(result.note).toBe(
-            'This release did not fail, so there is no failure to diagnose.'
+            'This deployment did not fail, so there is no failure to diagnose.'
         )
     })
 

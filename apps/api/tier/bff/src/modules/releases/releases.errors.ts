@@ -11,7 +11,7 @@ export class ReleaseNotFoundError extends domainError(
     'not_found'
 )<{ readonly releaseId: string }>() {
     override publicMessage() {
-        return 'That release does not exist, or you cannot see it.'
+        return 'That deployment does not exist, or you cannot see it.'
     }
 }
 

@@ -58,30 +58,32 @@ function makeService() {
     const create = vi.fn(() => Effect.succeed(role))
     const assign = vi.fn(() => Effect.succeed(assignment))
     const service = provideTo(new AccessRolesService.live(), (effect) =>
-        effect.pipe(
-            Effect.provideService(IdentityReadsPort, {
-                effect: {
-                    role: {
-                        list,
-                        assignments,
-                        effective,
-                        create,
-                        assign,
-                        unassign: vi.fn(),
-                        update: vi.fn(),
-                        delete: vi.fn(),
+        effect
+            .pipe(
+                Effect.provideService(IdentityReadsPort, {
+                    effect: {
+                        role: {
+                            list,
+                            assignments,
+                            effective,
+                            create,
+                            assign,
+                            unassign: vi.fn(),
+                            update: vi.fn(),
+                            delete: vi.fn(),
+                        },
+                        user: {
+                            list: vi.fn(() =>
+                                Effect.succeed({ data: [], meta: {} })
+                            ),
+                        },
                     },
-                    user: {
-                        list: vi.fn(() =>
-                            Effect.succeed({ data: [], meta: {} })
-                        ),
-                    },
-                },
-            } as unknown as IdentityReadsPort['Service'])
-        ).pipe(
-            Effect.provideService(ProjectReadsPort, {} as never),
-            Effect.provideService(ServiceClients, {} as never)
-        )
+                } as unknown as IdentityReadsPort['Service'])
+            )
+            .pipe(
+                Effect.provideService(ProjectReadsPort, {} as never),
+                Effect.provideService(ServiceClients, {} as never)
+            )
     )
     return { service, list, assignments, effective, create, assign }
 }
@@ -90,9 +92,7 @@ describe('AccessRolesService', () => {
     it('composes the role list with holders, scope and an effective viewer set', async () => {
         const { service } = makeService()
 
-        const answer = await Effect.runPromise(
-            service.list('u-1', 'admin')
-        )
+        const answer = await Effect.runPromise(service.list('u-1', 'admin'))
 
         expect(answer.roles).toEqual([
             expect.objectContaining({

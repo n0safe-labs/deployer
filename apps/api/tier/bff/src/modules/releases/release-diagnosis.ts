@@ -414,7 +414,7 @@ function isHealthCandidate(item: Candidate): boolean {
 const RULES: readonly Rule[] = [
     {
         code: 'scanner_blocked',
-        title: 'The image scan blocked the release',
+        title: 'The image scan blocked the deployment',
         severity: 'blocker',
         priority: 5,
         match: ({ input, logCandidates }) => {
@@ -435,8 +435,8 @@ const RULES: readonly Rule[] = [
                         ),
                     ],
                     nextActions: [
-                        'Open the image security scan from this release and update or remove the packages above the threshold.',
-                        'If the threshold is wrong for this service, change the scan policy and release again.',
+                        'Open the image security scan from this deployment and update or remove the packages above the threshold.',
+                        'If the threshold is wrong for this service, change the scan policy and deploy again.',
                         'No container was started for the blocked image, so there is no running version from this attempt to stop.',
                     ],
                 }
@@ -452,8 +452,8 @@ const RULES: readonly Rule[] = [
                 evidence,
                 nextActions: [
                     'Open the image security scan and update or remove the packages above the threshold.',
-                    'Re-run the scan policy decision before releasing this image again.',
-                    'Confirm the release stopped before any new container was started.',
+                    'Re-run the scan policy decision before deploying this image again.',
+                    'Confirm the deployment stopped before any new container was started.',
                 ],
             }
         },
@@ -480,19 +480,19 @@ const RULES: readonly Rule[] = [
                 .join(' ')
             const cause =
                 text.includes('timed out') || text.includes('timeout')
-                    ? 'The pre-deploy command timed out before the rollout, so the release stopped with the previous version still serving.'
+                    ? 'The pre-deploy command timed out before the rollout, so the deployment stopped with the previous version still serving.'
                     : text.includes('exit code') ||
                         text.includes('exited with') ||
                         text.includes('non-zero')
-                      ? 'The pre-deploy command exited non-zero, so the release stopped before the new container was started.'
+                      ? 'The pre-deploy command exited non-zero, so the deployment stopped before the new container was started.'
                       : 'A migration or pre-deploy step failed before the rollout could start.'
             return {
                 cause,
                 evidence,
                 nextActions: [
-                    'Open the pre-deploy output in this release log and fix the failing migration or command.',
+                    'Open the pre-deploy output in this deployment log and fix the failing migration or command.',
                     'Run the same command against a copy of the target database and confirm it exits 0.',
-                    'Release again after the command succeeds; the previous version kept serving during this attempt.',
+                    'Deploy again after the command succeeds; the previous version kept serving during this attempt.',
                 ],
             }
         },
@@ -508,10 +508,10 @@ const RULES: readonly Rule[] = [
             const target =
                 rollback.targetDeploymentId === null
                     ? ''
-                    : ` to release ${rollback.targetDeploymentId.slice(0, 8)}`
+                    : ` to deployment ${rollback.targetDeploymentId.slice(0, 8)}`
             const reason = rollback.reason ?? 'no reason was recorded'
             return {
-                cause: 'The release failed and the automatic restore of the previous version also failed, so the last healthy version may not be serving.',
+                cause: 'The deployment failed and the automatic restore of the previous version also failed, so the last healthy version may not be serving.',
                 evidence: [
                     metadataEvidence(
                         `Automatic rollback${target} failed: ${reason}`,
@@ -521,9 +521,9 @@ const RULES: readonly Rule[] = [
                     ),
                 ],
                 nextActions: [
-                    'Check whether the previous release is still answering; restore it manually if it is not.',
-                    'Read the rollback error in this release log before trying another release.',
-                    'Fix the restore failure before releasing again, or the same failed state will repeat.',
+                    'Check whether the previous deployment is still answering; restore it manually if it is not.',
+                    'Read the rollback error in this deployment log before trying another deployment.',
+                    'Fix the restore failure before deploying again, or the same failed state will repeat.',
                 ],
             }
         },
@@ -539,12 +539,12 @@ const RULES: readonly Rule[] = [
             )
             if (evidence.length === 0) return null
             return {
-                cause: 'The release needed an environment variable or secret reference that was unavailable, so the process could not start or build.',
+                cause: 'The deployment needed an environment variable or secret reference that was unavailable, so the process could not start or build.',
                 evidence,
                 nextActions: [
                     'Open the service environment settings and confirm the key is defined for this environment.',
                     'Check that the secret exists in the target environment and is referenced by name, not by value.',
-                    'Release again after the configuration is fixed; this screen never reads or shows the value.',
+                    'Deploy again after the configuration is fixed; this screen never reads or shows the value.',
                 ],
             }
         },
@@ -560,7 +560,7 @@ const RULES: readonly Rule[] = [
             )
             if (evidence.length === 0) return null
             return {
-                cause: 'The runtime could not pull the release image; the registry refused access or the tag/digest does not exist.',
+                cause: 'The runtime could not pull the deployment image; the registry refused access or the tag/digest does not exist.',
                 evidence,
                 nextActions: [
                     "Check the registry credential for the image's host and that it can read this repository.",
@@ -587,7 +587,7 @@ const RULES: readonly Rule[] = [
                 nextActions: [
                     'Open the build step in the log and fix the first failing command or Dockerfile instruction.',
                     'Reproduce the build locally with the same Dockerfile and build arguments.',
-                    'Release again after the build succeeds; no container from this attempt was started.',
+                    'Deploy again after the build succeeds; no container from this attempt was started.',
                 ],
             }
         },
@@ -608,7 +608,7 @@ const RULES: readonly Rule[] = [
                 nextActions: [
                     'Check the owner and mode of the file or mount named in the evidence.',
                     'Run the failing command as the user the container actually uses.',
-                    'Release again after the permission is fixed; this attempt did not become live.',
+                    'Deploy again after the permission is fixed; this attempt did not become live.',
                 ],
             }
         },
@@ -624,12 +624,12 @@ const RULES: readonly Rule[] = [
             )
             if (evidence.length === 0) return null
             return {
-                cause: 'The node or build ran out of disk space, so a write failed before the release could finish.',
+                cause: 'The node or build ran out of disk space, so a write failed before the deployment could finish.',
                 evidence,
                 nextActions: [
                     'Free space on the Docker host or prune unused images and build cache.',
                     'Check which mount is full: the build workspace, /var/lib/docker or a service volume.',
-                    'Release again once the written volume has room.',
+                    'Deploy again once the written volume has room.',
                 ],
             }
         },
@@ -675,7 +675,7 @@ const RULES: readonly Rule[] = [
             return {
                 cause: inUse
                     ? 'The container tried to bind a port that was already in use, so it could not start.'
-                    : 'A connection to the service port was refused; the app may listen on a different port than the one the release probes, or it may not have started.',
+                    : 'A connection to the service port was refused; the app may listen on a different port than the one the deployment probes, or it may not have started.',
                 evidence,
                 nextActions: [
                     'Confirm the port the app listens on matches the port saved on the service.',
@@ -744,14 +744,14 @@ const RULES: readonly Rule[] = [
                 statusCode !== null && statusCode >= 400
                     ? gateRejected
                         ? `The health endpoint answered HTTP ${String(statusCode)} instead of a 2xx, so the readiness gate rejected the container.`
-                        : `The recorded health probe answered HTTP ${String(statusCode)} instead of a 2xx, so the release was not considered healthy.`
+                        : `The recorded health probe answered HTTP ${String(statusCode)} instead of a 2xx, so the deployment was not considered healthy.`
                     : text.includes('timed out') || text.includes('timeout')
                       ? gateRejected
                           ? 'The health endpoint did not answer before the probe timeout, so the readiness gate rejected the container.'
-                          : 'The recorded health probe timed out, so the release was not considered healthy.'
+                          : 'The recorded health probe timed out, so the deployment was not considered healthy.'
                       : gateRejected
-                        ? 'The readiness gate did not see the workload become healthy, so the release was stopped before it became live.'
-                        : 'The recorded health evidence does not show a healthy answer, so the release was not considered live.'
+                        ? 'The readiness gate did not see the workload become healthy, so the deployment was stopped before it became live.'
+                        : 'The recorded health evidence does not show a healthy answer, so the deployment was not considered live.'
             return {
                 cause,
                 evidence: evidence.slice(0, MAX_EVIDENCE),
@@ -765,7 +765,7 @@ const RULES: readonly Rule[] = [
     },
     {
         code: 'route_failed',
-        title: 'The ingress could not reach the release',
+        title: 'The ingress could not reach the deployment',
         severity: 'warning',
         priority: 60,
         match: ({ candidates }) => {
@@ -777,7 +777,7 @@ const RULES: readonly Rule[] = [
                 cause: 'The ingress could not reach a healthy backend, so the route answered with a gateway error (502/504) or reported no available server.',
                 evidence,
                 nextActions: [
-                    'Confirm the release container is healthy and the route target points at its actual port.',
+                    'Confirm the deployment container is healthy and the route target points at its actual port.',
                     'Open the routing log for the upstream address Traefik tried.',
                     'Retrying alone will produce the same gateway error until the backend answer changes.',
                 ],
@@ -786,7 +786,7 @@ const RULES: readonly Rule[] = [
     },
     {
         code: 'auto_rollback_completed',
-        title: 'The previous release was restored automatically',
+        title: 'The previous deployment was restored automatically',
         severity: 'info',
         priority: 70,
         match: ({ input }) => {
@@ -794,10 +794,10 @@ const RULES: readonly Rule[] = [
             if (rollback?.status !== 'completed') return null
             const target =
                 rollback.targetDeploymentId === null
-                    ? 'the previous healthy release'
-                    : `release ${rollback.targetDeploymentId.slice(0, 8)}`
+                    ? 'the previous healthy deployment'
+                    : `deployment ${rollback.targetDeploymentId.slice(0, 8)}`
             return {
-                cause: 'This release failed, and the platform automatically restored the previous healthy release; this attempt is kept for inspection.',
+                cause: 'This deployment failed, and the platform automatically restored the previous healthy deployment; this attempt is kept for inspection.',
                 evidence: [
                     metadataEvidence(
                         `Automatic rollback completed: ${target} is serving again.`,
@@ -807,7 +807,7 @@ const RULES: readonly Rule[] = [
                     ),
                 ],
                 nextActions: [
-                    'Verify the restored release answers on its expected URL.',
+                    'Verify the restored deployment answers on its expected URL.',
                     'Fix the cause of this failed attempt before releasing again.',
                     'No manual rollback is needed for this attempt; the previous version was already restored.',
                 ],
@@ -920,8 +920,8 @@ export function diagnoseRelease(
             findings: [],
             note:
                 input.status === 'cancelled'
-                    ? 'The release was cancelled rather than failed; there is no failure to diagnose.'
-                    : 'This release did not fail, so there is no failure to diagnose.',
+                    ? 'The deployment was cancelled rather than failed; there is no failure to diagnose.'
+                    : 'This deployment did not fail, so there is no failure to diagnose.',
         }
     }
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type {
     StatusCheckPublicView,
+    StatusCheckRefreshResult,
     StatusCheckService,
     StatusCheckView,
 } from '@deployer/fleet-contracts'
@@ -20,6 +21,7 @@ const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const row: StatusCheckService = {
     serviceId: SERVICE_ID,
     serviceName: 'Web',
+    serviceActive: true,
     enabled: true,
     state: 'operational',
     availability: 'available',
@@ -49,6 +51,12 @@ const view: StatusCheckView = {
     generatedAt: '2026-12-08T12:00:00.000Z',
 }
 
+const accepted: StatusCheckRefreshResult = {
+    accepted: true,
+    running: true,
+    startedAt: '2026-12-08T12:00:00.000Z',
+}
+
 const publicViewResult: StatusCheckPublicView = {
     services: [
         {
@@ -74,7 +82,7 @@ function fakes(): {
 } {
     const publicView = vi.fn(() => Effect.succeed(publicViewResult))
     const list = vi.fn(() => Effect.succeed(view))
-    const refresh = vi.fn(() => Effect.succeed(view))
+    const refresh = vi.fn(() => Effect.succeed(accepted))
     const setEnabled = vi.fn(() => Effect.succeed(row))
     return {
         publicView,
@@ -123,6 +131,20 @@ describe('the status page forwards checks to fleet', () => {
         const service = new StatusPageService.live()
         await run(service.setCheck(SERVICE_ID, true), fake)
         expect(setEnabled).toHaveBeenCalledWith(SERVICE_ID, true)
+    })
+
+    it('does not ask fleet for every check when the page has no service', async () => {
+        const publicRead = vi.fn()
+        const repository = new FleetStatusPageChecksRepository.live()
+        const result = await Effect.runPromise(
+            repository.publicView([]).pipe(
+                Effect.provideService(StatusPageClientsPort, {
+                    effectFor: () => ({ public: publicRead }),
+                } as never)
+            ) as Effect.Effect<StatusCheckPublicView>
+        )
+        expect(result.services).toEqual([])
+        expect(publicRead).not.toHaveBeenCalled()
     })
 
     it('reads the redacted public projection for the anonymous page', async () => {

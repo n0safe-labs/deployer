@@ -58,9 +58,7 @@ export function platformRoles(
     roles: readonly CatalogueRole[]
 ): CatalogueRole[] {
     return roles
-        .filter(
-            (role) => role.scope === 'platform' || role.scope === 'global'
-        )
+        .filter((role) => role.scope === 'platform' || role.scope === 'global')
         .sort((a, b) => b.rank - a.rank)
 }
 
@@ -137,9 +135,7 @@ export function toAssignmentRow(
     const scopeOf = (value: string): AccessRoleAssignment['scope'] =>
         value === 'platform'
             ? 'global'
-            : value === 'project' ||
-                value === 'environment' ||
-                value === 'node'
+            : value === 'project' || value === 'environment' || value === 'node'
               ? value
               : 'global'
     return {

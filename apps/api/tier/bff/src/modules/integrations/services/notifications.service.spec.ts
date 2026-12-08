@@ -80,7 +80,9 @@ function harness(list: NotificationChannel[] = []) {
         effectFor: () => client,
     }
     const service = new NotificationsService.live()
-    const provide = <A, E>(effect: Effect.Effect<A, E, IntegrationsClientsPort>) =>
+    const provide = <A, E>(
+        effect: Effect.Effect<A, E, IntegrationsClientsPort>
+    ) =>
         Effect.runPromise(
             effect.pipe(
                 Effect.provideService(

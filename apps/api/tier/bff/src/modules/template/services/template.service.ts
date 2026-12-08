@@ -1,6 +1,11 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    TemplateCatalogue,
+    TemplateDetailSection,
+    TemplateListInput,
+} from '@deployer/bff-contracts'
+import type {
     DeploymentTemplate,
     TemplateCompatibilityValidationInput,
     TemplateCreateInput,
@@ -9,12 +14,16 @@ import type {
     TemplateVersionMigrationApplyInput,
     TemplateVersionMigrationPreviewInput,
 } from '@deployer/contracts-entities'
+import {
+    compareTemplateVersions,
+    templateConfigViewOf,
+    templateContract,
+    templateVersionDescriptorOf,
+} from '@deployer/project-contracts/modules/template/index'
 import type {
-    TemplateDetailSection,
-    TemplateListInput,
-} from '@deployer/bff-contracts'
-import { templateContract } from '@deployer/project-contracts/modules/template/index'
-import type { TemplateInstallInput } from '@deployer/project-contracts/modules/template/index'
+    TemplateInstallInput,
+    TemplateRegistryManifestImportInput,
+} from '@deployer/project-contracts/modules/template/index'
 
 import {
     optional,
@@ -26,18 +35,22 @@ import { TemplateClientsPort } from '../template.ports'
  * Templates — the screen reads and the writes that need the edge gate.
  *
  * ── WHAT THIS SERVICE OWNS ──────────────────────────────────────────────────
- * Two composed reads: `catalogue` (rows + the version registry in one answer) and
- * `detail` (row + installations + registry + validation + compatibility). The
- * project service owns every rule; this class asks for the sections concurrently
- * and composes the payload the detail page renders. It is not a one-to-one proxy:
- * only the actions whose rules/access must stay at the owner are forwarded.
+ * Two composed reads: `catalogue` (one card per key with its version timeline,
+ * plus the newest version the transforms reach) and `detail` (row +
+ * installations + versions/config + validation + compatibility). The project
+ * service owns every rule; this class asks for the sections concurrently and
+ * composes the payload the screen renders. It is not a one-to-one proxy: only the
+ * actions whose rules/access must stay at the owner are forwarded.
  *
  * ── WHY FAILURES ARE NAMED, NOT QUOTED ─────────────────────────────────────
  * `notChecked` carries section NAMES. A client error message can contain a URL or
  * a credential fragment; it is logged here and never copied into the payload.
  */
 class TemplateServiceImpl {
-    /** One read for the catalogue page: the rows plus the newest version per kind. */
+    /**
+     * One read for the catalogue page: one card per key with its version
+     * timeline, plus the newest version the registered transforms reach.
+     */
     catalogue(input: { query: TemplateListInput }) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
@@ -54,10 +67,13 @@ class TemplateServiceImpl {
             const notChecked: 'migrations'[] =
                 migrations === null ? ['migrations'] : []
 
+            const grouped = groupCatalogueRows(page.data)
+
             return {
-                data: page.data,
+                data: grouped.data,
                 latestVersions: migrations?.latestVersions ?? [],
                 notChecked,
+                entries: grouped.entries,
             }
         })
     }
@@ -91,40 +107,56 @@ class TemplateServiceImpl {
                     : { target: input.body.target }),
             }
 
-            const [installations, migrations, validation, gateCompatibility] =
-                yield* Effect.all(
-                    [
-                        optional(
-                            sections,
-                            'installations',
-                            templates.listInstallations({
-                                query: { templateId: template.id },
-                            })
-                        ),
-                        optional(
-                            sections,
-                            'migrations',
-                            templates.listVersionMigrations({ query: {} })
-                        ),
-                        optional(
-                            sections,
-                            'validation',
-                            templates.validate({
-                                template: validationInputOf(template),
-                            })
-                        ),
-                        // The install gate is server-sourced; the what-if below
-                        // never replaces it.
-                        optional(
-                            sections,
-                            'installCompatibility',
-                            templates.validateCompatibility({
-                                templateId: template.id,
-                            })
-                        ),
-                    ] as const,
-                    { concurrency: 'unbounded' }
-                )
+            const [
+                installations,
+                migrations,
+                validation,
+                gateCompatibility,
+                timeline,
+            ] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'installations',
+                        templates.listInstallations({
+                            query: { templateId: template.id },
+                        })
+                    ),
+                    optional(
+                        sections,
+                        'migrations',
+                        templates.listVersionMigrations({ query: {} })
+                    ),
+                    optional(
+                        sections,
+                        'validation',
+                        templates.validate({
+                            template: validationInputOf(template),
+                        })
+                    ),
+                    // The install gate is server-sourced; the what-if below
+                    // never replaces it.
+                    optional(
+                        sections,
+                        'installCompatibility',
+                        templates.validateCompatibility({
+                            templateId: template.id,
+                        })
+                    ),
+                    // The timeline and the install form: one read owns both, so
+                    // the panel and the form never disagree about the versions.
+                    optional(
+                        sections,
+                        'versions',
+                        templates.versionView({
+                            params: { id: template.id },
+                        })
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const versionView = track('versions', timeline)
 
             const compatibility =
                 input.body.target === undefined
@@ -148,6 +180,14 @@ class TemplateServiceImpl {
                     transforms: [],
                     latestVersions: [],
                 },
+                // The timeline read is optional, but a failed one must not blank
+                // the panel: the row itself is a one-entry timeline and the
+                // fallback config view is what the install form always rendered.
+                versions: versionView?.versions ?? [
+                    templateVersionDescriptorOf(template),
+                ],
+                versionManifests: versionView?.manifests ?? [],
+                config: versionView?.config ?? templateConfigViewOf(template),
                 validation: track('validation', validation),
                 installCompatibility,
                 compatibility:
@@ -208,7 +248,7 @@ class TemplateServiceImpl {
         })
     }
 
-    /** The one write that must cross the edge gate: it creates real resources. */
+    /** The write that creates real resources, so it must cross the edge gate. */
     install(input: TemplateInstallInput) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
@@ -217,6 +257,64 @@ class TemplateServiceImpl {
                 .install(input)
         })
     }
+
+    /**
+     * A registry manifest is an ACTION, not a screen: the owner validates it and
+     * writes the rows, and its admin rule is the authoritative gate. The edge only
+     * proves the caller is authenticated. The registry LIST read stays unmounted:
+     * the composed detail read already carries registry state, so a pass-through
+     * list would be a second, unused surface.
+     */
+    importRegistryManifest(input: TemplateRegistryManifestImportInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .importRegistryManifest(input)
+        })
+    }
+}
+
+/**
+ * Group the stored rows into one catalogue card per key.
+ *
+ * ── WHY THE EDGE GROUPS ────────────────────────────────────────────────────
+ * The owner stores one row per version, so `list` answers with several rows for
+ * one template key. The catalogue shows one card per key, with a version picker
+ * beside it: `data` is the newest row (the card a list-only renderer shows) and
+ * `entries` carries the whole timeline for the picker. Grouping at the edge keeps
+ * a screen that fetched one page able to offer every version on that page.
+ *
+ * ── WHY THE KEY ORDER OUTLIVES THE SORT ────────────────────────────────────
+ * Key order is first-seen order — the owner's page order, which the catalogue
+ * page relies on. Inside a key, semver decides the representative, never the
+ * page's `updatedAt` sort: a republished 1.x row must not hide 2.0.0.
+ */
+function groupCatalogueRows(rows: readonly DeploymentTemplate[]) {
+    const byKey = new Map<string, DeploymentTemplate[]>()
+    for (const row of rows) {
+        const group = byKey.get(row.key)
+        if (group === undefined) byKey.set(row.key, [row])
+        else group.push(row)
+    }
+
+    const data: DeploymentTemplate[] = []
+    const entries: TemplateCatalogue['entries'] = []
+    for (const [key, group] of byKey) {
+        const ordered = [...group].sort((left, right) =>
+            compareTemplateVersions(right.version, left.version)
+        )
+        const representative = ordered[0]
+        if (representative === undefined) continue
+        data.push(representative)
+        entries.push({
+            key,
+            templateId: representative.id,
+            latestVersion: representative.version,
+            versions: ordered.map(templateVersionDescriptorOf),
+        })
+    }
+    return { data, entries }
 }
 
 /**

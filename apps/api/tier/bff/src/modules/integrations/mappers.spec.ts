@@ -184,11 +184,7 @@ describe('toChannel', () => {
             minSeverity?: 'critical' | 'warning' | 'info' | 'resolved'
         }[],
         severityThreshold: null as
-            | 'critical'
-            | 'warning'
-            | 'info'
-            | 'resolved'
-            | null,
+            'critical' | 'warning' | 'info' | 'resolved' | null,
         configured: true,
         notConfiguredReason: null,
         eventTypes: [] as string[],

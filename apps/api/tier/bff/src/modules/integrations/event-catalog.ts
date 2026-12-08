@@ -79,7 +79,8 @@ const WORDS: Readonly<Record<string, { label: string; description: string }>> =
         },
         'mesh.link.relayed': {
             label: 'Mesh link relayed',
-            description: 'A direct link is unavailable and traffic is relaying.',
+            description:
+                'A direct link is unavailable and traffic is relaying.',
         },
         'mesh.handshake.stale': {
             label: 'Mesh handshake stale',

@@ -4,6 +4,7 @@ import type { UserListInput } from '@deployer/identity-contracts/modules/user/li
 import type { ProjectListInput } from '@deployer/project-contracts'
 import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
+import { SourceCircuit } from '@deployer/service-client'
 
 import {
     IdentityReadsPort,
@@ -16,6 +17,79 @@ export type Section = {
     name: string
     ok: boolean
     reason?: string
+    /** Time the read took, in milliseconds. `0` when the breaker fast-failed. */
+    latencyMs?: number
+    /** True when the read was cut off by its budget, not answered by the source. */
+    timedOut?: boolean
+}
+
+/**
+ * How long one source read may take.
+ *
+ * ── WHY A SCREEN BUDGET, NOT THE TRANSPORT DEADLINE ─────────────────────────
+ * The service client's own 15 s bounds ONE request. A screen reads four sources, often
+ * with several calls each, so a single wedged runtime could hold the whole screen for 15 s
+ * even though the other three answered in milliseconds. Two seconds is the point after
+ * which a source is slow enough to be treated as absent for THIS payload.
+ */
+export const DEFAULT_SOURCE_TIMEOUT_MS = 2_000
+
+/** Per-call override of the read budget and the breaker that remembers its failures. */
+export type SourceBudget = {
+    readonly timeoutMs?: number
+    readonly circuit?: SourceCircuit
+}
+
+/**
+ * The read did not answer inside its screen budget.
+ *
+ * It is an `Error` (not an Effect failure) because `optional` folds every failure into
+ * the `sections` record: its error channel stays `never`. The fields let the log and the
+ * caller name WHICH source ran out of time and how long it was given.
+ */
+export class SourceTimeout extends Error {
+    public readonly source: string
+    public readonly timeoutMs: number
+    public readonly _tag = 'SourceTimeout'
+
+    public constructor(input: {
+        readonly source: string
+        readonly timeoutMs: number
+    }) {
+        super(
+            `source "${input.source}" did not answer within ${String(input.timeoutMs)} ms`
+        )
+        this.name = 'SourceTimeout'
+        this.source = input.source
+        this.timeoutMs = input.timeoutMs
+    }
+}
+
+/**
+ * The breaker shared by every screen read, so one screen learning that a service is
+ * unavailable also spares the next screen the timeout.
+ */
+export const defaultSourceCircuit = new SourceCircuit()
+
+/**
+ * Whether a failure proves the SOURCE is unhealthy rather than merely refusing this call.
+ *
+ * ── WHY THE DISCRIMINATION MATTERS ──────────────────────────────────────────
+ * A validation, not-found or forbidden answer means the source is alive and answered; it
+ * must never count toward opening its breaker. Only a timeout or an unreachable connection
+ * is evidence the dependency itself is down. The names/tags are matched structurally so
+ * this module does not need to import every service package's error classes.
+ */
+function isTransportFailure(error: unknown): boolean {
+    if (error instanceof SourceTimeout) return true
+    if (typeof error !== 'object' || error === null) return false
+
+    const tagged = error as {
+        readonly _tag?: unknown
+        readonly name?: unknown
+    }
+    const label = typeof tagged._tag === 'string' ? tagged._tag : tagged.name
+    return typeof label === 'string' && /timeout|unreachable/i.test(label)
 }
 
 /**
@@ -36,28 +110,99 @@ export type Section = {
  * The error channel becomes `never` so a caller needs no error type, while the
  * REASON lands in `sections`. That record is the payload's answer to "which source
  * is missing"; a silent `null` would leave the screen unable to say.
+ *
+ * ── WHY THE BUDGET AND BREAKER LIVE HERE ───────────────────────────────────
+ * Every screen goes through this one function, so this is the only place that can
+ * bound a source without rewriting 40 call sites. The budget is per CALL; the breaker
+ * is per NAME, and a fast-fail records `latencyMs: 0` so the screen can still show the
+ * source as missing without pretending a read happened.
  */
 export function optional<A, E, R>(
     sections: Section[],
     name: string,
-    effect: Effect.Effect<A, E, R>
+    effect: Effect.Effect<A, E, R>,
+    budget?: SourceBudget
 ): Effect.Effect<A | null, never, R> {
-    return Effect.matchEffect(effect, {
-        onFailure: (error) => {
-            const reason =
-                error instanceof Error ? error.message : String(error)
-            sections.push({ name, ok: false, reason })
-            // Logged as well as recorded: the payload tells the SCREEN which source is missing, the
-            // log tells the OPERATOR why. Without this a "Not checked" had no trail at all.
+    return Effect.suspend(() => {
+        const timeoutMs = budget?.timeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS
+        const circuit = budget?.circuit ?? defaultSourceCircuit
+
+        // Checked at RUN time, not when the caller assembled its effect: an `Effect.all`
+        // may be composed seconds before it executes, and the breaker must see the state
+        // of the world at execution.
+        const decision = circuit.allow(name)
+        if (!decision.allowed) {
+            const retryInSeconds = Math.max(
+                0,
+                Math.ceil(decision.retryInMs / 1_000)
+            )
+            const reason = `circuit open; retrying in ${String(retryInSeconds)}s`
+            sections.push({ name, ok: false, reason, latencyMs: 0 })
             return Effect.as(
                 Effect.logWarning(`Source "${name}" not read: ${reason}`),
                 null
             )
-        },
-        onSuccess: (value) => {
-            sections.push({ name, ok: true })
-            return Effect.succeed(value)
-        },
+        }
+
+        const startedAt = Date.now()
+        return Effect.matchEffect(
+            effect.pipe(
+                Effect.timeoutOrElse({
+                    duration: timeoutMs,
+                    orElse: () =>
+                        Effect.fail(
+                            new SourceTimeout({ source: name, timeoutMs })
+                        ),
+                })
+            ),
+            {
+                onFailure: (error) => {
+                    const latencyMs = Date.now() - startedAt
+                    const timedOut = error instanceof SourceTimeout
+
+                    if (isTransportFailure(error)) circuit.recordFailure(name)
+                    // A source that answered — even with a validation or not-found error —
+                    // is alive, so it clears a half-open probe instead of keeping the
+                    // circuit open.
+                    else circuit.recordSuccess(name)
+
+                    if (timedOut) {
+                        const reason = `timed out after ${String(error.timeoutMs)}ms`
+                        sections.push({
+                            name,
+                            ok: false,
+                            reason,
+                            latencyMs,
+                            timedOut: true,
+                        })
+                        // Logged as well as recorded: the payload tells the SCREEN which source is
+                        // missing, the log tells the OPERATOR why.
+                        return Effect.as(
+                            Effect.logWarning(
+                                `Source "${name}" not read: ${reason} (latencyMs=${String(latencyMs)})`
+                            ),
+                            null
+                        )
+                    }
+
+                    const reason =
+                        error instanceof Error ? error.message : String(error)
+                    sections.push({ name, ok: false, reason, latencyMs })
+                    return Effect.as(
+                        Effect.logWarning(
+                            `Source "${name}" not read: ${reason}`
+                        ),
+                        null
+                    )
+                },
+                onSuccess: (value) => {
+                    const latencyMs = Date.now() - startedAt
+                    sections.push({ name, ok: true, latencyMs })
+                    circuit.recordSuccess(name)
+                    return Effect.succeed(value)
+                },
+            }
+        )
     })
 }
 

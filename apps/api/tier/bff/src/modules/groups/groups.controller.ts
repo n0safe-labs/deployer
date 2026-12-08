@@ -7,6 +7,10 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
+import {
+    promotionPolicyAuditFacts,
+    recordGroupPromotionPolicyChange,
+} from '../platform-audit/services/platform-audit.recorded-events'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 
 const DELEGATED =
@@ -297,9 +301,9 @@ export class GroupsController {
         return procedure(contract.settings.patch)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const projects = yield* ProjectReadsPort
-                return yield* projects.effect.group.settings.patch({
+                const result = yield* projects.effect.group.settings.patch({
                     params: { groupId: input.params.groupId },
                     body: {
                         set: input.body.set,
@@ -313,6 +317,23 @@ export class GroupsController {
                             : { expectedEtag: input.body.expectedEtag }),
                     },
                 })
+                if (
+                    promotionPolicyAuditFacts(
+                        input.body.set,
+                        input.body.unset
+                    ) !== null
+                ) {
+                    const { user } = context.auth.requireAuth()
+                    yield* recordGroupPromotionPolicyChange({
+                        groupId: input.params.groupId,
+                        actorUserId: user.id,
+                        actorLabel: user.name.trim() || user.email || user.id,
+                        set: input.body.set,
+                        unset: input.body.unset,
+                        path: `/groups/${input.params.groupId}/settings`,
+                    })
+                }
+                return result
             })
     }
 

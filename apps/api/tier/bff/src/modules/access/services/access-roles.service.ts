@@ -52,7 +52,11 @@ export interface RolePatch {
 /** The scope picker's choices, composed from the services that own them. */
 function readScopeOptions(
     sections: Section[]
-): Effect.Effect<AccessRoleScopeOptions, never, ProjectReadsPort | ServiceClients> {
+): Effect.Effect<
+    AccessRoleScopeOptions,
+    never,
+    ProjectReadsPort | ServiceClients
+> {
     return Effect.gen(function* () {
         const projects = yield* ProjectReadsPort
         const clients = yield* ServiceClients
@@ -81,11 +85,7 @@ function readScopeOptions(
         )
 
         const fleet = clients.effectFor('fleet', nodesContract)
-        const nodes = yield* optional(
-            sections,
-            'nodes',
-            fleet.listServers({})
-        )
+        const nodes = yield* optional(sections, 'nodes', fleet.listServers({}))
 
         const options: AccessRoleScopeOption[] = [
             ...projectRows.map((project) => ({
@@ -172,7 +172,8 @@ class AccessRolesServiceImpl {
             }
 
             const viewer = viewerOf(viewerId, roleName, roles)
-            const capabilities = viewerEffective?.permissions ?? viewer.capabilities
+            const capabilities =
+                viewerEffective?.permissions ?? viewer.capabilities
             const assignmentRows = assignments?.data ?? []
             const people = new Map(
                 (directory?.data ?? []).map((entry) => [
@@ -183,9 +184,7 @@ class AccessRolesServiceImpl {
 
             const answer: AccessRoles = {
                 roles: roles
-                    .filter(
-                        (role) => role.scope === 'global' || !role.isSystem
-                    )
+                    .filter((role) => role.scope === 'global' || !role.isSystem)
                     .sort((left, right) => {
                         const leftPlatform = left.scope === 'global'
                         const rightPlatform = right.scope === 'global'
@@ -197,11 +196,7 @@ class AccessRolesServiceImpl {
                     .map((role) => ({
                         ...toRoleBase(role),
                         holders: role.assignedCount,
-                        grantable: isGrantable(
-                            role,
-                            viewer.rank,
-                            capabilities
-                        ),
+                        grantable: isGrantable(role, viewer.rank, capabilities),
                     })),
                 catalog: buildCatalog(new Set(capabilities)),
                 assignments: assignmentRows.map((row) =>

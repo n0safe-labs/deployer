@@ -1,4 +1,5 @@
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
+import { of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
@@ -209,6 +210,40 @@ describe('the managed-database forwarding surface', () => {
             query: { limit: 20 },
         })
         expect(JSON.stringify(helper)).not.toMatch(/"password"\s*:/)
+    })
+
+    it('forwards the accepted import as a stream until the runtime ends it', async () => {
+        const execution = {
+            id: '22222222-2222-4222-8222-222222222222',
+            databaseId: DATABASE_ID,
+            engine: 'postgres' as const,
+            filename: 'orders.sql',
+            sizeBytes: 128,
+            mode: 'append' as const,
+            status: 'succeeded' as const,
+            startedAt: new Date('2026-12-08T12:00:00.000Z'),
+            finishedAt: new Date('2026-12-08T12:00:01.000Z'),
+            error: null,
+        }
+        const importExecutionStream = vi.fn(() => Effect.succeed(of(execution)))
+        const { service } = makeService({ importExecutionStream })
+
+        const rows = await Effect.runPromise(
+            Effect.gen(function* () {
+                const stream = yield* service.importExecutionStream({
+                    params: {
+                        id: DATABASE_ID,
+                        executionId: execution.id,
+                    },
+                })
+                return yield* Stream.runCollect(stream)
+            })
+        )
+
+        expect([...rows]).toEqual([execution])
+        expect(importExecutionStream).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID, executionId: execution.id },
+        })
     })
 
     it('forwards backup scheduling and execution reads unchanged', async () => {

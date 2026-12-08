@@ -261,7 +261,9 @@ class ServiceHistoryServiceImpl {
             const project = yield* projectClient()
             const applied = yield* project.manifest.apply({
                 params: { projectId: service.projectId },
-                body: { manifest: manifest.data, environment: 'production' },
+                // This screen only carries YAML; it was never told which
+                // environment to apply for, so it must not pick one.
+                body: { manifest: manifest.data },
             })
             return {
                 appliedAt: applied.appliedAt,

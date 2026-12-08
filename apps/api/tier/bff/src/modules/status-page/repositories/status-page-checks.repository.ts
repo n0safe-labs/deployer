@@ -25,6 +25,15 @@ class FleetStatusPageChecksRepositoryImpl implements StatusPageChecksReads {
     publicView(
         serviceIds: readonly string[]
     ): ReturnType<StatusPageChecksReads['publicView']> {
+        // An empty page has nothing to read. Forwarding `{}` would ask fleet for every
+        // enabled check on the platform, which is both wasteful and broader than the
+        // anonymous page needs.
+        if (serviceIds.length === 0) {
+            return Effect.succeed({
+                services: [],
+                generatedAt: new Date(0).toISOString(),
+            })
+        }
         return Effect.gen(function* () {
             const clients = yield* StatusPageClientsPort
             const checks = clients.effectFor('fleet', statusChecksContract)
@@ -49,6 +58,8 @@ class FleetStatusPageChecksRepositoryImpl implements StatusPageChecksReads {
     refresh(
         serviceIds?: readonly string[]
     ): ReturnType<StatusPageChecksReads['refresh']> {
+        // The fleet procedure now accepts the sweep and returns its token; forwarding
+        // the result unchanged is all the BFF should do with an operation fleet owns.
         return Effect.gen(function* () {
             const clients = yield* StatusPageClientsPort
             const checks = clients.effectFor('fleet', statusChecksContract)

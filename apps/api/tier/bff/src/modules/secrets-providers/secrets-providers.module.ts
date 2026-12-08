@@ -11,25 +11,22 @@ import { SecretsProvidersService } from './services/secrets-providers.service'
  *
  * The runtime owns the documents, sealed credentials, HTTP clients, reference
  * resolution and the delete guard; this module is the edge's forwarding
- * surface. The clients port is bound to the one `@Global()` registry with
- * `useExisting`.
+ * surface. `packages/contracts/bff/index.ts` exports this namespace and the BFF
+ * root imports the module.
  *
- * Wiring (not edited here because it is shared):
- *   - `apps/api/tier/bff/src/bff.module.ts` imports `SecretsProvidersModule`.
- *   - `packages/contracts/bff/index.ts` adds
- *     `export * from './modules/secrets-providers'` and adds
- *     `secretsProviders: typeof secretsProvidersContract` to `BffContractShape`
- *     and `bffContract`.
- *   - `apps/dashboard/src/app/(app)/settings/layout.tsx` only needs the route
- *     link if the providers screen gets its own tab; the existing page opens
- *     `/settings/secrets/providers` from the platform-secrets page.
+ * The test/status procedures run a LIVE probe that can make several provider
+ * requests (an AppRole login then two checks; a universal-auth login then a
+ * list). The row's 15 s registry deadline is a query budget, not a probe
+ * budget, so this screen builds its own registry, like Backups does for a dump.
+ * The runtime bounds the probe at 30 s and aborts its HTTP requests, so this
+ * 120 s edge deadline is always the outer one.
  */
 export class SecretsProvidersModule extends createModuleContext({
     controllers: [SecretsProvidersController],
     providers: [
         {
             provide: SecretsProvidersClientsPort,
-            useExisting: ServiceClientRegistry,
+            useFactory: () => new ServiceClientRegistry({ timeoutMs: 120_000 }),
         },
         {
             provide: SecretsProvidersService,

@@ -5,6 +5,8 @@ import type {
     InboxApprovalList,
     InboxFilter,
     InboxList,
+    InboxNotCheckedDetail,
+    InboxSource,
 } from '@deployer/bff-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
 
@@ -26,9 +28,46 @@ const INBOX_SOURCES = [
     'deployments',
     'nodes',
     'ingress',
-] as const
+] as const satisfies readonly InboxSource[]
+
+const KNOWN_SOURCES: ReadonlySet<string> = new Set(INBOX_SOURCES)
+
+/**
+ * The whole fan-out may take this long before the inbox answers with an empty queue.
+ *
+ * ── WHY A SCREEN BUDGET, NOT THE SOURCE BUDGET ──────────────────────────────
+ * Each source already has its own short read budget, but six sources that each answer
+ * just under it can still hold the screen far longer than a person will wait. The
+ * aggregation deadline is the promise the inbox makes; past it, the answer says
+ * "not checked" instead of leaving the page spinning.
+ */
+export const DEFAULT_INBOX_TIMEOUT_MS = 3_500
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
+
+/** True for the source names the inbox contract can name. */
+function isInboxSource(name: string): name is InboxSource {
+    return KNOWN_SOURCES.has(name)
+}
+
+/** The failed sections the contract can name, with the reason they did not answer. */
+function failedSourceDetails(
+    sections: readonly Section[]
+): InboxNotCheckedDetail[] {
+    return sections.flatMap((section) => {
+        if (section.ok || !isInboxSource(section.name)) return []
+        return [
+            {
+                source: section.name,
+                reason: section.reason ?? 'source did not answer',
+                ...(section.latencyMs === undefined
+                    ? {}
+                    : { latencyMs: section.latencyMs }),
+                ...(section.timedOut === true ? { timedOut: true } : {}),
+            },
+        ]
+    })
+}
 
 /**
  * The Inbox screen's reads and writes.
@@ -46,14 +85,47 @@ const iso = (value: string | Date): string => new Date(value).toISOString()
  * person unchanged.
  */
 class InboxServiceImpl {
-    /** The queue for one user, filtered by the view they asked for. */
-    list(userId: string, filter: InboxFilter) {
+    /**
+     * The queue for one user, filtered by the view they asked for.
+     *
+     * ── WHY THE WHOLE READ HAS A DEADLINE ───────────────────────────────────
+     * The attention fan-out already tolerates one dead source, but a BFF that is wedged
+     * behind all six still never answers. The dashboard proxy bounds the wait at its own
+     * layer; this budget makes the BFF answer HONESTLY first, naming every source it did
+     * not check instead of returning a gateway error with no payload.
+     */
+    list(
+        userId: string,
+        filter: InboxFilter,
+        options: { timeoutMs?: number } = {}
+    ) {
+        const timeoutMs = options.timeoutMs ?? DEFAULT_INBOX_TIMEOUT_MS
         return Effect.gen(function* () {
             const attention = yield* AttentionService
-            const view = yield* attention.list(userId, filter)
+            const view = yield* attention.list(userId, filter).pipe(
+                Effect.timeoutOrElse({
+                    duration: timeoutMs,
+                    orElse: () => Effect.succeed(null),
+                })
+            )
+            if (view === null) {
+                const reason = `inbox aggregation timed out after ${String(timeoutMs)}ms`
+                const timedOut: InboxList = {
+                    items: [],
+                    notChecked: [...INBOX_SOURCES],
+                    notCheckedDetails: INBOX_SOURCES.map((source) => ({
+                        source,
+                        reason,
+                        timedOut: true,
+                    })),
+                    generatedAt: new Date().toISOString(),
+                }
+                return timedOut
+            }
             const list: InboxList = {
                 items: view.items.map(toInboxItem),
                 notChecked: failedSources(view.sections, INBOX_SOURCES),
+                notCheckedDetails: failedSourceDetails(view.sections),
                 generatedAt: view.generatedAt,
             }
             return list

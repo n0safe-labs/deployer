@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { StatusPageView } from '@deployer/bff-contracts'
 import type {
+    StatusCheckRefreshResult,
     StatusCheckService,
     StatusCheckView,
 } from '@deployer/fleet-contracts'
@@ -31,6 +32,49 @@ import type { IncidentRepository } from '../../inbox/repositories/incident.repos
 /** The public page shows the first page of open incidents; the ledger caps a page at 100. */
 const OPEN_INCIDENT_LIMIT = 100
 
+/**
+ * How long one anonymous answer is reused.
+ *
+ * A status page is read far more often than a probe runs (five minutes). Five seconds
+ * collapses a burst of visitors into one project read and one fleet call without
+ * hiding an incident for longer than a page reload; it is also the anonymous read's
+ * rate limit, because there is no session to key a token bucket on.
+ */
+const PUBLIC_VIEW_CACHE_MS = 5_000
+
+/** Bounded so arbitrary slugs cannot grow the cache forever. */
+const PUBLIC_VIEW_CACHE_MAX = 128
+
+type CachedView = {
+    readonly at: number
+    readonly view: StatusPageView
+}
+
+/**
+ * When the published answer last changed.
+ *
+ * The read clock made every response different, which defeats a snapshot/change
+ * comparison and makes a cached page look fresher than its evidence. The newest of
+ * the root settings, an open incident and the last stored check sample is the honest
+ * "as of" time; the check read already computes its own from samples/configs.
+ */
+function generatedAtOf(input: {
+    readonly settingsUpdatedAt: Date | null
+    readonly incidents: readonly { readonly openedAt: string }[]
+    readonly checks: { readonly generatedAt: string } | null
+}): string {
+    let newest = input.settingsUpdatedAt?.getTime() ?? 0
+    for (const incident of input.incidents) {
+        const at = Date.parse(incident.openedAt)
+        if (Number.isFinite(at) && at > newest) newest = at
+    }
+    if (input.checks !== null) {
+        const at = Date.parse(input.checks.generatedAt)
+        if (Number.isFinite(at) && at > newest) newest = at
+    }
+    return new Date(newest).toISOString()
+}
+
 export type StatusPageServiceShape = {
     readonly get: (
         slug: string
@@ -53,11 +97,11 @@ export type StatusPageServiceShape = {
         unknown,
         StatusPageChecksPort | StatusPageClientsPort
     >
-    /** Probe the enabled services now; the scheduler remains the normal cadence. */
+    /** Accept a manual sweep; the scheduler remains the normal cadence. */
     readonly refreshChecks: (
         serviceIds?: readonly string[]
     ) => Effect.Effect<
-        StatusCheckView,
+        StatusCheckRefreshResult,
         unknown,
         StatusPageChecksPort | StatusPageClientsPort
     >
@@ -87,7 +131,47 @@ export type StatusPageServiceShape = {
  * empty; the payload then answers `not-checked` instead of an invented "all clear".
  */
 class StatusPageServiceImpl implements StatusPageServiceShape {
+    private readonly cache = new Map<string, CachedView>()
+
+    constructor(
+        private readonly now: () => number = Date.now,
+        private readonly cacheTtlMs: number = PUBLIC_VIEW_CACHE_MS,
+        private readonly cacheMax: number = PUBLIC_VIEW_CACHE_MAX
+    ) {}
+
     get(slug: string): ReturnType<StatusPageServiceShape['get']> {
+        return Effect.gen({ self: this }, function* () {
+            const key = slug.trim()
+            const at = this.now()
+            const cached = this.cache.get(key)
+            if (cached !== undefined && at - cached.at < this.cacheTtlMs) {
+                // Touch the entry so the bounded map evicts the least recently read.
+                this.cache.delete(key)
+                this.cache.set(key, cached)
+                return cached.view
+            }
+
+            const view = yield* this.compose(slug)
+            this.cache.delete(key)
+            this.cache.set(key, { at, view })
+            while (this.cache.size > this.cacheMax) {
+                const oldest = this.cache.keys().next().value
+                if (oldest === undefined) break
+                this.cache.delete(oldest)
+            }
+            return view
+        })
+    }
+
+    /**
+     * The composed public answer, uncached.
+     *
+     * The project read is the only authenticated-shaped read left: the BFF resolves the
+     * published root itself because `group.tree` needs a session. It is now a bounded,
+     * owner-scoped read through `StorageFailure`, and the two independent public sources
+     * are read in parallel instead of serially.
+     */
+    private compose(slug: string) {
         return Effect.gen(function* () {
             const projectReads = yield* StatusPageProjectPort
             const project = yield* projectReads.read(slug)
@@ -96,34 +180,38 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             }
 
             const incidents = yield* IncidentService
+            const checksPort = yield* StatusPageChecksPort
             const sections: Section[] = []
-            const open = yield* optional(
-                sections,
-                'incidents',
-                incidents.list({
-                    state: 'open',
-                    // An incident stays on the public page until it is closed, however old.
-                    since: '1970-01-01T00:00:00.000Z',
-                    limit: OPEN_INCIDENT_LIMIT,
-                    offset: 0,
-                })
+            const [open, checkView] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'incidents',
+                        incidents.list({
+                            state: 'open',
+                            // An incident stays on the public page until it is closed, however old.
+                            since: '1970-01-01T00:00:00.000Z',
+                            limit: OPEN_INCIDENT_LIMIT,
+                            offset: 0,
+                        })
+                    ),
+                    // The check read can fail independently of the ledger. The page then
+                    // says "checks were not read" and every component is `not-checked`; it
+                    // never promotes a component to operational on missing evidence.
+                    optional(
+                        sections,
+                        'checks',
+                        checksPort.publicView(
+                            project.services.map((service) => service.id)
+                        )
+                    ),
+                ] as const,
+                { concurrency: 2 }
             )
 
             const openIncidents = open?.items ?? []
             const serviceNames = new Map(
                 project.services.map((service) => [service.id, service.name])
-            )
-
-            // The check read can fail independently of the ledger. The page then says
-            // "checks were not read" and every component is `not-checked`; it never
-            // promotes a component to operational on missing evidence.
-            const checksPort = yield* StatusPageChecksPort
-            const checkView = yield* optional(
-                sections,
-                'checks',
-                checksPort.publicView(
-                    project.services.map((service) => service.id)
-                )
             )
             const checkById = new Map(
                 (checkView?.services ?? []).map((check) => [
@@ -143,7 +231,11 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             return {
                 title: project.settings.title,
                 message: project.settings.message,
-                generatedAt: new Date().toISOString(),
+                generatedAt: generatedAtOf({
+                    settingsUpdatedAt: project.settingsUpdatedAt,
+                    incidents: openIncidents,
+                    checks: checkView,
+                }),
                 overall: deriveOverallState({
                     services: project.services,
                     incidents: openIncidents,
@@ -178,6 +270,8 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
     refreshChecks(
         serviceIds?: readonly string[]
     ): ReturnType<StatusPageServiceShape['refreshChecks']> {
+        // No cached read is invalidated here: the fleet job owns the sweep, and a later
+        // checks read sees the stored samples. The token is the whole answer.
         return Effect.gen(function* () {
             const checks = yield* StatusPageChecksPort
             return yield* checks.refresh(serviceIds)

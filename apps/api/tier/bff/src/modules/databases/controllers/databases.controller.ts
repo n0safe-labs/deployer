@@ -149,6 +149,17 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.importExecutionStream)
+    importExecutionStream() {
+        return procedure(contract.importExecutionStream)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.importExecutionStream(input)
+            })
+    }
+
     @Implement(contract.backupScheduleList)
     backupScheduleList() {
         return procedure(contract.backupScheduleList)

@@ -29,6 +29,7 @@ export class ServiceObservabilityController {
                 const observability = yield* ServiceObservabilityService
                 return yield* observability.logs({
                     serviceId: input.params.serviceId,
+                    deploymentId: input.query.deploymentId,
                     containers: input.query.containers,
                     since: input.query.since,
                     limit: input.query.limit,
@@ -43,10 +44,11 @@ export class ServiceObservabilityController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const observability = yield* ServiceObservabilityService
-                return yield* observability.logsStream(
-                    input.params.serviceId,
-                    input.query?.containers
-                )
+                return yield* observability.logsStream({
+                    serviceId: input.params.serviceId,
+                    deploymentId: input.query?.deploymentId,
+                    containers: input.query?.containers,
+                })
             })
     }
 
@@ -57,7 +59,11 @@ export class ServiceObservabilityController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const observability = yield* ServiceObservabilityService
-                return yield* observability.metrics(input.params.serviceId)
+                return yield* observability.metrics({
+                    serviceId: input.params.serviceId,
+                    deploymentId: input.query?.deploymentId,
+                    containers: input.query?.containers,
+                })
             })
     }
 
@@ -68,9 +74,11 @@ export class ServiceObservabilityController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const observability = yield* ServiceObservabilityService
-                return yield* observability.metricsStream(
-                    input.params.serviceId
-                )
+                return yield* observability.metricsStream({
+                    serviceId: input.params.serviceId,
+                    deploymentId: input.query?.deploymentId,
+                    containers: input.query?.containers,
+                })
             })
     }
 }

@@ -1,5 +1,6 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import { databaseContract } from '@deployer/runtime-contracts'
 
 import { DatabasesClientsPort } from '../databases.ports'
@@ -101,6 +102,22 @@ class DatabasesServiceImpl {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()
             return yield* runtime.importExecutionList(input)
+        })
+    }
+
+    /**
+     * The accepted import row as it changes. The runtime serves it as an
+     * observable; this forwarder keeps the stream shape so a subscriber's
+     * disconnect cancels the upstream read.
+     */
+    importExecutionStream(input: DatabaseInput<'importExecutionStream'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            const events = yield* runtime.importExecutionStream(input)
+            return Stream.fromAsyncIterable(
+                toAsyncIteratorFromObservable(events),
+                (error) => error
+            )
         })
     }
 

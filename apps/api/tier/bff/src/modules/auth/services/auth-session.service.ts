@@ -83,8 +83,7 @@ class AuthSessionServiceImpl {
                     critical: stepUp?.critical ?? false,
                     verifiedAt: isoOrNull(stepUp?.verifiedAt),
                 },
-                capabilities:
-                    effective?.permissions ?? viewer.capabilities,
+                capabilities: effective?.permissions ?? viewer.capabilities,
             }
             return answer
         })

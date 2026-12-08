@@ -21,7 +21,7 @@ const channel = (
     name: 'Email alerts',
     target: null,
     signingSecret: null,
-                secrets: null,
+    secrets: null,
     config: { recipients: ['ops@example.com'] },
     eventTypes: [],
     enabled: true,
