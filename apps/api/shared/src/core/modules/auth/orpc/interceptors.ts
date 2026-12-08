@@ -208,7 +208,10 @@ export function logOrpcErrors(
             return await options.next()
         } catch (error: unknown) {
             // The browser closing a stream is not an error; do not capture or alert on it.
-            if (isClientAbort(error)) return undefined as never
+            // It still has to LEAVE the interceptor. Returning `undefined` made
+            // `@orpc/nest` dereference `result.response.status`, turning every
+            // client abort into an internal-server-error log of its own.
+            if (isClientAbort(error)) throw error
             logError(error, `${options.request.method} ${options.request.url}`)
             throw error
         }
