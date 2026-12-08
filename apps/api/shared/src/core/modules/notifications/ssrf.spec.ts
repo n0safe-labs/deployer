@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     UnsafeNotificationTarget,
     assertSafeNotificationUrl,
+    blockedAddress,
     pinnedAddressLookup,
     resolveNotificationTarget,
 } from './ssrf'
@@ -25,6 +26,34 @@ const refused = async (
         assertSafeNotificationUrl(url, resolve === undefined ? {} : { resolve })
     ).rejects.toBeInstanceOf(UnsafeNotificationTarget)
 }
+
+describe('blockedAddress', () => {
+    it('refuses IPv4-mapped IPv6 in dotted and normalized hex form', () => {
+        expect(blockedAddress('::ffff:127.0.0.1')).toBe(true)
+        expect(blockedAddress('::ffff:7f00:1')).toBe(true)
+        expect(blockedAddress('::ffff:10.0.0.7')).toBe(true)
+        expect(blockedAddress('::ffff:a9fe:a9fe')).toBe(true)
+    })
+
+    it('refuses an undecodable ::ffff: prefix', () => {
+        expect(blockedAddress('::ffff:0:0:0:0:1')).toBe(true)
+    })
+
+    it('refuses NAT64 and 6to4 prefixes that can embed private IPv4', () => {
+        expect(blockedAddress('64:ff9b::7f00:1')).toBe(true)
+        expect(blockedAddress('64:ff9b::a9fe:a9fe')).toBe(true)
+        expect(blockedAddress('2002:7f00:1::')).toBe(true)
+    })
+
+    it('accepts a public IPv6 literal', () => {
+        expect(blockedAddress('2606:4700::1111')).toBe(false)
+    })
+
+    it('keeps the existing IPv6 refusals', () => {
+        for (const address of ['::', '::1', 'fc00::1', 'fe80::1', 'ff02::1'])
+            expect(blockedAddress(address)).toBe(true)
+    })
+})
 
 describe('assertSafeNotificationUrl', () => {
     it('accepts a public https URL', async () => {
@@ -74,6 +103,23 @@ describe('assertSafeNotificationUrl', () => {
             'https://notify.example.com/hook',
             resolvesTo('::ffff:127.0.0.1')
         )
+        await refused(
+            'https://notify.example.com/hook',
+            resolvesTo('::ffff:7f00:1')
+        )
+    })
+
+    it('refuses IPv4-mapped IPv6 literals in both spellings', async () => {
+        await refused('https://[::ffff:127.0.0.1]/x')
+        await refused('https://[::ffff:7f00:1]/x')
+        await refused('https://[::ffff:10.0.0.7]/x')
+        await refused('https://[::ffff:a9fe:a9fe]/x')
+    })
+
+    it('still accepts a public IPv6 HTTPS URL', async () => {
+        await expect(
+            assertSafeNotificationUrl('https://[2606:4700::1111]/x')
+        ).resolves.toBeInstanceOf(URL)
     })
 
     it('refuses local names and credentials in the URL', async () => {
@@ -159,6 +205,12 @@ describe('resolveNotificationTarget + pinnedAddressLookup', () => {
             resolveNotificationTarget('https://hooks.example.com/hook', {
                 resolve: resolvesTo('93.184.216.34', '10.0.0.5'),
             })
+        ).rejects.toBeInstanceOf(UnsafeNotificationTarget)
+    })
+
+    it('refuses the normalized mapped-loopback literal before pinning', async () => {
+        await expect(
+            resolveNotificationTarget('https://[::ffff:7f00:1]/hook')
         ).rejects.toBeInstanceOf(UnsafeNotificationTarget)
     })
 })

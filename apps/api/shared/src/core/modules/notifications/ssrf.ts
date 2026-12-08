@@ -74,17 +74,39 @@ function blockedIpv4(address: string): boolean {
     return false
 }
 
-function mappedIpv4(address: string): string | null {
-    const value = address.toLowerCase()
-    if (!value.startsWith('::ffff:')) return null
-    const tail = value.slice('::ffff:'.length)
-    return tail.includes('.') ? tail : null
+const IPV4_MAPPED_PREFIX = '::ffff:'
+
+function mappedIpv4Tail(address: string): string | null {
+    if (!address.startsWith(IPV4_MAPPED_PREFIX)) return null
+    return address.slice(IPV4_MAPPED_PREFIX.length)
+}
+
+/** Decode the two-hextet tail WHATWG emits for a mapped literal (`7f00:1`). */
+function decodeMappedIpv4(tail: string): string | null {
+    if (tail.includes('.')) return tail
+    const groups = tail.split(':')
+    if (groups.length !== 2) return null
+    const [high = '', low = ''] = groups
+    if (!/^[0-9a-f]{1,4}$/.test(high) || !/^[0-9a-f]{1,4}$/.test(low))
+        return null
+    const hi = Number.parseInt(high, 16)
+    const lo = Number.parseInt(low, 16)
+    return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.')
 }
 
 function blockedIpv6(address: string): boolean {
     const value = address.toLowerCase()
-    const mapped = mappedIpv4(value)
-    if (mapped !== null) return blockedIpv4(mapped)
+    const tail = mappedIpv4Tail(value)
+    if (tail !== null) {
+        // A URL parser normalizes `::ffff:127.0.0.1` to `::ffff:7f00:1`, so the
+        // dotted form alone is not enough. An undecodable tail fails closed.
+        const mapped = decodeMappedIpv4(tail)
+        return mapped === null || blockedIpv4(mapped)
+    }
+
+    // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) embed an IPv4 address that can
+    // be private or metadata; no notification endpoint uses either prefix.
+    if (value.startsWith('64:ff9b:') || value.startsWith('2002:')) return true
 
     if (value === '::' || value === '::1') return true
     // fc00::/7 unique-local, fe80::/10 link-local, ff00::/8 multicast.
