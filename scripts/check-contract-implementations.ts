@@ -849,11 +849,6 @@ if (empty.length > 0 || declared < 300) {
 const deferredMissing = (pkg: string, display: string): string | null => {
     if (pkg === 'bff' && display === 'setupContract.getPreflight')
         return 'served by apps/setup locally; the BFF never forwards it'
-    if (
-        pkg === 'project' &&
-        display.startsWith('projectServiceContract.groupAccess.')
-    )
-        return 'group-access grants are a contract-only WIP; no project controller/repository exists yet'
     return null
 }
 const deferred: string[] = []
