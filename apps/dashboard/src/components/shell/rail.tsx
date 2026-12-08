@@ -6,18 +6,18 @@ import { usePathname, useRouter } from 'next/navigation'
 import { Logo } from '@deployer/ui/dashboard'
 
 import { authClient, useSession } from '@/lib/auth'
-import { ADMIN, isActive, WORK, type NavItem } from '@/lib/nav'
+import { ADMIN, activeNavHref, WORK, type NavItem } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 
 function NavLink({
     item,
+    active,
     onNavigate,
 }: {
     item: NavItem
+    active: boolean
     onNavigate?: () => void
 }) {
-    const pathname = usePathname()
-    const active = isActive(pathname, item.href)
     const Icon = item.icon
     return (
         <Link
@@ -56,8 +56,10 @@ function NavLink({
  * top, administration below, the signed-in person at the foot.
  */
 export function Rail({ onNavigate }: { onNavigate?: () => void }) {
+    const pathname = usePathname()
     const router = useRouter()
     const { data: session } = useSession()
+    const activeHref = activeNavHref(pathname, [...WORK, ...ADMIN])
 
     async function signOut() {
         await authClient.signOut()
@@ -82,6 +84,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
                     <NavLink
                         key={item.href}
                         item={item}
+                        active={item.href === activeHref}
                         onNavigate={onNavigate}
                     />
                 ))}
@@ -93,6 +96,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
                     <NavLink
                         key={item.href}
                         item={item}
+                        active={item.href === activeHref}
                         onNavigate={onNavigate}
                     />
                 ))}

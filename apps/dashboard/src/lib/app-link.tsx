@@ -5,9 +5,12 @@ import { usePathname } from 'next/navigation'
 
 import type { LinkComponent } from '@deployer/ui/dashboard'
 
+import { isActivePath } from '@/lib/active-path'
 import { cn } from '@/lib/utils'
 
 import type { ComponentProps, ReactNode } from 'react'
+
+export { isActivePath } from '@/lib/active-path'
 
 /**
  * `next/link` shaped for the design system. Pass it wherever a component takes a `link` prop
@@ -16,12 +19,6 @@ import type { ComponentProps, ReactNode } from 'react'
  */
 export const AppLink: LinkComponent = function AppLink({ href, ...props }) {
     return <Link href={href} {...props} />
-}
-
-/** Is `href` the current section? `/` matches only itself; everything else matches by prefix. */
-export function isActivePath(pathname: string, href: string): boolean {
-    if (href === '/') return pathname === '/'
-    return pathname === href || pathname.startsWith(`${href}/`)
 }
 
 /**

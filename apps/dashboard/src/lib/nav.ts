@@ -27,6 +27,8 @@ import {
     Workflow,
 } from 'lucide-react'
 
+import { isActivePath } from './active-path'
+
 import type { LucideIcon } from 'lucide-react'
 
 export interface NavItem {
@@ -37,6 +39,12 @@ export interface NavItem {
     key?: string
     /** One quiet line the command menu shows beside the label. */
     description?: string
+    /**
+     * Additional route prefixes this section owns. A section can represent a
+     * concept that has a direct route as well as its canonical tree; Groups
+     * owns the service tree, so it also owns `/services`.
+     */
+    matches?: readonly string[]
 }
 
 /**
@@ -58,6 +66,7 @@ export const WORK: readonly NavItem[] = [
         icon: FolderTree,
         key: 'g',
         description: 'The tree of groups and services, from the company down',
+        matches: ['/services'],
     },
     {
         href: '/infrastructure',
@@ -90,7 +99,7 @@ export const WORK: readonly NavItem[] = [
     },
     {
         href: '/releases',
-        label: 'Releases',
+        label: 'Deployments',
         icon: Rocket,
         key: 'r',
         description: 'Rollouts, previews and approvals',
@@ -181,8 +190,30 @@ export const INBOX: NavItem = {
     key: 'i',
 }
 
-export function isActive(pathname: string, href: string): boolean {
-    return href === '/' ? pathname === '/' : pathname.startsWith(href)
+/**
+ * The one section to light for `pathname`.
+ *
+ * Every candidate owns its `href` and any extra `matches` prefixes. The
+ * longest matching prefix wins, so `/settings/webhooks` lights Webhooks rather
+ * than Settings, and `/services/...` lights the Groups tree.
+ */
+export function activeNavHref(
+    pathname: string,
+    items: readonly NavItem[]
+): string | undefined {
+    let best: { href: string; length: number } | undefined
+
+    for (const item of items) {
+        for (const prefix of [item.href, ...(item.matches ?? [])]) {
+            if (!isActivePath(pathname, prefix)) continue
+            const length = prefix === '/' ? 0 : prefix.length
+            if (best === undefined || length > best.length) {
+                best = { href: item.href, length }
+            }
+        }
+    }
+
+    return best?.href
 }
 
 /**
@@ -260,16 +291,16 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         ],
     },
     {
-        group: 'Releases',
+        group: 'Deployments',
         href: '/releases/previews',
         label: 'Preview deployments',
         icon: Rocket,
         keywords: ['pr', 'branch', 'preview'],
     },
     {
-        group: 'Releases',
+        group: 'Deployments',
         href: '/releases/insights',
-        label: 'Release insights',
+        label: 'Deployment insights',
         icon: Rocket,
         keywords: ['stats', 'success rate', 'dora'],
     },
