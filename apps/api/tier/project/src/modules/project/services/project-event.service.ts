@@ -6,6 +6,22 @@ import { contractBuilder } from '@deployer/events'
 import { BasePooledEventService } from '@deployer/shared/core/modules/events/base/index'
 import { type CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modules/events/base/index'
 
+/**
+ * One grant write, whatever the action.
+ *
+ * A removal carries the removed grant's subject and role too: the trail has to say what was taken
+ * away, not only that a row disappeared.
+ */
+const groupGrantEventPayload = z.object({
+    groupId: z.string(),
+    grantId: z.string(),
+    actorId: z.string(),
+    subjectType: z.enum(['user', 'role']),
+    subjectId: z.string(),
+    role: z.enum(['viewer', 'developer', 'maintainer', 'owner']),
+    timestamp: z.string(),
+})
+
 export const projectEventContracts = {
     projectCreated: contractBuilder()
         .input(z.object({ ownerId: z.string() }))
@@ -103,6 +119,21 @@ export const projectEventContracts = {
                 timestamp: z.string(),
             })
         )
+        .build(),
+
+    groupGrantCreated: contractBuilder()
+        .input(z.object({ groupId: z.string(), grantId: z.string() }))
+        .output(groupGrantEventPayload)
+        .build(),
+
+    groupGrantUpdated: contractBuilder()
+        .input(z.object({ groupId: z.string(), grantId: z.string() }))
+        .output(groupGrantEventPayload)
+        .build(),
+
+    groupGrantRemoved: contractBuilder()
+        .input(z.object({ groupId: z.string(), grantId: z.string() }))
+        .output(groupGrantEventPayload)
         .build(),
 } as const
 

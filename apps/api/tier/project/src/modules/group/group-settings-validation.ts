@@ -9,6 +9,14 @@ import type {
     SettingControlView,
 } from '@deployer/project-contracts'
 
+import {
+    RELEASE_APPROVALS_KEY,
+    RELEASE_APPROVERS_KEY,
+    RELEASE_FREEZE_WINDOWS_KEY,
+    approvalsSettingProblem,
+    approversSettingProblem,
+    parseFreezeWindowsSetting,
+} from './releases-settings'
 import { SETTINGS_SCHEMA } from './settings-schema.data'
 
 /**
@@ -302,6 +310,20 @@ export function validateGroupSettingValues(
         const groupSpec = groupSpecs.get(key)
         if (groupSpec !== undefined) {
             problems.push(...controlProblems(groupSpec, value))
+            if (key === RELEASE_FREEZE_WINDOWS_KEY) {
+                const parsed = parseFreezeWindowsSetting(value)
+                for (const problem of parsed.problems) {
+                    problems.push(`'${RELEASE_FREEZE_WINDOWS_KEY}': ${problem}`)
+                }
+            }
+            if (key === RELEASE_APPROVERS_KEY) {
+                const problem = approversSettingProblem(value)
+                if (problem !== null) problems.push(problem)
+            }
+            if (key === RELEASE_APPROVALS_KEY) {
+                const problem = approvalsSettingProblem(value)
+                if (problem !== null) problems.push(problem)
+            }
             const requires = groupSpec.requires
             if (
                 requires !== undefined &&

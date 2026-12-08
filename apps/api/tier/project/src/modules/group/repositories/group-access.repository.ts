@@ -1,0 +1,225 @@
+import { asc, eq } from 'drizzle-orm'
+import { Context, Effect } from 'effect'
+
+import {
+    groupGrants,
+    groups,
+    type GroupGrantRow,
+} from '@deployer/nest-schema/global/project/group'
+
+import { DatabasePort } from '@project/core/database/database.port'
+
+import { ProjectConflict } from '../../project/domain/project.errors'
+import { conflictFromUniqueViolation } from '../../project/project-effects'
+import { ProjectInfraFailure } from '../../project/project.failures'
+
+/** The same cap the group store enforces on the tree. */
+const MAX_DEPTH = 8
+
+/** One node of a group's access chain: the group itself, then each ancestor up to its project root. */
+export type GroupChainEntry = {
+    readonly id: string
+    readonly parentId: string | null
+    readonly projectId: string | null
+    readonly ownerId: string
+    readonly name: string
+    readonly slug: string
+}
+
+export type GroupGrantCreate = {
+    readonly groupId: string
+    readonly subjectType: GroupGrantRow['subjectType']
+    readonly subjectId: string
+    readonly role: GroupGrantRow['role']
+}
+
+export type GroupAccessRepositoryShape = {
+    readonly list: (
+        groupId: string
+    ) => Effect.Effect<GroupGrantRow[], unknown, DatabasePort>
+    readonly findById: (
+        grantId: string
+    ) => Effect.Effect<GroupGrantRow | undefined, unknown, DatabasePort>
+    readonly create: (
+        actorId: string,
+        input: GroupGrantCreate
+    ) => Effect.Effect<GroupGrantRow, unknown, DatabasePort>
+    readonly update: (
+        grantId: string,
+        role: GroupGrantRow['role']
+    ) => Effect.Effect<GroupGrantRow | undefined, unknown, DatabasePort>
+    readonly remove: (
+        grantId: string
+    ) => Effect.Effect<GroupGrantRow | undefined, unknown, DatabasePort>
+    readonly chain: (
+        groupId: string
+    ) => Effect.Effect<GroupChainEntry[], unknown, DatabasePort>
+}
+
+/** The driver error under Drizzle's query wrapper; unique-violation fields live there. */
+function driverCause(cause: unknown): unknown {
+    let current = cause
+    for (let depth = 0; depth < 4; depth += 1) {
+        if (current === null || typeof current !== 'object') return current
+        const next = (current as { cause?: unknown }).cause
+        if (next === undefined || next === current) return current
+        current = next
+    }
+    return current
+}
+
+/**
+ * Grants held on groups, and the stored ancestor chain that decides which of them apply.
+ *
+ * Every method yields the database at call time. The chain is read from `groups.parentId`, never
+ * from a caller-supplied list, and stops after the project root (`projectId !== null`) or the tree
+ * root (`parentId === null`); a cycle or a tree deeper than the store allows truncates the chain,
+ * which can only narrow access.
+ */
+export class GroupAccessRepository extends Context.Service<
+    GroupAccessRepository,
+    GroupAccessRepositoryShape
+>()('project/GroupAccessRepository') {
+    static readonly live = class GroupAccessRepositoryImpl implements GroupAccessRepositoryShape {
+        list(
+            groupId: string
+        ): ReturnType<GroupAccessRepositoryShape['list']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* Effect.promise(() =>
+                    db
+                        .select()
+                        .from(groupGrants)
+                        .where(eq(groupGrants.groupId, groupId))
+                        .orderBy(
+                            asc(groupGrants.createdAt),
+                            asc(groupGrants.id)
+                        )
+                )
+            })
+        }
+
+        findById(
+            grantId: string
+        ): ReturnType<GroupAccessRepositoryShape['findById']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const [row] = yield* Effect.promise(() =>
+                    db
+                        .select()
+                        .from(groupGrants)
+                        .where(eq(groupGrants.id, grantId))
+                        .limit(1)
+                )
+                return row
+            })
+        }
+
+        create(
+            actorId: string,
+            input: GroupGrantCreate
+        ): ReturnType<GroupAccessRepositoryShape['create']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* Effect.tryPromise({
+                    try: async () => {
+                        const [row] = await db
+                            .insert(groupGrants)
+                            .values({
+                                groupId: input.groupId,
+                                subjectType: input.subjectType,
+                                subjectId: input.subjectId,
+                                role: input.role,
+                                createdBy: actorId,
+                            })
+                            .returning()
+                        if (row === undefined) {
+                            throw new Error('The grant could not be saved.')
+                        }
+                        return row
+                    },
+                    catch: (cause) =>
+                        conflictFromUniqueViolation(driverCause(cause)) === null
+                            ? new ProjectInfraFailure({ cause })
+                            : new ProjectConflict({
+                                  reason: 'This subject already has a grant on that group.',
+                              }),
+                })
+            })
+        }
+
+        update(
+            grantId: string,
+            role: GroupGrantRow['role']
+        ): ReturnType<GroupAccessRepositoryShape['update']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const [row] = yield* Effect.promise(() =>
+                    db
+                        .update(groupGrants)
+                        .set({ role, updatedAt: new Date() })
+                        .where(eq(groupGrants.id, grantId))
+                        .returning()
+                )
+                return row
+            })
+        }
+
+        remove(
+            grantId: string
+        ): ReturnType<GroupAccessRepositoryShape['remove']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const [row] = yield* Effect.promise(() =>
+                    db
+                        .delete(groupGrants)
+                        .where(eq(groupGrants.id, grantId))
+                        .returning()
+                )
+                return row
+            })
+        }
+
+        chain(
+            groupId: string
+        ): ReturnType<GroupAccessRepositoryShape['chain']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const rows: GroupChainEntry[] = []
+                const seen = new Set<string>()
+                let cursor: string | null = groupId
+                while (
+                    cursor !== null &&
+                    !seen.has(cursor) &&
+                    rows.length < MAX_DEPTH
+                ) {
+                    seen.add(cursor)
+                    const id = cursor
+                    const row = yield* Effect.tryPromise({
+                        try: async () => {
+                            const [found] = await db
+                                .select({
+                                    id: groups.id,
+                                    parentId: groups.parentId,
+                                    projectId: groups.projectId,
+                                    ownerId: groups.ownerId,
+                                    name: groups.name,
+                                    slug: groups.slug,
+                                })
+                                .from(groups)
+                                .where(eq(groups.id, id))
+                                .limit(1)
+                            return found
+                        },
+                        catch: (cause) => new ProjectInfraFailure({ cause }),
+                    })
+                    if (row === undefined) break
+                    rows.push(row)
+                    if (row.parentId === null || row.projectId !== null) break
+                    cursor = row.parentId
+                }
+                return rows
+            })
+        }
+    }
+}

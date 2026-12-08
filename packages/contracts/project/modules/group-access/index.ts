@@ -3,34 +3,44 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
-import { groupAckSchema, groupEnvKindSchema, groupIdSchema } from '../group'
+import { groupAckSchema, groupIdSchema } from '../group'
 
 /**
- * Who may do what on a group (CONTRACT ONLY: no handler serves it yet; see `docs/architecture/group-access.md`).
+ * Who may do what on a group: server-enforced grants, inherited down the group tree.
  *
- * A grant is held on a group. With `applyToSubtree` it applies to every group and service below; `envKinds`
- * limits it to environments of those kinds (`null` means every kind). The role is a role id from the role catalog.
- *
- * This router is intentionally NOT part of `projectServiceContract` until a controller implements it: the service's
- * authz audit requires a declaration on every namespace the service binds.
+ * A grant names a SUBJECT — one user, or one role name — and one group role. It applies to the
+ * group it is held on and to every group and service below it, up to the project root. Effective
+ * access is the highest role among the grants that reach the group; a grant can never raise its
+ * holder above the role of the person who made it.
  */
 
 export const groupGrantIdSchema = z.uuid()
 
-export const groupGrantSubjectSchema = z.object({
-    kind: z.enum(['user', 'team']),
-    id: z.string().min(1),
-})
-export type GroupGrantSubjectView = z.output<typeof groupGrantSubjectSchema>
+/** `user` names one account; `role` names a role every account holding it receives. */
+export const groupGrantSubjectTypeSchema = z.enum(['user', 'role'])
+export type GroupGrantSubjectType = z.output<
+    typeof groupGrantSubjectTypeSchema
+>
+
+/** The group role ladder: each rank holds everything the rank below holds. */
+export const groupRoleSchema = z.enum([
+    'viewer',
+    'developer',
+    'maintainer',
+    'owner',
+])
+export type GroupRole = z.output<typeof groupRoleSchema>
 
 export const groupGrantSchema = z.object({
     id: groupGrantIdSchema,
     groupId: groupIdSchema,
-    subject: groupGrantSubjectSchema,
-    roleId: z.string().min(1),
-    applyToSubtree: z.boolean(),
-    /** Environment kinds the grant is limited to; `null` is every kind. */
-    envKinds: z.array(groupEnvKindSchema).min(1).nullable(),
+    subjectType: groupGrantSubjectTypeSchema,
+    /** A user id, or a role name (for `subjectType: 'role'`). */
+    subjectId: z.string().min(1),
+    role: groupRoleSchema,
+    createdBy: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
 })
 export type GroupGrantView = z.output<typeof groupGrantSchema>
 
@@ -38,18 +48,16 @@ export const groupGrantListSchema = z.object({
     grants: z.array(groupGrantSchema),
 })
 
-export const groupGrantInputSchema = groupGrantSchema
-    .omit({ id: true })
-    .extend({
-        applyToSubtree: z.boolean().default(true),
-        envKinds: z.array(groupEnvKindSchema).min(1).nullable().default(null),
-    })
+export const groupGrantInputSchema = z.object({
+    groupId: groupIdSchema,
+    subjectType: groupGrantSubjectTypeSchema,
+    subjectId: z.string().min(1),
+    role: groupRoleSchema,
+})
 export type GroupGrantInput = z.input<typeof groupGrantInputSchema>
 
 export const groupGrantUpdateSchema = z.object({
-    roleId: z.string().min(1).optional(),
-    applyToSubtree: z.boolean().optional(),
-    envKinds: z.array(groupEnvKindSchema).min(1).nullable().optional(),
+    role: groupRoleSchema.optional(),
 })
 
 /** One reason a person can do something on a group: the grant, and where it is held. */
@@ -58,19 +66,21 @@ export const groupEffectiveEntrySchema = z.object({
     /** The group the grant is held on: this group or an ancestor. */
     sourceGroupId: groupIdSchema,
     sourcePath: z.string(),
-    subject: groupGrantSubjectSchema,
-    roleId: z.string(),
-    /** True when the grant is held above this group and reaches it through the subtree. */
+    subjectType: groupGrantSubjectTypeSchema,
+    subjectId: z.string(),
+    role: groupRoleSchema,
+    /** True when the grant is held above this group and reaches it through inheritance. */
     inherited: z.boolean(),
-    envKinds: z.array(groupEnvKindSchema).nullable(),
 })
 
 export const groupEffectiveAccessSchema = z.object({
     groupId: groupIdSchema,
     /** The person asked about, or `null` for everyone who has access here. */
     userId: z.string().nullable(),
+    /** The highest role the person holds here; `null` when nobody was asked or they hold none. */
+    effectiveRole: groupRoleSchema.nullable(),
     entries: z.array(groupEffectiveEntrySchema),
-    /** `resource:action` strings the entries add up to, for the "what can this person do here" view. */
+    /** `resource:action` strings the effective role adds up to. */
     permissions: z.array(z.string()),
 })
 export type GroupEffectiveAccessView = z.output<
@@ -79,7 +89,7 @@ export type GroupEffectiveAccessView = z.output<
 
 const grantListOps = standard.zod(groupGrantListSchema, 'groupGrantList')
 export const groupGrantListContract = grantListOps
-    .read()
+    .read({ idFieldName: 'groupId', idSchema: groupIdSchema })
     .summary('List the grants held on a group')
     .path('/groups/access/grants')
     .input((b) =>
@@ -129,7 +139,7 @@ const effectiveOps = standard.zod(
     'groupEffectiveAccess'
 )
 export const groupEffectiveAccessContract = effectiveOps
-    .read()
+    .read({ idFieldName: 'groupId', idSchema: groupIdSchema })
     .summary('Who can do what on a group, and where each grant comes from')
     .path('/groups/access/effective')
     .input((b) =>

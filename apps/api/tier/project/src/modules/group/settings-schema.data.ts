@@ -116,7 +116,12 @@ export const SETTINGS_PAGES: SettingsPageView[] = [
         id: 'releases',
         label: 'Releases and approvals',
         description: 'How a new version goes live, and who has to agree.',
-        keys: ['releases.rollout', 'releases.approvals'],
+        keys: [
+            'releases.rollout',
+            'releases.approvals',
+            'releases.approvers',
+            'releases.freezeWindows',
+        ],
     },
     {
         id: 'variables',
@@ -623,13 +628,48 @@ const BASE_SETTINGS_SCHEMA: SettingsSchemaView = {
             'releases.approvals',
             'releases',
             'Releases need approval',
-            'A person must approve a release before it goes live.',
+            'A person must approve a release before it goes live. Approvers required says how many.',
             'default',
             {
                 control: {
                     type: 'toggle',
                     onLabel: 'Needed',
                     offLabel: 'Not needed',
+                },
+                narrowable: false,
+                sensitive: true,
+            }
+        ),
+        spec(
+            'releases.approvers',
+            'releases',
+            'Approvers required',
+            'How many distinct people must approve a release when approvals are on.',
+            'default',
+            {
+                control: {
+                    type: 'number',
+                    min: 1,
+                    max: 10,
+                    step: 1,
+                    unit: 'people',
+                },
+                default: 1,
+                narrowable: false,
+                sensitive: true,
+            }
+        ),
+        spec(
+            'releases.freezeWindows',
+            'releases',
+            'Release freeze windows',
+            'Recurring windows when releases are blocked or queued. Stored as a JSON list of windows with name, days, from/to, timezone and action.',
+            'default',
+            {
+                control: {
+                    type: 'text',
+                    format: 'text',
+                    maxLength: 20000,
                 },
                 narrowable: false,
                 sensitive: true,

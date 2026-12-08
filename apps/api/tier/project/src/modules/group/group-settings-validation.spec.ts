@@ -67,3 +67,67 @@ describe('group setting conditions', () => {
         ).toEqual([])
     })
 })
+
+describe('release settings', () => {
+    it('accepts 1 to 10 approvers and refuses values outside the range', () => {
+        expect(validateGroupSettingValues({ 'releases.approvers': 1 })).toEqual(
+            []
+        )
+        expect(
+            validateGroupSettingValues({ 'releases.approvers': 10 })
+        ).toEqual([])
+        expect(
+            validateGroupSettingValues({ 'releases.approvers': 0 })
+        ).not.toEqual([])
+        expect(
+            validateGroupSettingValues({ 'releases.approvers': 11 })
+        ).not.toEqual([])
+    })
+
+    it('accepts a valid freeze-window JSON string', () => {
+        const window = {
+            id: 'holiday',
+            name: 'Code freeze',
+            days: [5],
+            from: '18:00',
+            to: '23:00',
+            timezone: 'Europe/Berlin',
+            action: 'block',
+            enabled: true,
+        }
+
+        expect(
+            validateGroupSettingValues({
+                'releases.freezeWindows': JSON.stringify([window]),
+            })
+        ).toEqual([])
+    })
+
+    it('refuses a freeze window with an unknown time zone', () => {
+        const window = {
+            id: 'holiday',
+            name: 'Code freeze',
+            days: [5],
+            from: '18:00',
+            to: '23:00',
+            timezone: 'Mars/Olympus',
+            action: 'block',
+            enabled: true,
+        }
+
+        expect(
+            validateGroupSettingValues({
+                'releases.freezeWindows': JSON.stringify([window]),
+            }).join(' ')
+        ).toContain("'releases.freezeWindows': freeze window 1:")
+    })
+
+    it('keeps releases.approvals a boolean toggle', () => {
+        expect(
+            validateGroupSettingValues({ 'releases.approvals': true })
+        ).toEqual([])
+        expect(
+            validateGroupSettingValues({ 'releases.approvals': 'true' })
+        ).not.toEqual([])
+    })
+})

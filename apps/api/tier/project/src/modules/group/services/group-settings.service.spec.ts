@@ -151,6 +151,135 @@ describe('GroupSettingsService', () => {
         expect(service.writes).toHaveLength(0)
     })
 
+    describe('release settings', () => {
+        const freezeWindows = JSON.stringify([
+            {
+                id: 'holiday',
+                name: 'Year-end freeze',
+                days: [4, 5],
+                from: '17:00',
+                to: '09:00',
+                timezone: 'Europe/Paris',
+                action: 'block',
+                enabled: true,
+            },
+        ])
+
+        it('writes the three release settings and composes their rows', async () => {
+            // `sync` always returns the initial tree, so the rows are seeded here: the write
+            // path is asserted on `writes`, the composed view on what the tree already holds.
+            const service = harness(
+                tree({
+                    settings: [
+                        row('release-1', 'shop', 'releases.approvals', true),
+                        row('release-2', 'shop', 'releases.approvers', 3),
+                        row(
+                            'release-3',
+                            'shop',
+                            'releases.freezeWindows',
+                            freezeWindows
+                        ),
+                    ],
+                })
+            )
+
+            const view = await service.patch({
+                set: {
+                    'releases.approvals': true,
+                    'releases.approvers': 3,
+                    'releases.freezeWindows': freezeWindows,
+                },
+            })
+
+            expect(service.writes).toEqual([
+                {
+                    groupId: 'shop',
+                    key: 'releases.approvals',
+                    value: true,
+                    enforced: false,
+                    envKind: null,
+                },
+                {
+                    groupId: 'shop',
+                    key: 'releases.approvers',
+                    value: 3,
+                    enforced: false,
+                    envKind: null,
+                },
+                {
+                    groupId: 'shop',
+                    key: 'releases.freezeWindows',
+                    value: freezeWindows,
+                    enforced: false,
+                    envKind: null,
+                },
+            ])
+            expect(view.values).toEqual([
+                expect.objectContaining({
+                    key: 'releases.approvals',
+                    value: true,
+                    sourceGroupName: 'Shop',
+                }),
+                expect.objectContaining({
+                    key: 'releases.approvers',
+                    value: 3,
+                    sourceGroupName: 'Shop',
+                }),
+                expect.objectContaining({
+                    key: 'releases.freezeWindows',
+                    value: freezeWindows,
+                    sourceGroupName: 'Shop',
+                }),
+            ])
+            expect(view.levels.at(-1)?.rows.map((entry) => entry.key)).toEqual([
+                'releases.approvals',
+                'releases.approvers',
+                'releases.freezeWindows',
+            ])
+        })
+
+        it('refuses a freeze window with an unknown time zone before writing', async () => {
+            const service = harness(tree())
+            const windows = JSON.stringify([
+                {
+                    id: 'holiday',
+                    name: 'Year-end freeze',
+                    days: [4, 5],
+                    from: '17:00',
+                    to: '09:00',
+                    timezone: 'Mars/Olympus',
+                    action: 'block',
+                    enabled: true,
+                },
+            ])
+
+            await expect(
+                service.patch({ set: { 'releases.freezeWindows': windows } })
+            ).rejects.toThrow(/not a time zone/)
+            expect(service.writes).toHaveLength(0)
+        })
+
+        it('refuses more than ten approvers before writing', async () => {
+            const service = harness(tree())
+
+            await expect(
+                service.patch({ set: { 'releases.approvers': 11 } })
+            ).rejects.toThrow(/whole number from 1 to 10/)
+            expect(service.writes).toHaveLength(0)
+        })
+
+        it('refuses a freeze-window value that is not the stored JSON string', async () => {
+            const service = harness(tree())
+
+            await expect(
+                service.patch({
+                    set: { 'releases.freezeWindows': ['not-json-text'] },
+                })
+            ).rejects.toThrow(/must be text/)
+            expect(service.writes).toHaveLength(0)
+        })
+    })
+
     it('explains which level set the value', async () => {
         const service = harness(
             tree({

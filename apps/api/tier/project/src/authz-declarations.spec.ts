@@ -14,6 +14,7 @@ import {
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
 import { ServiceDomainController } from './modules/domain/controllers/service-domain.controller'
+import { GroupAccessController } from './modules/group/controllers/group-access.controller'
 import { GroupController } from './modules/group/controllers/group.controller'
 import { ManifestController } from './modules/manifest/controllers/manifest.controller'
 import { ProjectController } from './modules/project/controllers/project.controller'
@@ -31,6 +32,10 @@ import { TemplateController } from './modules/template/controllers/template.cont
 
 const configRepo = auditController(new ConfigRepoController(), 'configRepo')
 const group = auditController(new GroupController(), 'group')
+const groupAccess = auditController(
+    new GroupAccessController(),
+    'groupAccess'
+)
 const project = auditController(new ProjectController(), 'project')
 const projectTransfer = auditController(
     new ProjectTransferController(),
@@ -59,6 +64,7 @@ const audited = new Map<string, AccessAudit>([
     ['configRepo', configRepo],
     ['domain', domain],
     ['group', group],
+    ['groupAccess', groupAccess],
     ['manifest', manifest],
     ['project', project],
     ['projectTransfer', projectTransfer],
@@ -86,6 +92,7 @@ describe('project authz declarations', () => {
             ['configRepo', 11],
             ['domain', 13],
             ['group', 21],
+            ['groupAccess', 5],
             ['manifest', 4],
             ['project', 58],
             ['projectTransfer', 6],
@@ -136,14 +143,10 @@ describe('project authz declarations', () => {
     })
 
     it('accounts for every namespace the service binds', () => {
-        // `groupAccess` is a contract-only WIP (the global contract-implementation
-        // guard defers it too); no controller binds it yet. `projectTransfer` is
-        // served by this service and kept out of the shared project barrel.
-        const contractOnly = new Set(['groupAccess'])
+        // `projectTransfer` is served by this service and kept out of the shared
+        // project barrel; every namespace it binds has an audited controller.
         expect([...audited.keys()].sort()).toEqual(
-            [...Object.keys(projectServiceContract), 'projectTransfer']
-                .filter((name) => !contractOnly.has(name))
-                .sort()
+            [...Object.keys(projectServiceContract), 'projectTransfer'].sort()
         )
     })
 })

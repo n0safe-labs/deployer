@@ -24,7 +24,9 @@ import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.mo
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
+import { GroupAccessController } from '@/modules/group/controllers/group-access.controller'
 import { GroupDomainModule } from '@/modules/group/group.module'
+import { GroupAccessService } from '@/modules/group/services/group-access.service'
 import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
@@ -83,7 +85,7 @@ export class ProjectDomainModule extends createModuleContext(
             ConfigHistoryModule,
             GroupDomainModule,
         ],
-        controllers: [ProjectController],
+        controllers: [ProjectController, GroupAccessController],
         providers: [
             effectHostProvider(),
             // The access middleware's scope plugins (`AUTHZ-017`): `live` because this service owns the rows.
@@ -132,6 +134,9 @@ export class ProjectDomainModule extends createModuleContext(
                     new ProjectEventServiceImpl(pool),
                 inject: [CoreEventStreamPoolService],
             },
+            // The grant write path audits through this module's bus, so the service is
+            // hosted here; `GroupDomainModule` keeps the repository and exports it.
+            { provide: GroupAccessService, useClass: GroupAccessService.live },
             { provide: ProjectStore, useValue: ProjectStore.live },
             // The preview dry-run resolver reads the dependency graph; the project
             // domain owns no business rule over it, so it is only read here.
