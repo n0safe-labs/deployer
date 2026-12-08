@@ -19,10 +19,7 @@ import {
 } from '@deployer/nest-schema/global/project/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
 import { groups } from '@deployer/nest-schema/global/project/group'
-import type {
-    ConfigRepoAppliedProject,
-    ManifestChange,
-} from '@deployer/project-contracts'
+import type { ConfigRepoAppliedProject } from '@deployer/project-contracts'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 
 import {
