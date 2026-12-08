@@ -9,8 +9,20 @@ import { DockerCleanupService } from './docker-cleanup.service'
 
 const RUN_ID = '33333333-3333-4333-8333-333333333333'
 
-function makeService(runtime: Record<string, unknown>) {
-    const effectFor = vi.fn(() => ({ cleanup: runtime }))
+function makeService(
+    runtime: Record<string, unknown>,
+    targetNodeId: string | null = 'node-a'
+) {
+    const fleet = {
+        getLocalNode: vi.fn(() =>
+            Effect.succeed(
+                targetNodeId === null ? null : { nodeId: targetNodeId }
+            )
+        ),
+    }
+    const effectFor = vi.fn((name: string) =>
+        name === 'fleet' ? fleet : { cleanup: runtime }
+    )
     const service = provideTo(new DockerCleanupService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DockerCleanupClientsPort, {
@@ -18,7 +30,7 @@ function makeService(runtime: Record<string, unknown>) {
             } as never)
         )
     )
-    return { service, effectFor, runtime }
+    return { service, effectFor, runtime, fleet }
 }
 
 describe('the Docker-cleanup forwarding surface', () => {
@@ -31,12 +43,12 @@ describe('the Docker-cleanup forwarding surface', () => {
         }
         const { service, effectFor } = makeService(runtime)
 
-        await expect(
-            Effect.runPromise(service.policy({}))
-        ).resolves.toBe(policy)
-        await expect(
-            Effect.runPromise(service.status({}))
-        ).resolves.toBe(status)
+        await expect(Effect.runPromise(service.policy({}))).resolves.toBe(
+            policy
+        )
+        await expect(Effect.runPromise(service.status({}))).resolves.toBe(
+            status
+        )
 
         expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
         expect(runtime.policy).toHaveBeenCalledWith({})
@@ -70,18 +82,68 @@ describe('the Docker-cleanup forwarding surface', () => {
             updatePolicy: vi.fn(() => Effect.succeed(policy)),
             run: vi.fn(() => Effect.succeed(trigger)),
         }
+        const { service, fleet } = makeService(runtime)
+
+        await expect(
+            Effect.runPromise(
+                service.updatePolicy('node-a', { ...policy, nodeId: 'node-a' })
+            )
+        ).resolves.toBe(policy)
+        await expect(
+            Effect.runPromise(
+                service.run('node-a', { dryRun: true, nodeId: 'node-a' })
+            )
+        ).resolves.toBe(trigger)
+
+        // The runtime route is body-only: the policy document is the whole input,
+        // and the target id never travels with it.
+        expect(fleet.getLocalNode).toHaveBeenCalledWith({})
+        expect(runtime.updatePolicy).toHaveBeenCalledWith(policy)
+        expect(runtime.run).toHaveBeenCalledWith({ dryRun: true })
+    })
+
+    it('refuses a mismatched target without calling the runtime', async () => {
+        const runtime = {
+            updatePolicy: vi.fn(() => Effect.succeed({ enabled: false })),
+            run: vi.fn(() =>
+                Effect.succeed({ accepted: true, reason: null, run: null })
+            ),
+        }
         const { service } = makeService(runtime)
 
         await expect(
-            Effect.runPromise(service.updatePolicy(policy))
-        ).resolves.toBe(policy)
+            Effect.runPromise(
+                service.updatePolicy('node-b', {
+                    enabled: false,
+                    dryRun: false,
+                    diskThresholdPercent: null,
+                    minFreeBytes: null,
+                    intervalSeconds: 3600,
+                    minAgeHours: 24,
+                    danglingImagesOnly: true,
+                    scopes: {
+                        images: true,
+                        stoppedContainers: true,
+                        danglingVolumes: true,
+                        unusedNetworks: true,
+                        builderCache: true,
+                    },
+                    exclusions: [],
+                    nodeId: 'node-b',
+                })
+            )
+        ).rejects.toMatchObject({
+            code: 'NODE_SCOPE_UNSUPPORTED',
+            data: { requestedNodeId: 'node-b', targetNodeId: 'node-a' },
+        })
         await expect(
-            Effect.runPromise(service.run({ dryRun: true }))
-        ).resolves.toBe(trigger)
+            Effect.runPromise(service.run('node-b', { nodeId: 'node-b' }))
+        ).rejects.toMatchObject({
+            code: 'NODE_SCOPE_UNSUPPORTED',
+        })
 
-        // The runtime route is body-only: the policy document is the whole input.
-        expect(runtime.updatePolicy).toHaveBeenCalledWith(policy)
-        expect(runtime.run).toHaveBeenCalledWith({ dryRun: true })
+        expect(runtime.updatePolicy).not.toHaveBeenCalled()
+        expect(runtime.run).not.toHaveBeenCalled()
     })
 
     it('forwards the history page and one run detail', async () => {

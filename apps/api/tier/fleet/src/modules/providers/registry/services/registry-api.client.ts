@@ -97,6 +97,13 @@ export type RegistryManifestInfo = {
     readonly updatedAt: string | null
 }
 
+/** The outcome of a live `GET /v2/` with the stored credential. Never throws. */
+export type RegistryProbeResult = {
+    readonly reachable: boolean
+    readonly status: number | null
+    readonly detail: string | null
+}
+
 export type RegistryApiClientConfig = {
     /** The image host, normalized (`docker.io`, `ghcr.io`, `registry.example:5000`). */
     readonly host: string
@@ -281,6 +288,61 @@ export class RegistryApiClient {
                 : null
         this.fetchImpl = config.fetchImpl ?? globalThis.fetch
         this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    }
+
+    /**
+     * Proves the stored credential the way a pull does: `/v2/` answers `401` with a
+     * Bearer challenge, the challenge's realm issues a token for those credentials,
+     * and a second `/v2/` with that token answers `200`. A preemptive `Basic` header
+     * alone cannot prove it — a token registry rejects that even when the credential
+     * is right.
+     *
+     * The outcome is data, not an exception: an unreachable registry is something
+     * the settings screen reports.
+     */
+    async probe(): Promise<RegistryProbeResult> {
+        try {
+            const { response } = await this.authorizedRequest('/v2/', {}, null)
+            if (response.ok) {
+                return {
+                    reachable: true,
+                    status: response.status,
+                    detail: null,
+                }
+            }
+            if (response.status === 401 || response.status === 403) {
+                return {
+                    reachable: false,
+                    status: response.status,
+                    detail: `registry rejected the credential (${String(response.status)})`,
+                }
+            }
+            return {
+                reachable: false,
+                status: response.status,
+                detail: `registry answered ${String(response.status)}`,
+            }
+        } catch (cause) {
+            if (cause instanceof RegistryApiError) {
+                if (cause.kind === 'unauthorized') {
+                    return {
+                        reachable: false,
+                        status: cause.status ?? 401,
+                        detail: 'registry rejected the credential (401)',
+                    }
+                }
+                return {
+                    reachable: false,
+                    status: cause.status,
+                    detail: cause.message,
+                }
+            }
+            return {
+                reachable: false,
+                status: null,
+                detail: cause instanceof Error ? cause.message : String(cause),
+            }
+        }
     }
 
     /** `GET /v2/_catalog`; `supported: false` is an answer, not an exception. */

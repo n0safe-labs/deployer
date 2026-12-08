@@ -123,7 +123,16 @@ export class ClusterEvents extends Context.Service<
         ): Stream.Stream<T, E, R> {
             return this.deps.pool.observePooledStream(
                 `${STREAM_DOMAIN}:${key}`,
-                factory,
+                // A swarm event burst re-reads every subject; an unchanged snapshot is not a
+                // new state. `changesWith` keeps every subscriber from re-rendering on the
+                // duplicate the hub would otherwise publish.
+                () =>
+                    factory().pipe(
+                        Stream.changesWith(
+                            (left, right) =>
+                                JSON.stringify(left) === JSON.stringify(right)
+                        )
+                    ),
                 { onError: describe }
             )
         }

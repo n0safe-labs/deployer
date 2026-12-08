@@ -1,7 +1,14 @@
 import { existsSync } from 'node:fs'
-import { hostname } from 'node:os'
+import { hostname as machineHostname } from 'node:os'
 
 import { DEFAULT_AGENT_SOCKET } from '@deployer/mesh-client'
+import {
+    SWARM_CIDR,
+    inSwarmCidr,
+    isDockerGeneratedHostname,
+    isIPv4Literal,
+    isValidSwarmCidr,
+} from '@deployer/mesh-client/swarm-cidr'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
 import {
@@ -42,6 +49,155 @@ export type JoinOnNodeOptions = {
     readonly log?: (message: string) => void
 }
 
+/** Where a service tells its peers to reach it, or why it cannot join the mesh at all. */
+export type AdvertiseUrlResolution =
+    | { readonly ok: true; readonly url: string }
+    | { readonly ok: false; readonly reason: string }
+
+export type ResolveAdvertiseUrlOptions = {
+    readonly env: Readonly<Record<string, string | undefined>>
+    readonly port: number
+    /** The machine's own hostname, used only when neither `MESH_ADVERTISE_URL` nor `MESH_ADVERTISE_HOST` is set. */
+    readonly hostname?: string
+}
+
+/**
+ * The address peers will dial for this service, or the reason there is none.
+ *
+ * `MESH_ADVERTISE_URL` is authoritative when set: it must be a websocket URL with a host and a port or a path, it must
+ * not name a container id Docker generated (no peer can resolve that), and an IPv4 literal must sit in
+ * `MESH_SWARM_CIDR` when that prefix is configured. `MESH_ADVERTISE_HOST` is the explicit host without the rest of the
+ * URL, so the service port and `<MESH_WEBSOCKET_PATH>` still apply.
+ *
+ * With neither set, the machine hostname is used. That fallback is refused when it is a Docker-generated container id,
+ * loopback, or an IPv6 loopback: that is exactly the address peers cannot reach, and the operator is told which
+ * variable to set instead.
+ */
+export function resolveAdvertiseUrl(
+    options: ResolveAdvertiseUrlOptions
+): AdvertiseUrlResolution {
+    const env = options.env
+    const configuredCidr = env.MESH_SWARM_CIDR
+    if (configuredCidr !== undefined && !isValidSwarmCidr(configuredCidr)) {
+        return {
+            ok: false,
+            reason: `MESH_SWARM_CIDR=${configuredCidr} is not an IPv4 CIDR (expected <ipv4>/<0-32>); fix it or unset it to use ${SWARM_CIDR}. Mesh is disabled rather than letting every peer address fail the guard.`,
+        }
+    }
+
+    const explicitUrl = env.MESH_ADVERTISE_URL?.trim()
+    if (explicitUrl !== undefined && explicitUrl !== '') {
+        return resolveExplicitUrl(explicitUrl, configuredCidr)
+    }
+
+    const explicitHost = env.MESH_ADVERTISE_HOST?.trim()
+    const usesExplicitHost = explicitHost !== undefined && explicitHost !== ''
+    const host = usesExplicitHost
+        ? explicitHost
+        : (options.hostname ?? machineHostname())
+    // Only the automatic fallback refuses loopback: an explicit host is an operator's decision, while the hostname of
+    // a container is loopback often enough that advertising it is a silent, repeatable mistake.
+    const problem = hostProblem(host, !usesExplicitHost)
+    if (problem !== undefined) {
+        return {
+            ok: false,
+            reason: `${problem}. Set MESH_ADVERTISE_URL (or MESH_ADVERTISE_HOST) to an address peers can reach.`,
+        }
+    }
+    if (
+        configuredCidr !== undefined &&
+        isIPv4Literal(host) &&
+        !inSwarmCidr(host, configuredCidr)
+    ) {
+        return {
+            ok: false,
+            reason: `${host} is outside MESH_SWARM_CIDR=${configuredCidr}. Set MESH_ADVERTISE_URL (or MESH_ADVERTISE_HOST) to an address inside it.`,
+        }
+    }
+    return {
+        ok: true,
+        url: `ws://${urlHost(host)}:${String(options.port)}${MESH_WEBSOCKET_PATH}`,
+    }
+}
+
+function resolveExplicitUrl(
+    value: string,
+    configuredCidr: string | undefined
+): AdvertiseUrlResolution {
+    let url: URL
+    try {
+        url = new URL(value)
+    } catch {
+        return {
+            ok: false,
+            reason: `MESH_ADVERTISE_URL=${value} is not a valid URL`,
+        }
+    }
+    if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
+        return {
+            ok: false,
+            reason: `MESH_ADVERTISE_URL must use ws: or wss:, not ${url.protocol}`,
+        }
+    }
+    if (url.hostname === '') {
+        return {
+            ok: false,
+            reason: 'MESH_ADVERTISE_URL has no host for peers to dial',
+        }
+    }
+    if (url.port === '' && url.pathname === '/') {
+        return {
+            ok: false,
+            reason: 'MESH_ADVERTISE_URL must name a port or a path, e.g. ws://host:3103/mesh/ws',
+        }
+    }
+    const problem = hostProblem(url.hostname, false)
+    if (problem !== undefined) {
+        return {
+            ok: false,
+            reason: `${problem}. Set MESH_ADVERTISE_URL to an address peers can reach.`,
+        }
+    }
+    if (
+        configuredCidr !== undefined &&
+        isIPv4Literal(url.hostname) &&
+        !inSwarmCidr(url.hostname, configuredCidr)
+    ) {
+        return {
+            ok: false,
+            reason: `MESH_ADVERTISE_URL host ${url.hostname} is outside MESH_SWARM_CIDR=${configuredCidr}`,
+        }
+    }
+    return { ok: true, url: url.toString() }
+}
+
+/** Why `host` cannot be advertised, or `undefined` when it can. */
+function hostProblem(
+    host: string,
+    refuseLoopback: boolean
+): string | undefined {
+    if (isDockerGeneratedHostname(host)) {
+        return `the docker-generated container id ${host} is not resolvable by peers`
+    }
+    if (!refuseLoopback) return undefined
+    const lower = host.toLowerCase()
+    if (lower === 'localhost') {
+        return 'the fallback hostname localhost is loopback and unreachable by peers'
+    }
+    if (lower.startsWith('127.')) {
+        return `the fallback hostname ${host} is loopback and unreachable by peers`
+    }
+    if (lower === '::1' || lower === '[::1]') {
+        return `the fallback hostname ${host} is the IPv6 loopback and unreachable by peers`
+    }
+    return undefined
+}
+
+/** A host that is itself an IPv6 literal is bracketed in a URL; everything else is used as written. */
+function urlHost(host: string): string {
+    return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+}
+
 /**
  * Takes a service onto the mesh of its node, if the node has an agent.
  *
@@ -49,8 +205,10 @@ export type JoinOnNodeOptions = {
  * directly: the mesh is how services find each other, not a requirement to start. With one, the service registers with it,
  * serves its contracts over its websocket, and from then on its callers reach it through their own agents.
  *
- * `NODE_AGENT_SOCKET` and `MESH_ADVERTISE_URL` are deployment facts (where the agent's socket is mounted, which address the
- * overlay network knows this host by), not node configuration, and both have a default.
+ * `NODE_AGENT_SOCKET`, `MESH_ADVERTISE_URL` and `MESH_ADVERTISE_HOST` are deployment facts (where the agent's socket is
+ * mounted, which address the overlay network knows this host by), not node configuration. An address peers cannot
+ * reach is refused before joining instead of being advertised into every directory; the service then runs without the
+ * mesh, as it does on a node without an agent.
  */
 export function joinServiceMeshOnNode(
     options: JoinOnNodeOptions
@@ -69,10 +227,13 @@ export function joinServiceMeshOnNode(
         return undefined
     }
 
-    const advertiseUrl =
-        env.MESH_ADVERTISE_URL ??
-        `ws://${hostname()}:${String(options.port)}${MESH_WEBSOCKET_PATH}`
-    const replicaId = `${options.service}-${hostname()}`
+    const resolved = resolveAdvertiseUrl({ env, port: options.port })
+    if (!resolved.ok) {
+        log(`[${options.service}] Mesh disabled: ${resolved.reason}`)
+        return undefined
+    }
+    const advertiseUrl = resolved.url
+    const replicaId = `${options.service}-${machineHostname()}`
     // The peer class is built from the join's own facts (the replica id it registers, the keys it beats with) and the
     // caller's peer procedures are mounted beside `peers.info`, never over it.
     const peer = peerInfoRouter({

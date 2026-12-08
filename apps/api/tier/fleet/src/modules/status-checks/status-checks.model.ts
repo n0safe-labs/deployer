@@ -44,8 +44,40 @@ export const STATUS_CHECK_STALE_AFTER_MS = 6 * STATUS_CHECK_INTERVAL_MS
 /** One probe may not hold a sweep forever. */
 export const STATUS_CHECK_PROBE_TIMEOUT_MS = 5_000
 
+/** A DNS answer that never arrives must not consume the whole probe budget. */
+export const STATUS_CHECK_RESOLVE_TIMEOUT_MS = 5_000
+
 /** Probes in flight at once; bounded so one sweep cannot open every socket at the same time. */
 export const STATUS_CHECK_PROBE_CONCURRENCY = 4
+
+/** Slack added per wave for the TLS handshake and the store write. */
+const SWEEP_WAVE_OVERHEAD_MS = 1_000
+
+/**
+ * How long a whole sweep may take before its probes are abandoned.
+ *
+ * A target costs up to one resolution timeout plus two probe timeouts (HEAD, then the
+ * GET retry when the server refuses HEAD), so that is the real worst case per target.
+ * `serviceCount` at `STATUS_CHECK_PROBE_CONCURRENCY` per wave is the number of
+ * sequential waves. The scheduler never starts a second sweep while one runs (the
+ * service's single-flight gate), so a large fleet can extend the cadence instead of
+ * stacking sweeps on top of each other.
+ */
+export function statusCheckSweepBudgetMs(
+    serviceCount: number,
+    concurrency: number = STATUS_CHECK_PROBE_CONCURRENCY
+): number {
+    const waves = Math.max(
+        1,
+        Math.ceil(serviceCount / Math.max(1, concurrency))
+    )
+    return (
+        waves *
+        (STATUS_CHECK_RESOLVE_TIMEOUT_MS +
+            2 * STATUS_CHECK_PROBE_TIMEOUT_MS +
+            SWEEP_WAVE_OVERHEAD_MS)
+    )
+}
 
 /** The three windows the status page shows, widest last. */
 export const UPTIME_WINDOWS = ['day', 'week', 'month'] as const

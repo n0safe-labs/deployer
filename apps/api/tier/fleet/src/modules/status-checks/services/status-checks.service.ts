@@ -1,12 +1,14 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import type {
     StatusCheckLastProbe,
     StatusCheckPublicService,
     StatusCheckPublicView,
+    StatusCheckRefreshResult,
     StatusCheckService,
     StatusCheckView,
 } from '@deployer/fleet-contracts/modules/status-checks/contracts'
+import { EffectHost } from '@deployer/nest-effect'
 import type {
     DatabasePort,
     StorageFailure,
@@ -33,6 +35,8 @@ import {
     retentionCutoff,
     statusCheckReasons,
     statusCheckServiceState,
+    statusCheckSweepBudgetMs,
+    STATUS_CHECK_PROBE_CONCURRENCY,
     UNKNOWN_CERTIFICATE,
     uptimeWindow,
     uptimeWindowStart,
@@ -44,7 +48,10 @@ import {
 } from './status-check-probe.service'
 import { StatusCheckTargets } from './status-check-targets.service'
 
-import type { StatusCheckSampleRow } from '../status-checks.tables'
+import type {
+    StatusCheckConfigRow,
+    StatusCheckSampleRow,
+} from '../status-checks.tables'
 
 export type StatusChecksServiceShape = {
     /** The operator view: one row per known service, with host and reasons. */
@@ -75,18 +82,17 @@ export type StatusChecksServiceShape = {
         | PlatformRoutesSource
         | DatabasePort
     >
-    /** Probe the enabled services now, then answer the same shape as `list`. */
+    /**
+     * Accept a manual sweep.
+     *
+     * The request does not wait for the probes: one sweep can outlive any HTTP deadline
+     * (a wave per `STATUS_CHECK_PROBE_CONCURRENCY`, two probe timeouts per wave), and the
+     * scheduler already owns the same work. The returned token says whether this call
+     * started a job or an existing sweep is still running.
+     */
     readonly refresh: (
         serviceIds?: readonly string[]
-    ) => Effect.Effect<
-        StatusCheckView,
-        StorageFailure,
-        | StatusCheckRepository
-        | StatusCheckTargets
-        | StatusCheckProbe
-        | PlatformRoutesSource
-        | DatabasePort
-    >
+    ) => Effect.Effect<StatusCheckRefreshResult, never, EffectHost>
     /** The operator switch. Enabling resolves a target first, so it cannot be a no-op. */
     readonly setEnabled: (
         serviceId: string,
@@ -155,6 +161,15 @@ export class StatusChecksService extends Context.Service<
     StatusChecksServiceShape
 >()('fleet/StatusChecksService') {
     static readonly live = class StatusChecksServiceImpl implements StatusChecksServiceShape {
+        /**
+         * The one sweep this process is currently running.
+         *
+         * Shared by the scheduled tick and a manual refresh: two sweeps inserting the same
+         * samples would double the outbound probes and skew uptime. The refresh returns
+         * `accepted:false` while this is set instead of starting a second one.
+         */
+        private running: { readonly startedAt: Date } | null = null
+
         constructor(private readonly now: () => Date = () => new Date()) {}
 
         list(
@@ -205,6 +220,7 @@ export class StatusChecksService extends Context.Service<
                             this.viewOf({
                                 serviceId: service.id,
                                 serviceName: service.name,
+                                serviceActive: service.isActive,
                                 enabled:
                                     configByService.get(service.id)?.enabled ??
                                     false,
@@ -214,7 +230,14 @@ export class StatusChecksService extends Context.Service<
                                 now,
                             })
                         ),
-                    generatedAt: now.toISOString(),
+                    // The answer's timestamp is when the evidence last changed, not when
+                    // this read ran: a stable payload is what lets a snapshot consumer
+                    // (or the public page's cache) stay unchanged between samples.
+                    generatedAt: this.dataTime(
+                        configs,
+                        latest,
+                        now
+                    ).toISOString(),
                 }
             })
         }
@@ -245,8 +268,37 @@ export class StatusChecksService extends Context.Service<
             serviceIds?: readonly string[]
         ): ReturnType<StatusChecksServiceShape['refresh']> {
             return Effect.gen({ self: this }, function* () {
-                yield* this.runOnce(serviceIds)
-                return yield* this.list(serviceIds)
+                const host = yield* EffectHost
+                const startedAt = this.now()
+                const running = this.running
+                if (running !== null) {
+                    return {
+                        accepted: false,
+                        running: true,
+                        startedAt: running.startedAt.toISOString(),
+                    }
+                }
+                this.running = { startedAt }
+                host.fork(
+                    'fleet/status-check-refresh',
+                    this.sweep(serviceIds, startedAt).pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `Status check refresh failed: ${String(cause)}`
+                            )
+                        ),
+                        Effect.ensuring(
+                            Effect.sync(() => {
+                                this.running = null
+                            })
+                        )
+                    )
+                )
+                return {
+                    accepted: true,
+                    running: true,
+                    startedAt: startedAt.toISOString(),
+                }
             })
         }
 
@@ -296,10 +348,43 @@ export class StatusChecksService extends Context.Service<
             serviceIds?: readonly string[]
         ): ReturnType<StatusChecksServiceShape['runOnce']> {
             return Effect.gen({ self: this }, function* () {
+                if (this.running !== null) return
+                const now = this.now()
+                this.running = { startedAt: now }
+                yield* this.sweep(serviceIds, now).pipe(
+                    Effect.ensuring(
+                        Effect.sync(() => {
+                            this.running = null
+                        })
+                    )
+                )
+            })
+        }
+
+        /**
+         * One sweep, with a deadline that covers the real worst case.
+         *
+         * A target that refuses HEAD is asked again with GET, so one wave costs up to two
+         * probe timeouts. The budget is computed from the wave count; an unresponsive
+         * target can then never hold the whole sweep past its bound. The single-flight
+         * gate above means a long sweep delays the next tick instead of overlapping it.
+         */
+        private sweep(
+            serviceIds: readonly string[] | undefined,
+            now: Date
+        ): Effect.Effect<
+            void,
+            StorageFailure,
+            | StatusCheckRepository
+            | StatusCheckTargets
+            | StatusCheckProbe
+            | PlatformRoutesSource
+            | DatabasePort
+        > {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* StatusCheckRepository
                 const targets = yield* StatusCheckTargets
                 const probe = yield* StatusCheckProbe
-                const now = this.now()
 
                 const configs = yield* repository.listConfigs(serviceIds)
                 const enabledIds = [
@@ -311,7 +396,8 @@ export class StatusChecksService extends Context.Service<
                 ]
                 if (enabledIds.length > 0) {
                     const resolution = yield* targets.resolve(enabledIds)
-                    yield* Effect.forEach(
+                    const budgetMs = statusCheckSweepBudgetMs(enabledIds.length)
+                    const finished = yield* Effect.forEach(
                         enabledIds,
                         (serviceId) => {
                             const target = resolution.targets.get(serviceId)
@@ -328,8 +414,16 @@ export class StatusChecksService extends Context.Service<
                                 now
                             )
                         },
-                        { concurrency: 4, discard: true }
-                    )
+                        {
+                            concurrency: STATUS_CHECK_PROBE_CONCURRENCY,
+                            discard: true,
+                        }
+                    ).pipe(Effect.timeoutOption(budgetMs))
+                    if (Option.isNone(finished)) {
+                        yield* Effect.logWarning(
+                            `Status check sweep exceeded its ${String(budgetMs)}ms budget; unprobed services keep their previous sample.`
+                        )
+                    }
                 }
 
                 // Retention rides the same sweep. It is bounded by the widest uptime
@@ -344,6 +438,26 @@ export class StatusChecksService extends Context.Service<
                         )
                     )
             })
+        }
+
+        /** When the evidence in this view last changed, so an unchanged read is stable. */
+        private dataTime(
+            configs: readonly StatusCheckConfigRow[],
+            latest: ReadonlyMap<string, StatusCheckSampleRow>,
+            fallback: Date
+        ): Date {
+            let newest: Date | null = null
+            for (const config of configs) {
+                if (newest === null || config.updatedAt > newest) {
+                    newest = config.updatedAt
+                }
+            }
+            for (const sample of latest.values()) {
+                if (newest === null || sample.observedAt > newest) {
+                    newest = sample.observedAt
+                }
+            }
+            return newest ?? fallback
         }
 
         private record(
@@ -377,6 +491,7 @@ export class StatusChecksService extends Context.Service<
         private viewOf(input: {
             readonly serviceId: string
             readonly serviceName: string
+            readonly serviceActive: boolean
             readonly enabled: boolean
             readonly resolution: {
                 readonly targets: Map<string, StatusCheckTarget>
@@ -414,6 +529,7 @@ export class StatusChecksService extends Context.Service<
             return {
                 serviceId: input.serviceId,
                 serviceName: input.serviceName,
+                serviceActive: input.serviceActive,
                 enabled: input.enabled,
                 state,
                 availability,

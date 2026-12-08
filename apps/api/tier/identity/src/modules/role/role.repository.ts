@@ -385,26 +385,30 @@ export class RoleRepository extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
-                    const [builtInRows, customRows, assignmentCounts, userCounts] =
-                        await Promise.all([
-                            database.db.select().from(roles),
-                            database.db.select().from(authzRoles),
-                            database.db
-                                .select({
-                                    roleId: authzGrants.roleId,
-                                    value: count(),
-                                })
-                                .from(authzGrants)
-                                .where(isNull(authzGrants.revokedAt))
-                                .groupBy(authzGrants.roleId),
-                            database.db
-                                .select({
-                                    role: user.role,
-                                    value: count(),
-                                })
-                                .from(user)
-                                .groupBy(user.role),
-                        ])
+                    const [
+                        builtInRows,
+                        customRows,
+                        assignmentCounts,
+                        userCounts,
+                    ] = await Promise.all([
+                        database.db.select().from(roles),
+                        database.db.select().from(authzRoles),
+                        database.db
+                            .select({
+                                roleId: authzGrants.roleId,
+                                value: count(),
+                            })
+                            .from(authzGrants)
+                            .where(isNull(authzGrants.revokedAt))
+                            .groupBy(authzGrants.roleId),
+                        database.db
+                            .select({
+                                role: user.role,
+                                value: count(),
+                            })
+                            .from(user)
+                            .groupBy(user.role),
+                    ])
 
                     const byAssignment = new Map(
                         assignmentCounts.flatMap((row) =>
@@ -423,7 +427,10 @@ export class RoleRepository extends Context.Service<
                     const names = new Set(builtIn.map((row) => row.name))
                     const custom = customRows.flatMap((row) => {
                         // A custom row can never shadow a code-owned role.
-                        if (row.name in SYSTEM_ROLES_TABLE || names.has(row.name))
+                        if (
+                            row.name in SYSTEM_ROLES_TABLE ||
+                            names.has(row.name)
+                        )
                             return []
                         return [
                             toCustomRow(
@@ -977,9 +984,7 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        unassign(
-            id: string
-        ): ReturnType<RoleRepositoryShape['unassign']> {
+        unassign(id: string): ReturnType<RoleRepositoryShape['unassign']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(() =>
@@ -1002,9 +1007,7 @@ export class RoleRepository extends Context.Service<
             })
         }
 
-        userRole(
-            userId: string
-        ): ReturnType<RoleRepositoryShape['userRole']> {
+        userRole(userId: string): ReturnType<RoleRepositoryShape['userRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* Effect.promise(async () => {
@@ -1063,9 +1066,7 @@ export class RoleRepository extends Context.Service<
                                 )
                             ),
                     ])
-                    const builtInNames = new Set(
-                        builtIn.map((row) => row.name)
-                    )
+                    const builtInNames = new Set(builtIn.map((row) => row.name))
                     const customByName = new Map(
                         custom.flatMap((row) =>
                             row.name in SYSTEM_ROLES_TABLE ||

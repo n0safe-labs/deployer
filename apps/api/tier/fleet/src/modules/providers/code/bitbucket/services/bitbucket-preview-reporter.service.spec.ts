@@ -365,10 +365,13 @@ describe('BitbucketPreviewReporter', () => {
             (_input: FetchInput, init?: RequestInit) =>
                 new Promise<Response>((_resolve, reject) => {
                     init?.signal?.addEventListener('abort', () => {
+                        // The native timeout aborts with its own `TimeoutError`; the
+                        // reporter must classify that, not a hand-made `AbortError`.
+                        const reason: unknown = init.signal?.reason
                         reject(
-                            Object.assign(new Error('aborted'), {
-                                name: 'AbortError',
-                            })
+                            reason instanceof Error
+                                ? reason
+                                : new Error('aborted')
                         )
                     })
                 })

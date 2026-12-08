@@ -28,9 +28,9 @@ export class MeshViewController {
         return procedure(meshContract.listPeers)
             .use(requireAuth())
             .use(accessRequired(Mesh.can('read')))
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const view = yield* MeshView
-                return yield* view.peers()
+                return yield* view.peers(input.query ?? {})
             })
     }
 
@@ -39,9 +39,9 @@ export class MeshViewController {
         return procedure(meshContract.membershipSnapshot)
             .use(requireAuth())
             .use(accessRequired(Mesh.can('read')))
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const view = yield* MeshView
-                return yield* view.snapshot()
+                return yield* view.snapshot(input.query ?? {})
             })
     }
 
@@ -50,9 +50,9 @@ export class MeshViewController {
         return procedure(meshContract.streamTopology)
             .use(requireAuth())
             .use(accessRequired(Mesh.can('read')))
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const view = yield* MeshView
-                return yield* view.topology()
+                return yield* view.topology(input.query ?? {})
             })
     }
 

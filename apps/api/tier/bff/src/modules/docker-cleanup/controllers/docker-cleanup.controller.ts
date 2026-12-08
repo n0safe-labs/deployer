@@ -51,7 +51,7 @@ export class DockerCleanupController {
             .use(accessDelegated(WRITE_DELEGATED))
             .effect(function* ({ input }) {
                 const cleanup = yield* DockerCleanupService
-                return yield* cleanup.updatePolicy(input)
+                return yield* cleanup.updatePolicy(input.nodeId, input)
             })
     }
 
@@ -74,7 +74,7 @@ export class DockerCleanupController {
             .use(accessDelegated(WRITE_DELEGATED))
             .effect(function* ({ input }) {
                 const cleanup = yield* DockerCleanupService
-                return yield* cleanup.run(input)
+                return yield* cleanup.run(input.nodeId, input)
             })
     }
 

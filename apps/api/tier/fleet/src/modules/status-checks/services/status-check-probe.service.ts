@@ -1,11 +1,22 @@
 import { request as httpsRequest } from 'node:https'
 import { performance } from 'node:perf_hooks'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
+
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
+import {
+    pinnedAddressLookup,
+    resolveNotificationTarget,
+    UnsafeNotificationTarget,
+    type ResolvedTargetAddress,
+    type TargetGuardOptions,
+} from '@deployer/shared/core/modules/notifications/ssrf'
 
 import { isProbeableHost, isProbeablePath } from '../status-check-targets.model'
 import {
     STATUS_CHECK_PROBE_TIMEOUT_MS,
+    STATUS_CHECK_RESOLVE_TIMEOUT_MS,
     probeOutcome,
 } from '../status-checks.model'
 
@@ -43,6 +54,14 @@ export type StatusCheckProbeRequestInput = {
     readonly url: URL
     readonly method: 'HEAD' | 'GET'
     readonly timeoutMs: number
+    /**
+     * The addresses the SSRF guard approved for this attempt.
+     *
+     * The request must connect to one of them via `probeRequestOptions`; it never
+     * resolves the hostname itself. That is what closes the rebinding window between
+     * the check and the socket.
+     */
+    readonly addresses?: readonly ResolvedTargetAddress[]
 }
 
 export type StatusCheckProbeRequest = (
@@ -96,6 +115,31 @@ function certificateOf(value: unknown): StatusCheckProbeCertificate {
 }
 
 /**
+ * The request options, including the pinned lookup.
+ *
+ * Kept as a pure function so a spec can prove the connection never re-resolves: the
+ * `lookup` it returns can only answer the addresses the guard approved, even when the
+ * hostile resolver would now answer a private one. `servername` still carries the
+ * published host so SNI and certificate verification use the name a visitor uses.
+ */
+export function probeRequestOptions(input: StatusCheckProbeRequestInput) {
+    return {
+        method: input.method,
+        // An expired or self-signed certificate is a fact to report, not a
+        // reason to refuse the handshake.
+        rejectUnauthorized: false,
+        servername: input.url.hostname,
+        headers: {
+            accept: '*/*',
+            'user-agent': 'deployer-status-check/1',
+        },
+        ...(input.addresses === undefined
+            ? {}
+            : { lookup: pinnedAddressLookup(input.addresses) }),
+    }
+}
+
+/**
  * The real request: one HTTPS call, the response headers and the peer certificate.
  *
  * Resolves on the response, not the body: a status page needs "did the edge answer",
@@ -119,17 +163,7 @@ export const nodeHttpsRequest: StatusCheckProbeRequest = (input) =>
         try {
             request = httpsRequest(
                 input.url,
-                {
-                    method: input.method,
-                    // An expired or self-signed certificate is a fact to report, not a
-                    // reason to refuse the handshake.
-                    rejectUnauthorized: false,
-                    servername: input.url.hostname,
-                    headers: {
-                        accept: '*/*',
-                        'user-agent': 'deployer-status-check/1',
-                    },
-                },
+                probeRequestOptions(input),
                 (response) => {
                     const socket = response.socket as unknown
                     const certificate =
@@ -209,6 +243,14 @@ export function probeUrlAllowed(url: URL): boolean {
     return isProbeablePath(url.pathname === '/' ? null : url.pathname)
 }
 
+const NO_PUBLIC_TARGET: StatusCheckProbeResult = {
+    outcome: 'down',
+    latencyMs: 0,
+    statusCode: null,
+    error: 'The published target does not resolve to a public address',
+    certificate: NO_CERTIFICATE,
+}
+
 export class StatusCheckProbe extends Context.Service<
     StatusCheckProbe,
     StatusCheckProbeShape
@@ -216,14 +258,61 @@ export class StatusCheckProbe extends Context.Service<
     static readonly live = class StatusCheckProbeImpl implements StatusCheckProbeShape {
         constructor(
             private readonly request: StatusCheckProbeRequest = nodeHttpsRequest,
-            private readonly timeoutMs: number = STATUS_CHECK_PROBE_TIMEOUT_MS
+            private readonly timeoutMs: number = STATUS_CHECK_PROBE_TIMEOUT_MS,
+            private readonly resolve?: TargetGuardOptions['resolve']
         ) {}
+
+        /**
+         * Resolve and validate the target immediately before dialling.
+         *
+         * The target was already accepted by `buildProbeTarget`, but a stored host is data,
+         * not a proof: the same name can have been pointed at private space since then.
+         * Resolving here and pinning the answers into the request closes both the
+         * misconfiguration and the rebinding window. A refused or unresolvable target is a
+         * `down` verdict, never a thrown defect.
+         */
+        private resolveTarget(url: URL): Effect.Effect<
+            | {
+                  readonly ok: true
+                  readonly addresses: readonly ResolvedTargetAddress[]
+              }
+            | { readonly ok: false; readonly reason: string }
+        > {
+            const resolve = this.resolve
+            return fromAbortable(
+                async (signal) => {
+                    // DNS has no AbortSignal; stop at the call's boundaries.
+                    signal.throwIfAborted()
+                    const target = await resolveNotificationTarget(
+                        url.toString(),
+                        resolve === undefined ? {} : { resolve }
+                    )
+                    signal.throwIfAborted()
+                    return target
+                },
+                (cause) => cause
+            ).pipe(
+                Effect.match({
+                    onFailure: (cause) => ({
+                        ok: false as const,
+                        reason:
+                            cause instanceof UnsafeNotificationTarget
+                                ? 'The published target resolves to a non-public address'
+                                : 'The published target could not be resolved',
+                    }),
+                    onSuccess: (target) => ({
+                        ok: true as const,
+                        addresses: target.addresses,
+                    }),
+                })
+            )
+        }
 
         probe(target: {
             readonly url: string
         }): ReturnType<StatusCheckProbeShape['probe']> {
             const { request, timeoutMs } = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const url = yield* Effect.try({
                     try: () => new URL(target.url),
                     catch: () => new Error('The target is not a valid URL'),
@@ -238,8 +327,27 @@ export class StatusCheckProbe extends Context.Service<
                     }
                 }
 
+                const resolved = yield* this.resolveTarget(url).pipe(
+                    Effect.timeoutOption(STATUS_CHECK_RESOLVE_TIMEOUT_MS)
+                )
+                if (Option.isNone(resolved)) {
+                    return {
+                        ...NO_PUBLIC_TARGET,
+                        error: 'The published target did not resolve in time',
+                    }
+                }
+                const pinned = resolved.value
+                if (!pinned.ok) {
+                    return { ...NO_PUBLIC_TARGET, error: pinned.reason }
+                }
+
                 const head = yield* Effect.promise(() =>
-                    request({ url, method: 'HEAD', timeoutMs })
+                    request({
+                        url,
+                        method: 'HEAD',
+                        timeoutMs,
+                        addresses: pinned.addresses,
+                    })
                 )
                 // A server that does not implement HEAD is not down; ask the same URL with
                 // GET before recording a failure. Only those two statuses trigger the retry:
@@ -248,7 +356,12 @@ export class StatusCheckProbe extends Context.Service<
                     return head
                 }
                 return yield* Effect.promise(() =>
-                    request({ url, method: 'GET', timeoutMs })
+                    request({
+                        url,
+                        method: 'GET',
+                        timeoutMs,
+                        addresses: pinned.addresses,
+                    })
                 )
             })
         }

@@ -7,6 +7,7 @@ import type {
 } from '@deployer/bff-contracts'
 import { meshContract, platformContract } from '@deployer/fleet-contracts'
 
+import { assertNodeScope } from '../../../core/node-scope'
 import {
     bodyOf,
     toAppInstance,
@@ -20,6 +21,9 @@ import { attempt, newOutcomes } from '../read-outcome'
 import { SettingsClientsPort } from '../settings.ports'
 
 type ManagedWebAnswer = { state: ManagedWebLike }
+
+/** The local node id is stable; a minute of staleness is cheaper than a mesh call per write. */
+const LOCAL_NODE_CACHE_MS = 30_000
 
 /**
  * This node: the managed web app, the mesh agent, the platform's app instances and the
@@ -35,6 +39,39 @@ type ManagedWebAnswer = { state: ManagedWebLike }
  * reshapes the answer, and returns what the screen needs to redraw itself.
  */
 class NodeServiceImpl {
+    private localNode: { nodeId: string; at: number } | null = null
+
+    constructor(private readonly now: () => number = Date.now) {}
+
+    /**
+     * The node this BFF is wired to, as fleet's mesh reports it.
+     *
+     * A failure is `null`, not a thrown dependency error: an action cannot know whether it
+     * is scoped correctly, so the caller must refuse rather than guess.
+     */
+    private localNodeId() {
+        return Effect.gen({ self: this }, function* () {
+            const cached = this.localNode
+            if (
+                cached !== null &&
+                this.now() - cached.at < LOCAL_NODE_CACHE_MS
+            ) {
+                return cached.nodeId
+            }
+
+            const clients = yield* SettingsClientsPort
+            const answer = yield* clients
+                .effectFor('fleet', meshContract)
+                .getLocalNode({})
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+
+            if (answer === null) return null
+
+            this.localNode = { nodeId: answer.nodeId, at: this.now() }
+            return answer.nodeId
+        })
+    }
+
     overview() {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
@@ -144,8 +181,31 @@ class NodeServiceImpl {
         })
     }
 
-    updateConfig(input: SettingNodeConfigInput) {
-        return Effect.gen(function* () {
+    /**
+     * The internal facade form (`config.set`) always writes THIS node; it names no target,
+     * so there is no scope to check. Public procedures use the two-argument form.
+     */
+    updateConfig(
+        nodeIdOrInput: string | SettingNodeConfigInput,
+        maybeInput?: SettingNodeConfigInput
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const requestedNodeId =
+                typeof nodeIdOrInput === 'string' ? nodeIdOrInput : null
+            const input =
+                typeof nodeIdOrInput === 'string'
+                    ? (maybeInput ?? {})
+                    : nodeIdOrInput
+
+            const targetNodeId = yield* this.localNodeId()
+            if (requestedNodeId !== null) {
+                const scopeError = assertNodeScope(
+                    requestedNodeId,
+                    targetNodeId
+                )
+                if (scopeError !== null) return yield* Effect.fail(scopeError)
+            }
+
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
                 .effectFor('fleet', meshContract)
@@ -180,8 +240,12 @@ class NodeServiceImpl {
         })
     }
 
-    testDatabase(databaseUrl: string) {
-        return Effect.gen(function* () {
+    testDatabase(nodeId: string, databaseUrl: string) {
+        return Effect.gen({ self: this }, function* () {
+            const targetNodeId = yield* this.localNodeId()
+            const scopeError = assertNodeScope(nodeId, targetNodeId)
+            if (scopeError !== null) return yield* Effect.fail(scopeError)
+
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
                 .effectFor('fleet', meshContract)

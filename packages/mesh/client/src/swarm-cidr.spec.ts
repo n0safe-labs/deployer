@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { SWARM_CIDR, inSwarmCidr } from './swarm-cidr'
+import {
+    SWARM_CIDR,
+    inSwarmCidr,
+    isDockerGeneratedHostname,
+    isValidSwarmCidr,
+    parseSwarmCidr,
+} from './swarm-cidr'
 
 describe('inSwarmCidr', () => {
     it('accepts an address inside the swarm prefix and refuses one outside it', () => {
@@ -28,5 +34,60 @@ describe('inSwarmCidr', () => {
     it('refuses a malformed prefix rather than admitting the address', () => {
         expect(inSwarmCidr('10.88.0.1', '10.88')).toBe(false)
         expect(inSwarmCidr('10.88.0.1', '10.88.0.0/40')).toBe(false)
+    })
+})
+
+describe('parseSwarmCidr', () => {
+    it('parses a strict IPv4 prefix into its network octets and length', () => {
+        expect(parseSwarmCidr('10.88.0.0/16')).toEqual({
+            network: [10, 88, 0, 0],
+            prefix: 16,
+        })
+        expect(parseSwarmCidr('0.0.0.0/0')).toEqual({
+            network: [0, 0, 0, 0],
+            prefix: 0,
+        })
+        expect(parseSwarmCidr('255.255.255.255/32')).toEqual({
+            network: [255, 255, 255, 255],
+            prefix: 32,
+        })
+    })
+
+    it('answers undefined for anything that is not an IPv4 address and a 0-32 prefix', () => {
+        for (const cidr of [
+            '10.88.0.0',
+            '10.88.0.0/33',
+            '10.88.0.0/-1',
+            '10.88.0.256/16',
+            '10.88.0.0/16/8',
+            '10.88.0/16',
+            '10.088.0.0/16',
+            '10.88.0.0/sixteen',
+            '::1/128',
+        ]) {
+            expect(parseSwarmCidr(cidr)).toBeUndefined()
+            expect(isValidSwarmCidr(cidr)).toBe(false)
+        }
+    })
+
+    it('agrees with isValidSwarmCidr', () => {
+        expect(isValidSwarmCidr('10.88.0.0/16')).toBe(true)
+        expect(isValidSwarmCidr('127.0.0.0/8')).toBe(true)
+    })
+})
+
+describe('isDockerGeneratedHostname', () => {
+    it('recognises the short and full container ids Docker uses as a hostname', () => {
+        expect(isDockerGeneratedHostname('a1b2c3d4e5f6')).toBe(true)
+        expect(isDockerGeneratedHostname('a'.repeat(64))).toBe(true)
+    })
+
+    it('does not mistake a DNS name, an IPv4 address or an uppercase id for a Docker hostname', () => {
+        expect(isDockerGeneratedHostname('node-a')).toBe(false)
+        expect(isDockerGeneratedHostname('node-a.example')).toBe(false)
+        expect(isDockerGeneratedHostname('a1b2c3d4e5f6.example')).toBe(false)
+        expect(isDockerGeneratedHostname('10.88.0.1')).toBe(false)
+        expect(isDockerGeneratedHostname('A1B2C3D4E5F6')).toBe(false)
+        expect(isDockerGeneratedHostname('a1b2c3d4e5f')).toBe(false)
     })
 })

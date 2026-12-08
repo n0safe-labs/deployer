@@ -17,6 +17,8 @@ import {
     type NodeAgentNode,
     type NodeAgentNodesResult,
     type NodeAgentOverlayAdmission,
+    type NodeAgentScope,
+    type NodeAgentScopeMode,
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
 import {
@@ -168,20 +170,23 @@ const viewOf = (link: Link) =>
         Effect.mapError((error) => asCallFailure(error, 'roster.view'))
     )
 
-const nodesOf = ({ self, agents }: AgentView): NodeAgentNode[] => [
-    {
-        nodeId: platformNodeIdOf(self),
-        address: self.address,
-        local: true,
-        version: agentVersionOf(self),
-    },
-    ...agents.map((agent) => ({
-        nodeId: platformNodeIdOf(agent),
-        address: agent.address,
-        local: false,
-        version: agentVersionOf(agent),
-    })),
-]
+const nodesOf = ({ self, agents }: AgentView): NodeAgentNode[] =>
+    [
+        {
+            nodeId: platformNodeIdOf(self),
+            address: self.address,
+            local: true,
+            isSelf: true,
+            version: agentVersionOf(self),
+        },
+        ...agents.map((agent) => ({
+            nodeId: platformNodeIdOf(agent),
+            address: agent.address,
+            local: false,
+            isSelf: false,
+            version: agentVersionOf(agent),
+        })),
+    ].sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
 
 /** The agent id → platform id map of one view, used to name a replica by the node the dashboard shows. */
 const platformIdsOf = ({
@@ -195,6 +200,52 @@ const platformIdsOf = ({
         ])
     )
 
+/** The node ids a caller selected; empty means the whole mesh. */
+type MeshScopeInput = { readonly nodeIds?: readonly string[] }
+
+/** The filter a node list or snapshot applies: the selected ids, sorted and de-duplicated. */
+const selectedIdsOf = (input?: MeshScopeInput): string[] =>
+    [
+        ...new Set((input?.nodeIds ?? []).filter((nodeId) => nodeId !== '')),
+    ].sort()
+
+const matchesSelection = (
+    nodeId: string,
+    selected: readonly string[]
+): boolean => selected.length === 0 || selected.includes(nodeId)
+
+/**
+ * What a payload was scoped to: the mode, the ids it covers, and whether any requested node is missing.
+ *
+ * `nodes` is always the FULL set the agent reported, so `partial` can tell "no such node" from "filtered out".
+ */
+const scopeOf = (params: {
+    readonly nodes: readonly NodeAgentNode[]
+    readonly selected: readonly string[]
+    readonly selfNodeId: string | null
+    readonly agentAvailable: boolean
+    readonly observedAt: string
+}): NodeAgentScope => {
+    const mode: NodeAgentScopeMode = !params.agentAvailable
+        ? 'local'
+        : params.selected.length > 0
+          ? 'selected'
+          : 'all'
+    const present = new Set(params.nodes.map((node) => node.nodeId))
+    return {
+        mode,
+        nodeIds:
+            params.selected.length > 0
+                ? [...params.selected]
+                : params.nodes.map((node) => node.nodeId),
+        selfNodeId: params.selfNodeId,
+        partial:
+            !params.agentAvailable ||
+            params.selected.some((nodeId) => !present.has(nodeId)),
+        observedAt: params.observedAt,
+    }
+}
+
 const localNodeWith = (agent: MeshAgentShape) =>
     Effect.gen(function* () {
         const link = agent.link()
@@ -203,6 +254,7 @@ const localNodeWith = (agent: MeshAgentShape) =>
                 nodeId: (yield* agent.standalone()).nodeId,
                 address: '',
                 local: true,
+                isSelf: true,
                 version: '',
             } satisfies NodeAgentNode
         }
@@ -211,32 +263,56 @@ const localNodeWith = (agent: MeshAgentShape) =>
             nodeId: platformNodeIdOf(self),
             address: self.address,
             local: true,
+            isSelf: true,
             version: agentVersionOf(self),
         } satisfies NodeAgentNode
     })
 
 /** A snapshot that says the agent did not answer, instead of an empty one that looks like an empty mesh. */
-const unavailableSnapshot = (error: unknown): NodeAgentSnapshot => ({
-    generatedAt: new Date().toISOString(),
-    nodes: [],
-    replicas: [],
-    available: false,
-    error:
-        error instanceof MeshAgentCallFailed
-            ? `The mesh agent did not give a usable answer for ${error.path}`
-            : 'The mesh agent did not answer',
-})
+const unavailableSnapshot = (
+    error: unknown,
+    input?: MeshScopeInput
+): NodeAgentSnapshot => {
+    const generatedAt = new Date().toISOString()
+    return {
+        generatedAt,
+        nodes: [],
+        replicas: [],
+        available: false,
+        error:
+            error instanceof MeshAgentCallFailed
+                ? `The mesh agent did not give a usable answer for ${error.path}`
+                : 'The mesh agent did not answer',
+        scope: scopeOf({
+            nodes: [],
+            selected: selectedIdsOf(input),
+            selfNodeId: null,
+            agentAvailable: false,
+            observedAt: generatedAt,
+        }),
+    }
+}
 
-const snapshotWith = (agent: MeshAgentShape) =>
+const snapshotWith = (agent: MeshAgentShape, input?: MeshScopeInput) =>
     Effect.gen(function* () {
         const link = agent.link()
         if (link === undefined) {
+            const node = yield* localNodeWith(agent)
+            const generatedAt = new Date().toISOString()
+            const selected = selectedIdsOf(input)
             return {
-                generatedAt: new Date().toISOString(),
-                nodes: [yield* localNodeWith(agent)],
+                generatedAt,
+                nodes: matchesSelection(node.nodeId, selected) ? [node] : [],
                 replicas: [],
                 available: false,
                 error: 'This node has no mesh agent, so it knows only itself',
+                scope: scopeOf({
+                    nodes: [node],
+                    selected,
+                    selfNodeId: node.nodeId,
+                    agentAvailable: false,
+                    observedAt: generatedAt,
+                }),
             } satisfies NodeAgentSnapshot
         }
         const view = yield* viewOf(link)
@@ -250,17 +326,33 @@ const snapshotWith = (agent: MeshAgentShape) =>
                 asCallFailure(error, 'directory.snapshot')
             )
         )
+        const generatedAt = new Date().toISOString()
         // A replica names the node it runs on, and the snapshot's nodes carry the platform id: the two must agree.
         const platformIds = platformIdsOf(view)
+        const nodes = nodesOf(view)
+        const selected = selectedIdsOf(input)
         return {
-            generatedAt: new Date().toISOString(),
-            nodes: nodesOf(view),
-            replicas: replicas.map((replica) => ({
-                ...replica,
-                nodeId: platformIds.get(replica.nodeId) ?? replica.nodeId,
-            })),
+            generatedAt,
+            nodes: nodes.filter((node) =>
+                matchesSelection(node.nodeId, selected)
+            ),
+            replicas: replicas
+                .map((replica) => ({
+                    ...replica,
+                    nodeId: platformIds.get(replica.nodeId) ?? replica.nodeId,
+                }))
+                .filter((replica) =>
+                    matchesSelection(replica.nodeId, selected)
+                ),
             available: true,
             error: null,
+            scope: scopeOf({
+                nodes,
+                selected,
+                selfNodeId: platformNodeIdOf(view.self),
+                agentAvailable: true,
+                observedAt: generatedAt,
+            }),
         } satisfies NodeAgentSnapshot
     })
 
@@ -270,18 +362,15 @@ export type MeshViewShape = {
         MeshAgentCallFailed,
         MeshAgent
     >
-    readonly peers: () => Effect.Effect<
-        NodeAgentNodesResult,
-        MeshAgentCallFailed,
-        MeshAgent
-    >
-    readonly snapshot: () => Effect.Effect<
-        NodeAgentSnapshot,
-        MeshAgentCallFailed,
-        MeshAgent
-    >
+    readonly peers: (
+        input?: MeshScopeInput
+    ) => Effect.Effect<NodeAgentNodesResult, MeshAgentCallFailed, MeshAgent>
+    readonly snapshot: (
+        input?: MeshScopeInput
+    ) => Effect.Effect<NodeAgentSnapshot, MeshAgentCallFailed, MeshAgent>
     /** The swarm now, and again each time it differs from what was last sent. */
     readonly topology: (
+        input?: MeshScopeInput,
         pollMs?: number
     ) => Effect.Effect<Stream.Stream<NodeAgentSnapshot>, never, MeshAgent>
     readonly lookup: (
@@ -374,25 +463,55 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
             })
         }
 
-        peers(): ReturnType<MeshViewShape['peers']> {
+        peers(input?: MeshScopeInput): ReturnType<MeshViewShape['peers']> {
             return Effect.gen(function* () {
                 const agent = yield* MeshAgent
                 const link = agent.link()
-                const items =
-                    link === undefined
-                        ? [yield* localNodeWith(agent)]
-                        : nodesOf(yield* viewOf(link))
-                return { items } satisfies NodeAgentNodesResult
+                const observedAt = new Date().toISOString()
+                if (link === undefined) {
+                    const self = yield* localNodeWith(agent)
+                    const selected = selectedIdsOf(input)
+                    return {
+                        items: [self].filter((node) =>
+                            matchesSelection(node.nodeId, selected)
+                        ),
+                        scope: scopeOf({
+                            nodes: [self],
+                            selected,
+                            selfNodeId: self.nodeId,
+                            agentAvailable: false,
+                            observedAt,
+                        }),
+                    } satisfies NodeAgentNodesResult
+                }
+                const view = yield* viewOf(link)
+                const nodes = nodesOf(view)
+                const selected = selectedIdsOf(input)
+                return {
+                    items: nodes.filter((node) =>
+                        matchesSelection(node.nodeId, selected)
+                    ),
+                    scope: scopeOf({
+                        nodes,
+                        selected,
+                        selfNodeId: platformNodeIdOf(view.self),
+                        agentAvailable: true,
+                        observedAt,
+                    }),
+                } satisfies NodeAgentNodesResult
             })
         }
 
-        snapshot(): ReturnType<MeshViewShape['snapshot']> {
+        snapshot(
+            input?: MeshScopeInput
+        ): ReturnType<MeshViewShape['snapshot']> {
             return Effect.gen(function* () {
-                return yield* snapshotWith(yield* MeshAgent)
+                return yield* snapshotWith(yield* MeshAgent, input)
             })
         }
 
         topology(
+            input?: MeshScopeInput,
             pollMs: number = TOPOLOGY_POLL_MS
         ): ReturnType<MeshViewShape['topology']> {
             return Effect.gen(function* () {
@@ -405,9 +524,9 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                 const polled = Stream.fromEffectSchedule(
                     // An unreachable agent is a state the dashboard must see: emit an unavailable snapshot rather than
                     // dropping the tick, so the view can say "agent unreachable" instead of showing stale nodes.
-                    snapshotWith(agent).pipe(
+                    snapshotWith(agent, input).pipe(
                         Effect.catch((error) =>
-                            Effect.succeed(unavailableSnapshot(error))
+                            Effect.succeed(unavailableSnapshot(error, input))
                         )
                     ),
                     Schedule.spaced(pollMs)

@@ -301,10 +301,6 @@ async function requestJson(
                   `${auth.username}:${auth.password}`
               ).toString('base64')}`
 
-    const controller = new AbortController()
-    const timer = setTimeout(() => {
-        controller.abort()
-    }, timeoutMs)
     try {
         const response = await fetchImpl(url, {
             method: request.method,
@@ -319,7 +315,7 @@ async function requestJson(
             ...(request.body === undefined
                 ? {}
                 : { body: JSON.stringify(request.body) }),
-            signal: controller.signal,
+            signal: AbortSignal.timeout(timeoutMs),
         })
 
         if (!response.ok) {
@@ -342,7 +338,10 @@ async function requestJson(
         }
     } catch (cause) {
         if (cause instanceof BitbucketPreviewReporterError) throw cause
-        if (cause instanceof Error && cause.name === 'AbortError') {
+        if (
+            cause instanceof Error &&
+            (cause.name === 'AbortError' || cause.name === 'TimeoutError')
+        ) {
             throw new BitbucketPreviewReporterError(
                 `Bitbucket did not answer within ${String(timeoutMs)}ms.`
             )
@@ -350,8 +349,6 @@ async function requestJson(
         throw new BitbucketPreviewReporterError(
             'Bitbucket could not be reached.'
         )
-    } finally {
-        clearTimeout(timer)
     }
 }
 

@@ -601,10 +601,6 @@ export class BitbucketApiClient {
 
     private async request(path: string): Promise<unknown> {
         const url = new URL(`${this.baseUrl}${path}`)
-        const controller = new AbortController()
-        const timer = setTimeout(() => {
-            controller.abort()
-        }, this.timeoutMs)
         try {
             const response = await this.fetchImpl(url, {
                 method: 'GET',
@@ -618,7 +614,7 @@ export class BitbucketApiClient {
                               ).toString('base64')}`,
                     'user-agent': USER_AGENT,
                 },
-                signal: controller.signal,
+                signal: AbortSignal.timeout(this.timeoutMs),
             })
 
             if (response.status === 401 || response.status === 403) {
@@ -654,7 +650,10 @@ export class BitbucketApiClient {
             }
         } catch (cause) {
             if (cause instanceof BitbucketApiError) throw cause
-            if (cause instanceof Error && cause.name === 'AbortError') {
+            if (
+                cause instanceof Error &&
+                (cause.name === 'AbortError' || cause.name === 'TimeoutError')
+            ) {
                 throw new BitbucketApiError(
                     'unavailable',
                     `Bitbucket did not answer within ${String(this.timeoutMs)}ms.`
@@ -664,8 +663,6 @@ export class BitbucketApiClient {
                 'unavailable',
                 'Bitbucket could not be reached.'
             )
-        } finally {
-            clearTimeout(timer)
         }
     }
 }

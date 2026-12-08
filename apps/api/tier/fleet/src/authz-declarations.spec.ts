@@ -29,6 +29,7 @@ import { DnsProvidersController } from './modules/providers/dns/shared/controlle
 import { RegistriesController } from './modules/providers/registry/controllers/registries.controller'
 import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
+import { StatusChecksController } from './modules/status-checks/controllers/status-checks.controller'
 
 /**
  * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
@@ -87,6 +88,10 @@ const converted = new Map<string, AccessAudit>([
     ],
     ['secrets', auditController(new SecretInventoryController(), 'secrets')],
     ['ingress', auditController(new IngressController(), 'ingress')],
+    [
+        'statusChecks',
+        auditController(new StatusChecksController(), 'statusChecks'),
+    ],
 ])
 
 /** Namespaces still undeclared, with why. Closing one means auditing its controller here and deleting the entry. */
@@ -124,6 +129,7 @@ describe('fleet authz declarations', () => {
             'platform:platform.state',
             'providers:providers.receive',
             'providers:providers.receiveGitlab',
+            'statusChecks:statusChecks.publicView',
         ])
         // `mesh` is the separate router; every procedure declares, and the invite preview is the only public one.
         expect(mesh.declared).toHaveLength(14)
@@ -146,6 +152,7 @@ describe('fleet authz declarations', () => {
             ['reachability', 17],
             ['secrets', 4],
             ['ingress', 25],
+            ['statusChecks', 4],
         ])
     })
 

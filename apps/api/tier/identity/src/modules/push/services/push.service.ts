@@ -362,7 +362,8 @@ export class PushService extends Context.Service<
                         userId,
                         true
                     )
-                    for (const device of devices) targets.push({ device, vapid })
+                    for (const device of devices)
+                        targets.push({ device, vapid })
                 }
 
                 // Same bounded concurrency as the dispatcher's channel fan-out: one

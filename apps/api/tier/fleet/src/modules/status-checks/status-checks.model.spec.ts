@@ -9,6 +9,10 @@ import {
     retentionCutoff,
     statusCheckReasons,
     statusCheckServiceState,
+    statusCheckSweepBudgetMs,
+    STATUS_CHECK_PROBE_CONCURRENCY,
+    STATUS_CHECK_PROBE_TIMEOUT_MS,
+    STATUS_CHECK_RESOLVE_TIMEOUT_MS,
     uptimeWindow,
     uptimeWindowStart,
     CERTIFICATE_EXPIRING_WINDOW_MS,
@@ -225,5 +229,22 @@ describe('retention', () => {
         expect(retentionCutoff(NOW).toISOString()).toBe(
             new Date(NOW.getTime() - STATUS_CHECK_RETENTION_MS).toISOString()
         )
+    })
+})
+
+describe('sweep budget', () => {
+    it('covers resolution and two probe timeouts per wave at the configured concurrency', () => {
+        const oneWave =
+            STATUS_CHECK_RESOLVE_TIMEOUT_MS +
+            2 * STATUS_CHECK_PROBE_TIMEOUT_MS +
+            1_000
+        expect(statusCheckSweepBudgetMs(1)).toBe(oneWave)
+        expect(
+            statusCheckSweepBudgetMs(STATUS_CHECK_PROBE_CONCURRENCY + 1)
+        ).toBe(oneWave * 2)
+    })
+
+    it('never returns a zero budget for an empty fleet', () => {
+        expect(statusCheckSweepBudgetMs(0)).toBeGreaterThan(0)
     })
 })

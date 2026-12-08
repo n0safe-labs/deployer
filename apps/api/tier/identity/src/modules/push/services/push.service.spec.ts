@@ -16,10 +16,7 @@ import {
     type PushFailure,
     type PushServiceShape,
 } from './push.service'
-import {
-    WebPushTransport,
-    type WebPushTransportShape,
-} from './push.transport'
+import { WebPushTransport, type WebPushTransportShape } from './push.transport'
 
 import type {
     StoredSubscription,
@@ -48,9 +45,7 @@ vi.mock('web-push', () => ({
 const publicResolver = () =>
     Promise.resolve([{ address: '93.184.216.34', family: 4 }])
 
-const transportAnswering = (
-    statusCode: number
-): WebPushTransportShape =>
+const transportAnswering = (statusCode: number): WebPushTransportShape =>
     new WebPushTransport.live({
         resolve: publicResolver,
         request: () => Promise.resolve({ statusCode }),
@@ -94,10 +89,11 @@ const service = new Proxy({} as ActingService, {
         (_target, key: keyof PushServiceShape) =>
         (actor: Acting, ...args: unknown[]) =>
             (
-                new PushService.live(
-                    currentRepository!,
-                    currentTransport!
-                )[key] as (...a: unknown[]) => Effect.Effect<
+                new PushService.live(currentRepository!, currentTransport!)[
+                    key
+                ] as (
+                    ...a: unknown[]
+                ) => Effect.Effect<
                     unknown,
                     PushFailure,
                     CurrentActor | Correlation
@@ -618,9 +614,7 @@ describe('PushService', () => {
             )
 
         const responding = (statusCode: number) => {
-            const request = vi.fn(() =>
-                Promise.resolve({ statusCode })
-            )
+            const request = vi.fn(() => Promise.resolve({ statusCode }))
             return {
                 request,
                 transport: new WebPushTransport.live({
@@ -674,7 +668,9 @@ describe('PushService', () => {
 
             expect(report).toMatchObject({ success: 0, failed: 1 })
             expect(report.reason).toContain('403')
-            expect(report.reason).not.toContain('VAPID public key does not match')
+            expect(report.reason).not.toContain(
+                'VAPID public key does not match'
+            )
             expect(report.reason).not.toContain('SUPERSECRET')
             expect(repository.deactivate).not.toHaveBeenCalled()
         })
@@ -684,9 +680,7 @@ describe('PushService', () => {
             repository.listByUser.mockReturnValue(
                 Effect.succeed([subscription()])
             )
-            const request = vi.fn(() =>
-                Promise.resolve({ statusCode: 201 })
-            )
+            const request = vi.fn(() => Promise.resolve({ statusCode: 201 }))
             const transport = new WebPushTransport.live({
                 // The endpoint resolved public when it was stored; now it does not.
                 resolve: () =>

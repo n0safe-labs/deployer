@@ -63,14 +63,31 @@ const failureOf = async (effect: Effect.Effect<unknown, unknown>) => {
 }
 
 describe('MeshView', () => {
-    it('lists this node first, then the agents it knows of', async () => {
+    it('lists every node in stable nodeId order, marking only this node as self', async () => {
         const service = meshViewOver(() =>
-            agentAnswering({ 'roster.view': view })
+            agentAnswering({
+                'roster.view': {
+                    self: { nodeId: 'node-b', address: 'b:1' },
+                    agents: [{ nodeId: 'node-a', address: 'a:1' }],
+                },
+            })
         )
 
         expect((await Effect.runPromise(service.peers())).items).toEqual([
-            { nodeId: 'node-a', address: 'a:1', local: true, version: '' },
-            { nodeId: 'node-b', address: 'b:1', local: false, version: '' },
+            {
+                nodeId: 'node-a',
+                address: 'a:1',
+                local: false,
+                isSelf: false,
+                version: '',
+            },
+            {
+                nodeId: 'node-b',
+                address: 'b:1',
+                local: true,
+                isSelf: true,
+                version: '',
+            },
         ])
     })
 
@@ -96,6 +113,7 @@ describe('MeshView', () => {
             nodeId: platformId,
             address: 'a:1',
             local: true,
+            isSelf: true,
             version: '',
         })
         const snapshot = await Effect.runPromise(service.snapshot())
@@ -199,6 +217,7 @@ describe('MeshView', () => {
             nodeId: 'alone',
             address: '',
             local: true,
+            isSelf: true,
             version: '',
         })
         expect((await Effect.runPromise(service.snapshot())).replicas).toEqual(
@@ -236,6 +255,125 @@ describe('MeshView', () => {
             },
         ])
         expect(snapshot.nodes).toHaveLength(2)
+    })
+
+    it('reports an all-scope snapshot with the node ids it covers', async () => {
+        const service = meshViewOver(() =>
+            agentAnswering({
+                'roster.view': view,
+                'directory.snapshot': { replicas: [] },
+            })
+        )
+
+        const snapshot = await Effect.runPromise(service.snapshot())
+
+        expect(snapshot.scope).toEqual({
+            mode: 'all',
+            nodeIds: ['node-a', 'node-b'],
+            selfNodeId: 'node-a',
+            partial: false,
+            observedAt: snapshot.generatedAt,
+        })
+        expect(snapshot.nodes.map((node) => node.isSelf)).toEqual([true, false])
+        // `local` stays for the payloads that predate `isSelf`.
+        expect(snapshot.nodes.map((node) => node.local)).toEqual([true, false])
+    })
+
+    it('filters nodes and replicas to the selected ids, and calls the scope selected', async () => {
+        const service = meshViewOver(() =>
+            agentAnswering({
+                'roster.view': view,
+                'directory.snapshot': {
+                    replicas: [
+                        replica,
+                        { ...replica, replicaId: 'r2', nodeId: 'node-b' },
+                    ],
+                },
+            })
+        )
+
+        const snapshot = await Effect.runPromise(
+            service.snapshot({ nodeIds: ['node-b'] })
+        )
+
+        expect(snapshot.nodes).toEqual([
+            {
+                nodeId: 'node-b',
+                address: 'b:1',
+                local: false,
+                isSelf: false,
+                version: '',
+            },
+        ])
+        expect(snapshot.replicas.map((item) => item.replicaId)).toEqual(['r2'])
+        expect(snapshot.scope).toEqual({
+            mode: 'selected',
+            nodeIds: ['node-b'],
+            selfNodeId: 'node-a',
+            partial: false,
+            observedAt: snapshot.generatedAt,
+        })
+    })
+
+    it('marks a selected scope partial when a requested node is not in the mesh', async () => {
+        const service = meshViewOver(() =>
+            agentAnswering({
+                'roster.view': view,
+                'directory.snapshot': { replicas: [] },
+            })
+        )
+
+        const snapshot = await Effect.runPromise(
+            service.snapshot({ nodeIds: ['node-a', 'node-z'] })
+        )
+
+        expect(snapshot.nodes.map((node) => node.nodeId)).toEqual(['node-a'])
+        expect(snapshot.scope).toMatchObject({
+            mode: 'selected',
+            nodeIds: ['node-a', 'node-z'],
+            partial: true,
+        })
+    })
+
+    it('reports a local scope when this node has no agent', async () => {
+        const service = meshViewOver(() => undefined)
+
+        const snapshot = await Effect.runPromise(service.snapshot())
+
+        expect(snapshot.scope).toEqual({
+            mode: 'local',
+            nodeIds: ['alone'],
+            selfNodeId: 'alone',
+            partial: true,
+            observedAt: snapshot.generatedAt,
+        })
+        expect(snapshot.nodes).toEqual([
+            {
+                nodeId: 'alone',
+                address: '',
+                local: true,
+                isSelf: true,
+                version: '',
+            },
+        ])
+    })
+
+    it('filters the peer list to the selected ids', async () => {
+        const service = meshViewOver(() =>
+            agentAnswering({ 'roster.view': view })
+        )
+
+        const peers = await Effect.runPromise(
+            service.peers({ nodeIds: ['node-b'] })
+        )
+
+        expect(peers.items.map((node) => node.nodeId)).toEqual(['node-b'])
+        expect(peers.scope).toMatchObject({
+            mode: 'selected',
+            nodeIds: ['node-b'],
+            selfNodeId: 'node-a',
+            partial: false,
+        })
     })
 
     it('says not found when the directory has no live replica', async () => {
@@ -316,7 +454,7 @@ describe('MeshView', () => {
             'directory.snapshot': { replicas: [] },
         }
         const service = meshViewOver(() => agentAnswering(answers))
-        const topology = await Effect.runPromise(service.topology(1000))
+        const topology = await Effect.runPromise(service.topology({}, 1000))
         const seen: (boolean | undefined)[] = []
 
         const fiber = Effect.runFork(
@@ -343,7 +481,7 @@ describe('MeshView', () => {
             'directory.snapshot': { replicas: [] },
         }
         const service = meshViewOver(() => agentAnswering(answers))
-        const topology = await Effect.runPromise(service.topology(1000))
+        const topology = await Effect.runPromise(service.topology({}, 1000))
         const seen: number[] = []
 
         // The producer is a Stream now: run it on a fiber and interrupt that fiber to unsubscribe —
@@ -358,6 +496,36 @@ describe('MeshView', () => {
         answers['roster.view'] = { ...view, agents: [] }
         await vi.advanceTimersByTimeAsync(1000)
         expect(seen).toEqual([2, 1])
+
+        fiber.interruptUnsafe()
+        vi.useRealTimers()
+    })
+
+    it('scopes the topology stream like the snapshot it repeats', async () => {
+        vi.useFakeTimers()
+        const service = meshViewOver(() =>
+            agentAnswering({
+                'roster.view': view,
+                'directory.snapshot': { replicas: [] },
+            })
+        )
+        const topology = await Effect.runPromise(
+            service.topology({ nodeIds: ['node-b'] }, 1000)
+        )
+        const seen: { nodes: number; mode: string | undefined }[] = []
+
+        const fiber = Effect.runFork(
+            Stream.runForEach(topology, (snapshot) =>
+                Effect.sync(() =>
+                    seen.push({
+                        nodes: snapshot.nodes.length,
+                        mode: snapshot.scope?.mode,
+                    })
+                )
+            )
+        )
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(seen).toEqual([{ nodes: 1, mode: 'selected' }])
 
         fiber.interruptUnsafe()
         vi.useRealTimers()

@@ -33,10 +33,12 @@ export type StatusCheckRepositoryShape = {
     readonly listConfigs: (
         serviceIds?: readonly string[]
     ) => Effect.Effect<StatusCheckConfigRow[], StorageFailure, DatabasePort>
-    readonly listServices: (
-        serviceIds: readonly string[]
-    ) => Effect.Effect<
-        { readonly id: string; readonly name: string }[],
+    readonly listServices: (serviceIds: readonly string[]) => Effect.Effect<
+        {
+            readonly id: string
+            readonly name: string
+            readonly isActive: boolean
+        }[],
         StorageFailure,
         DatabasePort
     >
@@ -117,7 +119,11 @@ export class StatusCheckRepository extends Context.Service<
                 const database = yield* DatabasePort
                 return yield* storage(database, (db) =>
                     db
-                        .select({ id: services.id, name: services.name })
+                        .select({
+                            id: services.id,
+                            name: services.name,
+                            isActive: services.isActive,
+                        })
                         .from(services)
                         .where(inArray(services.id, [...serviceIds]))
                 )

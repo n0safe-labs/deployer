@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect, Schedule, Stream } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
 import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -43,6 +43,7 @@ import {
     withIngress,
     withPlatformRole,
 } from '@deployer/node-state'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 import {
     checkNodeOperationQuorum,
     SwarmInvalid,
@@ -66,10 +67,10 @@ type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
 /**
  * How often the node-resources stream re-reads the engine.
  *
- * The interval belongs to the schedule now, not to a `setInterval`: a subscriber's fiber owns it, so it
- * stops when that fiber interrupts instead of needing the Observable's teardown to remember it.
+ * The interval belongs to `liveSnapshot`'s schedule, not to a `setInterval`: a subscriber's fiber owns
+ * it, so it stops when that fiber interrupts, and an unchanged sample is not pushed again.
  */
-const NODE_RESOURCES_POLL = '10 seconds'
+const NODE_RESOURCES_INTERVAL_MS = 10_000
 
 /**
  * Apply a label PATCH to the labels the engine already carries: a value writes,
@@ -116,9 +117,8 @@ export type ClusterServiceShape = {
         unknown,
         SwarmClusterPort | DockerEngine
     >
-    /** Observable stream of node resources at 10s intervals. */
     /**
-     * The node's engine view, re-read on a schedule.
+     * The node's engine view, re-read on a `liveSnapshot` schedule.
      *
      * Returns a `Stream`, not an `Observable`: the procedure boundary converts a returned Stream into
      * whatever the contract declares, so a service never writes the bridge and never captures the
@@ -324,15 +324,17 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['nodeResourcesStream']> {
             return Effect.gen(function* () {
                 const fleet = yield* SwarmFleetPort
+                const engine = yield* DockerEngine
 
-                // One fiber per subscriber, scheduled by Effect instead of `setInterval`: the cadence
-                // stops when the fiber interrupts, and no context has to be re-supplied per poll.
-                //
-                // Returned as a Stream, not converted here: the procedure boundary turns a returned
-                // Stream into whatever the contract declares, so no service writes that conversion.
-                return Stream.fromEffectSchedule(
-                    fleet.getNodeResources(nodeId),
-                    Schedule.spaced(NODE_RESOURCES_POLL)
+                // One fiber per subscriber, scheduled by `liveSnapshot`: the cadence stops when
+                // the fiber interrupts, a failed read keeps the last good sample, and only a
+                // CHANGED sample is pushed. The engine is provided per evaluation because the
+                // schedule runs outside the request fiber that resolved this service.
+                return liveSnapshot(
+                    fleet
+                        .getNodeResources(nodeId)
+                        .pipe(Effect.provideService(DockerEngine, engine)),
+                    { intervalMs: NODE_RESOURCES_INTERVAL_MS }
                 )
             })
         }

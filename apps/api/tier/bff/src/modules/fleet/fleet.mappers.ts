@@ -1,4 +1,5 @@
 import type {
+    FleetActivityItem,
     FleetClusterSummary,
     FleetContainer,
     FleetContainerAction,
@@ -713,6 +714,38 @@ export function toFleetEngineEvent(entry: ActivitySource): FleetEngineEvent {
         severity: entry.severity,
         message: entry.message,
         attributes: { ...entry.actorAttributes },
+    }
+}
+
+/** One runtime activity row, in the shape the Fleet activity page and its stream share. */
+export type ActivityItemSource = {
+    id: string
+    source: string
+    action: string
+    status: FleetActivityItem['status']
+    severity: FleetActivityItem['severity']
+    category: FleetActivityItem['category']
+    actorId: string | null
+    actorAttributes: Readonly<Record<string, string>>
+    message: string | null
+    progress: number | null
+    occurredAt: string | Date
+}
+
+export function toFleetActivityItem(
+    entry: ActivityItemSource
+): FleetActivityItem {
+    return {
+        id: entry.id,
+        source: entry.source,
+        action: entry.action,
+        status: entry.status,
+        severity: entry.severity,
+        category: entry.category,
+        subject: entry.actorAttributes.name ?? entry.actorId ?? null,
+        message: entry.message,
+        progress: entry.progress,
+        occurredAt: new Date(entry.occurredAt).toISOString(),
     }
 }
 

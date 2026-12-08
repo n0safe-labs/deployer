@@ -1,8 +1,7 @@
-import { Context, Effect, Ref, Stream } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
 import type {
     FleetActivity,
-    FleetActivityItem,
     FleetAdmissions,
     FleetChangeNodeResult,
     FleetContainerAction,
@@ -39,6 +38,7 @@ import { dockerContract } from '@deployer/runtime-contracts'
 
 import type { ServiceClientRegistry } from '@/clients/service-registry'
 
+import { assertNodeScope } from '../../../core/node-scope'
 import {
     optional,
     type Section,
@@ -52,6 +52,7 @@ import {
     isScanDenied,
     nodeActions,
     summarizeCluster,
+    toFleetActivityItem,
     toFleetContainer,
     toFleetEngineEvent,
     toFleetImageScanEvent,
@@ -66,6 +67,9 @@ type Clients = Pick<ServiceClientRegistry, 'effectFor'>
 
 const DEFAULT_PAGE = 50
 
+/** The local node id is stable; a minute of staleness is cheaper than a mesh call per action. */
+const LOCAL_NODE_CACHE_MS = 30_000
+
 /** The names of the sources that did not answer, once each. */
 function unread<T extends string>(sections: readonly Section[]): T[] {
     return [
@@ -77,10 +81,6 @@ function unread<T extends string>(sections: readonly Section[]): T[] {
 
 function now(): string {
     return new Date().toISOString()
-}
-
-function iso(value: string | Date): string {
-    return new Date(value).toISOString()
 }
 
 /**
@@ -168,6 +168,48 @@ function readCore(clients: Clients) {
 }
 
 class FleetServiceImpl {
+    private localNode: { nodeId: string; at: number } | null = null
+
+    constructor(private readonly now: () => number = Date.now) {}
+
+    /**
+     * The node whose engine this BFF reaches, as fleet's mesh reports it.
+     *
+     * An unresolved target is `null`; the caller refuses rather than guess which engine a
+     * destructive action would hit.
+     */
+    private localNodeId() {
+        return Effect.gen({ self: this }, function* () {
+            const cached = this.localNode
+            if (
+                cached !== null &&
+                this.now() - cached.at < LOCAL_NODE_CACHE_MS
+            ) {
+                return cached.nodeId
+            }
+
+            const clients = yield* FleetClientsPort
+            const answer = yield* clients
+                .effectFor('fleet', meshContract)
+                .getLocalNode({})
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+
+            if (answer === null) return null
+
+            this.localNode = { nodeId: answer.nodeId, at: this.now() }
+            return answer.nodeId
+        })
+    }
+
+    /** Fail with the typed 409 unless the requested node is the one this BFF can reach. */
+    private assertNodeTarget(requestedNodeId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const targetNodeId = yield* this.localNodeId()
+            const scopeError = assertNodeScope(requestedNodeId, targetNodeId)
+            if (scopeError !== null) return yield* Effect.fail(scopeError)
+        })
+    }
+
     // ─── Reads: nodes ───────────────────────────────────────────────────────
 
     overview() {
@@ -399,7 +441,7 @@ class FleetServiceImpl {
 
     // ─── Reads: membership ──────────────────────────────────────────────────
 
-    membership() {
+    membership(input?: { nodeIds?: readonly string[] | undefined }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
             const nodes = clients.effectFor('fleet', nodesContract)
@@ -411,7 +453,12 @@ class FleetServiceImpl {
                         optional(
                             sections,
                             'members',
-                            mesh.membershipSnapshot({})
+                            mesh.membershipSnapshot({
+                                query:
+                                    input?.nodeIds === undefined
+                                        ? {}
+                                        : { nodeIds: [...input.nodeIds] },
+                            })
                         ),
                         optional(sections, 'members', nodes.listServers({})),
                         optional(
@@ -448,6 +495,24 @@ class FleetServiceImpl {
                 ])
             )
 
+            // The fleet service scopes the list; an older one carries no scope, so derive the same shape from what it
+            // did send rather than inventing "all" for a filtered answer.
+            const scope: FleetMembership['scope'] = snapshot?.scope ?? {
+                mode: !meshAnswered
+                    ? 'local'
+                    : (input?.nodeIds?.length ?? 0) > 0
+                      ? 'selected'
+                      : 'all',
+                nodeIds: (snapshot?.nodes ?? [])
+                    .map((member) => member.nodeId)
+                    .sort(),
+                selfNodeId:
+                    (snapshot?.nodes ?? []).find((member) => member.isSelf)
+                        ?.nodeId ?? null,
+                partial: !meshAnswered,
+                observedAt: snapshot?.generatedAt ?? now(),
+            }
+
             const result: FleetMembership = {
                 members: meshAnswered
                     ? snapshot.nodes.map((member) => ({
@@ -458,6 +523,7 @@ class FleetServiceImpl {
                           address:
                               member.address === '' ? null : member.address,
                           local: member.local,
+                          isSelf: member.isSelf,
                           version:
                               member.version === undefined ||
                               member.version === ''
@@ -469,6 +535,7 @@ class FleetServiceImpl {
                       }))
                     : [],
                 membersError,
+                scope,
                 overlay: overlay ?? null,
                 guests: (guests?.admissions ?? []).map((guest) => ({
                     nodeId: guest.nodeId,
@@ -841,19 +908,7 @@ class FleetServiceImpl {
                 })
             )
             const result: FleetActivity = {
-                items: (page?.data ?? []).map((entry) => ({
-                    id: entry.id,
-                    source: entry.source,
-                    action: entry.action,
-                    status: entry.status,
-                    severity: entry.severity,
-                    category: entry.category,
-                    subject:
-                        entry.actorAttributes.name ?? entry.actorId ?? null,
-                    message: entry.message,
-                    progress: entry.progress,
-                    occurredAt: iso(entry.occurredAt),
-                })),
+                items: (page?.data ?? []).map(toFleetActivityItem),
                 total: page?.meta.total ?? null,
                 notChecked:
                     unread<FleetActivity['notChecked'][number]>(sections),
@@ -864,35 +919,41 @@ class FleetServiceImpl {
     }
 
     /**
-     * Follow the activity page: poll the same typed read and emit only rows
-     * this stream has not delivered. The engine's activity API is a paged list,
-     * not a push feed, so polling is the honest transport; the event iterator
-     * at the oRPC boundary is what the CLI consumes, not a bespoke SSE parser.
+     * Follow the engine's activity feed.
+     *
+     * The runtime already projects Docker's own event stream into activities and serves it as
+     * an observable (`runtime.activityStream`). This forwards THAT stream: the engine is the
+     * source, there is no interval read and therefore no between-samples blind spot. The
+     * projected rows are mapped once by the same pure mapper the page read uses, and the
+     * screen's status filter is applied to the mapped item (the runtime stream filters by
+     * source/action, which is what it knows before projection).
      */
     activityStream(query: {
         status?:
             'queued' | 'running' | 'completed' | 'error' | 'info' | undefined
         source?: string | undefined
     }) {
-        return Effect.gen({ self: this }, function* () {
-            const seen = yield* Ref.make(new Set<string>())
-            return Stream.tick('2 seconds').pipe(
-                Stream.mapEffect(() =>
-                    this.activity({
-                        ...query,
-                        limit: 100,
-                        offset: 0,
-                    })
-                ),
-                Stream.flatMap((page) => Stream.fromIterable(page.items)),
-                Stream.filterEffect((item: FleetActivityItem) =>
-                    Ref.modify(seen, (current) =>
-                        current.has(item.id)
-                            ? [false, current]
-                            : [true, new Set(current).add(item.id)]
-                    )
-                )
-            )
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const events = yield* docker.runtime.activityStream({
+                query: {
+                    ...(query.source === undefined
+                        ? {}
+                        : { source: query.source }),
+                },
+            })
+
+            const mapped = Stream.fromAsyncIterable(
+                toAsyncIteratorFromObservable(events),
+                (error) => error
+            ).pipe(Stream.map(toFleetActivityItem))
+
+            return query.status === undefined
+                ? mapped
+                : mapped.pipe(
+                      Stream.filter((item) => item.status === query.status)
+                  )
         })
     }
 
@@ -1384,31 +1445,36 @@ class FleetServiceImpl {
         })
     }
 
-    removeVolume(name: string) {
-        return Effect.gen(function* () {
+    removeVolume(nodeId: string, name: string) {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
             yield* cluster.removeVolume({ name })
-            return { name, removed: true as const }
+            return { nodeId, name, removed: true as const }
         })
     }
 
-    pullImage(reference: string) {
-        return Effect.gen(function* () {
+    pullImage(nodeId: string, reference: string) {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
-            return yield* cluster.pullImage({ reference })
+            const answer = yield* cluster.pullImage({ reference })
+            return { ...answer, nodeId }
         })
     }
 
-    pruneImages(all: boolean | undefined) {
-        return Effect.gen(function* () {
+    pruneImages(nodeId: string, all: boolean | undefined) {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
             const pruned = yield* cluster.pruneImages({
                 all: all ?? false,
             })
             const result: FleetPruneImagesResult = {
+                nodeId,
                 reclaimedBytes: pruned.reclaimedBytes,
                 deleted: pruned.deleted.length,
             }

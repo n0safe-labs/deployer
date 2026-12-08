@@ -248,4 +248,74 @@ describe('ClusterEvents', () => {
             vi.useRealTimers()
         }
     })
+
+    it('replays only the latest state to a late subscriber', async () => {
+        let current = snapshot({ nodeId: 'n1' })
+        const { hub, docker } = hubWith({
+            snapshot: () => Effect.succeed(current),
+        })
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
+
+        current = snapshot({ nodeId: 'n2' })
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
+
+        expect(latest(hub.observeSnapshot())).toMatchObject({
+            master: { nodeId: 'n2' },
+        })
+    })
+
+    it('does not publish an unchanged state twice', async () => {
+        const { hub, docker } = hubWith()
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
+
+        let emitted = 0
+        const fiber = Effect.runFork(
+            runWithEngine(
+                hub.observeSnapshot().pipe(
+                    Stream.tap(() =>
+                        Effect.sync(() => {
+                            emitted += 1
+                        })
+                    ),
+                    Stream.runDrain
+                ),
+                docker
+            )
+        )
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        // The same engine state again: a swarm event burst must not become a second value.
+        await Effect.runPromise(runWithEngine(hub.onModuleInit(), docker))
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        expect(emitted).toBe(1)
+    })
+
+    it('releases the engine event subscription when the hub is interrupted', async () => {
+        const finalized = vi.fn()
+        const deps = {
+            docker: {
+                swarmCluster: { isActive: () => Effect.succeed(false) },
+                events: {
+                    stream: () =>
+                        Stream.never.pipe(
+                            Stream.ensuring(Effect.sync(() => finalized()))
+                        ),
+                },
+            },
+            cluster: {},
+            fleet: {},
+            inventory: { list: () => Effect.succeed([]) },
+            pool: {
+                observePooledStream: (_k: string, f: () => unknown) => f(),
+            },
+        } as unknown as ClusterEventsDeps
+        const hub = new ClusterEvents.live(deps)
+
+        const fiber = Effect.runFork(runWithEngine(hub.run(), deps.docker))
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        expect(finalized).toHaveBeenCalled()
+    })
 })

@@ -324,10 +324,6 @@ export class GiteaApiClient {
             url.searchParams.set('limit', String(query.limit))
         }
 
-        const controller = new AbortController()
-        const timer = setTimeout(() => {
-            controller.abort()
-        }, this.timeoutMs)
         try {
             const response = await this.fetchImpl(url, {
                 method: 'GET',
@@ -336,7 +332,7 @@ export class GiteaApiClient {
                     authorization: `token ${this.token}`,
                     'user-agent': USER_AGENT,
                 },
-                signal: controller.signal,
+                signal: AbortSignal.timeout(this.timeoutMs),
             })
 
             if (response.status === 401 || response.status === 403) {
@@ -380,7 +376,10 @@ export class GiteaApiClient {
             return { body, total }
         } catch (cause) {
             if (cause instanceof GiteaApiError) throw cause
-            if (cause instanceof Error && cause.name === 'AbortError') {
+            if (
+                cause instanceof Error &&
+                (cause.name === 'AbortError' || cause.name === 'TimeoutError')
+            ) {
                 throw new GiteaApiError(
                     'unavailable',
                     `Gitea did not answer within ${String(this.timeoutMs)}ms.`
@@ -390,8 +389,6 @@ export class GiteaApiClient {
                 'unavailable',
                 'Gitea could not be reached.'
             )
-        } finally {
-            clearTimeout(timer)
         }
     }
 }

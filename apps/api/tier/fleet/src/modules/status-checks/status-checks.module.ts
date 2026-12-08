@@ -15,8 +15,9 @@ import { StatusChecksService } from './services/status-checks.service'
  * The module owns the switch and the bounded sample history, resolves probe targets from
  * the platform's own published routes, probes over HTTPS (status, latency, peer
  * certificate), and exposes the operator view to the BFF. A scheduler on the app's
- * `EffectHost` runs one sweep every five minutes; the controller's refresh is the
- * on-demand form of the same sweep.
+ * `EffectHost` runs one sweep every five minutes under the fleet-wide advisory lease, so
+ * replicas cannot double-probe; the controller's refresh only ACCEPTS a sweep, because a
+ * full one can outlive any HTTP deadline and the same single-flight gate owns it.
  *
  * `CorePlatformIngressModule` is imported for `PlatformRoutesSource`: the checker must
  * read the routes the ingress actually publishes, not a second opinion assembled from

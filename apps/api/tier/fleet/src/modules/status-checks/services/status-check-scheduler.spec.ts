@@ -2,8 +2,14 @@ import { Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
+import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
-import { StatusCheckScheduler } from './status-check-scheduler'
+import {
+    STATUS_CHECK_SWEEP_LEASE,
+    StatusCheckScheduler,
+    statusCheckSweep,
+} from './status-check-scheduler'
+import { StatusChecksService } from './status-checks.service'
 
 /** A host that records the program instead of running it. */
 function fakeHost() {
@@ -30,6 +36,42 @@ async function runUntil(
     }
     await Effect.runPromise(Fiber.interrupt(fiber))
 }
+
+async function runSweep(acquires: boolean): Promise<{
+    readonly runOnce: ReturnType<typeof vi.fn>
+    readonly tryAcquire: ReturnType<typeof vi.fn>
+}> {
+    const runOnce = vi.fn(() => Effect.void)
+    const isLeader = vi.fn(() => acquires)
+    const tryAcquire = vi.fn(() => Effect.succeed(acquires))
+    await Effect.runPromise(
+        statusCheckSweep().pipe(
+            Effect.provideService(StatusChecksService, {
+                runOnce,
+            } as never),
+            Effect.provideService(ControlPlaneLeaderService, {
+                isLeader,
+                tryAcquire,
+                release: () => Effect.void,
+            } as never)
+        ) as Effect.Effect<void, unknown>
+    )
+    return { runOnce, tryAcquire }
+}
+
+describe('statusCheckSweep lease gating', () => {
+    it('sweeps only after the named lease is acquired or refreshed', async () => {
+        const { runOnce, tryAcquire } = await runSweep(true)
+        expect(tryAcquire).toHaveBeenCalledWith(STATUS_CHECK_SWEEP_LEASE)
+        expect(runOnce).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays quiet on a follower whose peer holds the lease', async () => {
+        const { runOnce, tryAcquire } = await runSweep(false)
+        expect(tryAcquire).toHaveBeenCalledWith(STATUS_CHECK_SWEEP_LEASE)
+        expect(runOnce).not.toHaveBeenCalled()
+    })
+})
 
 describe('StatusCheckScheduler', () => {
     beforeEach(() => {

@@ -48,8 +48,7 @@ export const pushRules = {
             )
         if (url.username !== '' || url.password !== '')
             return unusableEndpoint('must not carry credentials')
-        if (url.hostname === '')
-            return unusableEndpoint('must name a host')
+        if (url.hostname === '') return unusableEndpoint('must name a host')
 
         const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
         if (isIP(host) !== 0 && blockedAddress(host))

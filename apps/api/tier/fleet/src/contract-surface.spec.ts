@@ -18,6 +18,7 @@ import {
     providersContract,
     reachabilityContract,
     secretContract,
+    statusChecksContract,
 } from '@deployer/fleet-contracts'
 import {
     collectControllerRoutes,
@@ -45,6 +46,7 @@ const contract = oc.router({
     meshEnrollment: meshEnrollmentContract,
     previews: previewsContract,
     secrets: secretContract,
+    statusChecks: statusChecksContract,
     events: eventSyncContract,
 })
 

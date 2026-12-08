@@ -238,10 +238,6 @@ async function requestJson(
     request: GitlabRequest
 ): Promise<unknown> {
     const url = `${apiBase(account.url)}/api/v4${request.path}`
-    const controller = new AbortController()
-    const timer = setTimeout(() => {
-        controller.abort()
-    }, timeoutMs)
     try {
         const response = await fetchImpl(url, {
             method: request.method,
@@ -256,7 +252,7 @@ async function requestJson(
             ...(request.body === undefined
                 ? {}
                 : { body: JSON.stringify(request.body) }),
-            signal: controller.signal,
+            signal: AbortSignal.timeout(timeoutMs),
         })
 
         if (!response.ok) {
@@ -279,14 +275,15 @@ async function requestJson(
         }
     } catch (cause) {
         if (cause instanceof GitlabPreviewReporterError) throw cause
-        if (cause instanceof Error && cause.name === 'AbortError') {
+        if (
+            cause instanceof Error &&
+            (cause.name === 'AbortError' || cause.name === 'TimeoutError')
+        ) {
             throw new GitlabPreviewReporterError(
                 `GitLab did not answer within ${String(timeoutMs)}ms.`
             )
         }
         throw new GitlabPreviewReporterError('GitLab could not be reached.')
-    } finally {
-        clearTimeout(timer)
     }
 }
 

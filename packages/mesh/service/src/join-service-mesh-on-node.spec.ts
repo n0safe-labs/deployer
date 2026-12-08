@@ -13,11 +13,113 @@ import { attachMeshWebSocket } from '@deployer/mesh-server'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
 import {
+    type AdvertiseUrlResolution,
     joinServiceMeshOnNode,
+    resolveAdvertiseUrl,
     type JoinOnNodeOptions,
 } from './join-service-mesh-on-node'
 
 import type { AddressInfo } from 'node:net'
+
+const reasonOf = (resolution: AdvertiseUrlResolution): string =>
+    resolution.ok ? '' : resolution.reason
+
+describe('resolveAdvertiseUrl', () => {
+    it('accepts an explicit websocket URL with a host and a port', () => {
+        expect(
+            resolveAdvertiseUrl({
+                env: { MESH_ADVERTISE_URL: 'ws://10.88.4.7:3103/mesh/ws' },
+                port: 3103,
+            })
+        ).toEqual({ ok: true, url: 'ws://10.88.4.7:3103/mesh/ws' })
+    })
+
+    it('refuses a docker-generated hostname an explicit URL names, because peers cannot resolve it', () => {
+        const resolution = resolveAdvertiseUrl({
+            env: {
+                MESH_ADVERTISE_URL: 'ws://a1b2c3d4e5f6:3103/mesh/ws',
+            },
+            port: 3103,
+        })
+
+        expect(resolution.ok).toBe(false)
+        expect(reasonOf(resolution)).toContain('docker-generated')
+        expect(reasonOf(resolution)).toContain('a1b2c3d4e5f6')
+    })
+
+    it('refuses the derived fallback when the machine hostname is a docker-generated one and names the variable to set', () => {
+        const resolution = resolveAdvertiseUrl({
+            env: {},
+            port: 3103,
+            hostname: 'a1b2c3d4e5f6',
+        })
+
+        expect(resolution.ok).toBe(false)
+        expect(reasonOf(resolution)).toContain('a1b2c3d4e5f6')
+        expect(reasonOf(resolution)).toContain('MESH_ADVERTISE_URL')
+        expect(reasonOf(resolution)).toContain('MESH_ADVERTISE_HOST')
+    })
+
+    it('refuses an explicit IPv4 host outside the configured swarm prefix', () => {
+        const resolution = resolveAdvertiseUrl({
+            env: {
+                MESH_ADVERTISE_URL: 'ws://192.168.1.10:3103/mesh/ws',
+                MESH_SWARM_CIDR: '10.88.0.0/16',
+            },
+            port: 3103,
+        })
+
+        expect(resolution.ok).toBe(false)
+        expect(reasonOf(resolution)).toContain('MESH_SWARM_CIDR')
+        expect(reasonOf(resolution)).toContain('192.168.1.10')
+    })
+
+    it('uses MESH_ADVERTISE_HOST with the service port when no URL is set', () => {
+        expect(
+            resolveAdvertiseUrl({
+                env: { MESH_ADVERTISE_HOST: 'project-host' },
+                port: 3103,
+            })
+        ).toEqual({ ok: true, url: 'ws://project-host:3103/mesh/ws' })
+    })
+
+    it('derives the advertised URL from the machine hostname and the service port when nothing is set', () => {
+        expect(
+            resolveAdvertiseUrl({
+                env: {},
+                port: 3103,
+                hostname: 'node-a.example',
+            })
+        ).toEqual({ ok: true, url: 'ws://node-a.example:3103/mesh/ws' })
+    })
+
+    it('refuses a loopback fallback and points the operator at the explicit variables', () => {
+        for (const fallback of ['localhost', '127.0.0.1', '::1']) {
+            const resolution = resolveAdvertiseUrl({
+                env: {},
+                port: 3103,
+                hostname: fallback,
+            })
+
+            expect(resolution.ok).toBe(false)
+            expect(reasonOf(resolution)).toContain(fallback)
+            expect(reasonOf(resolution)).toContain('MESH_ADVERTISE_URL')
+        }
+    })
+
+    it('refuses an invalid MESH_SWARM_CIDR instead of joining with a guard no address can pass', () => {
+        const resolution = resolveAdvertiseUrl({
+            env: {
+                MESH_ADVERTISE_URL: 'ws://10.88.4.7:3103/mesh/ws',
+                MESH_SWARM_CIDR: '10.88.0.0/33',
+            },
+            port: 3103,
+        })
+
+        expect(resolution.ok).toBe(false)
+        expect(reasonOf(resolution)).toContain('MESH_SWARM_CIDR=10.88.0.0/33')
+    })
+})
 
 describe('joinServiceMeshOnNode', () => {
     const dirs: string[] = []
@@ -41,6 +143,59 @@ describe('joinServiceMeshOnNode', () => {
         expect(membership).toBeUndefined()
         expect(log).toHaveBeenCalledWith(
             '[project] No mesh agent at /nowhere/agent.sock: running without the mesh'
+        )
+    })
+
+    it('disables the mesh with one actionable log line when the advertises URL cannot be reached', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'on-node-'))
+        dirs.push(directory)
+        const socket = join(directory, 'agent.sock')
+        writeFileSync(socket, '')
+        const log = vi.fn()
+
+        const membership = joinServiceMeshOnNode({
+            service: 'project',
+            port: 3103,
+            server: createServer(),
+            contracts: [],
+            env: {
+                NODE_AGENT_SOCKET: socket,
+                MESH_ADVERTISE_URL: 'ws://a1b2c3d4e5f6:3103/mesh/ws',
+            },
+            log,
+        })
+
+        expect(membership).toBeUndefined()
+        expect(log).toHaveBeenCalledWith(
+            expect.stringContaining('[project] Mesh disabled:')
+        )
+        expect(log).toHaveBeenCalledWith(
+            expect.stringContaining('docker-generated')
+        )
+    })
+
+    it('disables the mesh when MESH_SWARM_CIDR is invalid rather than joining with an impossible guard', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'on-node-'))
+        dirs.push(directory)
+        const socket = join(directory, 'agent.sock')
+        writeFileSync(socket, '')
+        const log = vi.fn()
+
+        const membership = joinServiceMeshOnNode({
+            service: 'project',
+            port: 3103,
+            server: createServer(),
+            contracts: [],
+            env: {
+                NODE_AGENT_SOCKET: socket,
+                MESH_SWARM_CIDR: '10.88.0.0/33',
+            },
+            log,
+        })
+
+        expect(membership).toBeUndefined()
+        expect(log).toHaveBeenCalledWith(
+            expect.stringContaining('MESH_SWARM_CIDR=10.88.0.0/33')
         )
     })
 
@@ -205,7 +360,12 @@ describe('joinServiceMeshOnNode', () => {
                 server: http,
                 contracts: [],
                 keys: () => ['project:p-1'],
-                env: { NODE_AGENT_SOCKET: socket },
+                env: {
+                    NODE_AGENT_SOCKET: socket,
+                    // The fallback hostname of the machine a spec runs on is not a promise; name the host a
+                    // deployment would so the test does not depend on the CI container's hostname.
+                    MESH_ADVERTISE_HOST: 'project-host',
+                },
                 log: () => undefined,
                 ...options,
             })

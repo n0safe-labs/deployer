@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common'
 import { Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
+import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
 import { describeFailure, recover } from '@/core/effects'
 
@@ -32,11 +33,32 @@ export type StatusCheckSchedulerRun = () => Effect.Effect<
 >
 
 /**
- * The production step: resolve the service from the module's Effect context and run one
- * sweep. Kept separate from the loop so a spec can drive the cadence without a database.
+ * The lease name for the singleton sweep.
+ *
+ * `ControlPlaneLeaderService` already owns the platform's advisory-lock election; a duty
+ * with its own name gets its own key on the same mechanism, so the status sweep never
+ * competes with the supervisor lease held by another process.
+ */
+export const STATUS_CHECK_SWEEP_LEASE = 'fleet/status-check-scheduler'
+
+/**
+ * The production step: acquire the fleet-wide sweep lease, then run one sweep.
+ *
+ * Every fleet replica forks this loop, but only the lease holder probes. A follower asks
+ * for the lease on its next tick and starts sweeping if the previous leader is gone; the
+ * work is never duplicated per replica. Kept separate from the loop so a spec can drive
+ * the cadence and the gate without a database.
  */
 export function statusCheckSweep(): Effect.Effect<void, unknown, unknown> {
     return Effect.gen(function* () {
+        const leader = yield* ControlPlaneLeaderService
+        // `tryAcquire` also pings a held session, so a dead leader connection is
+        // detected on the next tick instead of being trusted because a local flag says
+        // "leader". A follower's failed attempt is a normal skip, not a sweep failure.
+        const leading = yield* leader
+            .tryAcquire(STATUS_CHECK_SWEEP_LEASE)
+            .pipe(Effect.orElseSucceed(() => false))
+        if (!leading) return
         const service = yield* StatusChecksService
         yield* service.runOnce()
     })

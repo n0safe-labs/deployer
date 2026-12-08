@@ -46,6 +46,11 @@ const PATH = /^\/[A-Za-z0-9._~/-]*$/
  * must never become a probe even if it somehow appears in the route list. This is the
  * last guard before the socket opens, and it is deliberately about the HOST — the path
  * and scheme are fixed by the caller below.
+ *
+ * This is a syntactic check only, because building a target is synchronous. The probe
+ * resolves the name again immediately before dialling and refuses any non-public
+ * answer (`resolveNotificationTarget`); a stored route is data, not a proof that the
+ * name still points at public space.
  */
 export function isProbeableHost(host: string): boolean {
     const value = host.trim().toLowerCase()

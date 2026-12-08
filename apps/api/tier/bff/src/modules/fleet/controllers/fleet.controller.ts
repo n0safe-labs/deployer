@@ -4,7 +4,10 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth, requirePlatformRole } from '@/core/modules/auth/orpc/middlewares'
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@/core/modules/auth/orpc/middlewares'
 
 import { FleetService } from '../services/fleet.service'
 
@@ -92,9 +95,9 @@ export class FleetController {
                     'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
                 )
             )
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.membership()
+                return yield* fleet.membership(input?.query ?? {})
             })
     }
 
@@ -506,7 +509,7 @@ export class FleetController {
             )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.removeVolume(input.name)
+                return yield* fleet.removeVolume(input.nodeId, input.name)
             })
     }
 
@@ -521,7 +524,7 @@ export class FleetController {
             )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.pullImage(input.reference)
+                return yield* fleet.pullImage(input.nodeId, input.reference)
             })
     }
 
@@ -536,7 +539,7 @@ export class FleetController {
             )
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
-                return yield* fleet.pruneImages(input.all)
+                return yield* fleet.pruneImages(input.nodeId, input.all)
             })
     }
 

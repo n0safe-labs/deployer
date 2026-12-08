@@ -3,6 +3,8 @@ import { request as httpsRequest } from 'node:https'
 import { Effect } from 'effect'
 import webpush from 'web-push'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     UnsafeNotificationTarget,
     assertSafeNotificationUrl,
@@ -213,13 +215,15 @@ export class WebPushTransport {
 
         validate(endpoint: string): Effect.Effect<void, PushInvalid> {
             const resolve = this.options.resolve
-            return Effect.tryPromise({
-                try: () =>
-                    assertSafeNotificationUrl(endpoint, {
-                        ...(resolve === undefined ? {} : { resolve }),
-                    }),
-                catch: invalid,
-            }).pipe(Effect.asVoid)
+            return fromAbortable(async (signal) => {
+                // DNS has no AbortSignal; stop at the call's boundaries.
+                signal.throwIfAborted()
+                const url = await assertSafeNotificationUrl(endpoint, {
+                    ...(resolve === undefined ? {} : { resolve }),
+                })
+                signal.throwIfAborted()
+                return url
+            }, invalid).pipe(Effect.asVoid)
         }
 
         send(
@@ -229,18 +233,26 @@ export class WebPushTransport {
             const timeoutMs = options.timeoutMs ?? PUSH_TIMEOUT_MS
             return Effect.gen(function* () {
                 const resolve = options.resolve
-                const target = yield* Effect.tryPromise({
-                    try: () =>
-                        resolveNotificationTarget(delivery.endpoint, {
-                            ...(resolve === undefined ? {} : { resolve }),
-                        }),
-                    catch: (cause) =>
+                const target = yield* fromAbortable(
+                    async (signal) => {
+                        // DNS has no AbortSignal; stop at the call's boundaries.
+                        signal.throwIfAborted()
+                        const resolved = await resolveNotificationTarget(
+                            delivery.endpoint,
+                            {
+                                ...(resolve === undefined ? {} : { resolve }),
+                            }
+                        )
+                        signal.throwIfAborted()
+                        return resolved
+                    },
+                    (cause) =>
                         new PushTransportError(
                             cause instanceof UnsafeNotificationTarget
                                 ? cause.message
                                 : 'push endpoint is not usable'
-                        ),
-                })
+                        )
+                )
 
                 const details = yield* Effect.try({
                     try: () =>

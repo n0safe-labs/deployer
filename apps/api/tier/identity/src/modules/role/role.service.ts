@@ -167,7 +167,9 @@ export type RoleServiceShape = {
         RoleFailure,
         RoleRepository | CurrentActor | DatabasePort | HttpRequest
     >
-    readonly assign: (input: AssignInput) => Effect.Effect<
+    readonly assign: (
+        input: AssignInput
+    ) => Effect.Effect<
         AssignmentView,
         RoleFailure,
         | RoleRepository
@@ -191,7 +193,9 @@ export type RoleServiceShape = {
         | AuditService
         | StepUpService
     >
-    readonly effective: (input: EffectiveInput) => Effect.Effect<
+    readonly effective: (
+        input: EffectiveInput
+    ) => Effect.Effect<
         EffectiveView,
         RoleFailure,
         | RoleRepository
@@ -221,10 +225,7 @@ function assignmentView(row: RoleAssignmentRow): AssignmentView {
 }
 
 function failureOf(
-    verdict: Exclude<
-        ReturnType<typeof checkCustomRole>,
-        { readonly ok: true }
-    >
+    verdict: Exclude<ReturnType<typeof checkCustomRole>, { readonly ok: true }>
 ): RoleFailure {
     switch (verdict.reason) {
         case 'not-held':
@@ -311,15 +312,11 @@ function actorPermissionsAt(
                 ).permissions
             }
             const access = yield* ProjectAccessService
-            const projectId =
-                yield* access.environmentProjectId(scopeId)
+            const projectId = yield* access.environmentProjectId(scopeId)
             const project =
                 projectId === null
                     ? []
-                    : yield* access.projectPermissions(
-                          actor.userId,
-                          projectId
-                      )
+                    : yield* access.projectPermissions(actor.userId, projectId)
             return effectivePermissionsAtScope(
                 actor.userId,
                 { kind: 'environment', id: scopeId },
@@ -362,15 +359,9 @@ function assertScopeManager(
                     ? scopeId
                     : yield* access.environmentProjectId(scopeId)
             if (projectId === null) {
-                return yield* Effect.fail(
-                    new RoleNotFound({ id: scopeId })
-                )
+                return yield* Effect.fail(new RoleNotFound({ id: scopeId }))
             }
-            const me = yield* actorPermissionsAt(
-                actor,
-                'project',
-                projectId
-            )
+            const me = yield* actorPermissionsAt(actor, 'project', projectId)
             if (!me.includes('project:write')) {
                 return yield* Effect.fail(
                     new RoleForbidden({
@@ -487,7 +478,9 @@ export class RoleService extends Context.Service<
                     )
                 }
                 const kind =
-                    scope === undefined ? undefined : scopeKindOfRoleScope(scope)
+                    scope === undefined
+                        ? undefined
+                        : scopeKindOfRoleScope(scope)
                 const rows = yield* repository.list(kind)
                 return rows.map(viewOf)
             })
@@ -589,7 +582,10 @@ export class RoleService extends Context.Service<
             })
         }
 
-        update(id: string, patch: RoleEdit): ReturnType<RoleServiceShape['update']> {
+        update(
+            id: string,
+            patch: RoleEdit
+        ): ReturnType<RoleServiceShape['update']> {
             const repository = this.repository
             return Effect.gen({ self: this }, function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
@@ -607,9 +603,7 @@ export class RoleService extends Context.Service<
                     )
                 }
 
-                const scope = normalizeRoleScope(
-                    patch.scope ?? current.scope
-                )
+                const scope = normalizeRoleScope(patch.scope ?? current.scope)
                 if (scope === null) {
                     return yield* Effect.fail(
                         new RoleInvalid({
@@ -663,11 +657,7 @@ export class RoleService extends Context.Service<
                 const existing = yield* repository.list(
                     scopeKindOfRoleScope(scope)
                 )
-                const mine = yield* actorPermissionsAt(
-                    actor,
-                    scope,
-                    resourceId
-                )
+                const mine = yield* actorPermissionsAt(actor, scope, resourceId)
                 yield* assertRolePermissions({
                     name: current.name,
                     scope,
@@ -825,8 +815,7 @@ export class RoleService extends Context.Service<
                             reason: `"${input.scope}" is not a role scope`,
                         })
                     )
-                const roleScope =
-                    roleScopeOfKind(role.scope) ?? 'global'
+                const roleScope = roleScopeOfKind(role.scope) ?? 'global'
                 if (roleScope !== scope) {
                     return yield* Effect.fail(
                         new RoleInvalid({
@@ -834,7 +823,10 @@ export class RoleService extends Context.Service<
                         })
                     )
                 }
-                if (role.resourceId !== null && role.resourceId !== input.scopeId) {
+                if (
+                    role.resourceId !== null &&
+                    role.resourceId !== input.scopeId
+                ) {
                     return yield* Effect.fail(
                         new RoleInvalid({
                             reason: `"${role.name}" is bound to ${role.resourceId}`,
@@ -961,7 +953,9 @@ export class RoleService extends Context.Service<
             })
         }
 
-        effective(input: EffectiveInput): ReturnType<RoleServiceShape['effective']> {
+        effective(
+            input: EffectiveInput
+        ): ReturnType<RoleServiceShape['effective']> {
             const repository = this.repository
             return Effect.gen({ self: this }, function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
@@ -992,9 +986,7 @@ export class RoleService extends Context.Service<
                     roleScope: roleScopeOfKind(row.roleScope) ?? 'global',
                     scope: {
                         kind: row.scope,
-                        ...(row.scopeId === null
-                            ? {}
-                            : { id: row.scopeId }),
+                        ...(row.scopeId === null ? {} : { id: row.scopeId }),
                     },
                     effect: row.effect,
                     permissions: row.rolePermissions,
@@ -1004,8 +996,9 @@ export class RoleService extends Context.Service<
                 // the requested environment (the merge still intersects it with that scope).
                 if (scope === 'environment' && input.scopeId !== null) {
                     const access = yield* ProjectAccessService
-                    const projectId =
-                        yield* access.environmentProjectId(input.scopeId)
+                    const projectId = yield* access.environmentProjectId(
+                        input.scopeId
+                    )
                     if (projectId !== null) {
                         const parent = yield* repository.listAssignments({
                             subjectId: input.subjectId,
@@ -1017,8 +1010,7 @@ export class RoleService extends Context.Service<
                                 id: `${row.id}:inherited`,
                                 role: row.roleName,
                                 roleScope:
-                                    roleScopeOfKind(row.roleScope) ??
-                                    'project',
+                                    roleScopeOfKind(row.roleScope) ?? 'project',
                                 scope: {
                                     kind: 'environment' as const,
                                     id: input.scopeId ?? undefined,
@@ -1120,10 +1112,7 @@ export class RoleService extends Context.Service<
                 const project =
                     projectId === null
                         ? []
-                        : yield* access.projectPermissions(
-                              subjectId,
-                              projectId
-                          )
+                        : yield* access.projectPermissions(subjectId, projectId)
                 return scope === 'project'
                     ? ([...new Set([...platform, ...project])] as Permission[])
                     : permissionsAllowedAtScope(

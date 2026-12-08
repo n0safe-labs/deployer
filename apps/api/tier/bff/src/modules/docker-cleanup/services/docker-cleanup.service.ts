@@ -1,18 +1,27 @@
 import { Context, Effect } from 'effect'
 
+import { meshContract } from '@deployer/fleet-contracts'
 import {
     dockerContract,
     type DockerCleanupPolicy,
 } from '@deployer/runtime-contracts'
 
+import { assertNodeScope } from '../../../core/node-scope'
 import { DockerCleanupClientsPort } from '../docker-cleanup.ports'
 
 import type { ContractRouterClient } from '@orpc/contract'
 
-type DockerCleanupClient = ContractRouterClient<typeof dockerContract>['cleanup']
+type DockerCleanupClient = ContractRouterClient<
+    typeof dockerContract
+>['cleanup']
 type CleanupInput<K extends keyof DockerCleanupClient> = Parameters<
     DockerCleanupClient[K]
 >[0]
+type PolicyUpdateInput = DockerCleanupPolicy & { nodeId: string }
+type RunInput = CleanupInput<'run'> & { nodeId: string }
+
+/** The local node id is stable; a minute of staleness is cheaper than a mesh call per action. */
+const LOCAL_NODE_CACHE_MS = 30_000
 
 function runtime() {
     return Effect.gen(function* () {
@@ -30,6 +39,39 @@ function runtime() {
  * be pruned and never re-shapes a run.
  */
 class DockerCleanupServiceImpl {
+    private localNode: { nodeId: string; at: number } | null = null
+
+    constructor(private readonly now: () => number = Date.now) {}
+
+    /**
+     * The node whose runtime this BFF reaches, as fleet's mesh reports it.
+     *
+     * An unresolved target is `null`; the caller refuses rather than guess which engine a
+     * destructive action would hit.
+     */
+    private localNodeId() {
+        return Effect.gen({ self: this }, function* () {
+            const cached = this.localNode
+            if (
+                cached !== null &&
+                this.now() - cached.at < LOCAL_NODE_CACHE_MS
+            ) {
+                return cached.nodeId
+            }
+
+            const clients = yield* DockerCleanupClientsPort
+            const answer = yield* clients
+                .effectFor('fleet', meshContract)
+                .getLocalNode({})
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+
+            if (answer === null) return null
+
+            this.localNode = { nodeId: answer.nodeId, at: this.now() }
+            return answer.nodeId
+        })
+    }
+
     policy(input: CleanupInput<'policy'>) {
         return Effect.gen(function* () {
             const cleanup = yield* runtime()
@@ -37,10 +79,15 @@ class DockerCleanupServiceImpl {
         })
     }
 
-    updatePolicy(input: DockerCleanupPolicy) {
-        return Effect.gen(function* () {
+    updatePolicy(nodeId: string, input: PolicyUpdateInput) {
+        return Effect.gen({ self: this }, function* () {
+            const targetNodeId = yield* this.localNodeId()
+            const scopeError = assertNodeScope(nodeId, targetNodeId)
+            if (scopeError !== null) return yield* Effect.fail(scopeError)
+
+            const { nodeId: _requestedNodeId, ...policy } = input
             const cleanup = yield* runtime()
-            return yield* cleanup.updatePolicy(input)
+            return yield* cleanup.updatePolicy(policy)
         })
     }
 
@@ -51,10 +98,15 @@ class DockerCleanupServiceImpl {
         })
     }
 
-    run(input: CleanupInput<'run'>) {
-        return Effect.gen(function* () {
+    run(nodeId: string, input: RunInput) {
+        return Effect.gen({ self: this }, function* () {
+            const targetNodeId = yield* this.localNodeId()
+            const scopeError = assertNodeScope(nodeId, targetNodeId)
+            if (scopeError !== null) return yield* Effect.fail(scopeError)
+
+            const { nodeId: _requestedNodeId, ...body } = input
             const cleanup = yield* runtime()
-            return yield* cleanup.run(input)
+            return yield* cleanup.run(body)
         })
     }
 

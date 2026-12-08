@@ -222,7 +222,7 @@ describe('RegistriesService', () => {
             expect(result).toEqual({
                 reachable: false,
                 status: null,
-                detail: 'network down',
+                detail: expect.stringContaining('network down'),
             })
         } finally {
             fetchSpy.mockRestore()

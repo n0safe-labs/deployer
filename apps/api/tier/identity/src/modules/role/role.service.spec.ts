@@ -9,10 +9,7 @@ import {
 } from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
 
-import {
-    SYSTEM_ROLES_TABLE,
-    capabilitiesOfRole,
-} from '@deployer/auth/authz'
+import { SYSTEM_ROLES_TABLE, capabilitiesOfRole } from '@deployer/auth/authz'
 import { clearRoleSnapshot } from '@deployer/shared/core/authz/role-catalog'
 
 import { DatabasePort } from '@identity/core/database/database.port'
@@ -121,11 +118,8 @@ describe('RoleService', () => {
         repo.assign.mockImplementation(() => Effect.succeed(assignmentRow()))
         repo.unassign.mockImplementation(() => Effect.succeed('revoked'))
         repo.userRole.mockImplementation(() => Effect.succeed('user'))
-        projectAccess.projectPermissions.mockImplementation(
-            (actorId: string) =>
-                Effect.succeed(
-                    actorId === 'a1' ? capabilitiesOfRole('owner') : []
-                )
+        projectAccess.projectPermissions.mockImplementation((actorId: string) =>
+            Effect.succeed(actorId === 'a1' ? capabilitiesOfRole('owner') : [])
         )
         projectAccess.environmentProjectId.mockImplementation(() =>
             Effect.succeed('project-1')
@@ -380,9 +374,7 @@ describe('RoleService', () => {
                 roleRow({ id: 'role-2', isSystem: false, name: 'auditor' })
             )
         )
-        repo.countLiveAssignments.mockImplementation(() =>
-            Effect.succeed(1)
-        )
+        repo.countLiveAssignments.mockImplementation(() => Effect.succeed(1))
 
         const outcome = await Effect.runPromise(
             Effect.flip(
@@ -581,7 +573,9 @@ describe('RoleService', () => {
 
             expect(effective.custom).toEqual(['service:deploy'])
             expect(effective.permissions).toEqual(['service:deploy'])
-            expect(effective.sources).toContain('release-manager@project:project-1')
+            expect(effective.sources).toContain(
+                'release-manager@project:project-1'
+            )
         })
 
         it('never lets a project assignment leak a platform capability', async () => {

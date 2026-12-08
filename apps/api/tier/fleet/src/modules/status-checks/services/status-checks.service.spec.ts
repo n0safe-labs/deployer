@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source.service'
 
@@ -76,11 +77,12 @@ function repository(
 ): StatusCheckRepositoryShape {
     return {
         listConfigs: () => Effect.succeed([config(SERVICE_ID, true)]),
-        listServices: () => Effect.succeed([{ id: SERVICE_ID, name: 'Web' }]),
+        listServices: () =>
+            Effect.succeed([{ id: SERVICE_ID, name: 'Web', isActive: true }]),
         findService: (serviceId) =>
             Effect.succeed(
                 serviceId === SERVICE_ID
-                    ? { id: SERVICE_ID, name: 'Web' }
+                    ? { id: SERVICE_ID, name: 'Web', isActive: true }
                     : null
             ),
         setEnabled: (serviceId, enabled, now) =>
@@ -132,6 +134,22 @@ function probe(result: StatusCheckProbeResult = UP): StatusCheckProbeShape {
     return { probe: () => Effect.succeed(result) }
 }
 
+/** A host that records the forked program instead of running it. */
+function fakeHost() {
+    const forks: {
+        readonly label: string
+        readonly effect: Effect.Effect<void, unknown, unknown>
+    }[] = []
+    const stop = vi.fn(() => Promise.resolve())
+    const host = {
+        fork: vi.fn((label: string, effect: Effect.Effect<void>) => {
+            forks.push({ label, effect })
+            return stop
+        }),
+    } as unknown as EffectHostShape
+    return { host, forks, stop }
+}
+
 interface Fakes {
     readonly repository: StatusCheckRepositoryShape
     readonly targets?: StatusCheckTargetsShape
@@ -169,6 +187,7 @@ describe('StatusChecksService.list', () => {
         expect(row).toMatchObject({
             serviceId: SERVICE_ID,
             serviceName: 'Web',
+            serviceActive: true,
             enabled: true,
             state: 'operational',
             availability: 'available',
@@ -186,6 +205,30 @@ describe('StatusChecksService.list', () => {
             expiresAt: '2027-06-01T00:00:00.000Z',
         })
         expect(row?.reasons).toEqual([])
+        // The newest evidence (sample/config) is the timestamp, not the read clock.
+        expect(view.generatedAt).toBe(NOW.toISOString())
+    })
+
+    it('reads every requested service in one bulk call and carries its active flag', async () => {
+        const listServices = vi.fn(() =>
+            Effect.succeed([
+                { id: SERVICE_ID, name: 'Web', isActive: true },
+                { id: OTHER_ID, name: 'Api', isActive: false },
+            ])
+        )
+        const service = new StatusChecksService.live(() => NOW)
+        const view = await run(service.list([SERVICE_ID, OTHER_ID]), {
+            repository: repository({ listServices }),
+        })
+
+        expect(listServices).toHaveBeenCalledTimes(1)
+        expect(listServices).toHaveBeenCalledWith([SERVICE_ID, OTHER_ID])
+        expect(
+            view.services.map((row) => [row.serviceId, row.serviceActive])
+        ).toEqual([
+            [OTHER_ID, false],
+            [SERVICE_ID, true],
+        ])
     })
 
     it('does not turn an unreadable route source into an all-clear', async () => {
@@ -243,6 +286,7 @@ describe('StatusChecksService.list', () => {
             'app.example.com',
             'Connection refused',
             'Example CA',
+            'serviceActive',
             'Web',
         ]) {
             expect(payload).not.toContain(secret)
@@ -318,6 +362,66 @@ describe('StatusChecksService.setEnabled', () => {
                 StatusCheckServiceNotFoundError
             )
         }
+    })
+})
+
+describe('StatusChecksService.refresh', () => {
+    it('accepts the sweep without waiting for it, and returns a stable token', async () => {
+        const insertSample = vi.fn((value: StatusCheckSampleInsert) =>
+            Effect.succeed(sample(value))
+        )
+        const { host, forks } = fakeHost()
+        const service = new StatusChecksService.live(() => NOW)
+        const result = await Effect.runPromise(
+            withFakes(service.refresh([SERVICE_ID]), {
+                repository: repository({ insertSample }),
+            }).pipe(Effect.provideService(EffectHost, host))
+        )
+
+        expect(result).toEqual({
+            accepted: true,
+            running: true,
+            startedAt: NOW.toISOString(),
+        })
+        expect(forks).toHaveLength(1)
+        expect(insertSample).not.toHaveBeenCalled()
+
+        // The forked fiber is the sweep. Running it (what the host does) stores the
+        // sample; the request never did.
+        await Effect.runPromise(
+            withFakes(forks[0]!.effect, {
+                repository: repository({ insertSample }),
+            })
+        )
+        expect(insertSample).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not start a second sweep while one is already running', async () => {
+        const insertSample = vi.fn((value: StatusCheckSampleInsert) =>
+            Effect.succeed(sample(value))
+        )
+        const { host, forks } = fakeHost()
+        const service = new StatusChecksService.live(() => NOW)
+        const fakes = { repository: repository({ insertSample }) }
+
+        const first = await Effect.runPromise(
+            withFakes(service.refresh([SERVICE_ID]), fakes).pipe(
+                Effect.provideService(EffectHost, host)
+            )
+        )
+        const second = await Effect.runPromise(
+            withFakes(service.refresh([SERVICE_ID]), fakes).pipe(
+                Effect.provideService(EffectHost, host)
+            )
+        )
+
+        expect(first.accepted).toBe(true)
+        expect(second).toEqual({
+            accepted: false,
+            running: true,
+            startedAt: NOW.toISOString(),
+        })
+        expect(forks).toHaveLength(1)
     })
 })
 

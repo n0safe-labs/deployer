@@ -348,6 +348,66 @@ describe('RegistryApiClient auth', () => {
     })
 })
 
+describe('RegistryApiClient probe', () => {
+    it('proves the credential through the Bearer challenge', async () => {
+        const calls: string[] = []
+        const registry = await fakeRegistry((request, response) => {
+            calls.push(request.url ?? '')
+            const authorization = request.headers.authorization ?? ''
+            if (request.url?.startsWith('/token') === true) {
+                expect(authorization).toBe(
+                    `Basic ${Buffer.from('robot:s3cret-token').toString('base64')}`
+                )
+                json(response, 200, { token: 'probe-token' })
+                return
+            }
+            if (authorization === 'Bearer probe-token') {
+                response.writeHead(200)
+                response.end()
+                return
+            }
+            response.writeHead(401, {
+                'www-authenticate': `Bearer realm="${registry.baseUrl}/token",service="registry.test"`,
+            })
+            response.end()
+        })
+        const client = new RegistryApiClient({
+            host: 'registry.test',
+            credential: CREDENTIAL,
+            baseUrl: registry.baseUrl,
+        })
+
+        await expect(client.probe()).resolves.toEqual({
+            reachable: true,
+            status: 200,
+            detail: null,
+        })
+        expect(calls).toHaveLength(3)
+    })
+
+    it('reports a refused credential as data, without echoing it', async () => {
+        const registry = await fakeRegistry((_request, response) => {
+            response.writeHead(401, {
+                'www-authenticate': 'Basic realm="registry.test"',
+            })
+            response.end()
+        })
+        const client = new RegistryApiClient({
+            host: 'registry.test',
+            credential: CREDENTIAL,
+            baseUrl: registry.baseUrl,
+        })
+
+        const result = await client.probe()
+        expect(result).toEqual({
+            reachable: false,
+            status: 401,
+            detail: 'registry rejected the credential (401)',
+        })
+        expect(result.detail).not.toContain('s3cret-token')
+    })
+})
+
 describe('RegistryApiClient tags and manifests', () => {
     it('sorts lexically, bounds the page and returns a cursor', async () => {
         const registry = await fakeRegistry((_request, response) => {

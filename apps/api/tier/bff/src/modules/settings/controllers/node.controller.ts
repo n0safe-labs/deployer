@@ -37,7 +37,7 @@ export class SettingsNodeController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const node = yield* NodeService
-                return yield* node.updateConfig(input)
+                return yield* node.updateConfig(input.nodeId, input)
             })
     }
 
@@ -48,7 +48,7 @@ export class SettingsNodeController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const node = yield* NodeService
-                return yield* node.testDatabase(input.databaseUrl)
+                return yield* node.testDatabase(input.nodeId, input.databaseUrl)
             })
     }
 

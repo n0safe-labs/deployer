@@ -224,9 +224,7 @@ describe('InvitationService', () => {
     })
 
     it('refuses a role the catalogue does not know, and an email already taken', async () => {
-        roles.platformRole.mockImplementationOnce(() =>
-            Effect.succeed(null)
-        )
+        roles.platformRole.mockImplementationOnce(() => Effect.succeed(null))
         const unknown = await Effect.runPromise(
             Effect.flip(run(Actor.user('a1', 'admin'), (i) => i.create(body)))
         )
