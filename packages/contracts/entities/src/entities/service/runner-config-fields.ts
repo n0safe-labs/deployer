@@ -130,6 +130,22 @@ const executionFields: readonly BuildConfigField[] = [
             'Runs once in a one-shot container before the new version is routed.',
     },
     {
+        key: 'preDeploySnapshot',
+        label: 'Snapshot the database before deploying',
+        kind: 'boolean',
+        required: false,
+        description:
+            'Takes a durable backup of this service’s managed database before the pre-deploy command runs. A failed snapshot aborts the deployment before anything is routed.',
+    },
+    {
+        key: 'requirePreDeployMigration',
+        label: 'Require a pre-deploy migration',
+        kind: 'boolean',
+        required: false,
+        description:
+            'Refuses to route the release when no pre-deploy command is configured. Turn on when the service cannot start against an unmigrated schema.',
+    },
+    {
         key: 'postDeployCommand',
         label: 'Post-deploy command',
         kind: 'text',

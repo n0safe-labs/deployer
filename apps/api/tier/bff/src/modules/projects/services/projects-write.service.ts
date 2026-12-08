@@ -13,6 +13,7 @@ import type {
     projectServiceUpdateInputSchema,
     projectUpdateInputSchema,
     projectVariableCreateInputSchema,
+    projectVariableRotateInputSchema,
     projectVariableUpdateInputSchema,
 } from '@deployer/bff-contracts'
 import { runtimeImpactContract } from '@deployer/runtime-contracts'
@@ -497,6 +498,38 @@ class ProjectsWriteServiceImpl {
                 environmentId,
                 variableId
             )
+        })
+    }
+
+    /**
+     * Rotate a service secret. Scope is proven the same way an update is: the
+     * row must belong to THIS service, so a guessed variable id cannot rotate a
+     * sibling's credential through this route.
+     */
+    serviceVariableRotate(
+        serviceId: string,
+        environmentId: string,
+        variableId: string,
+        input: In<typeof projectVariableRotateInputSchema>
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.serviceProject(serviceId)
+            const projects = yield* ProjectReadsPort
+            const list =
+                yield* projects.effect.project.listEnvironmentVariables({
+                    params: { id: projectId, environmentId },
+                })
+            const row = list.variables.find(
+                (variable) => variable.id === variableId
+            )
+            if (row?.serviceId !== serviceId) {
+                return yield* new ProjectVariableScopeError({ variableId })
+            }
+            yield* projects.effect.project.rotateEnvironmentVariable({
+                params: { id: projectId, environmentId, variableId },
+                body: input,
+            })
+            return ACK
         })
     }
 

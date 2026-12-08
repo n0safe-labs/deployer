@@ -11,6 +11,9 @@ import type {
 import { liveOrpc } from '@/lib/live-orpc'
 import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+const NETWORK = [orpc.network.key()] as const
 
 /**
  * Data hooks for the Mesh screen. Peers and this node are durable reads; the topology is
@@ -87,4 +90,45 @@ export function useMeshLookup(): {
             mutation.mutate(input)
         },
     }
+}
+
+// ─── Reachability ──────────────────────────────────────────────────────────
+
+/**
+ * The node's reachability console: configured address, live public access point
+ * and every mesh peer.
+ *
+ * A read runs the fleet's live access-point check, which is why it is allowed to
+ * take a little longer than an ordinary screen read.
+ */
+export function useFleetReachability() {
+    return useQuery({
+        ...orpc.network.reachability.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** Probe now: asks the fleet to re-check the public access point and returns the fresh state. */
+export function useProbeFleetReachability() {
+    return useMutationToast({
+        ...orpc.network.probeReachability.mutationOptions(),
+        label: 'Probe reachability',
+        success: 'Reachability probe finished',
+        invalidate: NETWORK,
+    })
+}
+
+/** Set or clear the node's configured public address; the fleet verifies a new one first. */
+export function useSetReachabilityConfig() {
+    return useMutationToast({
+        ...orpc.network.setReachabilityConfig.mutationOptions(),
+        label: 'Save public address',
+        success: (state) => {
+            const address = state.config?.publicAddress ?? null
+            return address === null
+                ? 'Public address cleared'
+                : `Public address set to ${address}`
+        },
+        invalidate: NETWORK,
+    })
 }

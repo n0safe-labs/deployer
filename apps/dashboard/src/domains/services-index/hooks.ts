@@ -10,7 +10,9 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
 import {
     flattenServices,
     type ProjectServices,
+    type ServiceDependencyCount,
     type ServiceEntry,
+    type ServiceHealthRef,
 } from './model'
 
 /**
@@ -191,6 +193,123 @@ export function useServiceFacts(
         })
     })
     return { facts, pending }
+}
+
+// ── catalog facts ───────────────────────────────────────────────────────────
+
+export interface CatalogFacts {
+    owner: string | null
+    health: ServiceHealthRef | null
+    /** False when the probe store could not be read; `health: null` is then unknown. */
+    healthChecked: boolean
+    dependencies: ServiceDependencyCount | null
+}
+
+/**
+ * Ownership, probe health and dependency counts for the rows on screen.
+ *
+ * The services list fans out project details for the whole catalog; these three facts
+ * are not in that payload. They are read for the CURRENT PAGE only (at most 100 ids)
+ * in one request, so the table can show the columns without an N-request loop.
+ */
+export function useCatalogFacts(refs: readonly { serviceId: string }[]): {
+    facts: ReadonlyMap<string, CatalogFacts>
+    pending: boolean
+    unread: boolean
+} {
+    const ids = [...new Set(refs.map((ref) => ref.serviceId))]
+    const query = useQuery({
+        ...orpc.services.catalog.queryOptions({
+            input: {
+                query: {
+                    serviceIds: ids,
+                    limit: Math.max(ids.length, 1),
+                    offset: 0,
+                },
+            },
+        }),
+        enabled: ids.length > 0,
+        staleTime: 30_000,
+    })
+    const facts = new Map<string, CatalogFacts>()
+    for (const row of query.data?.items ?? []) {
+        facts.set(row.id, {
+            owner: row.owner,
+            health: row.health,
+            healthChecked: row.healthChecked,
+            dependencies: row.dependencies,
+        })
+    }
+    return {
+        facts,
+        pending: ids.length > 0 && query.isPending,
+        unread: query.isError,
+    }
+}
+
+// ── declared dependencies ───────────────────────────────────────────────────
+
+/** The declared dependency edges and the resolved deploy graph of one service. */
+export function useServiceDependencies(serviceId: string) {
+    return useQuery({
+        ...orpc.services.dependencies.queryOptions({
+            input: { params: { serviceId } },
+        }),
+        staleTime: 10_000,
+    })
+}
+
+export function useServiceDependencyGraph(serviceId: string) {
+    return useQuery({
+        ...orpc.services.dependencyGraph.queryOptions({
+            input: { params: { serviceId } },
+        }),
+        staleTime: 10_000,
+    })
+}
+
+export function useAddServiceDependency(serviceId: string) {
+    return useMutationToast({
+        label: 'Add dependency',
+        success: 'Dependency added',
+        mutationFn: (body: {
+            dependsOnServiceId: string
+            isRequired: boolean
+        }) =>
+            orpcClient.services.addDependency({
+                params: { serviceId },
+                body,
+            }),
+        invalidate: [orpc.services.key(), orpc.releases.key()],
+    })
+}
+
+export function useUpdateServiceDependency(serviceId: string) {
+    return useMutationToast({
+        label: 'Update dependency',
+        success: 'Dependency updated',
+        mutationFn: (input: { dependencyId: string; isRequired: boolean }) =>
+            orpcClient.services.updateDependency({
+                params: {
+                    serviceId,
+                    dependencyId: input.dependencyId,
+                },
+                body: { isRequired: input.isRequired },
+            }),
+        invalidate: [orpc.services.key(), orpc.releases.key()],
+    })
+}
+
+export function useRemoveServiceDependency(serviceId: string) {
+    return useMutationToast({
+        label: 'Remove dependency',
+        success: 'Dependency removed',
+        mutationFn: (dependencyId: string) =>
+            orpcClient.services.removeDependency({
+                params: { serviceId, dependencyId },
+            }),
+        invalidate: [orpc.services.key(), orpc.releases.key()],
+    })
 }
 
 // ── bulk actions ─────────────────────────────────────────────────────────────

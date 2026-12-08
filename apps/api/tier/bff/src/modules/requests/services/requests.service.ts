@@ -1,11 +1,16 @@
-import { Context, Effect } from 'effect'
+import { withEventMeta } from '@orpc/server'
+import { Context, Effect, Stream } from 'effect'
 
 import type {
     RequestsAppliedFilters,
+    RequestsDetail,
+    RequestsEvent,
     RequestsQuery,
     RequestsScreen,
     RequestsScreenStatus,
+    RequestsStreamQuery,
 } from '@deployer/bff-contracts/modules/requests'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
 import {
     requestsContract,
     type RequestsReadOutput,
@@ -46,6 +51,18 @@ export type RequestsServiceShape = {
     readonly screen: (
         query: RequestsQuery
     ) => Effect.Effect<RequestsScreen, never, RequestsClientsPort>
+    /** The live tail, forwarded from the runtime with the event's id as the SSE id. */
+    readonly stream: (
+        query: RequestsStreamQuery
+    ) => Effect.Effect<
+        Stream.Stream<RequestsEvent, unknown>,
+        unknown,
+        RequestsClientsPort
+    >
+    /** One event and its redacted capture; the runtime's not-found is forwarded. */
+    readonly detail: (
+        id: string
+    ) => Effect.Effect<RequestsDetail, unknown, RequestsClientsPort>
 }
 
 class RequestsServiceImpl implements RequestsServiceShape {
@@ -88,6 +105,30 @@ class RequestsServiceImpl implements RequestsServiceShape {
                 denied: outcomes.denied,
                 generatedAt: read.generatedAt,
             } satisfies RequestsScreen
+        })
+    }
+
+    stream(
+        query: RequestsStreamQuery
+    ): ReturnType<RequestsServiceShape['stream']> {
+        return Effect.gen(function* () {
+            const clients = yield* RequestsClientsPort
+            const runtime = clients.effectFor('runtime', requestsContract)
+            const observable = yield* runtime.stream({ query })
+            return Stream.fromAsyncIterable(
+                toAsyncIteratorFromObservable(observable),
+                (error) => error
+            ).pipe(
+                Stream.map((event) => withEventMeta(event, { id: event.id }))
+            )
+        })
+    }
+
+    detail(id: string): ReturnType<RequestsServiceShape['detail']> {
+        return Effect.gen(function* () {
+            const clients = yield* RequestsClientsPort
+            const runtime = clients.effectFor('runtime', requestsContract)
+            return yield* runtime.detail({ params: { id } })
         })
     }
 }

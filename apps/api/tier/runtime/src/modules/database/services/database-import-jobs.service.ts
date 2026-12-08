@@ -1,29 +1,35 @@
 import { Context, Effect, Fiber } from 'effect'
 
+import { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
+import {
+    databaseImportContainerName,
+    databaseImportVolumeName,
+} from '../database-import.rules'
 import {
     DATABASE_IMPORT_INTERRUPTED,
     DatabaseImportStore,
 } from '../repositories/database-import.repository'
 
-export type DatabaseImportJobsShape =
-    ServiceLifecycleShape<DatabaseImportStore> & {
-        /**
-         * Fork one import and return as soon as it is running. The fiber is owned by
-         * this service, not by the RPC that accepted the job, so a caller that
-         * disconnects (or an edge that reaches its deadline) does not cancel the
-         * import. `onModuleDestroy` interrupts the tracked fibers, which runs their
-         * cleanup finalizers and the ledger's interruption write.
-         */
-        readonly start: (
-            executionId: string,
-            effect: Effect.Effect<void>
-        ) => Effect.Effect<void>
-        /** Interrupt one running import; the caller's finalizers make the row terminal. */
-        readonly interrupt: (executionId: string) => Effect.Effect<void>
-        readonly interruptAll: () => Effect.Effect<void>
-    }
+export type DatabaseImportJobsShape = ServiceLifecycleShape<
+    DatabaseImportStore | DockerEngine
+> & {
+    /**
+     * Fork one import and return as soon as it is running. The fiber is owned by
+     * this service, not by the RPC that accepted the job, so a caller that
+     * disconnects (or an edge that reaches its deadline) does not cancel the
+     * import. `onModuleDestroy` interrupts the tracked fibers, which runs their
+     * cleanup finalizers and the ledger's interruption write.
+     */
+    readonly start: (
+        executionId: string,
+        effect: Effect.Effect<void>
+    ) => Effect.Effect<void>
+    /** Interrupt one running import; the caller's finalizers make the row terminal. */
+    readonly interrupt: (executionId: string) => Effect.Effect<void>
+    readonly interruptAll: () => Effect.Effect<void>
+}
 
 /**
  * The in-process registry behind a dump import.
@@ -87,28 +93,46 @@ export class DatabaseImportJobs extends Context.Service<
 
         /**
          * A process restart cannot run a fiber finalizer, so any row the previous
-         * process left `running` is reaped here. The screen then sees a terminal
-         * failure instead of following a job that will never move.
+         * process left `running` is reaped here. The row becomes terminal AND the
+         * container/temp volume are removed: the deterministic names derive from
+         * the execution id, so cleanup does not need a live Docker object.
          */
         onModuleInit(): ReturnType<
             NonNullable<DatabaseImportJobsShape['onModuleInit']>
         > {
             return Effect.gen({ self: this }, function* () {
                 const store = yield* DatabaseImportStore
-                const reaped = yield* store
-                    .reapRunning(DATABASE_IMPORT_INTERRUPTED)
+                const stale = yield* store
+                    .listRunning()
                     .pipe(
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
-                                `Stale database imports could not be reaped: ${String(cause)}`
-                            ).pipe(Effect.as(0))
+                                `Stale database imports could not be read: ${String(cause)}`
+                            ).pipe(Effect.as([]))
                         )
                     )
-                if (reaped > 0) {
-                    yield* Effect.logInfo(
-                        `Marked ${String(reaped)} interrupted database import${reaped === 1 ? '' : 's'} failed`
-                    )
+                if (stale.length === 0) return
+                const docker = yield* DockerEngine
+                for (const execution of stale) {
+                    yield* docker.containers
+                        .removeIfExists(
+                            databaseImportContainerName(execution.id),
+                            { removeVolumes: true }
+                        )
+                        .pipe(Effect.ignore)
+                    yield* docker.volumes
+                        .remove(databaseImportVolumeName(execution.id))
+                        .pipe(Effect.ignore)
+                    yield* store
+                        .finish(execution.id, {
+                            status: 'failed',
+                            error: DATABASE_IMPORT_INTERRUPTED,
+                        })
+                        .pipe(Effect.ignore)
                 }
+                yield* Effect.logInfo(
+                    `Marked ${String(stale.length)} interrupted database import${stale.length === 1 ? '' : 's'} failed and released their containers`
+                )
             })
         }
 

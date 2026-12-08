@@ -26,8 +26,9 @@ export const healthChecks = pgTable(
         serviceId: uuid('service_id')
             .notNull()
             .references(() => services.id, { onDelete: 'cascade' }),
-        // Reserved for per-environment probes. The probe runner is service-scoped
-        // today, so this is written null until it can resolve an environment.
+        // The environment the latest successful deployment targeted. The fleet
+        // runner writes it on every probe; null means the service had no
+        // successful deployment (or an older row predates the attribution).
         environmentId: uuid('environment_id').references(
             () => environments.id,
             {
@@ -58,6 +59,17 @@ export const healthChecks = pgTable(
         index('health_checks_status_idx').on(table.status),
         index('health_checks_service_checked_at_idx').on(
             table.serviceId,
+            table.checkedAt
+        ),
+        // Per-environment history and SLO windows read one service/env over a
+        // time range; the two-column service index cannot serve that shape.
+        index('health_checks_service_environment_checked_idx').on(
+            table.serviceId,
+            table.environmentId,
+            table.checkedAt
+        ),
+        index('health_checks_environment_checked_idx').on(
+            table.environmentId,
             table.checkedAt
         ),
     ]

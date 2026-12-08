@@ -1,0 +1,99 @@
+import { Context, Effect } from 'effect'
+import type z from 'zod/v4'
+
+import type {
+    ssoProviderCreateBody,
+    ssoProviderUpdateBody,
+} from '@deployer/bff-contracts'
+
+import { IdentityReadsPort } from '@/clients/service-clients.ports'
+
+type CreateProviderInput = z.input<typeof ssoProviderCreateBody>
+type UpdateProviderInput = z.input<typeof ssoProviderUpdateBody>
+
+/**
+ * The SSO/SCIM administration screen.
+ *
+ * The identity service owns the policy: provider validation, sealed secrets, the restart flag and
+ * the SCIM token digest. This service forwards the caller's credentials and lets a refusal arrive
+ * as the identity service's typed error — re-checking a capability here would be a second policy.
+ */
+class IdentitySsoServiceImpl {
+    list() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.providers.list()
+        })
+    }
+
+    create(body: CreateProviderInput) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.providers.create(body)
+        })
+    }
+
+    update(id: string, body: UpdateProviderInput) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.providers.update({
+                params: { id },
+                body,
+            })
+        })
+    }
+
+    remove(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.sso.providers.remove({ params: { id } })
+            return { deleted: true as const }
+        })
+    }
+
+    probe(discoveryUrl: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.providers.probe({ discoveryUrl })
+        })
+    }
+
+    publicProviders() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.publicProviders()
+        })
+    }
+
+    listScimTokens() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.scimTokens.list()
+        })
+    }
+
+    createScimToken(name: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.scimTokens.create({ name })
+        })
+    }
+
+    revokeScimToken(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.sso.scimTokens.revoke({ params: { id } })
+            return { revoked: true as const }
+        })
+    }
+}
+
+export type IdentitySsoServiceShape = IdentitySsoServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class IdentitySsoService extends Context.Service<
+    IdentitySsoService,
+    IdentitySsoServiceShape
+>()('bff/IdentitySsoService') {
+    static readonly live = IdentitySsoServiceImpl
+}

@@ -1,10 +1,11 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import type {
     RequestsCount,
+    RequestsDetail,
     RequestsEvent,
     RequestsMethod,
     RequestsRange,
@@ -23,13 +24,19 @@ import {
     SearchInput,
     SegmentedControl,
     Select,
+    Sheet,
+    SheetContent,
     StatusMark,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
 import { MetricChart } from '@/components/charts/metric-chart'
-import { useRequests } from '@/domains/requests/hooks'
+import {
+    useRequestDetail,
+    useRequests,
+    useRequestsStream,
+} from '@/domains/requests/hooks'
 import {
     REQUESTS_RANGES,
     REQUESTS_STATUS_CLASSES,
@@ -138,8 +145,198 @@ function TopList({
     )
 }
 
+function HeaderTable({
+    title,
+    headers,
+}: {
+    title: string
+    headers: Record<string, string> | null
+}) {
+    const entries = headers === null ? [] : Object.entries(headers)
+    return (
+        <div className="space-y-2">
+            <h3 className="text-sm font-medium">{title}</h3>
+            {entries.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    Not emitted by the access log.
+                </p>
+            ) : (
+                <dl className="divide-border divide-y rounded-md border text-xs">
+                    {entries.map(([name, value]) => (
+                        <div
+                            key={name}
+                            className="grid gap-1 px-3 py-2 sm:grid-cols-[12rem_1fr]"
+                        >
+                            <dt className="text-muted-foreground font-mono">
+                                {name}
+                            </dt>
+                            <dd className="font-mono break-all whitespace-pre-wrap">
+                                {value}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+        </div>
+    )
+}
+
+function BodyBlock({ title, body }: { title: string; body: string | null }) {
+    return (
+        <div className="space-y-2">
+            <h3 className="text-sm font-medium">{title}</h3>
+            {body === null ? (
+                <p className="text-muted-foreground text-sm">
+                    The ingress did not emit a body for this request.
+                </p>
+            ) : (
+                <pre className="bg-muted max-h-80 overflow-auto rounded-md p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                    {body}
+                </pre>
+            )}
+        </div>
+    )
+}
+
+function RequestsDetailSheet({
+    eventId,
+    open,
+    onOpenChange,
+}: {
+    eventId: string | null
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const query = useRequestDetail(open ? eventId : null)
+    const detail: RequestsDetail | undefined = query.data
+    return (
+        <Sheet open={open} onOpenChange={onOpenChange}>
+            <SheetContent
+                title="Request detail"
+                description="The access-log fields plus the redacted capture. A value the runtime could not redact is never stored."
+                size="lg"
+            >
+                {query.isPending && open ? (
+                    <p className="text-muted-foreground text-sm">
+                        Reading the stored detail…
+                    </p>
+                ) : null}
+                {query.isError ? (
+                    <ReadError
+                        what="the request detail"
+                        onRetry={() => {
+                            void query.refetch()
+                        }}
+                    />
+                ) : null}
+                {detail !== undefined ? (
+                    <div className="space-y-5">
+                        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                            <div>
+                                <dt className="text-muted-foreground">When</dt>
+                                <dd>
+                                    <Time value={detail.event.occurredAt} />
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Request
+                                </dt>
+                                <dd className="font-mono text-xs">
+                                    {detail.event.method} {detail.event.host}
+                                    {detail.event.path}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Status
+                                </dt>
+                                <dd>{detail.event.status}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Duration
+                                </dt>
+                                <dd>
+                                    {formatDuration(detail.event.durationMs)}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Router / service
+                                </dt>
+                                <dd className="font-mono text-xs">
+                                    {detail.event.router ?? '—'} /{' '}
+                                    {detail.event.service ?? '—'}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Client
+                                </dt>
+                                <dd className="font-mono text-xs">
+                                    {detail.event.clientAddress ?? '—'}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Request id
+                                </dt>
+                                <dd className="font-mono text-xs">
+                                    {detail.event.requestId ?? '—'}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    User agent
+                                </dt>
+                                <dd className="font-mono text-xs break-all">
+                                    {detail.event.userAgent ?? '—'}
+                                </dd>
+                            </div>
+                        </dl>
+                        {detail.capture === null ? (
+                            <EmptyState
+                                title="No capture was stored"
+                                hint="The ingress only emits headers and bodies when its access log is configured with capture fields."
+                            />
+                        ) : (
+                            <>
+                                <p className="text-muted-foreground text-xs">
+                                    Captured{' '}
+                                    <Time value={detail.capture.capturedAt} />
+                                    {detail.capture.truncated
+                                        ? ' · a value hit the capture cap and was shortened'
+                                        : ' · every value is within the cap'}
+                                </p>
+                                <HeaderTable
+                                    title="Request headers"
+                                    headers={detail.capture.requestHeaders}
+                                />
+                                <HeaderTable
+                                    title="Response headers"
+                                    headers={detail.capture.responseHeaders}
+                                />
+                                <BodyBlock
+                                    title="Request body"
+                                    body={detail.capture.requestBody}
+                                />
+                                <BodyBlock
+                                    title="Response body"
+                                    body={detail.capture.responseBody}
+                                />
+                            </>
+                        )}
+                    </div>
+                ) : null}
+            </SheetContent>
+        </Sheet>
+    )
+}
+
 export default function RequestsPage() {
     const { state, set, reset } = useUrlState(LIST)
+    const [selected, setSelected] = useState<string | null>(null)
     const query = useRequests({
         range: state.range,
         host: state.host === '' ? undefined : state.host,
@@ -155,6 +352,25 @@ export default function RequestsPage() {
         router: state.router === '' ? undefined : state.router,
         limit: 100,
     })
+    const live = useRequestsStream(
+        {
+            host: state.host === '' ? undefined : state.host,
+            path: state.path === '' ? undefined : state.path,
+            method:
+                state.method === ''
+                    ? undefined
+                    : (state.method as RequestsMethod),
+            status: exactStatus(state.status),
+            statusClass:
+                state.statusClass === ''
+                    ? undefined
+                    : (state.statusClass as RequestsStatusClass),
+            service: state.service === '' ? undefined : state.service,
+            router: state.router === '' ? undefined : state.router,
+        },
+        query.data?.events[0]?.occurredAt ?? null,
+        query.data !== undefined
+    )
 
     const data = query.data
     const failed = query.isError && data === undefined
@@ -163,6 +379,16 @@ export default function RequestsPage() {
         () => requestsSeries(data?.summary ?? null),
         [data?.summary]
     )
+    const events = useMemo(() => {
+        const byId = new Map<string, RequestsEvent>()
+        for (const event of data?.events ?? []) byId.set(event.id, event)
+        for (const event of live.events) byId.set(event.id, event)
+        return [...byId.values()]
+            .sort((left, right) =>
+                right.occurredAt.localeCompare(left.occurredAt)
+            )
+            .slice(0, 500)
+    }, [data?.events, live.events])
     const filtering =
         state.host !== '' ||
         state.path !== '' ||
@@ -232,6 +458,18 @@ export default function RequestsPage() {
             cell: (row) => figure(row.bytes, 'bytes'),
         },
         {
+            id: 'capture',
+            header: 'Capture',
+            width: '7rem',
+            hideBelow: 'md',
+            cell: (row) =>
+                row.captured ? (
+                    <StatusMark tone="idle" word="stored" />
+                ) : (
+                    <span className="text-muted-foreground">—</span>
+                ),
+        },
+        {
             id: 'service',
             header: 'Router / service',
             hideBelow: 'lg',
@@ -267,6 +505,22 @@ export default function RequestsPage() {
                 description="What the ingress actually answered, read from Traefik's JSON access log. Paths are stored without query strings; a source without access logs is shown as not configured, never as zero traffic."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
+                        <StatusMark
+                            tone={
+                                live.error !== null
+                                    ? 'fault'
+                                    : live.connected
+                                      ? 'live'
+                                      : 'idle'
+                            }
+                            word={
+                                live.error !== null
+                                    ? 'Stream error'
+                                    : live.connected
+                                      ? 'Live'
+                                      : 'Paused'
+                            }
+                        />
                         <SegmentedControl
                             aria-label="Window"
                             value={state.range}
@@ -486,11 +740,14 @@ export default function RequestsPage() {
                     >
                         <DataTable
                             caption="Recent ingress requests"
-                            rows={data.events}
+                            rows={events}
                             getRowId={(row) => row.id}
                             columns={columns}
                             loading={query.isPending}
                             maxHeight="none"
+                            onRowClick={(row) => {
+                                setSelected(row.id)
+                            }}
                             empty={
                                 <EmptyState
                                     title="No matching requests"
@@ -583,6 +840,14 @@ export default function RequestsPage() {
                     </Panel>
                 </>
             ) : null}
+
+            <RequestsDetailSheet
+                eventId={selected}
+                open={selected !== null}
+                onOpenChange={(open) => {
+                    if (!open) setSelected(null)
+                }}
+            />
         </PageFrame>
     )
 }

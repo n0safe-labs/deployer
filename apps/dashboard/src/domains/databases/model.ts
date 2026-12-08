@@ -1,4 +1,5 @@
 import type {
+    DatabaseBackupDrillResult,
     DatabaseHaMemberStatus,
     DatabaseHaStatus,
     DatabaseHaStatusResponse,
@@ -153,6 +154,32 @@ export function backupExecutionStatus(
         case 'failed':
             return { tone: 'fault', word: 'Failed' }
     }
+}
+
+/** A restore drill's word; "never drilled" is motion, not a pass. */
+export function backupDrillStatus(
+    result: DatabaseBackupDrillResult | null
+): StateMark {
+    if (result === null) return { tone: 'motion', word: 'Never drilled' }
+    return result.status === 'passed'
+        ? { tone: 'live', word: 'Drill passed' }
+        : { tone: 'fault', word: 'Drill failed' }
+}
+
+/** `12 tables · 340 rows`, shown under the drill status. */
+export function backupDrillDetail(
+    result: DatabaseBackupDrillResult | null
+): string | null {
+    if (result === null) return null
+    const tables =
+        result.tableCount === null
+            ? null
+            : `${String(result.tableCount)} ${result.tableCount === 1 ? 'table' : 'tables'}`
+    const rows =
+        result.rowCount === null
+            ? null
+            : `${String(result.rowCount)} ${result.rowCount === 1 ? 'row' : 'rows'}`
+    return [tables, rows].filter((part) => part !== null).join(' · ') || null
 }
 
 export function backupScheduleEnabled(enabled: boolean): StateMark {

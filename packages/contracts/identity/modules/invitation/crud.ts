@@ -24,8 +24,9 @@ const acceptBody = z.object({
 /**
  * Issue an invitation (`user:create`).
  *
- * The answer carries the token ONCE. There is no mail transport yet (`AUTH-015`), so the caller is expected to hand the
- * link over out of band; the service never invents a delivery that does not exist.
+ * The answer carries the token ONCE. When SMTP is configured the identity service also mails the invitation; the token
+ * is returned regardless, so a deployment without a transport (or a transient failure) falls back to sharing the link out
+ * of band. The service never claims a delivery that did not happen: `emailDelivered` is the transport's answer.
  */
 export const invitationCreateContract = invitationOps
     .create()
@@ -35,6 +36,10 @@ export const invitationCreateContract = invitationOps
         z.object({
             invitation: invitationSchema,
             token: z.string(),
+            /** True when the SMTP transport accepted the invitation message during this request. */
+            emailDelivered: z.boolean(),
+            /** Why it was not mailed, e.g. `smtp_not_configured: …`; null when delivered. */
+            emailReason: z.string().nullable(),
         })
     )
     .tags('Invitations')

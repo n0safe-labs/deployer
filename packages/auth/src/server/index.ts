@@ -68,4 +68,19 @@ export {
 
 // Export server plugins
 export * from './plugins/index'
+
+// Enterprise SSO/OIDC (`SEC-080`): provider mapping, sealing, the generic-oauth plugin
+export * from './sso/index'
+
+// Transactional auth mail templates (`AUTH-015`)
+export {
+    asMailMessage,
+    renderEmailChangeEmail,
+    renderEmailChangingEmail,
+    renderInvitationEmail,
+    renderPasswordResetEmail,
+    renderVerifyEmail,
+    type RenderedMail,
+} from './mail-templates'
+
 export { actionHash } from './action-hash'

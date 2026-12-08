@@ -3,8 +3,16 @@ import { Effect } from 'effect'
 import z from 'zod/v4'
 
 import type {
+    ReleaseApprovals,
+    ReleaseCancelResult,
+    ReleaseDecisionResult,
     ReleaseList,
     ReleaseLogs,
+    ReleasePreviewList,
+    ReleasePreviewResult,
+    ReleaseSet,
+    ReleaseSetList,
+    ReleaseSetRollbackResult,
     ReleaseStarted,
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
@@ -356,14 +364,746 @@ export class DeploymentsRollbackCommand extends CliCommand<Requirements> {
     }
 }
 
+const cancelInput = z.object({
+    args: z.array(z.string()).length(1),
+    options: globalOptions.extend({
+        reason: z.string().trim().min(1).max(500).optional(),
+    }),
+})
+
+const retryInput = z.object({
+    args: z.array(z.string()).length(1),
+    options: globalOptions,
+})
+
+const promoteInput = z.object({
+    args: z.array(z.string()).length(2),
+    options: globalOptions.extend({
+        note: z.string().trim().min(1).max(500).optional(),
+    }),
+})
+
+const decisionInput = z.object({
+    args: z.array(z.string()).length(1),
+    options: globalOptions.extend({
+        comment: z.string().trim().min(1).max(2000).optional(),
+        reason: z.string().trim().min(1).max(2000).optional(),
+    }),
+})
+
+const noArgs = z.object({
+    args: z.array(z.string()).max(0),
+    options: globalOptions,
+})
+
+const setListInput = z.object({
+    args: z.array(z.string()).max(0),
+    options: globalOptions.extend({
+        environment: z.string().trim().min(1).max(128).optional(),
+        service: z.string().trim().min(1).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(20),
+        offset: z.coerce.number().int().min(0).default(0),
+    }),
+})
+
+const setIdInput = z.object({
+    args: z.array(z.string()).length(1),
+    options: globalOptions.extend({
+        reason: z.string().trim().min(1).max(500).optional(),
+    }),
+})
+
+const setCreateInput = z.object({
+    args: z.array(z.string()).max(0),
+    options: globalOptions.extend({
+        service: z.string().trim().min(1).optional(),
+        group: z.string().trim().min(1).optional(),
+        environment: z.string().trim().min(1).max(128),
+        environmentId: z.string().trim().min(1).optional(),
+        idempotencyKey: z.string().trim().min(8).max(200).optional(),
+    }),
+})
+
+const previewListInput = z.object({
+    args: z.array(z.string()).max(0),
+    options: globalOptions.extend({
+        project: z.string().trim().min(1).optional(),
+    }),
+})
+
+const previewIdInput = z.object({
+    args: z.array(z.string()).length(1),
+    options: globalOptions.extend({
+        hours: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(24 * 90)
+            .default(24),
+        reason: z.string().trim().min(1).max(200).optional(),
+    }),
+})
+
+@SubCommand({
+    name: 'cancel',
+    description: 'Cancel a release that has not settled',
+})
+@Injectable()
+export class DeploymentsCancelCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseCancelResult>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = cancelInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseId] = parsed.data.args
+            if (releaseId === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a release id is required' },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.cancel({
+                releaseId,
+                ...(parsed.data.options.reason === undefined
+                    ? {}
+                    : { reason: parsed.data.options.reason }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.cancel.command'))
+    }
+
+    @Option({
+        flags: '--reason <text>',
+        description: 'Record why the release was cancelled',
+    })
+    parseReason(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'retry',
+    description: 'Retry a failed or cancelled release',
+})
+@Injectable()
+export class DeploymentsRetryCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseStarted>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = retryInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseId] = parsed.data.args
+            if (releaseId === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a release id is required' },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.retry({ releaseId })
+        }).pipe(Effect.withSpan('cli.deployments.retry.command'))
+    }
+}
+
+@SubCommand({
+    name: 'promote',
+    description: 'Promote a release’s image to another environment',
+})
+@Injectable()
+export class DeploymentsPromoteCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseStarted>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = promoteInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseId, environment] = parsed.data.args
+            if (releaseId === undefined || environment === undefined) {
+                return yield* new CommandUsageError([
+                    {
+                        path: ['args'],
+                        message:
+                            'a release id and a target environment are required',
+                    },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.promote({
+                releaseId,
+                environment,
+                ...(parsed.data.options.note === undefined
+                    ? {}
+                    : { note: parsed.data.options.note }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.promote.command'))
+    }
+
+    @Option({
+        flags: '--note <text>',
+        description: 'Record a note with the promotion',
+    })
+    parseNote(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'approve',
+    description: 'Approve a release parked for approval',
+})
+@Injectable()
+export class DeploymentsApproveCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseDecisionResult>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = decisionInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseId] = parsed.data.args
+            if (releaseId === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a release id is required' },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.approve({
+                releaseId,
+                ...(parsed.data.options.comment === undefined
+                    ? {}
+                    : { comment: parsed.data.options.comment }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.approve.command'))
+    }
+
+    @Option({
+        flags: '--comment <text>',
+        description: 'Record a comment with the approval',
+    })
+    parseComment(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'reject',
+    description: 'Reject a release parked for approval',
+})
+@Injectable()
+export class DeploymentsRejectCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseDecisionResult>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = decisionInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseId] = parsed.data.args
+            if (releaseId === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a release id is required' },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.reject({
+                releaseId,
+                ...(parsed.data.options.reason === undefined
+                    ? {}
+                    : { reason: parsed.data.options.reason }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.reject.command'))
+    }
+
+    @Option({
+        flags: '--reason <text>',
+        description: 'Why the release is rejected (required)',
+    })
+    parseReason(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'approvals',
+    description: 'List releases waiting for an approval decision',
+})
+@Injectable()
+export class DeploymentsApprovalsCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseApprovals>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = noArgs.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.approvals()
+        }).pipe(Effect.withSpan('cli.deployments.approvals.command'))
+    }
+}
+
+@SubCommand({
+    name: 'list',
+    description: 'List release sets, newest first',
+})
+@Injectable()
+export class DeploymentsSetsListCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseSetList>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = setListInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.listSets({
+                limit: parsed.data.options.limit,
+                offset: parsed.data.options.offset,
+                ...(parsed.data.options.environment === undefined
+                    ? {}
+                    : { environment: parsed.data.options.environment }),
+                ...(parsed.data.options.service === undefined
+                    ? {}
+                    : { serviceId: parsed.data.options.service }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.sets.list.command'))
+    }
+
+    @Option({
+        flags: '--environment <name>',
+        description: 'Only sets for this environment',
+    })
+    parseEnvironment(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--service <id>',
+        description: 'Only sets that include this service',
+    })
+    parseService(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--limit <count>',
+        description: 'Page size (1-100, default 20)',
+    })
+    parseLimit(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--offset <count>',
+        description: 'Rows to skip (default 0)',
+    })
+    parseOffset(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'show',
+    description: 'Show one release set with its waves and progress',
+})
+@Injectable()
+export class DeploymentsSetsShowCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<CommandResult<ReleaseSet>, CommandError, Requirements> {
+        return Effect.gen(function* () {
+            const parsed = setIdInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseSetId] = parsed.data.args
+            if (releaseSetId === undefined) {
+                return yield* new CommandUsageError([
+                    {
+                        path: ['args'],
+                        message: 'a release set id is required',
+                    },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.getSet(releaseSetId)
+        }).pipe(Effect.withSpan('cli.deployments.sets.show.command'))
+    }
+}
+
+@SubCommand({
+    name: 'create',
+    description: 'Release several services together as one set',
+})
+@Injectable()
+export class DeploymentsSetsCreateCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<CommandResult<ReleaseSet>, CommandError, Requirements> {
+        return Effect.gen(function* () {
+            const parsed = setCreateInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const serviceIds = parsed.data.options.service
+                ?.split(',')
+                .map((id) => id.trim())
+                .filter((id) => id.length > 0)
+            if (
+                (serviceIds === undefined || serviceIds.length === 0) ===
+                (parsed.data.options.group === undefined)
+            ) {
+                return yield* new CommandUsageError([
+                    {
+                        path: ['options'],
+                        message: 'name either --service or --group, not both',
+                    },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.createSet({
+                ...(serviceIds === undefined ? {} : { serviceIds }),
+                ...(parsed.data.options.group === undefined
+                    ? {}
+                    : { groupId: parsed.data.options.group }),
+                environment: parsed.data.options.environment,
+                ...(parsed.data.options.environmentId === undefined
+                    ? {}
+                    : { environmentId: parsed.data.options.environmentId }),
+                ...(parsed.data.options.idempotencyKey === undefined
+                    ? {}
+                    : {
+                          idempotencyKey: parsed.data.options.idempotencyKey,
+                      }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.sets.create.command'))
+    }
+
+    @Option({
+        flags: '--service <ids>',
+        description: 'Comma-separated service ids to release together',
+    })
+    parseService(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--group <id>',
+        description: 'Release every service in this group',
+    })
+    parseGroup(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--environment <name>',
+        description: 'Target environment (name, slug or id)',
+    })
+    parseEnvironment(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--environment-id <id>',
+        description: 'Target environment id (skips name resolution)',
+    })
+    parseEnvironmentId(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--idempotency-key <key>',
+        description: 'Reuse key to make a repeated create a no-op',
+    })
+    parseIdempotencyKey(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'rollback',
+    description:
+        'Restore every service in a release set to its previous release',
+})
+@Injectable()
+export class DeploymentsSetsRollbackCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleaseSetRollbackResult>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = setIdInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [releaseSetId] = parsed.data.args
+            if (releaseSetId === undefined) {
+                return yield* new CommandUsageError([
+                    {
+                        path: ['args'],
+                        message: 'a release set id is required',
+                    },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.rollbackSet({
+                releaseSetId,
+                ...(parsed.data.options.reason === undefined
+                    ? {}
+                    : { reason: parsed.data.options.reason }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.sets.rollback.command'))
+    }
+
+    @Option({
+        flags: '--reason <text>',
+        description: 'Record why the set was rolled back',
+    })
+    parseReason(value: string): string {
+        return value
+    }
+}
+
+@Command({
+    name: 'sets',
+    description: 'List, show, create and roll back release sets',
+    subCommands: [
+        DeploymentsSetsListCommand,
+        DeploymentsSetsShowCommand,
+        DeploymentsSetsCreateCommand,
+        DeploymentsSetsRollbackCommand,
+    ],
+})
+@Injectable()
+export class DeploymentsSetsCommand extends CliCommand {
+    execute(): Effect.Effect<CommandResult<never>, CommandUsageError> {
+        return Effect.fail(
+            new CommandUsageError([
+                {
+                    path: ['command'],
+                    message:
+                        'choose `deployments sets list`, `show`, `create` or `rollback`',
+                },
+            ])
+        )
+    }
+}
+
+@SubCommand({
+    name: 'list',
+    description: 'List preview environments',
+})
+@Injectable()
+export class DeploymentsPreviewsListCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleasePreviewList>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = previewListInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.listPreviews({
+                ...(parsed.data.options.project === undefined
+                    ? {}
+                    : { projectId: parsed.data.options.project }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.previews.list.command'))
+    }
+
+    @Option({
+        flags: '--project <id>',
+        description: 'Only previews of this project',
+    })
+    parseProject(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'extend',
+    description: 'Extend a preview’s lifetime',
+})
+@Injectable()
+export class DeploymentsPreviewsExtendCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleasePreviewResult>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = previewIdInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [previewId] = parsed.data.args
+            if (previewId === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a preview id is required' },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.extendPreview({
+                previewId,
+                hours: parsed.data.options.hours,
+            })
+        }).pipe(Effect.withSpan('cli.deployments.previews.extend.command'))
+    }
+
+    @Option({
+        flags: '--hours <count>',
+        description: 'Hours to add (1-2160, default 24)',
+    })
+    parseHours(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
+    name: 'destroy',
+    description: 'Destroy a preview environment',
+})
+@Injectable()
+export class DeploymentsPreviewsDestroyCommand extends CliCommand<Requirements> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<ReleasePreviewResult>,
+        CommandError,
+        Requirements
+    > {
+        return Effect.gen(function* () {
+            const parsed = previewIdInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [previewId] = parsed.data.args
+            if (previewId === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a preview id is required' },
+                ])
+            }
+            const service = yield* DeploymentsCommandService
+            return yield* service.destroyPreview({
+                previewId,
+                ...(parsed.data.options.reason === undefined
+                    ? {}
+                    : { reason: parsed.data.options.reason }),
+            })
+        }).pipe(Effect.withSpan('cli.deployments.previews.destroy.command'))
+    }
+
+    @Option({
+        flags: '--reason <text>',
+        description: 'Record why the preview is destroyed',
+    })
+    parseReason(value: string): string {
+        return value
+    }
+}
+
+@Command({
+    name: 'previews',
+    description: 'List, extend and destroy preview environments',
+    subCommands: [
+        DeploymentsPreviewsListCommand,
+        DeploymentsPreviewsExtendCommand,
+        DeploymentsPreviewsDestroyCommand,
+    ],
+})
+@Injectable()
+export class DeploymentsPreviewsCommand extends CliCommand {
+    execute(): Effect.Effect<CommandResult<never>, CommandUsageError> {
+        return Effect.fail(
+            new CommandUsageError([
+                {
+                    path: ['command'],
+                    message:
+                        'choose `deployments previews list`, `extend` or `destroy`',
+                },
+            ])
+        )
+    }
+}
+
 @Command({
     name: 'deployments',
-    description: 'List, inspect, start and roll back deployments',
+    description:
+        'List, inspect, start, cancel, retry, promote, approve and roll back deployments, release sets and previews',
     subCommands: [
         DeploymentsListCommand,
         DeploymentsLogsCommand,
         DeploymentsCreateCommand,
         DeploymentsRollbackCommand,
+        DeploymentsCancelCommand,
+        DeploymentsRetryCommand,
+        DeploymentsPromoteCommand,
+        DeploymentsApproveCommand,
+        DeploymentsRejectCommand,
+        DeploymentsApprovalsCommand,
+        DeploymentsSetsCommand,
+        DeploymentsPreviewsCommand,
     ],
 })
 @Injectable()

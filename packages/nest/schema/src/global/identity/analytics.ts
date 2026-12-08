@@ -42,6 +42,11 @@ export const analyticsReports = pgTable(
             .default('pending')
             .notNull(),
         format: analyticsReportFormatEnum('format').default('json').notNull(),
+        /** The schedule that produced this report, when it was not generated on demand. */
+        configId: uuid('config_id').references(
+            () => analyticsReportConfigs.id,
+            { onDelete: 'set null' }
+        ),
         periodStart: timestamp('period_start').notNull(),
         periodEnd: timestamp('period_end').notNull(),
         /** Report sections that were requested at generation time. */
@@ -57,6 +62,7 @@ export const analyticsReports = pgTable(
     (table) => [
         index('analytics_reports_status_idx').on(table.status),
         index('analytics_reports_period_start_idx').on(table.periodStart),
+        index('analytics_reports_config_idx').on(table.configId),
     ]
 )
 
@@ -78,6 +84,8 @@ export const analyticsReportConfigs = pgTable(
         schedule: analyticsReportConfigScheduleEnum('schedule')
             .default('none')
             .notNull(),
+        /** The rendered file a scheduled delivery uses; CSV is the default. */
+        format: analyticsReportFormatEnum('format').default('csv').notNull(),
         recipients: jsonb('recipients').$type<string[]>().default([]),
         createdAt: timestamp('created_at').notNull().defaultNow(),
         updatedAt: timestamp('updated_at').notNull().defaultNow(),

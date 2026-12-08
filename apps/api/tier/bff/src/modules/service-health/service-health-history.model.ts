@@ -1,5 +1,6 @@
 import type {
     ServiceHealthAlerting,
+    ServiceHealthEnvironmentHistory,
     ServiceHealthHistory,
     ServiceHealthHistoryPoint,
     ServiceHealthLastProbe,
@@ -35,6 +36,7 @@ export type ServiceHealthProbeRow = {
     readonly message: string
     readonly details: unknown
     readonly responseTime: number | null
+    readonly environmentId?: string | null
 }
 
 /** One status bucket from the uptime aggregate query. */
@@ -56,6 +58,8 @@ export type ServiceHealthHistorySnapshot = {
     readonly uptime: ServiceHealthUptime
     readonly lastProbe: ServiceHealthLastProbe | null
     readonly alerting: ServiceHealthAlerting | null
+    /** Per-environment uptime; empty when no probe carried an environment id. */
+    readonly environments: readonly ServiceHealthEnvironmentHistory[]
 }
 
 function iso(value: Date | string): string {
@@ -87,6 +91,7 @@ export function toServiceHealthHistoryPoint(
         status: row.status,
         latencyMs: row.responseTime,
         httpStatus: serviceHealthHttpStatusOf(row.details),
+        environmentId: row.environmentId ?? null,
     }
 }
 
@@ -154,6 +159,48 @@ export function toServiceHealthLastProbe(
         httpStatus: serviceHealthHttpStatusOf(row.details),
         message: row.message,
     }
+}
+
+/** One environment's raw contribution: its three window counts and newest probe. */
+export type ServiceHealthEnvironmentInput = {
+    readonly environmentId: string | null
+    readonly environment: string | null
+    readonly day: ServiceHealthStatusCount[]
+    readonly week: ServiceHealthStatusCount[]
+    readonly month: ServiceHealthStatusCount[]
+    readonly lastProbe: ServiceHealthProbeRow | null
+}
+
+/**
+ * Per-environment history, newest environment first.
+ *
+ * A service-scoped row (no environment id) is grouped under a null id only when
+ * a name is known; otherwise it is not an environment and is dropped. The list
+ * is sorted by name with the unnamed group last, so a screen does not reshuffle
+ * between reads.
+ */
+export function toServiceHealthEnvironments(
+    inputs: readonly ServiceHealthEnvironmentInput[]
+): ServiceHealthEnvironmentHistory[] {
+    return [...inputs]
+        .filter(
+            (input) =>
+                input.environmentId !== null || input.environment !== null
+        )
+        .sort((left, right) =>
+            (left.environment ?? '\uffff').localeCompare(
+                right.environment ?? '\uffff'
+            )
+        )
+        .map((input) => ({
+            environmentId: input.environmentId,
+            environment: input.environment,
+            uptime: toServiceHealthUptime(input.day, input.week, input.month),
+            lastProbe:
+                input.lastProbe === null
+                    ? null
+                    : toServiceHealthLastProbe(input.lastProbe),
+        }))
 }
 
 /**

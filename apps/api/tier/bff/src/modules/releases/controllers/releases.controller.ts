@@ -125,6 +125,32 @@ export class ReleasesController {
             })
     }
 
+    @Implement(bffContract.releases.dryRun)
+    dryRun() {
+        return procedure(bffContract.releases.dryRun)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.dryRun(input)
+            })
+    }
+
+    @Implement(bffContract.releases.canary)
+    canary() {
+        return procedure(bffContract.releases.canary)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.canary(
+                    input.params.id,
+                    input.body.action,
+                    input.body.reason
+                )
+            })
+    }
+
     @Implement(bffContract.releases.cancel)
     cancel() {
         return procedure(bffContract.releases.cancel)

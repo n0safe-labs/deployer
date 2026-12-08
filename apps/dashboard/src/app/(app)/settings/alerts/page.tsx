@@ -33,6 +33,7 @@ import {
     matchesIncident,
     sortIncidents,
 } from './_components/incident-view'
+import { MaintenancePanel } from './_components/maintenance-panel'
 
 const STATES = ['all', 'open', 'resolved'] as const
 const SEVERITIES = ['all', 'blocking', 'action'] as const
@@ -158,9 +159,10 @@ export default function AlertsPage() {
             />
 
             <p className="text-muted-foreground text-sm">
-                Alert thresholds and silences are not configurable yet;
-                incidents open from the platform’s own alert rules. Delivery
-                channels live under{' '}
+                An incident opens when the platform pages a notification
+                channel. Maintenance windows below silence alerts and can hold
+                or refuse releases without editing the alert rule itself.
+                Delivery channels live under{' '}
                 <AppLink
                     href="/settings/integrations/notifications"
                     className="text-foreground font-medium underline-offset-2 hover:underline"
@@ -169,6 +171,8 @@ export default function AlertsPage() {
                 </AppLink>
                 .
             </p>
+
+            <MaintenancePanel />
 
             {data && unread.length > 0 ? (
                 <NotChecked sources={unread} onRetry={retry}>

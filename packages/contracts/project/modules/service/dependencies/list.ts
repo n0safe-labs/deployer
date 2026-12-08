@@ -5,7 +5,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { serviceDependencyTargetConfigSchema } from './shared'
 
 /** A single dependency edge (own or sub-service). */
-const dependencyEdgeSchema = z.object({
+export const dependencyEdgeSchema = z.object({
     id: z.uuid(),
     serviceId: z.uuid(),
     dependsOnServiceId: z.uuid(),
@@ -65,7 +65,7 @@ const serviceSubDependenciesNodeSchema: z.ZodType<
     },
 })
 
-const serviceDependenciesListOutputSchema = z.object({
+export const serviceDependenciesListOutputSchema = z.object({
     dependencies: z.array(dependencyEdgeSchema),
     subServices: z.array(serviceSubDependenciesNodeSchema).default([]),
 })

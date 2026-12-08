@@ -1,0 +1,106 @@
+---
+title: MCP server
+description: 'Connect a coding agent to Deployer over stdio, read the platform through resources, and use the two-phase write tools safely.'
+order: 4
+---
+
+`@deployer/mcp` is a stdio MCP server and a **client of the BFF**. It never
+talks to a service directly, never opens a database and never uses a Docker
+socket. One token is the whole credential.
+
+## Run it
+
+```bash
+DEPLOYER_API_URL=https://deployer.example.com \
+DEPLOYER_API_TOKEN=dk_live_… \
+bun --cwd apps/mcp run start
+```
+
+```json
+{
+    "mcpServers": {
+        "deployer": {
+            "command": "bun",
+            "args": ["/srv/deployer/apps/mcp/dist/main.js"],
+            "env": {
+                "DEPLOYER_API_URL": "https://deployer.example.com",
+                "DEPLOYER_API_TOKEN": "dk_live_…",
+                "DEPLOYER_PROJECT_ID": "optional-default-project"
+            }
+        }
+    }
+}
+```
+
+The server uses the same `@deployer/sdk` client as the CLI. `DEPLOYER_PROJECT_ID`
+only supplies a default for project-scoped list reads; it never widens the
+token’s access.
+
+## Read surface
+
+| Group                   | Tools                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| Projects and services   | `projects.list`, `services.list`                                                  |
+| Deployments (releases)  | `deployments.list`, `deployments.get`, `deployments.logs`, `deployments.diagnose` |
+| Approvals               | `approvals.list` (a decision is never exposed)                                    |
+| Release sets            | `releaseSets.list`, `releaseSets.get`                                             |
+| Previews                | `previews.list`                                                                   |
+| Environments            | `environment.list` (secret values stay masked)                                    |
+| Fleet and domains       | `fleet.nodes`, `domains.list`                                                     |
+| Metrics, health, groups | `metrics.summary`, `deployer.health`, `groups.settings`, `groups.domains`         |
+| Audit                   | `audit.list`, `audit.verify`, `audit.retention`, `access.audit`                   |
+| Databases and backups   | `databases.list`, `databases.get`, `databases.backups`, `backups.list`            |
+
+`deployments.logs` redacts credential-shaped text and caps every line at 8,000
+characters. A read tool’s only upstream verb is an authenticated `GET`.
+
+## Writes are two-phase
+
+A write tool called without `approve` reads target facts and returns a plan:
+a summary, the exact BFF procedure/body and a stable `planHash`. **No write is
+made.** Call the same tool again with the same arguments, `approve: true` and
+that live `planHash` to execute exactly once. Plans are in memory, single-use
+and expire after five minutes.
+
+| Tool                   | Effect                                              |
+| ---------------------- | --------------------------------------------------- |
+| `deployments.trigger`  | Start a release from a service’s configured source. |
+| `deployments.rollback` | Restore an earlier release.                         |
+| `deployments.scale`    | Change a service’s desired replica count.           |
+| `deployments.cancel`   | Cancel a release that has not settled.              |
+| `deployments.retry`    | Start a new release from a failed or cancelled one. |
+| `deployments.promote`  | Send an existing build to another environment.      |
+| `releaseSets.create`   | Release several services together in waves.         |
+| `releaseSets.rollback` | Restore every member of a release set.              |
+
+The BFF and the owning service remain the authority. A production release may
+come back `awaiting_approval`; the MCP server reports that state and never
+approves it. Approve/reject stay in the dashboard because the decision needs the
+operator’s own identity and step-up proof, which a process-wide token cannot
+provide.
+
+## Resources and prompts
+
+Resources are read-only snapshots a client can attach as context:
+
+- `deployer://projects`
+- `deployer://projects/{projectId}`
+- `deployer://releases/{releaseId}`
+- `deployer://release-sets/{releaseSetId}`
+- `deployer://databases/{databaseId}`
+- `deployer://platform/health`
+- `deployer://platform/metrics`
+- `deployer://approvals`
+- `deployer://tools`
+
+Prompts encode the safe workflow:
+
+- `deploy-service` — plan, show the hash, execute only after confirmation.
+- `diagnose-release` — read the deterministic diagnosis before touching logs.
+- `review-approvals` — summarise pending decisions without making one.
+
+## What it will not do
+
+There is no exec tool, no generic URL/path tool, no approve/reject tool and no
+environment-variable write. The token is never placed in a URL, a tool result or
+an error, and upstream error bodies are reduced to a fixed safe sentence.

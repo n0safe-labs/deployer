@@ -12,11 +12,18 @@ import {
     DEPLOYMENT_FAILURE_STREAK_THRESHOLD,
     derivePlatformAlerts,
     escapePrometheusLabel,
+    platformSloState,
     renderPlatformPrometheus,
+    SLO_AT_RISK_BURN_DAY,
+    SLO_CRITICAL_BURN_ONE_HOUR,
+    SLO_MIN_SAMPLES,
+    sloBurnRate,
+    sloErrorBudget,
     toApiTokenCounts,
     toBackupSummary,
     toCertificateCounts,
     toFleetCounts,
+    toPlatformSloSummary,
     scannerBlockOf,
     type RawApiKey,
     type RawBackupList,
@@ -24,6 +31,7 @@ import {
     type RawEngineNode,
     type RawRecentDeployment,
     type RawRegistryServer,
+    type RawSloWindows,
 } from './platform-metrics.model'
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z')
@@ -83,6 +91,7 @@ function summary(
             expiringSoon: 0,
             expired: 0,
         },
+        slo: null,
         alerts: [],
         notChecked: [],
         denied: [],
@@ -614,5 +623,161 @@ describe('alert thresholds', () => {
                 apiTokens: null,
             })
         ).toEqual([])
+    })
+})
+
+const sloWindows = (input: {
+    readonly samples: number
+    readonly good: number
+    readonly latencyGood?: number
+    readonly p95Ms?: number
+}): RawSloWindows => {
+    const window = {
+        samples: input.samples,
+        good: input.good,
+        latencyGood: input.latencyGood ?? input.good,
+        p95Ms: input.p95Ms ?? 20,
+    }
+    return { oneHour: window, sixHours: window, day: window, month: window }
+}
+
+describe('SLO burn-rate math', () => {
+    it('divides the observed bad ratio by the budget ratio', () => {
+        // 2 bad samples in 1000 is 0.2%; a 99.9% objective allows 0.1% → 2×.
+        expect(sloBurnRate({ samples: 1_000, good: 998 }, 0.999)).toBe(2)
+        // 1 bad sample in 1000 is exactly the budget → 1×.
+        expect(sloBurnRate({ samples: 1_000, good: 999 }, 0.999)).toBe(1)
+    })
+
+    it('answers null with no samples, never a healthy zero', () => {
+        expect(sloBurnRate({ samples: 0, good: 0 }, 0.999)).toBeNull()
+    })
+
+    it('treats a perfect objective as no budget only when nothing is bad', () => {
+        expect(sloBurnRate({ samples: 10, good: 10 }, 1)).toBe(0)
+        expect(sloBurnRate({ samples: 10, good: 9 }, 1)).toBeNull()
+    })
+
+    it('computes the allowed budget as a fraction, not a rounded sample', () => {
+        const budget = sloErrorBudget({ samples: 500, good: 500 }, 0.999)
+        expect(budget.allowed).toBe(0.5)
+        expect(budget.remaining).toBe(0.5)
+        expect(budget.exhausted).toBe(false)
+        expect(
+            sloErrorBudget({ samples: 500, good: 499 }, 0.999).exhausted
+        ).toBe(true)
+    })
+
+    it('clamps the remaining ratio at zero once the budget is gone', () => {
+        const budget = sloErrorBudget({ samples: 1_000, good: 900 }, 0.999)
+        expect(budget.consumed).toBe(100)
+        expect(budget.remaining).toBe(0)
+        expect(budget.remainingRatio).toBe(0)
+    })
+})
+
+describe('the SLO state machine', () => {
+    it('stays unknown below the sample floor, however good the ratio', () => {
+        expect(
+            platformSloState({
+                samples: SLO_MIN_SAMPLES - 1,
+                budgetExhausted: false,
+                burn: { oneHour: 0, sixHours: 0, day: 0 },
+            })
+        ).toBe('unknown')
+    })
+
+    it('pages on a fast critical burn even before the budget is spent', () => {
+        expect(
+            platformSloState({
+                samples: 1_000,
+                budgetExhausted: false,
+                burn: {
+                    oneHour: SLO_CRITICAL_BURN_ONE_HOUR,
+                    sixHours: 0,
+                    day: 0,
+                },
+            })
+        ).toBe('exhausted')
+    })
+
+    it('marks a slow burn at risk and a quiet objective meeting', () => {
+        expect(
+            platformSloState({
+                samples: 1_000,
+                budgetExhausted: false,
+                burn: {
+                    oneHour: 0,
+                    sixHours: 0,
+                    day: SLO_AT_RISK_BURN_DAY,
+                },
+            })
+        ).toBe('at-risk')
+        expect(
+            platformSloState({
+                samples: 1_000,
+                budgetExhausted: false,
+                burn: { oneHour: 0, sixHours: 0, day: 0 },
+            })
+        ).toBe('meeting')
+    })
+})
+
+describe('the SLO summary', () => {
+    it('states two objectives per service and two per project', () => {
+        const summary = toPlatformSloSummary({
+            services: [
+                {
+                    serviceId: '11111111-1111-4111-8111-111111111111',
+                    projectId: '22222222-2222-4222-8222-222222222222',
+                    serviceName: 'api',
+                    windows: sloWindows({ samples: 1_000, good: 1_000 }),
+                },
+            ],
+            projects: [
+                {
+                    projectId: '22222222-2222-4222-8222-222222222222',
+                    projectName: 'platform',
+                    windows: sloWindows({ samples: 100, good: 100 }),
+                },
+            ],
+            now: new Date(NOW),
+        })
+        expect(summary.objectives.map((objective) => objective.kind)).toEqual([
+            'availability',
+            'latency',
+            'deployment-success',
+            'deployment-latency',
+        ])
+        expect(summary.exhausted).toBe(0)
+        expect(summary.atRisk).toBe(0)
+    })
+
+    it('raises a blocking alert when a budget is exhausted', () => {
+        const summary = toPlatformSloSummary({
+            services: [
+                {
+                    serviceId: '11111111-1111-4111-8111-111111111111',
+                    projectId: '22222222-2222-4222-8222-222222222222',
+                    serviceName: 'api',
+                    windows: sloWindows({ samples: 1_000, good: 950 }),
+                },
+            ],
+            projects: [],
+            now: new Date(NOW),
+        })
+        const alerts = derivePlatformAlerts({
+            nowMs: NOW,
+            engine: null,
+            deployments: null,
+            backups: null,
+            certificates: null,
+            apiTokens: null,
+            slo: summary,
+        })
+        expect(summary.exhausted).toBeGreaterThan(0)
+        expect(
+            alerts.some((alert) => alert.code === 'slo-budget-exhausted')
+        ).toBe(true)
     })
 })

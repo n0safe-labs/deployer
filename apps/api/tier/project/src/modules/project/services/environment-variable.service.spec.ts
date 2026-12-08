@@ -42,9 +42,19 @@ function row(
         lastResolved: null,
         resolvedValue: null,
         references: [],
+        secretVersion: 1,
+        previousValue: null,
+        previousVersion: null,
+        rotatedAt: null,
         ...overrides,
     }
 }
+
+// Built from parts so the fake credential is not itself a scannable literal.
+const GITHUB_TOKEN_VALUE = [
+    'ghp_0123456789',
+    'abcdefghijklmnopqrstuvwxyz',
+].join('')
 
 describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
     let service: EnvironmentVariableServiceImpl
@@ -218,6 +228,56 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                     return Effect.succeed(updated)
                 }
             ),
+            rotate: vi.fn(
+                (
+                    _environmentId: string,
+                    variableId: string,
+                    rotation: {
+                        value: string
+                        keepPrevious: boolean
+                        rotatedAt: Date
+                    }
+                ) => {
+                    const current = storeRows.find(
+                        (stored) => stored.id === variableId
+                    )
+                    if (!current) return Effect.succeed(null)
+                    const updated: EnvironmentVariableRecord = {
+                        ...current,
+                        value: rotation.value,
+                        previousValue: rotation.keepPrevious
+                            ? current.value
+                            : null,
+                        previousVersion: rotation.keepPrevious
+                            ? current.secretVersion
+                            : null,
+                        secretVersion: current.secretVersion + 1,
+                        rotatedAt: rotation.rotatedAt,
+                    }
+                    storeRows = storeRows.map((stored) =>
+                        stored.id === variableId ? updated : stored
+                    )
+                    return Effect.succeed(updated)
+                }
+            ),
+            clearPreviousGeneration: vi.fn(
+                (_environmentId: string, variableId: string) => {
+                    const current = storeRows.find(
+                        (stored) => stored.id === variableId
+                    )
+                    if (!current) return Effect.succeed(null)
+                    const updated: EnvironmentVariableRecord = {
+                        ...current,
+                        previousValue: null,
+                        previousVersion: null,
+                    }
+                    storeRows = storeRows.map((stored) =>
+                        stored.id === variableId ? updated : stored
+                    )
+                    return Effect.succeed(updated)
+                }
+            ),
+            recordScanFindings: vi.fn(() => Effect.void),
         } as unknown as Fakes<typeof EnvironmentVariableStore.live>
         // The service reads the scope in its per-row write path; the fixture's
         // rows are the same set the read tests prime.
@@ -232,6 +292,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
             findServiceEnvironmentLinksByProject: vi.fn(() =>
                 Effect.succeed([])
             ),
+            latestSuccessfulDeploymentAt: vi.fn(() => Effect.succeed(null)),
         } as unknown as Fakes<typeof ProjectStore.live>
         groups = {
             findAttachedForTarget: vi.fn(() => Effect.succeed([])),
@@ -997,6 +1058,242 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                 /a secret cannot be empty/
             )
             expect(variables.update).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('secret generation rotation', () => {
+        it('stores a new generation and keeps the previous one pending', async () => {
+            const current = row({
+                key: 'DATABASE_PASSWORD',
+                value: 'old-secret',
+                isSecret: true,
+            })
+            setRows([current])
+
+            const rotated = await run(
+                service.rotate('proj-1', 'env-1', 'user-1', current.id, {
+                    value: 'new-secret',
+                })
+            )
+
+            expect(variables.rotate).toHaveBeenCalledWith(
+                'env-1',
+                current.id,
+                expect.objectContaining({
+                    value: 'new-secret',
+                    keepPrevious: true,
+                })
+            )
+            expect(rotated).toMatchObject({
+                key: 'DATABASE_PASSWORD',
+                secretVersion: 2,
+                previousVersion: 1,
+                hasPreviousValue: true,
+                rotationPending: true,
+            })
+            // The read model never returns either generation.
+            expect(rotated.value).toBeNull()
+            expect(JSON.stringify(rotated)).not.toContain('new-secret')
+            expect(JSON.stringify(rotated)).not.toContain('old-secret')
+        })
+
+        it('replaces a never-deployed previous generation when asked', async () => {
+            const current = row({
+                key: 'API_KEY',
+                value: 'v1',
+                isSecret: true,
+                secretVersion: 2,
+                previousValue: 'v0',
+                previousVersion: 1,
+            })
+            setRows([current])
+
+            await run(
+                service.rotate('proj-1', 'env-1', 'user-1', current.id, {
+                    value: 'v2',
+                    retirePrevious: true,
+                })
+            )
+
+            expect(variables.rotate).toHaveBeenCalledWith(
+                'env-1',
+                current.id,
+                expect.objectContaining({ keepPrevious: false })
+            )
+        })
+
+        it('refuses to rotate a non-secret or dynamic row', async () => {
+            const plain = row({ key: 'PUBLIC_URL', value: 'https://x.test' })
+            setRows([plain])
+            const failure = await run(
+                service.rotate('proj-1', 'env-1', 'user-1', plain.id, {
+                    value: 'new',
+                })
+            ).catch((error: unknown) => error)
+            expect(failure).toBeInstanceOf(ProjectInvalid)
+            expect(variables.rotate).not.toHaveBeenCalled()
+
+            const dynamic = row({
+                key: 'DB_PASS',
+                value: '',
+                isSecret: true,
+                isDynamic: true,
+                template: '${{secrets.UPSTREAM}}',
+            })
+            setRows([dynamic])
+            const dynFailure = await run(
+                service.rotate('proj-1', 'env-1', 'user-1', dynamic.id, {
+                    value: 'new',
+                })
+            ).catch((error: unknown) => error)
+            expect(dynFailure).toBeInstanceOf(ProjectInvalid)
+        })
+
+        it('retires the previous generation after a successful deployment', async () => {
+            const rotatedAt = new Date('2026-12-01T00:00:00Z')
+            const current = row({
+                key: 'DATABASE_PASSWORD',
+                value: 'new-secret',
+                isSecret: true,
+                secretVersion: 2,
+                previousValue: 'old-secret',
+                previousVersion: 1,
+                rotatedAt,
+            })
+            setRows([current])
+            projects.latestSuccessfulDeploymentAt.mockReturnValue(
+                Effect.succeed(new Date('2026-12-02T00:00:00Z'))
+            )
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+
+            expect(variables.clearPreviousGeneration).toHaveBeenCalledWith(
+                'env-1',
+                current.id
+            )
+            expect(result.variables[0]).toMatchObject({
+                key: 'DATABASE_PASSWORD',
+                secretVersion: 2,
+                previousVersion: null,
+                hasPreviousValue: false,
+                rotationPending: false,
+            })
+            expect(projects.latestSuccessfulDeploymentAt).toHaveBeenCalledWith(
+                'env-1',
+                null
+            )
+        })
+
+        it('keeps the previous generation while no deployment succeeded after the rotation', async () => {
+            const current = row({
+                key: 'DATABASE_PASSWORD',
+                value: 'new-secret',
+                isSecret: true,
+                secretVersion: 2,
+                previousValue: 'old-secret',
+                previousVersion: 1,
+                rotatedAt: new Date('2026-12-05T00:00:00Z'),
+            })
+            setRows([current])
+            projects.latestSuccessfulDeploymentAt.mockReturnValue(
+                Effect.succeed(new Date('2026-12-01T00:00:00Z'))
+            )
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+
+            expect(variables.clearPreviousGeneration).not.toHaveBeenCalled()
+            expect(result.variables[0]).toMatchObject({
+                hasPreviousValue: true,
+                rotationPending: true,
+            })
+        })
+    })
+
+    describe('secret scanning on writes and reads', () => {
+        it('blocks an unmarked credential pasted into a fixed value', async () => {
+            setRows([])
+            const failure = await run(
+                service.create('proj-1', 'env-1', 'user-1', {
+                    key: 'GITHUB_TOKEN',
+                    value: GITHUB_TOKEN_VALUE,
+                    isSecret: false,
+                    isDynamic: false,
+                })
+            ).catch((error: unknown) => error)
+
+            expect(failure).toBeInstanceOf(ProjectInvalid)
+            expect((failure as Error).message).toMatch(/GitHub token/)
+            expect(variables.create).not.toHaveBeenCalled()
+        })
+
+        it('records a finding for a value the operator marked secret', async () => {
+            setRows([])
+            await run(
+                service.create('proj-1', 'env-1', 'user-1', {
+                    key: 'GITHUB_TOKEN',
+                    value: GITHUB_TOKEN_VALUE,
+                    isSecret: true,
+                    isDynamic: false,
+                })
+            )
+            expect(variables.recordScanFindings).toHaveBeenCalledWith(
+                'env-1',
+                expect.objectContaining({ key: 'GITHUB_TOKEN' }),
+                expect.arrayContaining([
+                    expect.objectContaining({ provider: 'github-token' }),
+                ]),
+                'recorded',
+                'env-write'
+            )
+        })
+
+        it('redacts a legacy unmarked credential on read and explains why', async () => {
+            setRows([
+                row({
+                    key: 'GITHUB_TOKEN',
+                    value: GITHUB_TOKEN_VALUE,
+                    isSecret: false,
+                }),
+            ])
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const entry = result.variables[0]
+            expect(entry).toMatchObject({
+                key: 'GITHUB_TOKEN',
+                value: null,
+                valueRedacted: true,
+                masked: '••••••',
+            })
+            expect(entry?.scanFindings[0]?.provider).toBe('github-token')
+            expect(JSON.stringify(result)).not.toContain(GITHUB_TOKEN_VALUE)
+        })
+
+        it('redacts under the redact policy and flips the row to secret', async () => {
+            const redacting = new EnvironmentVariableServiceImpl('redact')
+            setRows([])
+            await run(
+                redacting.create('proj-1', 'env-1', 'user-1', {
+                    key: 'GITHUB_TOKEN',
+                    value: GITHUB_TOKEN_VALUE,
+                    isSecret: false,
+                    isDynamic: false,
+                })
+            )
+            expect(variables.create).toHaveBeenCalledWith(
+                'env-1',
+                expect.objectContaining({
+                    value: '[REDACTED:github-token]',
+                    isSecret: true,
+                }),
+                'user-1',
+                null
+            )
+            expect(variables.recordScanFindings).toHaveBeenCalledWith(
+                'env-1',
+                expect.anything(),
+                expect.anything(),
+                'redacted',
+                'env-write'
+            )
         })
     })
 })

@@ -19,7 +19,10 @@ import {
     DatabaseImportJobs,
     type DatabaseImportJobsShape,
 } from './database-import-jobs.service'
-import { DatabaseImportService } from './database-import.service'
+import {
+    DATABASE_IMPORT_TIMED_OUT,
+    DatabaseImportService,
+} from './database-import.service'
 import { ManagedDatabaseService } from './managed-database.service'
 
 const NOW = new Date('2026-12-08T12:00:00.000Z')
@@ -185,33 +188,43 @@ function makeService(input: {
     readonly ledger: ReturnType<typeof ledger>
     readonly running?: boolean
     readonly jobs?: DatabaseImportJobsShape
+    readonly timeoutMs?: number
 }) {
     const credentials = input.credentials ?? database()
     const store = fakeStore(credentials)
-    const service = provideTo(new DatabaseImportService.live(), (effect) =>
-        effect.pipe(
-            Effect.provideService(DockerEngine, input.docker.engine as never),
-            Effect.provideService(ManagedDatabaseStore, store as never),
-            Effect.provideService(ManagedDatabaseService, {
-                findRunningContainer: vi.fn(() =>
-                    input.running === false
-                        ? Effect.fail(
-                              new RuntimeConflict({
-                                  reason: 'no running task',
-                              })
-                          )
-                        : Effect.succeed({
-                              database: credentials,
-                              containerId: 'db-task',
-                          })
+    const service = provideTo(
+        new DatabaseImportService.live(
+            input.timeoutMs === undefined
+                ? {}
+                : { jobTimeoutMs: input.timeoutMs }
+        ),
+        (effect) =>
+            effect.pipe(
+                Effect.provideService(
+                    DockerEngine,
+                    input.docker.engine as never
                 ),
-            } as never),
-            Effect.provideService(DatabaseImportStore, input.ledger),
-            Effect.provideService(
-                DatabaseImportJobs,
-                input.jobs ?? inlineJobs()
+                Effect.provideService(ManagedDatabaseStore, store as never),
+                Effect.provideService(ManagedDatabaseService, {
+                    findRunningContainer: vi.fn(() =>
+                        input.running === false
+                            ? Effect.fail(
+                                  new RuntimeConflict({
+                                      reason: 'no running task',
+                                  })
+                              )
+                            : Effect.succeed({
+                                  database: credentials,
+                                  containerId: 'db-task',
+                              })
+                    ),
+                } as never),
+                Effect.provideService(DatabaseImportStore, input.ledger),
+                Effect.provideService(
+                    DatabaseImportJobs,
+                    input.jobs ?? inlineJobs()
+                )
             )
-        )
     )
     return { service, store }
 }
@@ -500,6 +513,69 @@ describe('the managed-database dump import', () => {
         ).toMatchObject([{ id: EXECUTION_ID, status: 'running' }])
         // The job has not run yet in this fake, so no Docker work happened.
         expect(docker.created).toHaveLength(0)
+    })
+
+    it('returns the first job for a repeated idempotency key instead of starting a second load', async () => {
+        const docker = fakeDocker()
+        const store = ledger(await root())
+        const { jobs, effects } = capturingJobs()
+        const { service } = makeService({ docker, ledger: store, jobs })
+
+        const first = await Effect.runPromise(
+            service.importDump(
+                appendInput({ idempotencyKey: 'retry-key-0001' })
+            )
+        )
+        const second = await Effect.runPromise(
+            service.importDump(
+                appendInput({
+                    idempotencyKey: 'retry-key-0001',
+                    filename: 'same-retry.sql',
+                })
+            )
+        )
+
+        expect(second.id).toBe(first.id)
+        expect(second.idempotencyKey).toBe('retry-key-0001')
+        expect(effects.size).toBe(1)
+        expect(
+            await Effect.runPromise(store.list(DATABASE_ID, 10))
+        ).toHaveLength(1)
+    })
+
+    it('writes a terminal failed row and releases the container when the job outlives its budget', async () => {
+        const docker = fakeDocker({
+            capture: () => Effect.never,
+        })
+        const store = ledger(await root())
+        const { jobs, effects } = capturingJobs()
+        const { service } = makeService({
+            docker,
+            ledger: store,
+            jobs,
+            timeoutMs: 5,
+        })
+
+        const accepted = await Effect.runPromise(
+            service.importDump(appendInput())
+        )
+        const job = effects.get(accepted.id)
+        expect(job).toBeDefined()
+        await Effect.runPromise(job ?? Effect.void)
+
+        expect(
+            await Effect.runPromise(store.list(DATABASE_ID, 10))
+        ).toMatchObject([
+            {
+                id: EXECUTION_ID,
+                status: 'failed',
+                error: DATABASE_IMPORT_TIMED_OUT,
+            },
+        ])
+        expect(docker.removedContainers).toEqual(['import-container-1'])
+        expect(docker.removedVolumes).toEqual([
+            'deployer-db-import-2222222222224222',
+        ])
     })
 
     it('marks the ledger failed and removes the container and volume when aborted', async () => {

@@ -1,5 +1,8 @@
 import { Controller } from '@nestjs/common'
+import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
+import { withEventMeta } from '@orpc/server'
+import { Effect, Stream } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
@@ -34,6 +37,48 @@ export class RequestsController {
             .effect(function* ({ input }) {
                 const requests = yield* RequestsReadService
                 return yield* requests.read(input.query)
+            })
+    }
+
+    /**
+     * The live tail. SSE only — the collector writes each event once, so an event
+     * id is stable and a reconnect can resume from the caller's own cursor.
+     */
+    @Implement(requestsContract.stream)
+    stream() {
+        return procedure(requestsContract.stream)
+            .use(requireAuth())
+            .use(requirePlatformRole([...REQUESTS_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const requests = yield* RequestsReadService
+                return requests
+                    .stream(input.query ?? {})
+                    .pipe(
+                        Stream.map((event) =>
+                            withEventMeta(event, { id: event.id })
+                        )
+                    )
+            })
+    }
+
+    @Implement(requestsContract.detail)
+    detail() {
+        return procedure(requestsContract.detail)
+            .use(requireAuth())
+            .use(requirePlatformRole([...REQUESTS_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const requests = yield* RequestsReadService
+                const detail = yield* requests.detail(input.params.id)
+                if (detail === null) {
+                    return yield* Effect.fail(
+                        new ORPCError('NOT_FOUND', {
+                            message: 'No request event has this id.',
+                        })
+                    )
+                }
+                return detail
             })
     }
 }

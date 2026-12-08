@@ -1,3 +1,5 @@
+import { DeployerClient, isDeployerError } from '@deployer/sdk'
+
 import { BffClient } from './bff-client'
 import { describeBffError, BffError } from './errors'
 import { PlanStore } from './plans'
@@ -7,6 +9,13 @@ import {
     MCP_SERVER_VERSION,
     SUPPORTED_PROTOCOL_VERSIONS,
 } from './protocol'
+import {
+    matchTemplate,
+    prompts,
+    promptsByName,
+    resources,
+    resourceTemplates,
+} from './resources'
 import { tools, toolsByName } from './tools/index'
 import { ToolExecutionError, ToolInputError } from './tools/types'
 import { validateArguments } from './validate'
@@ -63,11 +72,13 @@ export class McpServer {
     private readonly context: {
         readonly config: McpConfig
         readonly bff: BffClient
+        readonly sdk: DeployerClient
         readonly plans: PlanStore
     }
     private initialized = false
 
     constructor(options: McpServerOptions) {
+        const fetchImpl = options.fetchImpl
         this.context = {
             config: options.config,
             plans: new PlanStore({
@@ -82,6 +93,24 @@ export class McpServer {
                 ...(options.fetchImpl === undefined
                     ? {}
                     : { fetchImpl: options.fetchImpl }),
+                ...(options.timeoutMs === undefined
+                    ? {}
+                    : { timeoutMs: options.timeoutMs }),
+            }),
+            sdk: new DeployerClient({
+                baseUrl: options.config.apiUrl,
+                token: options.config.token,
+                // The SDK owns the token; this wrapper only adds the MCP
+                // transport's cross-origin redirect refusal.
+                fetch: async (input, init) =>
+                    (
+                        fetchImpl ??
+                        ((url, requestInit) => fetch(url, requestInit))
+                    )(input, {
+                        ...init,
+                        redirect: 'error',
+                    }),
+                headers: { 'user-agent': 'deployer-mcp/0.3.0' },
                 ...(options.timeoutMs === undefined
                     ? {}
                     : { timeoutMs: options.timeoutMs }),
@@ -163,6 +192,18 @@ export class McpServer {
                 return success(id, { tools: toolDefinitions() })
             case 'tools/call':
                 return this.callTool(id, message.params)
+            case 'resources/list':
+                return success(id, { resources: resourceList() })
+            case 'resources/templates/list':
+                return success(id, {
+                    resourceTemplates: resourceTemplateList(),
+                })
+            case 'resources/read':
+                return this.readResource(id, message.params)
+            case 'prompts/list':
+                return success(id, { prompts: promptList() })
+            case 'prompts/get':
+                return this.getPrompt(id, message.params)
             default:
                 return failure(
                     id,
@@ -195,6 +236,13 @@ export class McpServer {
                 tools: {
                     listChanged: false,
                 },
+                resources: {
+                    listChanged: false,
+                    subscribe: false,
+                },
+                prompts: {
+                    listChanged: false,
+                },
             },
             serverInfo: {
                 name: MCP_SERVER_NAME,
@@ -202,8 +250,99 @@ export class McpServer {
                 version: MCP_SERVER_VERSION,
             },
             instructions:
-                'Access the Deployer platform through the BFF. Read tools never change anything. deployments.trigger, deployments.rollback and deployments.scale are two-phase: call without approve for a plan, then call again with approve: true and the same planHash to execute exactly that action. The BFF and runtime still enforce access and production approval.',
+                'Access the Deployer platform through the BFF. Read tools never change anything. The deployment and release-set writes are two-phase: call without approve for a plan, then call again with approve: true and the same planHash to execute exactly that action. The BFF and runtime still enforce access and production approval. Approval decisions are not exposed here: approve/reject stay in the dashboard. Use the deployer:// resources for read-only snapshots and the prompts for guided workflows.',
         })
+    }
+
+    private async readResource(
+        id: JsonRpcId,
+        params: unknown
+    ): Promise<JsonRpcResponse> {
+        if (!isRecord(params) || typeof params.uri !== 'string') {
+            return failure(id, INVALID_PARAMS, 'resources/read requires a uri.')
+        }
+        const uri = params.uri
+        const resource = resources.find((candidate) => candidate.uri === uri)
+        if (resource !== undefined) {
+            try {
+                const value = await resource.read(this.context)
+                return success(id, {
+                    contents: [
+                        {
+                            uri,
+                            mimeType: resource.mimeType,
+                            text:
+                                typeof value === 'string'
+                                    ? value
+                                    : JSON.stringify(value, null, 2),
+                        },
+                    ],
+                })
+            } catch (error) {
+                return failure(id, INVALID_PARAMS, toolErrorMessage(error))
+            }
+        }
+
+        for (const template of resourceTemplates) {
+            const matched = matchTemplate(uri, template)
+            if (matched === null) continue
+            try {
+                const value = await template.read(this.context, matched)
+                return success(id, {
+                    contents: [
+                        {
+                            uri,
+                            mimeType: template.mimeType,
+                            text: JSON.stringify(value, null, 2),
+                        },
+                    ],
+                })
+            } catch (error) {
+                return failure(id, INVALID_PARAMS, toolErrorMessage(error))
+            }
+        }
+
+        return failure(
+            id,
+            INVALID_PARAMS,
+            `Unknown resource: ${uri.slice(0, 256)}`
+        )
+    }
+
+    private async getPrompt(
+        id: JsonRpcId,
+        params: unknown
+    ): Promise<JsonRpcResponse> {
+        if (!isRecord(params) || typeof params.name !== 'string') {
+            return failure(id, INVALID_PARAMS, 'prompts/get requires a name.')
+        }
+        const prompt = promptsByName.get(params.name)
+        if (prompt === undefined) {
+            return failure(
+                id,
+                INVALID_PARAMS,
+                `Unknown prompt: ${params.name.slice(0, 128)}`
+            )
+        }
+        const rawArguments = isRecord(params.arguments) ? params.arguments : {}
+        const args: Record<string, string> = {}
+        for (const [key, value] of Object.entries(rawArguments)) {
+            if (typeof value === 'string') args[key] = value
+        }
+        try {
+            const text = await prompt.build(args, this.context)
+            return success(id, {
+                description: prompt.description,
+                messages: [
+                    {
+                        role: 'user',
+                        content: { type: 'text', text },
+                    },
+                ],
+            })
+        } catch (error) {
+            return failure(id, INVALID_PARAMS, toolErrorMessage(error))
+        }
     }
 
     private async callTool(
@@ -291,10 +430,73 @@ function toolDefinitions(): readonly unknown[] {
     }))
 }
 
+function resourceList(): readonly unknown[] {
+    return resources.map((resource) => ({
+        uri: resource.uri,
+        name: resource.name,
+        title: resource.title,
+        description: resource.description,
+        mimeType: resource.mimeType,
+    }))
+}
+
+function resourceTemplateList(): readonly unknown[] {
+    return resourceTemplates.map((template) => ({
+        uriTemplate: template.uriTemplate,
+        name: template.name,
+        title: template.title,
+        description: template.description,
+        mimeType: template.mimeType,
+    }))
+}
+
+function promptList(): readonly unknown[] {
+    return prompts.map((prompt) => ({
+        name: prompt.name,
+        title: prompt.title,
+        description: prompt.description,
+        arguments: prompt.arguments,
+    }))
+}
+
 function toolErrorMessage(error: unknown): string {
     if (error instanceof BffError) return describeBffError(error)
     if (error instanceof ToolInputError) return error.message
     if (error instanceof ToolExecutionError) return error.message
+    if (isDeployerError(error)) {
+        if (error.kind === 'network') {
+            return 'Could not reach the Deployer API. Check DEPLOYER_API_URL and that the BFF is running.'
+        }
+        if (error.kind === 'timeout') {
+            return 'The Deployer API did not answer before the timeout.'
+        }
+        if (error.kind === 'invalid-response') {
+            return 'The Deployer API returned a response this server could not read.'
+        }
+        if (error.kind === 'aborted') {
+            return 'The request was aborted.'
+        }
+        const status = error.status ?? 0
+        if (status === 401) {
+            return 'The Deployer API rejected the credential (401). Check DEPLOYER_API_TOKEN.'
+        }
+        if (status === 403) {
+            return 'The Deployer API refused this request (403): the token lacks access to that resource or action.'
+        }
+        if (status === 404) {
+            return 'The Deployer API has no such resource (404). The id may be wrong, or the token may not be allowed to see it.'
+        }
+        if (status === 409) {
+            return 'The Deployer API reported a conflict (409): the resource changed or the action is not allowed in its current state. Re-read it and try again.'
+        }
+        if (status === 429) {
+            return 'The Deployer API is rate-limiting requests (429). Wait and try again.'
+        }
+        if (status >= 500) {
+            return `The Deployer API failed (${String(status)}). Try again; if it persists, check the API's logs.`
+        }
+        return `The Deployer API refused the request (${String(status)}).`
+    }
     return 'The tool failed unexpectedly.'
 }
 

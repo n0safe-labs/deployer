@@ -1,6 +1,29 @@
 import z from 'zod/v4'
 
 /**
+ * The resource an API key is limited to.
+ *
+ * A platform key acts across the owner's whole account. A project or environment
+ * key is LABELLED with the scope it was minted for, so a CI key for `web`/`prod`
+ * is distinguishable from the account's personal key in the list and the audit
+ * log. Scope never widens capability: the key is still capped by `role`, ranked
+ * below the caller's own.
+ */
+export const apiKeyScopeSchema = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('platform') }),
+    z.object({
+        type: z.literal('project'),
+        projectId: z.string().min(1),
+    }),
+    z.object({
+        type: z.literal('environment'),
+        projectId: z.string().min(1),
+        environmentId: z.string().min(1),
+    }),
+])
+export type ApiKeyScope = z.infer<typeof apiKeyScopeSchema>
+
+/**
  * One API key as a READ returns it (`AUTH-021`).
  *
  * There is deliberately no `key`: the raw value exists only in the create response, because Better Auth stores a
@@ -17,10 +40,19 @@ export const apiKeySchema = z.object({
     start: z.string().nullable(),
     role: z.string(),
     permissions: z.array(z.string()),
+    /** The project/environment label this credential was minted for. */
+    scope: apiKeyScopeSchema,
+    /** Rotation lineage. Both ends are kept so an operator can follow one replacement. */
+    rotatedFromId: z.string().nullable(),
+    rotatedToId: z.string().nullable(),
+    /** End of the dual-key overlap: when this old key stops authenticating. */
+    rotationEndsAt: z.coerce.date().nullable(),
     expiresAt: z.coerce.date().nullable(),
     createdAt: z.coerce.date(),
     lastUsedAt: z.coerce.date().nullable(),
     enabled: z.boolean(),
+    /** Set by a soft revoke; a revoked key never authenticates even before its expiry. */
+    revokedAt: z.coerce.date().nullable(),
 })
 
 export type ApiKey = z.infer<typeof apiKeySchema>

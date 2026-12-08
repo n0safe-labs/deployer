@@ -39,6 +39,7 @@ import { EmailModule } from './modules/email/email.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { GroupAccessModule } from './modules/group-access/group-access.module'
 import { GroupsModule } from './modules/groups/groups.module'
+import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
@@ -48,6 +49,7 @@ import { MeshModule } from './modules/mesh/mesh.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
+import { NotificationsModule } from './modules/notifications/notifications.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
 import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
@@ -202,8 +204,10 @@ export class BffModule extends createModuleContext({
         MeshModule,
         MeshViewModule,
         NetworkModule,
+        NotificationsModule,
         IngressModule,
         AccessModule,
+        IdentitySsoModule,
         PlatformAuditModule,
         SettingsModule,
         UpgradeModule,

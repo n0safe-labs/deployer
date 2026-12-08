@@ -178,11 +178,36 @@ export const apikey = pgTable(
         updatedAt: timestamp('updated_at').notNull(),
         permissions: text('permissions'),
         metadata: text('metadata'),
+        /**
+         * Credential SCOPE (`AUTH-021`): a key minted for one project or
+         * environment is labelled with it so the key list can be read per
+         * scope and the dashboard can show "this CI key is for web/prod".
+         * `platform` is the whole account. The column is deliberately text,
+         * not an FK: an `apikey` row must survive the project it names (an
+         * audit trail is more useful than a cascaded deletion), and Better
+         * Auth's own manager writes the row before our annotation lands.
+         */
+        scopeType: text('scope_type').default('platform').notNull(),
+        scopeId: text('scope_id'),
+        /** The project an environment-scoped key belongs to (the environment id is `scopeId`). */
+        scopeProjectId: text('scope_project_id'),
+        /** Rotation lineage: the old key names its successor and vice versa. */
+        rotatedFromId: text('rotated_from_id'),
+        rotatedToId: text('rotated_to_id'),
+        /**
+         * When the dual-key overlap ends. The old key's `expiresAt` is capped to
+         * this instant at rotation, which is what ENFORCES the overlap: Better
+         * Auth refuses an expired key, so no extra auth hook is needed.
+         */
+        rotationEndsAt: timestamp('rotation_ends_at'),
+        /** Soft revocation. The row stays for the audit trail; auth is refused by `enabled` + expiry. */
+        revokedAt: timestamp('revoked_at'),
     },
     (table) => [
         index('apikey_configId_idx').on(table.configId),
         index('apikey_referenceId_idx').on(table.referenceId),
         index('apikey_key_idx').on(table.key),
+        index('apikey_scope_idx').on(table.scopeType, table.scopeId),
     ]
 )
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, or, sql } from 'drizzle-orm'
+import { and, desc, eq, notLike, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { serviceHealthConfigs } from '@deployer/nest-schema/global/health/health'
@@ -27,7 +27,9 @@ import {
 } from './alert-rules'
 import {
     channelAcceptsEvent,
+    isUserManagedChannelName,
     serializeChannelSecrets,
+    USER_EMAIL_CHANNEL_PREFIX,
     type ChannelSecrets,
 } from './channel-config'
 
@@ -221,12 +223,24 @@ export class NotificationRepository extends Context.Service<
                     .select()
                     .from(notificationChannels)
                     .where(
-                        projectId === null
-                            ? eq(notificationChannels.scope, 'platform')
-                            : or(
-                                  eq(notificationChannels.scope, 'platform'),
-                                  eq(notificationChannels.projectId, projectId)
-                              )
+                        and(
+                            notLike(
+                                notificationChannels.name,
+                                `${USER_EMAIL_CHANNEL_PREFIX}%`
+                            ),
+                            projectId === null
+                                ? eq(notificationChannels.scope, 'platform')
+                                : or(
+                                      eq(
+                                          notificationChannels.scope,
+                                          'platform'
+                                      ),
+                                      eq(
+                                          notificationChannels.projectId,
+                                          projectId
+                                      )
+                                  )
+                        )
                     )
                     .orderBy(desc(notificationChannels.createdAt))
             )
@@ -331,6 +345,10 @@ export class NotificationRepository extends Context.Service<
                         .where(
                             and(
                                 eq(notificationChannels.enabled, true),
+                                notLike(
+                                    notificationChannels.name,
+                                    `${USER_EMAIL_CHANNEL_PREFIX}%`
+                                ),
                                 projectId === null
                                     ? eq(notificationChannels.scope, 'platform')
                                     : or(
@@ -349,10 +367,13 @@ export class NotificationRepository extends Context.Service<
                 // The filter is a small JSON object and channels are few; filtering here keeps
                 // the query portable (jsonb containment differs between dialects/tests). The
                 // same predicate the dispatcher applies runs here, so a channel muted in the
-                // matrix never reaches the adapter.
+                // matrix never reaches the adapter. Personal channels are delivered by the
+                // preference planner, never as a shared channel.
                 (rows) =>
-                    rows.filter((row) =>
-                        channelAcceptsEvent(row, eventType, severity)
+                    rows.filter(
+                        (row) =>
+                            !isUserManagedChannelName(row.name) &&
+                            channelAcceptsEvent(row, eventType, severity)
                     )
             )
         }
@@ -658,6 +679,7 @@ export class NotificationRepository extends Context.Service<
                             alertOnFailure: serviceHealthConfigs.alertOnFailure,
                             alertWebhookUrl:
                                 serviceHealthConfigs.alertWebhookUrl,
+                            alertEmail: serviceHealthConfigs.alertEmail,
                         })
                         .from(serviceHealthConfigs)
                         .where(
@@ -706,7 +728,7 @@ export class NotificationRepository extends Context.Service<
                                 target: managed.target,
                                 signingSecret: null,
                                 secrets: null,
-                                config: {},
+                                config: storedConfig(managed.config ?? {}),
                                 eventTypes: [...managed.eventTypes],
                                 enabled: managed.enabled,
                             })
@@ -718,6 +740,9 @@ export class NotificationRepository extends Context.Service<
                         .set({
                             kind: managed.kind,
                             target: managed.target,
+                            ...(managed.config === undefined
+                                ? {}
+                                : { config: storedConfig(managed.config) }),
                             eventTypes: [...managed.eventTypes],
                             enabled: managed.enabled,
                             updatedAt: new Date(),

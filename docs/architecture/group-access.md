@@ -15,15 +15,15 @@ decision; the BFF forwards the caller, and the dashboard renders the result.
 `packages/nest/schema/migrations/global/20261208192332_0099_group_grants`; owned by the
 project service in `packages/nest/schema/src/ownership/table-ownership.ts`):
 
-| column | meaning |
-| --- | --- |
-| `id` | uuid primary key |
-| `groupId` | the group the grant is held on; foreign key to `groups.id` with `on delete cascade` |
-| `subjectType` | `'user'` or `'role'` |
-| `subjectId` | an identity user id for `'user'`; a role name for `'role'` |
-| `role` | `viewer`, `developer`, `maintainer` or `owner` |
-| `createdBy` | the identity user id that wrote the grant; no foreign key, so the record outlives the account |
-| `createdAt`, `updatedAt` | timestamps |
+| column                   | meaning                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| `id`                     | uuid primary key                                                                              |
+| `groupId`                | the group the grant is held on; foreign key to `groups.id` with `on delete cascade`           |
+| `subjectType`            | `'user'` or `'role'`                                                                          |
+| `subjectId`              | an identity user id for `'user'`; a role name for `'role'`                                    |
+| `role`                   | `viewer`, `developer`, `maintainer` or `owner`                                                |
+| `createdBy`              | the identity user id that wrote the grant; no foreign key, so the record outlives the account |
+| `createdAt`, `updatedAt` | timestamps                                                                                    |
 
 `(groupId, subjectType, subjectId)` is unique: one subject holds at most one role on one
 group. Changing the role updates that row; it does not add a second one.
@@ -90,12 +90,12 @@ service resolves the effective group role from the stored tree on every call. A 
 
 `projectServiceContract.groupAccess` (`packages/contracts/project/modules/group-access/index.ts`):
 
-| procedure | route | result |
-| --- | --- | --- |
-| `list` | `GET /groups/:groupId/access/grants` | the grants held directly on the group |
-| `create` | `POST /groups/access/grants` | the new grant; body `{ groupId, subjectType, subjectId, role }` |
-| `update` | `PATCH /groups/access/grants/:grantId` | `{ ok: true }`; body `{ role? }` |
-| `remove` | `DELETE /groups/access/grants/:grantId` | `{ ok: true }` |
+| procedure   | route                                           | result                                                             |
+| ----------- | ----------------------------------------------- | ------------------------------------------------------------------ |
+| `list`      | `GET /groups/:groupId/access/grants`            | the grants held directly on the group                              |
+| `create`    | `POST /groups/access/grants`                    | the new grant; body `{ groupId, subjectType, subjectId, role }`    |
+| `update`    | `PATCH /groups/access/grants/:grantId`          | `{ ok: true }`; body `{ role? }`                                   |
+| `remove`    | `DELETE /groups/access/grants/:grantId`         | `{ ok: true }`                                                     |
 | `effective` | `GET /groups/:groupId/access/effective?userId=` | effective role, reaching grants and permissions; `userId` optional |
 
 The BFF re-exports the same contracts from `packages/contracts/bff/modules/group-access.ts`;
@@ -116,16 +116,16 @@ not yet selected into the project event stream's UI projection.
 
 ## Where it lives
 
-| Piece | File |
-| --- | --- |
-| Contract | `packages/contracts/project/modules/group-access/index.ts`, composed as `groupAccess` in `packages/contracts/project/index.ts` |
-| Pure rules | `packages/auth/src/authz/group-access.ts` (`resolveGroupEffectiveAccess`, `canAssignGroupRole`, `groupRoleToProjectRole`) |
-| Schema | `packages/nest/schema/src/global/project/group.ts` (`groupGrants`) and migration `20261208192332_0099_group_grants` |
-| Project tier | `controllers/group-access.controller.ts`, `services/group-access.service.ts`, `repositories/group-access.repository.ts` under `apps/api/tier/project/src/modules/group/`; the controller and service are hosted by `ProjectDomainModule` (the repository by `GroupDomainModule`) |
-| Events | `apps/api/tier/project/src/modules/project/services/project-event.service.ts` (`groupGrantCreated/Updated/Removed`) |
-| BFF | `packages/contracts/bff/modules/group-access.ts`, `apps/api/tier/bff/src/modules/group-access/` |
-| Dashboard | `apps/dashboard/src/domains/tree/access-store.ts` and `apps/dashboard/src/domains/tree/components/access/` |
-| Declaration audit | `apps/api/tier/project/src/authz-declarations.spec.ts` (five `groupAccess` procedures, all declared) |
+| Piece             | File                                                                                                                                                                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contract          | `packages/contracts/project/modules/group-access/index.ts`, composed as `groupAccess` in `packages/contracts/project/index.ts`                                                                                                                                                   |
+| Pure rules        | `packages/auth/src/authz/group-access.ts` (`resolveGroupEffectiveAccess`, `canAssignGroupRole`, `groupRoleToProjectRole`)                                                                                                                                                        |
+| Schema            | `packages/nest/schema/src/global/project/group.ts` (`groupGrants`) and migration `20261208192332_0099_group_grants`                                                                                                                                                              |
+| Project tier      | `controllers/group-access.controller.ts`, `services/group-access.service.ts`, `repositories/group-access.repository.ts` under `apps/api/tier/project/src/modules/group/`; the controller and service are hosted by `ProjectDomainModule` (the repository by `GroupDomainModule`) |
+| Events            | `apps/api/tier/project/src/modules/project/services/project-event.service.ts` (`groupGrantCreated/Updated/Removed`)                                                                                                                                                              |
+| BFF               | `packages/contracts/bff/modules/group-access.ts`, `apps/api/tier/bff/src/modules/group-access/`                                                                                                                                                                                  |
+| Dashboard         | `apps/dashboard/src/domains/tree/access-store.ts` and `apps/dashboard/src/domains/tree/components/access/`                                                                                                                                                                       |
+| Declaration audit | `apps/api/tier/project/src/authz-declarations.spec.ts` (five `groupAccess` procedures, all declared)                                                                                                                                                                             |
 
 ## Remaining work
 
@@ -135,6 +135,13 @@ not yet selected into the project event stream's UI projection.
 - **Role-subject matching for another user.** `effective(userId)` matches `role` grants only
   when `userId` is the caller, because the group tier has no identity reader to load someone
   else's role names. For another account, only explicit `user` grants count.
-- **Project-collaborator migration.** Copy `project_collaborators` rows into grants on the
-  project's top-level group and stop writing the old table; both models still carry access
-  today.
+- **Project-collaborator migration.** Implemented by migration
+  `20261209090000_0108_service_catalog_scope_grants`: every `project_collaborators` row is copied
+  into a `user` grant on the project's top-level group (`deployer` → `developer`, `maintainer` →
+  `maintainer`, `viewer` → `viewer`, project `owner` skipped because ownership is the project row).
+  The copy is `ON CONFLICT DO NOTHING`, so it is idempotent and never overrides a grant written
+  after it ran. While both models run, an `AFTER INSERT OR UPDATE OR DELETE` trigger mirrors legacy
+  membership writes into grants, and `GroupAccessService` mirrors user grants on project groups back
+  into `project_collaborators`; the group tree's membership read uses grants. The legacy table stays
+  until verified. Rollback: drop the trigger and function, then
+  `DELETE FROM group_grants WHERE created_by = 'migration:0108'`.

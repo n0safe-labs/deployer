@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 
 import {
+    Button,
     errorMessage,
     Field,
     FormSheet,
@@ -14,7 +15,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { useTriggerRelease } from '@/domains/releases/hooks'
+import { useDryRunRelease, useTriggerRelease } from '@/domains/releases/hooks'
 import { useServiceEnvironments } from '@/domains/services/hooks'
 import { ReleasePlanList } from '@/domains/source/components/release-plan-list'
 import { readComposeSnapshot } from '@/domains/topology/components/compose-review'
@@ -199,6 +200,7 @@ export function NewReleaseSheet({
             router.push(`/releases/${releaseId}`)
         },
     })
+    const preview = useDryRunRelease()
 
     return (
         <FormSheet
@@ -383,10 +385,116 @@ export function NewReleaseSheet({
                     </>
                 ) : null}
                 {selectedService !== undefined && chosenProject !== '' ? (
-                    <ReleasePlanList
-                        projectId={chosenProject}
-                        serviceId={selectedService.id}
-                    />
+                    <>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={
+                                    environmentId === '' || preview.isPending
+                                }
+                                onClick={() => {
+                                    const text = (value: string) =>
+                                        value.trim() === ''
+                                            ? undefined
+                                            : value.trim()
+                                    const branch = isImage
+                                        ? undefined
+                                        : text(form.values.branch)
+                                    const commitSha = isImage
+                                        ? undefined
+                                        : text(form.values.commitSha)
+                                    preview.mutate({
+                                        serviceId: form.values.serviceId,
+                                        ...(environmentId === ''
+                                            ? {}
+                                            : {
+                                                  environmentId,
+                                              }),
+                                        ...(branch === undefined
+                                            ? {}
+                                            : { branch }),
+                                        ...(commitSha === undefined
+                                            ? {}
+                                            : { commitSha }),
+                                    })
+                                }}
+                            >
+                                {preview.isPending
+                                    ? 'Resolving…'
+                                    : 'Review what will run'}
+                            </Button>
+                            <span className="text-muted-foreground text-xs">
+                                Read-only: nothing is built or deployed.
+                            </span>
+                        </div>
+                        {preview.error ? (
+                            <InlineAlert tone="warn" title="Could not resolve">
+                                {errorMessage(preview.error)}
+                            </InlineAlert>
+                        ) : null}
+                        {preview.data ? (
+                            <div className="bg-muted/40 space-y-1 rounded-md border p-3 text-sm">
+                                <div>
+                                    <span className="font-medium">Source:</span>{' '}
+                                    {preview.data.source.ref ??
+                                        preview.data.source.sourceType}{' '}
+                                    ({preview.data.source.refKind})
+                                </div>
+                                <div>
+                                    <span className="font-medium">Image:</span>{' '}
+                                    {preview.data.image.reference ??
+                                        'built at deploy time'}
+                                    {preview.data.image.digest
+                                        ? ` @ ${preview.data.image.digest.slice(0, 20)}…`
+                                        : ''}
+                                </div>
+                                <div>
+                                    <span className="font-medium">Runner:</span>{' '}
+                                    {preview.data.runner.runner ?? 'default'}
+                                    {preview.data.runner.strategy
+                                        ? ` · ${preview.data.runner.strategy}`
+                                        : ''}
+                                </div>
+                                <div>
+                                    <span className="font-medium">
+                                        Approval:
+                                    </span>{' '}
+                                    {preview.data.verdicts.approval.required
+                                        ? `${String(preview.data.verdicts.approval.approvers)} approver(s)${preview.data.verdicts.approval.satisfiable ? '' : ' — cannot be satisfied'}`
+                                        : 'not required'}
+                                    {' · '}
+                                    <span className="font-medium">
+                                        Freeze:
+                                    </span>{' '}
+                                    {preview.data.verdicts.freeze.decision}
+                                    {' · '}
+                                    <span className="font-medium">
+                                        Scan:
+                                    </span>{' '}
+                                    {preview.data.verdicts.scan.verdict}
+                                </div>
+                                {preview.data.diff.changes.length > 0 ? (
+                                    <div>
+                                        <span className="font-medium">
+                                            Changes vs live:
+                                        </span>{' '}
+                                        {preview.data.diff.changes
+                                            .slice(0, 6)
+                                            .map((change) => change.key)
+                                            .join(', ')}
+                                        {preview.data.diff.changes.length > 6
+                                            ? '…'
+                                            : ''}
+                                    </div>
+                                ) : null}
+                            </div>
+                        ) : null}
+                        <ReleasePlanList
+                            projectId={chosenProject}
+                            serviceId={selectedService.id}
+                        />
+                    </>
                 ) : null}
                 {selectedService !== undefined && isImage ? (
                     <p className="text-muted-foreground text-sm">

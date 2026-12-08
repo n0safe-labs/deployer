@@ -19,6 +19,8 @@ import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
+import { EmailOutboxService } from './email/email-outbox.service'
+
 import {
     InvitationForbidden,
     InvitationInvalid,
@@ -37,6 +39,10 @@ import {
 export type IssuedInvitation = {
     readonly invitation: InvitationRow
     readonly token: string
+    /** True when SMTP accepted the invitation message during this request. */
+    readonly emailDelivered: boolean
+    /** Why it was not mailed (`smtp_not_configured`, `APP_URL not set`, …), or null. */
+    readonly emailReason: string | null
 }
 
 /** How long an invitation lives (`AUTH-065`), from the contract so the API and the doc cannot drift. */
@@ -65,6 +71,7 @@ export type InvitationServiceShape = {
         | RoleService
         | StepUpService
         | AuditService
+        | EmailOutboxService
     >
     readonly list: (
         status: InvitationStatus | undefined
@@ -134,15 +141,21 @@ export class InvitationService extends Context.Service<
 >()('identity/InvitationService') {
     static readonly live = class InvitationServiceImpl implements InvitationServiceShape {
         private readonly repository: InvitationRepository['Service']
+        private readonly mailer: EmailOutboxService['Service']
 
-        constructor(repository: InvitationRepository['Service']) {
+        constructor(
+            repository: InvitationRepository['Service'],
+            mailer: EmailOutboxService['Service']
+        ) {
             this.repository = repository
+            this.mailer = mailer
         }
 
         create(
             input: Parameters<InvitationServiceShape['create']>[0]
         ): ReturnType<InvitationServiceShape['create']> {
             const repository = this.repository
+            const mailer = this.mailer
             return Effect.gen(function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
                 if (!roleHasPermission(actor.role, 'user:create')) {
@@ -222,7 +235,33 @@ export class InvitationService extends Context.Service<
                     detail: { email, role: input.role },
                 })
 
-                return { invitation, token }
+                // Delivery is best-effort: the token is still returned, so a deployment without SMTP (or with a transient
+                // failure) falls back to the copy-link flow instead of failing the invitation.
+                const emailed = yield* mailer
+                    .queueInvitation({
+                        invitationId: invitation.id,
+                        email,
+                        role: input.role,
+                        invitedBy: actor.userId,
+                        expiresAt: invitation.expiresAt,
+                        token,
+                    })
+                    .pipe(
+                        Effect.catchCause(() =>
+                            Effect.succeed({
+                                outboxId: null,
+                                delivered: false,
+                                reason: 'the email outbox is unavailable; share the link instead',
+                            })
+                        )
+                    )
+
+                return {
+                    invitation,
+                    token,
+                    emailDelivered: emailed.delivered,
+                    emailReason: emailed.reason,
+                }
             })
         }
 

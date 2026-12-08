@@ -49,6 +49,16 @@ type ConfigRow = {
     metrics: readonly string[]
     schedule: 'none' | 'daily' | 'weekly' | 'monthly'
     recipients?: readonly string[]
+    format?: 'json' | 'pdf' | 'csv'
+    lastDelivery?: {
+        status: 'delivered' | 'failed'
+        at: DateLike
+        periodStart: DateLike
+        periodEnd: DateLike
+        recipients: readonly string[]
+        format: string
+        error: string | null
+    } | null
     createdAt: DateLike
     updatedAt: DateLike
 }
@@ -210,8 +220,19 @@ function toSchedule(config: ConfigRow): UsageSchedule {
         cadence: config.schedule === 'none' ? null : config.schedule,
         enabled: config.schedule !== 'none',
         recipients: [...(config.recipients ?? [])],
-        // Identity stores no output format on a configuration.
-        format: null,
+        format: config.format === 'pdf' ? 'pdf' : 'csv',
+        lastDelivery:
+            config.lastDelivery === undefined || config.lastDelivery === null
+                ? null
+                : {
+                      status: config.lastDelivery.status,
+                      at: iso(config.lastDelivery.at),
+                      periodStart: iso(config.lastDelivery.periodStart),
+                      periodEnd: iso(config.lastDelivery.periodEnd),
+                      recipients: [...config.lastDelivery.recipients],
+                      format: config.lastDelivery.format,
+                      error: config.lastDelivery.error,
+                  },
         createdAt: iso(config.createdAt),
         updatedAt: iso(config.updatedAt),
     }
@@ -473,6 +494,7 @@ class UsageServiceImpl {
         kind: UsageReportKind
         cadence: 'weekly' | 'monthly'
         recipient: string
+        format?: 'csv' | 'pdf'
     }) {
         return Effect.gen(function* () {
             const clients = yield* UsageClientsPort
@@ -483,6 +505,7 @@ class UsageServiceImpl {
                     metrics: [...METRICS[input.kind]],
                     schedule: input.cadence,
                     recipients: [input.recipient],
+                    format: input.format ?? 'csv',
                 })
             return toSchedule(config)
         })

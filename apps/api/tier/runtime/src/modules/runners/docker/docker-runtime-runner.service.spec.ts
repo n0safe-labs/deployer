@@ -12,6 +12,7 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../core/database/runtime-db'
+import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
@@ -27,6 +28,12 @@ describe('DockerRuntimeRunner', () => {
         create: ReturnType<typeof vi.fn>
         start: ReturnType<typeof vi.fn>
         waitForHealth: ReturnType<typeof vi.fn>
+        health: ReturnType<typeof vi.fn>
+    }
+    let repository: {
+        findById: ReturnType<typeof vi.fn>
+        mergeMetadata: ReturnType<typeof vi.fn>
+        removeMetadataKey: ReturnType<typeof vi.fn>
     }
     let traefikService: {
         syncServiceConfiguration: ReturnType<typeof vi.fn>
@@ -64,6 +71,26 @@ describe('DockerRuntimeRunner', () => {
             create: vi.fn(() => Effect.succeed({ id: 'container-123' })),
             start: vi.fn(() => Effect.void),
             waitForHealth: vi.fn(() => Effect.succeed(true)),
+            health: vi.fn(() =>
+                Effect.succeed({
+                    isHealthy: true,
+                    status: 'running',
+                    uptime: 1,
+                    restartCount: 0,
+                    lastStarted: null,
+                    resources: {},
+                })
+            ),
+        }
+        repository = {
+            findById: vi.fn(() =>
+                Promise.resolve({
+                    id: 'deployment-1',
+                    metadata: null,
+                })
+            ),
+            mergeMetadata: vi.fn(() => Promise.resolve(null)),
+            removeMetadataKey: vi.fn(() => Promise.resolve(null)),
         }
 
         traefikService = {
@@ -89,6 +116,10 @@ describe('DockerRuntimeRunner', () => {
                     containers,
                     images,
                 } as never),
+                Effect.provideService(
+                    DeploymentRepositoryPort,
+                    repository as never
+                ),
                 Effect.provideService(TraefikService, traefikService as never),
                 Effect.provideService(RunnerEnvPort, {
                     get: () => undefined,
@@ -937,5 +968,110 @@ describe('DockerRuntimeRunner', () => {
         )
         // A tag has no digest until the pull: the engine's repo digest is what the row records.
         expect(result.imageDigest).toBe(digest)
+    })
+
+    describe('canary ramp', () => {
+        const canaryInput = {
+            deployment: {
+                deploymentId: 'deployment-1',
+                serviceId: 'service-1',
+                deploymentContainerName: 'new-app',
+                deploymentContainerImage: null,
+                healthCheckUrl: null,
+                deploymentStrategy: {
+                    mode: 'canary' as const,
+                    canaryPauseSeconds: 0,
+                    progressDeadlineSeconds: 60,
+                },
+            },
+            artifact: {
+                containerImage: 'nginx:alpine',
+                containerName: 'new-app',
+                artifactDigest: null,
+                artifactSizeBytes: null,
+                buildLogsUrl: null,
+            },
+            healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+        }
+
+        beforeEach(() => {
+            containers.list.mockImplementation(
+                (options?: { filters?: { name?: string[] } }) => {
+                    if (options?.filters?.name?.[0] === 'new-app') {
+                        return Effect.succeed([])
+                    }
+                    return Effect.succeed([
+                        {
+                            Id: 'old-1',
+                            Names: ['/old-app'],
+                            Labels: { 'deployer.managed': 'true' },
+                        },
+                    ])
+                }
+            )
+        })
+
+        it('ramps through 10/25/50/100 and retires the old container after 100', async () => {
+            await run(service.executeRuntime(canaryInput))
+
+            const weights = repository.mergeMetadata.mock.calls.map(
+                (call) =>
+                    (call[1] as { canary: { newWeight: number } }).canary
+                        .newWeight
+            )
+            expect(weights).toEqual([10, 25, 50, 100])
+            expect(repository.removeMetadataKey).toHaveBeenCalledWith(
+                'deployment-1',
+                'canary'
+            )
+            expect(containers.remove).toHaveBeenCalledWith('old-1')
+        })
+
+        it('aborts on the operator control and leaves the old container serving', async () => {
+            repository.findById.mockResolvedValue({
+                id: 'deployment-1',
+                metadata: {
+                    canaryControl: {
+                        action: 'abort',
+                        requestedAt: new Date().toISOString(),
+                    },
+                },
+            })
+
+            await expect(
+                run(service.executeRuntime(canaryInput))
+            ).rejects.toThrow(/aborted/i)
+
+            expect(containers.remove).toHaveBeenCalledWith('container-123')
+            expect(containers.remove).not.toHaveBeenCalledWith('old-1')
+            expect(repository.removeMetadataKey).toHaveBeenCalledWith(
+                'deployment-1',
+                'canary'
+            )
+        })
+
+        it('rolls back automatically when the new container fails health', async () => {
+            containers.health.mockReturnValue(
+                Effect.succeed({
+                    isHealthy: false,
+                    status: 'unhealthy',
+                    uptime: 1,
+                    restartCount: 0,
+                    lastStarted: null,
+                    resources: {},
+                })
+            )
+
+            await expect(
+                run(service.executeRuntime(canaryInput))
+            ).rejects.toThrow(/reported 'unhealthy'/)
+
+            expect(containers.remove).toHaveBeenCalledWith('container-123')
+            expect(containers.remove).not.toHaveBeenCalledWith('old-1')
+            expect(repository.removeMetadataKey).toHaveBeenCalledWith(
+                'deployment-1',
+                'canary'
+            )
+        })
     })
 })

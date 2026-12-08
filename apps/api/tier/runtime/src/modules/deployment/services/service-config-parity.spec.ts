@@ -280,6 +280,10 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withNested('builderConfig', 'networkMode', 'host'),
     'builderConfig.preDeployCommand': () =>
         withNested('builderConfig', 'preDeployCommand', 'bun run migrate'),
+    'builderConfig.preDeploySnapshot': () =>
+        withNested('builderConfig', 'preDeploySnapshot', true),
+    'builderConfig.requirePreDeployMigration': () =>
+        withNested('builderConfig', 'requirePreDeployMigration', true),
     'builderConfig.postDeployCommand': () =>
         withNested('builderConfig', 'postDeployCommand', 'bun run notify'),
     'builderConfig.namespace': () =>

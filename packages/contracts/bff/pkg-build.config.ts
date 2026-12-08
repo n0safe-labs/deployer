@@ -8,6 +8,8 @@ export default build({
         'modules/requests.ts',
         'modules/webhooks.ts',
         'modules/secrets-providers.ts',
+        'modules/notifications.ts',
+        'modules/alerts.ts',
     ],
     formats: ['esm'],
     flat: true,

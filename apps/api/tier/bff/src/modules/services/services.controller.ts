@@ -15,6 +15,7 @@ import {
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
+import { ServiceCatalogService } from './services/service-catalog.service'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServicePortsService } from './services/service-ports.service'
 
@@ -34,6 +35,17 @@ export class ServicesController {
             .effect(function* ({ input }) {
                 const reads = yield* ProjectsReadService
                 return yield* reads.listServices(input.query)
+            })
+    }
+
+    @Implement(contract.catalog)
+    catalog() {
+        return procedure(contract.catalog)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const catalog = yield* ServiceCatalogService
+                return yield* catalog.read(input.query)
             })
     }
 
@@ -123,6 +135,80 @@ export class ServicesController {
             })
     }
 
+    @Implement(contract.dependencies)
+    dependencies() {
+        return procedure(contract.dependencies)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.dependencies.list({
+                    params: { id: input.params.serviceId },
+                })
+            })
+    }
+
+    @Implement(contract.dependencyGraph)
+    dependencyGraph() {
+        return procedure(contract.dependencyGraph)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.dependencies.graph({
+                    params: { id: input.params.serviceId },
+                })
+            })
+    }
+
+    @Implement(contract.addDependency)
+    addDependency() {
+        return procedure(contract.addDependency)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.dependencies.add({
+                    params: { id: input.params.serviceId },
+                    body: input.body,
+                })
+            })
+    }
+
+    @Implement(contract.updateDependency)
+    updateDependency() {
+        return procedure(contract.updateDependency)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.dependencies.update({
+                    params: {
+                        id: input.params.serviceId,
+                        dependencyId: input.params.dependencyId,
+                    },
+                    body: input.body ?? {},
+                })
+            })
+    }
+
+    @Implement(contract.removeDependency)
+    removeDependency() {
+        return procedure(contract.removeDependency)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                yield* projects.effect.service.dependencies.remove({
+                    params: {
+                        id: input.params.serviceId,
+                        dependencyId: input.params.dependencyId,
+                    },
+                })
+                return { success: true }
+            })
+    }
+
     @Implement(contract.variables)
     variables() {
         return procedure(contract.variables)
@@ -184,6 +270,33 @@ export class ServicesController {
                     key: input.body?.key ?? null,
                     method: 'PATCH',
                     path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/${input.params.variableId}`,
+                    actorUserId: user.id,
+                    actorLabel: user.name.trim() || user.email || user.id,
+                })
+                return result
+            })
+    }
+
+    @Implement(contract.rotateVariable)
+    rotateVariable() {
+        return procedure(contract.rotateVariable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* ProjectsWriteService
+                const { user } = context.auth.requireAuth()
+                const result = yield* writes.serviceVariableRotate(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.params.variableId,
+                    input.body
+                )
+                yield* recordServiceVariableChange({
+                    kind: 'rotate',
+                    serviceId: input.params.serviceId,
+                    variableId: input.params.variableId,
+                    method: 'POST',
+                    path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/${input.params.variableId}/rotate`,
                     actorUserId: user.id,
                     actorLabel: user.name.trim() || user.email || user.id,
                 })

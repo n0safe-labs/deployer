@@ -30,6 +30,7 @@ export {
     databaseConnectionStringContract,
     databaseImportContract,
     databaseImportExecutionListContract,
+    databaseImportExecutionGetContract,
     databaseImportExecutionStreamContract,
     databaseConnectionHelperContract,
     databaseBackupScheduleListContract,
@@ -37,6 +38,7 @@ export {
     databaseBackupScheduleDeleteContract,
     databaseBackupExecutionListContract,
     databaseBackupRunContract,
+    databaseBackupDrillContract,
     databasePitrStatusContract,
     databasePitrEnableContract,
     databasePitrDisableContract,
@@ -52,6 +54,11 @@ export {
 
 export type {
     DatabaseListInput,
+    DatabaseBackupDrillInput,
+    DatabaseBackupDrillOutcome,
+    DatabaseBackupDrillResult,
+    DatabaseBackupDrillStatus,
+    DatabaseBackupExecutionDetail,
     DatabaseImportInput,
     DatabaseImportExecution,
     DatabaseImportExecutionList,

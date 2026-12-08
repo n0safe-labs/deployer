@@ -1,4 +1,4 @@
-import { desc, eq, inArray, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -11,7 +11,14 @@ import {
     healthChecks,
     serviceHealthConfigs,
 } from '@deployer/nest-schema/global/health/health'
+// The environment name in per-check history is a project-owned row read by id.
+// eslint-disable-next-line deployer-schema/boundary
+import { environments } from '@deployer/nest-schema/global/project/environment'
 import { services } from '@deployer/nest-schema/global/project/deployment'
+// A probe is attributed to the newest successful deployment's environment, so
+// fleet reads one runtime row it does not own. Read-only and keyed by service.
+// eslint-disable-next-line deployer-schema/boundary
+import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 import {
     DatabasePort,
     StorageFailure,
@@ -29,7 +36,6 @@ import {
     SERVICE_HEALTH_DEFAULT_TIMEOUT_SECONDS,
     SERVICE_HEALTH_JOB_CRON,
     SERVICE_HEALTH_MAX_SERVICES,
-    type ProbeHealthStatus,
     type ServiceHealthProbeDeclaration,
     type ServiceHealthStatus,
 } from '../service-health.model'
@@ -56,6 +62,8 @@ export type ServiceHealthServiceRow = {
     readonly id: string
     readonly projectId: string
     readonly name: string
+    /** The service's primary container port, used when no dedicated probe port is set. */
+    readonly port: number | null
     readonly healthCheckPath: string | null
     readonly healthCheckInterval: number | null
     readonly healthCheckTimeout: number | null
@@ -84,6 +92,12 @@ export type ServiceHealthConfigRecord = {
     readonly startPeriod: number
 }
 
+/** The newest successful deployment's environment for a service. */
+export type ServiceHealthEnvironment = {
+    readonly id: string | null
+    readonly name: string | null
+}
+
 /** The newest check per service, reduced to the fields a transition needs. */
 export type ServiceHealthLatestCheck = {
     readonly status: ServiceHealthStatus
@@ -94,15 +108,16 @@ export type ServiceHealthLatestCheck = {
 export type ServiceHealthCheckInsert = {
     readonly serviceId: string
     /**
-     * The schema has the column (reserved for per-environment probes). The runner is
-     * service-scoped today, so it writes null; resolving an environment is the follow-up.
+     * The environment the latest successful deployment targeted, when the
+     * repository could resolve one. Null means the probe is service-scoped, not
+     * that the service has no environment.
      */
     readonly environmentId: string | null
-    readonly status: ProbeHealthStatus
+    readonly status: ServiceHealthStatus
     readonly message: string
     readonly details: Record<string, unknown>
-    readonly responseTime: number
-    readonly checkType: 'http'
+    readonly responseTime: number | null
+    readonly checkType: 'http' | 'docker' | 'command'
     readonly checkConfig: Record<string, unknown>
     readonly checkedAt: Date
 }
@@ -141,6 +156,14 @@ export type ServiceHealthRepositoryShape = {
         serviceIds: readonly string[]
     ) => Effect.Effect<
         Map<string, ServiceHealthLatestCheck>,
+        StorageFailure,
+        DatabasePort
+    >
+    /** The environment the newest successful deployment targeted, per service. */
+    readonly latestEnvironments: (
+        serviceIds: readonly string[]
+    ) => Effect.Effect<
+        Map<string, ServiceHealthEnvironment>,
         StorageFailure,
         DatabasePort
     >
@@ -198,6 +221,7 @@ export class ServiceHealthRepository extends Context.Service<
                             id: services.id,
                             projectId: services.projectId,
                             name: services.name,
+                            port: services.port,
                             healthCheckPath: services.healthCheckPath,
                             healthCheckInterval: services.healthCheckInterval,
                             healthCheckTimeout: services.healthCheckTimeout,
@@ -281,6 +305,60 @@ export class ServiceHealthRepository extends Context.Service<
                     rows.map((row) => [
                         row.serviceId,
                         { status: row.status, checkedAt: row.checkedAt },
+                    ])
+                )
+            })
+        }
+
+        /**
+         * The environment each service's newest successful deployment targeted.
+         *
+         * A service row has no `environment_id`; a deployment is what names the
+         * environment. Reading the newest successful one is the honest attribution
+         * for a probe: that is where the running container came from. A service
+         * with no successful deployment stays absent (null on its check).
+         */
+        latestEnvironments(
+            serviceIds: readonly string[]
+        ): ReturnType<ServiceHealthRepositoryShape['latestEnvironments']> {
+            return Effect.gen(function* () {
+                if (serviceIds.length === 0) {
+                    return new Map<string, ServiceHealthEnvironment>()
+                }
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
+                        .selectDistinctOn([deployments.serviceId], {
+                            serviceId: deployments.serviceId,
+                            environmentId: deployments.environmentId,
+                            environmentName: environments.name,
+                            deploymentEnvironment: deployments.environment,
+                        })
+                        .from(deployments)
+                        .leftJoin(
+                            environments,
+                            eq(environments.id, deployments.environmentId)
+                        )
+                        .where(
+                            and(
+                                inArray(deployments.serviceId, [...serviceIds]),
+                                eq(deployments.status, 'success')
+                            )
+                        )
+                        .orderBy(
+                            deployments.serviceId,
+                            desc(deployments.createdAt)
+                        )
+                )
+                return new Map(
+                    rows.map((row) => [
+                        row.serviceId,
+                        {
+                            id: row.environmentId,
+                            name:
+                                row.environmentName ??
+                                row.deploymentEnvironment,
+                        },
                     ])
                 )
             })

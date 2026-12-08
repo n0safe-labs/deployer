@@ -464,20 +464,52 @@ class ProjectsReadServiceImpl {
                     serviceId,
                 })
             }
-            const list = yield* projects.effect.project.listEnvironments({
-                params: { id: service.projectId },
-            })
+            // The tree placement is the single model for "which environments this
+            // service runs in". A service with no placement was never narrowed and
+            // keeps every environment; one with placement exposes only the selected
+            // declarations. The runtime enforces the same rule on the deploy path.
+            const [list, tree] = yield* Effect.all(
+                [
+                    projects.effect.project.listEnvironments({
+                        params: { id: service.projectId },
+                    }),
+                    optional(
+                        [],
+                        'environments',
+                        projects.effect.group.tree({})
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const chosen =
+                tree?.serviceEnvironments.find(
+                    (entry) => entry.serviceId === serviceId
+                )?.environmentIds ?? []
+            const placedNames =
+                chosen.length === 0
+                    ? null
+                    : new Set(
+                          (tree?.environments ?? [])
+                              .filter((entry) => chosen.includes(entry.id))
+                              .map((entry) => entry.name)
+                      )
             return {
-                environments: list.environments.map((environment) => ({
-                    id: environment.id,
-                    name: environment.name,
-                    slug: environment.slug,
-                    kind: environment.kind,
-                    description: environment.description,
-                    active: environment.isActive,
-                    requireApproval: environment.requireApproval,
-                    status: environment.status,
-                })),
+                environments: list.environments
+                    .filter(
+                        (environment) =>
+                            placedNames === null ||
+                            placedNames.has(environment.name)
+                    )
+                    .map((environment) => ({
+                        id: environment.id,
+                        name: environment.name,
+                        slug: environment.slug,
+                        kind: environment.kind,
+                        description: environment.description,
+                        active: environment.isActive,
+                        requireApproval: environment.requireApproval,
+                        status: environment.status,
+                    })),
             }
         })
     }

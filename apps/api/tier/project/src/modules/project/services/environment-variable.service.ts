@@ -4,14 +4,20 @@ import {
     MASKED_ENV_VALUE,
     type EnvironmentVariableCreateInput,
     type EnvironmentVariableEntry,
+    type EnvironmentVariableRotateInput,
     type EnvironmentVariableUpdateInput,
     type UpdateEnvironmentVariablesInput,
 } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
+import { selectPreviewEnvironmentVariables } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
+import type { SelectedPreviewVariable } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
 import {
-    selectPreviewEnvironmentVariables,
-    type SelectedPreviewVariable,
-} from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
+    applySecretScanPolicy,
+    describeFindings,
+    scanSecrets,
+    type SecretFinding,
+    type SecretScanPolicy,
+} from '@deployer/shared/core/modules/secrets/scan'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -80,14 +86,20 @@ function toEntry(
     // mask must consider both; only the mask, never the resolved text.
     const resolvedIsSecret =
         row.isSecret || secretByVariableId.get(row.id) === true
+    // A credential shape in a row that is NOT marked secret is still a secret
+    // in fact. Legacy rows predate the write-time scan, so the read withholds
+    // the value and reports what it found rather than echoing it. A marked
+    // secret is expected to look like one; its findings live in the ledger.
+    const findings = row.isSecret ? [] : scanSecrets(row.value)
+    const valueRedacted = !row.isSecret && findings.length > 0
     return {
         id: row.id,
         serviceId: row.serviceId,
         key: row.key,
         isSecret: row.isSecret,
-        value: row.isSecret ? null : row.value,
+        value: row.isSecret || valueRedacted ? null : row.value,
         ref: `env:${row.id}`,
-        masked: row.isSecret ? '••••••' : row.value,
+        masked: row.isSecret || valueRedacted ? '••••••' : row.value,
         hasValue: row.value.length > 0,
         description: row.description,
         // PROJ-034: the preview override. Write-only for a secret, exactly like
@@ -112,15 +124,116 @@ function toEntry(
                   ? '••••••'
                   : row.resolvedValue,
         hasResolvedValue: row.resolvedValue !== null,
+        secretVersion: row.secretVersion,
+        previousVersion: row.previousVersion,
+        hasPreviousValue: row.previousValue !== null,
+        rotationPending: row.previousValue !== null,
+        rotatedAt: row.rotatedAt?.toISOString() ?? null,
+        scanFindings: findings.map((finding) => ({
+            provider: finding.provider,
+            label: finding.label,
+            confidence: finding.confidence,
+        })),
+        valueRedacted,
     }
 }
 
 /**
- * `projects.settings.defaultEnvironmentVariables`, or `null` when unset.
+ * Scan a value on the way INTO the store.
  *
- * One accessor so every scope sees the same defaults object: the editor's
- * `${project.KEY}` lookup and the effective `self` map cannot drift.
+ * A secret the operator marked is expected to be a credential: it is encrypted
+ * at rest and masked on read, so the finding is recorded but never refused. An
+ * unmarked value that looks like one is either a mistake (block) or is sealed
+ * and flagged (redact) depending on the policy.
  */
+function scanValueForWrite(
+    value: string,
+    isSecret: boolean,
+    policy: SecretScanPolicy
+): {
+    value: string
+    isSecret: boolean
+    findings: readonly SecretFinding[]
+    blocked: boolean
+    redacted: boolean
+} {
+    if (isSecret) {
+        return {
+            value,
+            isSecret,
+            findings: scanSecrets(value),
+            blocked: false,
+            redacted: false,
+        }
+    }
+    const outcome = applySecretScanPolicy(value, policy)
+    return {
+        value: outcome.value,
+        isSecret: outcome.redacted ? true : isSecret,
+        findings: outcome.findings,
+        blocked: outcome.blocked,
+        redacted: outcome.redacted,
+    }
+}
+
+/**
+ * Retire every previous secret generation whose scope has deployed since the
+ * rotation.
+ *
+ * `latestSuccessfulDeploymentAt` is read at most once per service (the
+ * environment layer shares one answer). A row with no `rotatedAt` or no
+ * previous value costs nothing.
+ */
+function retirePreviousGenerations(
+    environmentId: string,
+    rows: readonly EnvironmentVariableRecord[]
+): Effect.Effect<
+    EnvironmentVariableRecord[],
+    AttemptFailure,
+    ProjectStore | EnvironmentVariableStore | DatabasePort | ProjectDb
+> {
+    return Effect.gen(function* () {
+        const pending = rows.filter(
+            (row) => row.previousValue !== null && row.rotatedAt !== null
+        )
+        if (pending.length === 0) return [...rows]
+
+        const projects = yield* ProjectStore
+        const store = yield* EnvironmentVariableStore
+        const deployedAt = new Map<string | null, Date | null>()
+        const retired = new Map<string, EnvironmentVariableRecord>()
+
+        for (const row of pending) {
+            const scope = row.serviceId
+            if (!deployedAt.has(scope)) {
+                deployedAt.set(
+                    scope,
+                    yield* refuse(
+                        projects.latestSuccessfulDeploymentAt(
+                            environmentId,
+                            scope
+                        )
+                    )
+                )
+            }
+            const latest = deployedAt.get(scope) ?? null
+            if (
+                latest === null ||
+                row.rotatedAt === null ||
+                latest.getTime() <= row.rotatedAt.getTime()
+            ) {
+                continue
+            }
+            const updated = yield* refuse(
+                store.clearPreviousGeneration(environmentId, row.id)
+            )
+            if (updated !== null) retired.set(row.id, updated)
+        }
+
+        return rows.map((row) => retired.get(row.id) ?? row)
+    })
+}
+
 function projectDefaults(project: {
     settings: unknown
 }): Record<string, string> | null {
@@ -431,6 +544,15 @@ function requireEnvironment(projectId: string, environmentId: string) {
 
 /** Per-environment variable use cases, composed as Effects over the stores. */
 export class EnvironmentVariableServiceImpl {
+    /**
+     * `block` refuses an unmarked credential at write time; `redact` seals it
+     * and flips `isSecret`. Either way the finding is recorded. The default is
+     * block because a silently redacted credential breaks the workload.
+     */
+    constructor(
+        private readonly secretScanPolicy: SecretScanPolicy = 'block'
+    ) {}
+
     /** The environment layer for one environment (secrets masked). */
     list(projectId: string, environmentId: string, requesterId: string) {
         return Effect.gen(function* () {
@@ -447,7 +569,10 @@ export class EnvironmentVariableServiceImpl {
             }
             const defaults = projectDefaults(project)
 
-            const rows = yield* refuse(store.findByEnvironment(environmentId))
+            const rows = yield* retirePreviousGenerations(
+                environmentId,
+                yield* refuse(store.findByEnvironment(environmentId))
+            )
             const environmentRows = rows.filter((row) => row.serviceId === null)
 
             // Resolve BEFORE mapping: a row that references another row (or a
@@ -518,6 +643,7 @@ export class EnvironmentVariableServiceImpl {
         requesterId: string,
         input: UpdateEnvironmentVariablesInput
     ) {
+        const policy = this.secretScanPolicy
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
@@ -559,14 +685,45 @@ export class EnvironmentVariableServiceImpl {
             const existingByKey = new Map(
                 existingRows.map((row) => [row.key, row])
             )
+            const findingsByKey = new Map<
+                string,
+                {
+                    findings: readonly SecretFinding[]
+                    policy: 'redacted' | 'recorded'
+                }
+            >()
+            let blocked:
+                { key: string; findings: readonly SecretFinding[] } | undefined
             const writes = input.variables.map((variable) => {
                 const existing = existingByKey.get(variable.key)
+                // A dynamic write's literal is unused (`''` is its normal
+                // state); a fixed value is scanned before it is stored.
+                const rawValue = variable.value ?? existing?.value ?? ''
+                const scanned = variable.isDynamic
+                    ? {
+                          value: rawValue,
+                          isSecret: variable.isSecret,
+                          findings: [] as readonly SecretFinding[],
+                          blocked: false,
+                          redacted: false,
+                      }
+                    : scanValueForWrite(rawValue, variable.isSecret, policy)
+                if (scanned.blocked && blocked === undefined) {
+                    blocked = {
+                        key: variable.key,
+                        findings: scanned.findings,
+                    }
+                }
+                if (scanned.findings.length > 0) {
+                    findingsByKey.set(variable.key, {
+                        findings: scanned.findings,
+                        policy: scanned.redacted ? 'redacted' : 'recorded',
+                    })
+                }
                 return {
                     key: variable.key,
-                    // A dynamic write's literal is unused, so `''` is its
-                    // normal state; the template is the source of the value.
-                    value: variable.value ?? existing?.value ?? '',
-                    isSecret: variable.isSecret,
+                    value: scanned.value,
+                    isSecret: scanned.isSecret,
                     // PROJ-034: `''` removes the preview override; `null` or an
                     // absent field keeps the stored one — the only way to keep a
                     // secret's, whose value is never returned to the client.
@@ -582,6 +739,13 @@ export class EnvironmentVariableServiceImpl {
                     template: variable.template ?? null,
                 }
             })
+            if (blocked !== undefined) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `'${blocked.key}' looks like ${describeFindings(blocked.findings)}; mark it secret or remove it`,
+                    })
+                )
+            }
             const nullWithoutExisting = writes.find(
                 (write, index) =>
                     input.variables[index]?.value === null &&
@@ -598,6 +762,19 @@ export class EnvironmentVariableServiceImpl {
             const rows = yield* refuse(
                 store.replaceForEnvironment(environmentId, writes, requesterId)
             )
+            for (const row of rows) {
+                const finding = findingsByKey.get(row.key)
+                if (finding === undefined) continue
+                yield* refuse(
+                    store.recordScanFindings(
+                        environmentId,
+                        { id: row.id, key: row.key, serviceId: row.serviceId },
+                        finding.findings,
+                        finding.policy,
+                        'env-write'
+                    )
+                )
+            }
 
             // The replace owns the ENVIRONMENT layer, so that is the scope that
             // is re-resolved: a bulk edit can satisfy (or break) a template in
@@ -644,6 +821,7 @@ export class EnvironmentVariableServiceImpl {
         requesterId: string,
         input: EnvironmentVariableCreateInput
     ) {
+        const policy = this.secretScanPolicy
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
@@ -691,13 +869,32 @@ export class EnvironmentVariableServiceImpl {
                 )
             }
 
+            // Scan only a FIXED literal: a dynamic row's `value` is not the
+            // credential, its template is, and that is not pasted material.
+            const scanned = input.isDynamic
+                ? {
+                      value: input.value,
+                      isSecret: input.isSecret,
+                      findings: [] as readonly SecretFinding[],
+                      blocked: false,
+                      redacted: false,
+                  }
+                : scanValueForWrite(input.value, input.isSecret, policy)
+            if (scanned.blocked) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `'${input.key}' looks like ${describeFindings(scanned.findings)}; mark it secret or remove it`,
+                    })
+                )
+            }
+
             const created = yield* refuse(
                 store.create(
                     environmentId,
                     {
                         key: input.key,
-                        value: input.value,
-                        isSecret: input.isSecret,
+                        value: scanned.value,
+                        isSecret: scanned.isSecret,
                         description: input.description ?? null,
                         isDynamic: input.isDynamic,
                         template,
@@ -711,6 +908,21 @@ export class EnvironmentVariableServiceImpl {
                     new ProjectConflict({
                         reason: 'Failed to create environment variable',
                     })
+                )
+            }
+            if (scanned.findings.length > 0) {
+                yield* refuse(
+                    store.recordScanFindings(
+                        environmentId,
+                        {
+                            id: created.id,
+                            key: created.key,
+                            serviceId: created.serviceId,
+                        },
+                        scanned.findings,
+                        scanned.redacted ? 'redacted' : 'recorded',
+                        'env-write'
+                    )
                 )
             }
 
@@ -774,6 +986,7 @@ export class EnvironmentVariableServiceImpl {
         variableId: string,
         input: EnvironmentVariableUpdateInput
     ) {
+        const policy = this.secretScanPolicy
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
@@ -850,11 +1063,26 @@ export class EnvironmentVariableServiceImpl {
                 }
             }
 
+            // A new fixed literal passes the same scan as create. A row that is
+            // already secret is expected to carry a credential; the finding is
+            // recorded but the write is allowed.
+            const scanned =
+                input.value !== undefined && !dynamic
+                    ? scanValueForWrite(input.value, isSecret, policy)
+                    : undefined
+            if (scanned?.blocked === true) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `'${input.key ?? current.key}' looks like ${describeFindings(scanned.findings)}; mark it secret or remove it`,
+                    })
+                )
+            }
+
             const updated = yield* refuse(
                 store.update(environmentId, variableId, {
                     key: input.key,
-                    value: input.value,
-                    isSecret: input.isSecret,
+                    value: scanned?.value ?? input.value,
+                    isSecret: scanned?.isSecret ?? input.isSecret,
                     description: input.description,
                     isDynamic: input.isDynamic,
                     template:
@@ -872,9 +1100,157 @@ export class EnvironmentVariableServiceImpl {
                     })
                 )
             }
+            if (scanned !== undefined && scanned.findings.length > 0) {
+                yield* refuse(
+                    store.recordScanFindings(
+                        environmentId,
+                        {
+                            id: updated.id,
+                            key: updated.key,
+                            serviceId: updated.serviceId,
+                        },
+                        scanned.findings,
+                        scanned.redacted ? 'redacted' : 'recorded',
+                        'env-write'
+                    )
+                )
+            }
 
             // Resolve the row's whole scope: a rename or a template change can
             // satisfy or break a sibling row that references it.
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const defaults = projectDefaults(project)
+            const scopeRows = yield* refuse(
+                store.findByScope(environmentId, current.serviceId)
+            )
+            const environmentRows =
+                current.serviceId === null
+                    ? scopeRows
+                    : yield* refuse(store.findByScope(environmentId, null))
+            const dependencies =
+                current.serviceId === null
+                    ? undefined
+                    : yield* loadDependencyScope(
+                          environmentId,
+                          defaults,
+                          environmentRows,
+                          current.serviceId
+                      )
+            const { rows: resolvedRows, secretByVariableId } =
+                yield* resolveDynamicRows(
+                    environmentId,
+                    scopeRows,
+                    templateScopeFor({
+                        environmentId,
+                        projectId,
+                        defaults,
+                        rows:
+                            current.serviceId === null
+                                ? scopeRows
+                                : [...environmentRows, ...scopeRows],
+                        ...(dependencies
+                            ? {
+                                  services: dependencies.services,
+                                  serviceIds: dependencies.serviceIds,
+                              }
+                            : {}),
+                    })
+                )
+            return toEntry(
+                resolvedRows.find((row) => row.id === updated.id) ?? updated,
+                secretByVariableId
+            )
+        })
+    }
+
+    /**
+     * Store a new secret generation.
+     *
+     * The previous value stays on the row (sealed like the active one) until
+     * `retirePreviousGenerations` observes a successful deployment of the
+     * row's scope. No deploy is triggered: the operator decides when to roll
+     * the new generation out, and the editor keeps showing both versions.
+     */
+    rotate(
+        projectId: string,
+        environmentId: string,
+        requesterId: string,
+        variableId: string,
+        input: EnvironmentVariableRotateInput
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+            yield* requireEnvironment(projectId, environmentId)
+            const store = yield* EnvironmentVariableStore
+            const projects = yield* ProjectStore
+
+            const current = yield* refuse(
+                store.findById(environmentId, variableId)
+            )
+            if (!current) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            if (!current.isSecret || current.isDynamic) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `'${current.key}' is not a fixed secret, so it has no credential generation to rotate`,
+                    })
+                )
+            }
+            if (input.value === MASKED_ENV_VALUE) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'a rotated secret cannot be the mask sentinel',
+                    })
+                )
+            }
+
+            // The new value is expected to be a credential, so a finding is
+            // recorded (for the audit trail) but never refused.
+            const findings = scanSecrets(input.value)
+            const updated = yield* refuse(
+                store.rotate(environmentId, variableId, {
+                    value: input.value,
+                    keepPrevious: input.retirePrevious !== true,
+                    rotatedAt: new Date(),
+                })
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            if (findings.length > 0) {
+                yield* refuse(
+                    store.recordScanFindings(
+                        environmentId,
+                        {
+                            id: updated.id,
+                            key: updated.key,
+                            serviceId: updated.serviceId,
+                        },
+                        findings,
+                        'recorded',
+                        'env-rotate'
+                    )
+                )
+            }
+
+            // A rotation changes what every row in the scope that references it
+            // resolves to, exactly like an edit.
             const project = yield* projects.findById(projectId)
             if (!project) {
                 return yield* Effect.fail(
@@ -1028,8 +1404,9 @@ export class EnvironmentVariableServiceImpl {
             }
             const defaults = projectDefaults(project)
 
-            const allRows = yield* refuse(
-                store.findByEnvironment(environmentId)
+            const allRows = yield* retirePreviousGenerations(
+                environmentId,
+                yield* refuse(store.findByEnvironment(environmentId))
             )
             // The environment view is the layer every service receives; a
             // service-scoped row belongs to its service, not to this screen.

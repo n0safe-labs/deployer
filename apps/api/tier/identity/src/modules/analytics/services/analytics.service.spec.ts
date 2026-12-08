@@ -52,6 +52,15 @@ function makeRepository() {
         deleteReport: vi.fn(),
         insertReportConfig: vi.fn(),
         listReportConfigs: vi.fn(),
+        latestDeliveries: vi.fn().mockReturnValue(Effect.succeed(new Map())),
+        latestDelivery: vi.fn().mockReturnValue(Effect.succeed(null)),
+        insertDelivery: vi.fn(),
+        completeDelivery: vi.fn(),
+        deleteStaleClaims: vi.fn().mockReturnValue(Effect.succeed(0)),
+        updateReportRendering: vi
+            .fn()
+            .mockReturnValue(Effect.succeed(undefined)),
+        listScheduledReportConfigs: vi.fn().mockReturnValue(Effect.succeed([])),
         updateReportConfig: vi.fn(),
         deleteReportConfig: vi.fn(),
     }
@@ -564,6 +573,7 @@ describe('AnalyticsService', () => {
                 metrics: ['deployments'],
                 schedule: 'daily',
                 recipients: [],
+                format: 'csv',
             })
         })
 

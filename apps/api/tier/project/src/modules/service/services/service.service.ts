@@ -12,6 +12,7 @@ import {
     planVolumeLifecycle,
     resolveSavedServiceVolumes,
 } from '@deployer/contracts-entities'
+import type { ServiceCatalogQuery } from '@deployer/project-contracts/modules/service/catalog'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
@@ -870,6 +871,67 @@ export class ServiceServiceImpl {
             return yield* services.list(
                 scopeServiceListToProjects(input, projectIds)
             )
+        })
+    }
+
+    /**
+     * One catalog page: identity plus ownership and dependency counts.
+     *
+     * The list narrowing (project scope) is the same as `listServices`; this method
+     * only adds the batched facts, so a catalog page can never widen what its caller
+     * may read.
+     */
+    catalogServices(input: ServiceCatalogQuery, actor: Actor) {
+        return Effect.gen({ self: this }, function* () {
+            const limit = input.limit ?? 50
+            const offset = input.offset ?? 0
+            const serviceIds = input.serviceIds ?? []
+            const filter: NonNullable<ServiceListInput['filter']> = {}
+            if (input.projectId !== undefined) {
+                filter.projectId = {
+                    operator: 'eq',
+                    value: input.projectId,
+                }
+            }
+            if (serviceIds.length > 0) {
+                filter.id = { operator: 'in', value: serviceIds }
+            }
+            const page = yield* this.listServices(
+                {
+                    limit,
+                    offset,
+                    ...(Object.keys(filter).length === 0 ? {} : { filter }),
+                } as ServiceListInput,
+                actor
+            )
+            const ids = page.data.map((service) => service.id)
+            const services = yield* ServiceStore
+            const facts = yield* services.catalogFacts(ids)
+            const items = page.data.map((service) => {
+                const fact = facts.get(service.id) ?? {
+                    owner: null,
+                    declared: 0,
+                    required: 0,
+                }
+                return {
+                    id: service.id,
+                    projectId: service.projectId,
+                    groupId: service.groupId ?? null,
+                    name: service.name,
+                    description: service.description ?? null,
+                    type: service.type,
+                    providerId: service.providerId,
+                    port: service.port ?? null,
+                    active: service.isActive,
+                    updatedAt: new Date(service.updatedAt).toISOString(),
+                    owner: fact.owner,
+                    dependencies: {
+                        declared: fact.declared,
+                        required: fact.required,
+                    },
+                }
+            })
+            return { items, total: page.meta.total }
         })
     }
 

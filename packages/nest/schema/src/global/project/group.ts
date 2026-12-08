@@ -122,6 +122,10 @@ export const groupGrants = pgTable(
     },
     (table) => [
         index('group_grants_group_idx').on(table.groupId),
+        index('group_grants_subject_lookup_idx').on(
+            table.subjectType,
+            table.subjectId
+        ),
         uniqueIndex('group_grants_subject_idx').on(
             table.groupId,
             table.subjectType,

@@ -1,0 +1,126 @@
+---
+title: TypeScript SDK
+description: 'Install @deployer/sdk, call the typed BFF surface, handle normalized errors, wait for releases and resume log streams.'
+order: 5
+---
+
+`@deployer/sdk` is the typed TypeScript client for the public BFF. Every
+namespace and procedure is derived from `bffContract`, so a contract change is
+a compile error in your app instead of a runtime surprise.
+
+```bash
+bun add @deployer/sdk
+# or
+npm install @deployer/sdk
+```
+
+```ts
+import { DeployerClient } from '@deployer/sdk'
+
+const deployer = new DeployerClient({
+    baseUrl: 'https://deployer.example.com',
+    token: process.env.DEPLOYER_TOKEN!,
+})
+
+const { items } = await deployer.projects.list({ query: { limit: 20 } })
+```
+
+The package is ESM-only and framework-free. It uses `fetch`, `AbortController`
+and `ReadableStream`, so it runs on Node 20+ and in modern browsers.
+
+## Authentication
+
+| Credential                | Headers                                                  |
+| ------------------------- | -------------------------------------------------------- |
+| Better Auth session token | `Authorization: Bearer <token>`                          |
+| API key (`dk_…`)          | `Authorization: Bearer <token>` and `x-api-key: <token>` |
+
+The SDK never logs in, stores the token or widens it. A base URL with embedded
+credentials, a query string or a fragment is rejected.
+
+## The shape of a call
+
+Some procedures take the whole input as one body; others keep `params`, `query`
+and `body` separate. The types tell you which:
+
+```ts
+await deployer.releases.trigger({ serviceId, environmentId })
+await deployer.releases.rollback({
+    params: { id: releaseId },
+    body: { targetId: previousReleaseId, reason: 'bad build' },
+})
+```
+
+## Deploy, wait, roll back
+
+```ts
+const started = await deployer.releases.trigger({ serviceId, branch: 'main' })
+
+for await (const line of deployer.streams.releaseLogs(started.releaseId, {
+    signal: AbortSignal.timeout(10 * 60_000),
+})) {
+    console.log(line.level, line.text)
+}
+
+const release = await deployer.waitForRelease(started, {
+    timeoutMs: 10 * 60_000,
+})
+
+if (release.status === 'success') console.log('live at', release.domainUrl)
+```
+
+`streams.releaseLogs` resumes with the last line id; `streams.serviceLogs` and
+`streams.serviceMetrics` are live tails. `streams.*` are not bounded by the
+unary `timeoutMs`; pass a signal to stop them.
+
+## Errors
+
+Every failure is a `DeployerError` with a `kind`
+(`http`, `network`, `timeout`, `aborted`, `invalid-response`, `stream`), an
+optional `status`/`code` and a `retryable` flag. The SDK never retries a write
+on its own: a replayed `POST` is a duplicate release.
+
+```ts
+import { DeployerError, isDeployerError } from '@deployer/sdk'
+
+try {
+    await deployer.releases.trigger({ serviceId })
+} catch (error) {
+    if (isDeployerError(error) && error.status === 409) {
+        // the runtime refused the action in its current state
+    }
+    throw error
+}
+```
+
+Error messages and bodies are recursively redacted; the token never appears in
+an exception.
+
+## Pagination helpers
+
+```ts
+for await (const project of deployer.pagination.iterateOffset(
+    (query) => deployer.projects.list({ query }),
+    { limit: 100 }
+)) {
+    console.log(project.id)
+}
+```
+
+Offset and cursor helpers are exported as `paginateOffset`, `paginateCursor`,
+`iterateOffset`, `iterateCursor`, `collectOffset` and `collectCursor`.
+
+## Generate the API reference
+
+The docs page at [API reference](/docs/reference/api) is generated from the
+contract the SDK types against:
+
+```bash
+bun --cwd packages/sdk run docs:api
+bun --cwd packages/sdk run docs:api:check   # CI: fail if the page is stale
+```
+
+`docs:api` walks `bffContract`, reads each procedure’s OpenAPI metadata and
+writes both the MDX page and a JSON manifest under
+`apps/doc/content/docs/reference`. No timestamp is emitted, so an unchanged
+contract produces an unchanged file.

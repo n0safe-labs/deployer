@@ -17,7 +17,12 @@ import {
     ApiKeyRepositoryFailure,
     type ApiKeyFailure,
 } from './api-key.errors'
-import { ApiKeyRepository, type ApiKeyRow } from './api-key.repository'
+import {
+    ApiKeyRepository,
+    type ApiKeyListFilter,
+    type ApiKeyRow,
+    type ApiKeyScopeRecord,
+} from './api-key.repository'
 import { statementOfScopes } from './api-key.utils'
 
 /** What `create` answers: the row plus the raw key, which is shown exactly once. */
@@ -26,11 +31,22 @@ export type IssuedApiKey = {
     readonly key: string
 }
 
+/** The resource label a caller asks for. Absent = the account (`platform`). */
+export type ApiKeyScopeInput =
+    | { readonly type: 'platform' }
+    | { readonly type: 'project'; readonly projectId: string }
+    | {
+          readonly type: 'environment'
+          readonly projectId: string
+          readonly environmentId: string
+      }
+
 export type ApiKeyServiceShape = {
     readonly create: (input: {
         readonly name: string
         readonly role: string
         readonly expiresInDays: number
+        readonly scope?: ApiKeyScopeInput
     }) => Effect.Effect<
         IssuedApiKey,
         ApiKeyFailure,
@@ -40,10 +56,35 @@ export type ApiKeyServiceShape = {
         | AuditService
         | AuthCoreService
     >
-    readonly list: () => Effect.Effect<
+    readonly list: (
+        filter?: ApiKeyListFilter
+    ) => Effect.Effect<
         ApiKeyRow[],
         ApiKeyFailure,
         Ambient | DatabasePort | ApiKeyRepository
+    >
+    readonly rename: (
+        id: string,
+        name: string
+    ) => Effect.Effect<
+        ApiKeyRow,
+        ApiKeyFailure,
+        Ambient | DatabasePort | ApiKeyRepository | AuditService
+    >
+    readonly rotate: (
+        id: string,
+        options?: {
+            readonly expiresInDays?: number
+            readonly overlapHours?: number
+        }
+    ) => Effect.Effect<
+        IssuedApiKey & { readonly rotated: ApiKeyRow },
+        ApiKeyFailure,
+        | Ambient
+        | DatabasePort
+        | ApiKeyRepository
+        | AuditService
+        | AuthCoreService
     >
     readonly revoke: (
         id: string
@@ -54,6 +95,60 @@ export type ApiKeyServiceShape = {
     >
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const DEFAULT_ROTATION_DAYS = 90
+
+/** The column values a scope produces. */
+function scopeColumns(scope: ApiKeyScopeInput): {
+    scopeType: 'platform' | 'project' | 'environment'
+    scopeId: string | null
+    scopeProjectId: string | null
+} {
+    switch (scope.type) {
+        case 'project':
+            return {
+                scopeType: 'project',
+                scopeId: scope.projectId,
+                scopeProjectId: scope.projectId,
+            }
+        case 'environment':
+            return {
+                scopeType: 'environment',
+                scopeId: scope.environmentId,
+                scopeProjectId: scope.projectId,
+            }
+        case 'platform':
+            return {
+                scopeType: 'platform',
+                scopeId: null,
+                scopeProjectId: null,
+            }
+    }
+}
+
+/** A stored scope is already the shape rotation re-mints with. */
+function toScopeInput(scope: ApiKeyScopeRecord): ApiKeyScopeInput {
+    return scope
+}
+
+function scopeMetadata(
+    scope: ApiKeyScopeInput
+): Record<string, string> | undefined {
+    switch (scope.type) {
+        case 'project':
+            return { type: scope.type, projectId: scope.projectId }
+        case 'environment':
+            return {
+                type: scope.type,
+                projectId: scope.projectId,
+                environmentId: scope.environmentId,
+            }
+        case 'platform':
+            return undefined
+    }
+}
+
 /**
  * The account's own API keys (`AUTH-021`).
  *
@@ -61,6 +156,10 @@ export type ApiKeyServiceShape = {
  * `permissions` on a client request, and a key that resolves to the owner's whole session is the defect this closes.
  * The ceiling is a platform ROLE ranked strictly below the caller's own, and every one of its permissions must already
  * be the caller's — so a key can never outrank the account that made it.
+ *
+ * The project/environment `scope` is a LABEL plus a rotation boundary, not a second permission system: a scoped key is
+ * still capped by its role. Rotation mints a replacement with the SAME ceiling and scope, and caps the old key's expiry
+ * to the overlap end, which is how the dual-key window is enforced without a second auth check.
  */
 export class ApiKeyService extends Context.Service<
     ApiKeyService,
@@ -73,26 +172,27 @@ export class ApiKeyService extends Context.Service<
             this.repository = repository
         }
 
-        create(
-            input: Parameters<ApiKeyServiceShape['create']>[0]
-        ): ReturnType<ApiKeyServiceShape['create']> {
+        /**
+         * Prove `roleName` is mintable by `actorRole`: ranked strictly below it,
+         * and every permission already held. Shared by create and rotate.
+         */
+        private ceilingFor(
+            actorRole: string,
+            roleName: string
+        ): Effect.Effect<
+            { readonly permissions: string[] },
+            ApiKeyFailure,
+            ApiKeyRepository | DatabasePort
+        > {
             const repository = this.repository
             return Effect.gen(function* () {
-                const actor = actorFromCurrent(yield* CurrentActor)
-                const name = input.name.trim()
-                if (name === '') {
-                    return yield* new ApiKeyInvalid({
-                        reason: 'a key needs a name so it can be identified later',
-                    })
-                }
-
-                const role = yield* repository.findPlatformRole(input.role)
+                const role = yield* repository.findPlatformRole(roleName)
                 if (role === null) {
                     return yield* new ApiKeyInvalid({
-                        reason: `"${input.role}" is not a platform role`,
+                        reason: `"${roleName}" is not a platform role`,
                     })
                 }
-                if (role.rank >= platformRoleRank(actor.role)) {
+                if (role.rank >= platformRoleRank(actorRole)) {
                     return yield* new ApiKeyForbidden({
                         reason: 'a key must be capped below the role that mints it',
                     })
@@ -100,65 +200,339 @@ export class ApiKeyService extends Context.Service<
                 const exceeding = role.permissions.find(
                     (permission) =>
                         !isPermission(permission) ||
-                        !roleHasPermission(actor.role, permission)
+                        !roleHasPermission(actorRole, permission)
                 )
                 if (exceeding !== undefined) {
                     return yield* new ApiKeyForbidden({
                         reason: `your own role does not hold "${exceeding}"`,
                     })
                 }
+                return { permissions: role.permissions }
+            })
+        }
 
+        /** Mint one replacement row through Better Auth, then annotate its scope. */
+        private mint(
+            input: {
+                readonly name: string
+                readonly role: string
+                readonly scope: ApiKeyScopeInput
+                readonly expiresAt: Date
+                readonly rotatedFromId?: string
+            },
+            actorUserId: string
+        ): Effect.Effect<
+            IssuedApiKey,
+            ApiKeyFailure,
+            DatabasePort | ApiKeyRepository | AuthCoreService
+        > {
+            const repository = this.repository
+            return Effect.gen(function* () {
                 const core = yield* AuthCoreService
+                const role = yield* repository.findPlatformRole(input.role)
+                const credentialScope = scopeMetadata(input.scope)
                 const created = yield* Effect.tryPromise({
                     try: () =>
                         core.api.createApiKey({
                             body: {
-                                name,
-                                userId: actor.userId,
-                                expiresIn: input.expiresInDays * 24 * 60 * 60,
-                                permissions: statementOfScopes(
-                                    role.permissions
+                                name: input.name,
+                                userId: actorUserId,
+                                expiresIn: Math.max(
+                                    60,
+                                    Math.ceil(
+                                        (input.expiresAt.getTime() -
+                                            Date.now()) /
+                                            1000
+                                    )
                                 ),
-                                metadata: { credentialRole: input.role },
+                                permissions: statementOfScopes(
+                                    role?.permissions ?? []
+                                ),
+                                metadata: {
+                                    credentialRole: input.role,
+                                    ...(credentialScope === undefined
+                                        ? {}
+                                        : {
+                                              credentialScope,
+                                          }),
+                                },
                             },
                         }),
                     catch: (cause) => new ApiKeyRepositoryFailure({ cause }),
                 })
 
-                const audit = yield* AuditService
-                yield* audit.record({
-                    action: 'api-key-created',
-                    actorId: actor.userId,
-                    targetId: created.id,
-                    detail: {
-                        name,
-                        role: input.role,
-                        expiresInDays: input.expiresInDays,
-                    },
-                })
+                const columns = scopeColumns(input.scope)
+                if (columns.scopeType !== 'platform') {
+                    yield* repository.updateCredentials(
+                        created.id,
+                        actorUserId,
+                        {
+                            scopeType: columns.scopeType,
+                            scopeId: columns.scopeId,
+                            scopeProjectId: columns.scopeProjectId,
+                            ...(input.rotatedFromId === undefined
+                                ? {}
+                                : { rotatedFromId: input.rotatedFromId }),
+                        }
+                    )
+                } else if (input.rotatedFromId !== undefined) {
+                    yield* repository.updateCredentials(
+                        created.id,
+                        actorUserId,
+                        { rotatedFromId: input.rotatedFromId }
+                    )
+                }
 
+                const roleForRow = yield* repository.findPlatformRole(
+                    input.role
+                )
                 return {
                     apiKey: {
                         id: created.id,
-                        name: created.name ?? name,
+                        name: created.name ?? input.name,
                         start: created.start ?? null,
                         role: input.role,
-                        permissions: role.permissions,
-                        expiresAt: created.expiresAt ?? null,
+                        permissions: roleForRow?.permissions ?? [],
+                        scope: input.scope,
+                        rotatedFromId: input.rotatedFromId ?? null,
+                        rotatedToId: null,
+                        rotationEndsAt: null,
+                        expiresAt: created.expiresAt ?? input.expiresAt,
                         createdAt: created.createdAt,
                         lastUsedAt: null,
                         enabled: created.enabled,
+                        revokedAt: null,
                     },
                     key: created.key,
                 }
             })
         }
 
-        list(): ReturnType<ApiKeyServiceShape['list']> {
+        create(
+            input: Parameters<ApiKeyServiceShape['create']>[0]
+        ): ReturnType<ApiKeyServiceShape['create']> {
+            return Effect.gen({ self: this }, function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                const name = input.name.trim()
+                if (name === '') {
+                    return yield* new ApiKeyInvalid({
+                        reason: 'a key needs a name so it can be identified later',
+                    })
+                }
+                const scope = input.scope ?? { type: 'platform' as const }
+                if (
+                    (scope.type === 'project' ||
+                        scope.type === 'environment') &&
+                    scope.projectId.trim() === ''
+                ) {
+                    return yield* new ApiKeyInvalid({
+                        reason: 'a scoped key needs a project',
+                    })
+                }
+                if (
+                    scope.type === 'environment' &&
+                    scope.environmentId.trim() === ''
+                ) {
+                    return yield* new ApiKeyInvalid({
+                        reason: 'an environment-scoped key needs an environment',
+                    })
+                }
+
+                yield* this.ceilingFor(actor.role, input.role)
+
+                const expiresAt = new Date(
+                    Date.now() + input.expiresInDays * DAY_MS
+                )
+                const issued = yield* this.mint(
+                    {
+                        name,
+                        role: input.role,
+                        scope,
+                        expiresAt,
+                    },
+                    actor.userId
+                )
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'api-key-created',
+                    actorId: actor.userId,
+                    targetId: issued.apiKey.id,
+                    detail: {
+                        name,
+                        role: input.role,
+                        expiresInDays: input.expiresInDays,
+                        scope: scope.type,
+                        ...(scope.type === 'project'
+                            ? { projectId: scope.projectId }
+                            : {}),
+                        ...(scope.type === 'environment'
+                            ? {
+                                  projectId: scope.projectId,
+                                  environmentId: scope.environmentId,
+                              }
+                            : {}),
+                    },
+                })
+
+                return issued
+            })
+        }
+
+        list(
+            filter?: ApiKeyListFilter
+        ): ReturnType<ApiKeyServiceShape['list']> {
             const repository = this.repository
             return Effect.gen(function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
-                return yield* repository.list(actor.userId)
+                return yield* repository.list(actor.userId, filter)
+            })
+        }
+
+        rename(
+            id: string,
+            name: string
+        ): ReturnType<ApiKeyServiceShape['rename']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                const trimmed = name.trim()
+                if (trimmed === '') {
+                    return yield* new ApiKeyInvalid({
+                        reason: 'a key needs a name so it can be identified later',
+                    })
+                }
+                const current = yield* repository.findById(id, actor.userId)
+                if (current === null) {
+                    return yield* new ApiKeyNotFound({ id })
+                }
+                const outcome = yield* repository.updateCredentials(
+                    id,
+                    actor.userId,
+                    { name: trimmed }
+                )
+                if (outcome === 'missing') {
+                    return yield* new ApiKeyNotFound({ id })
+                }
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'api-key-renamed',
+                    actorId: actor.userId,
+                    targetId: id,
+                    detail: { from: current.name, to: trimmed },
+                })
+                return { ...current, name: trimmed }
+            })
+        }
+
+        rotate(
+            id: string,
+            options?: Parameters<ApiKeyServiceShape['rotate']>[1]
+        ): ReturnType<ApiKeyServiceShape['rotate']> {
+            return Effect.gen({ self: this }, function* () {
+                const repository = this.repository
+                const actor = actorFromCurrent(yield* CurrentActor)
+                const current = yield* repository.findById(id, actor.userId)
+                if (current === null) {
+                    return yield* new ApiKeyNotFound({ id })
+                }
+                if (!current.enabled || current.revokedAt !== null) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'a revoked key cannot be rotated',
+                    })
+                }
+                if (
+                    current.expiresAt !== null &&
+                    current.expiresAt <= new Date()
+                ) {
+                    return yield* new ApiKeyForbidden({
+                        reason: 'an expired key cannot be rotated',
+                    })
+                }
+                if (current.role === 'legacy') {
+                    return yield* new ApiKeyInvalid({
+                        reason: 'this key predates role ceilings; create a replacement instead',
+                    })
+                }
+                yield* this.ceilingFor(actor.role, current.role)
+
+                const now = Date.now()
+                const overlapHours = options?.overlapHours ?? 24
+                const proposedOverlapEnd = now + overlapHours * HOUR_MS
+                const rotationEndsAt = new Date(
+                    current.expiresAt === null
+                        ? proposedOverlapEnd
+                        : Math.min(
+                              proposedOverlapEnd,
+                              current.expiresAt.getTime()
+                          )
+                )
+                const remainingDays =
+                    current.expiresAt === null
+                        ? DEFAULT_ROTATION_DAYS
+                        : Math.max(
+                              1,
+                              Math.ceil(
+                                  (current.expiresAt.getTime() - now) / DAY_MS
+                              )
+                          )
+                const expiresInDays = Math.min(
+                    365,
+                    options?.expiresInDays ?? remainingDays
+                )
+                const expiresAt = new Date(
+                    Math.max(
+                        now + expiresInDays * DAY_MS,
+                        rotationEndsAt.getTime() + 60_000
+                    )
+                )
+
+                const issued = yield* this.mint(
+                    {
+                        name: current.name,
+                        role: current.role,
+                        scope: toScopeInput(current.scope),
+                        expiresAt,
+                        rotatedFromId: current.id,
+                    },
+                    actor.userId
+                )
+
+                const updated = yield* repository.updateCredentials(
+                    current.id,
+                    actor.userId,
+                    {
+                        rotatedToId: issued.apiKey.id,
+                        rotationEndsAt,
+                        expiresAt: rotationEndsAt,
+                    }
+                )
+                if (updated === 'missing') {
+                    return yield* new ApiKeyNotFound({ id })
+                }
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'api-key-rotated',
+                    actorId: actor.userId,
+                    targetId: current.id,
+                    detail: {
+                        replacementId: issued.apiKey.id,
+                        overlapHours,
+                        rotationEndsAt: rotationEndsAt.toISOString(),
+                    },
+                })
+
+                return {
+                    ...issued,
+                    rotated: {
+                        ...current,
+                        rotatedToId: issued.apiKey.id,
+                        rotationEndsAt,
+                        // The old key's own expiry is what Better Auth checks.
+                        expiresAt: rotationEndsAt,
+                    },
+                }
             })
         }
 
@@ -166,7 +540,17 @@ export class ApiKeyService extends Context.Service<
             const repository = this.repository
             return Effect.gen(function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
-                const outcome = yield* repository.remove(id, actor.userId)
+                const outcome = yield* repository.updateCredentials(
+                    id,
+                    actor.userId,
+                    {
+                        enabled: false,
+                        revokedAt: new Date(),
+                        // A soft-revoked row must not authenticate even if a
+                        // Better Auth release stops honouring `enabled`.
+                        expiresAt: new Date(),
+                    }
+                )
                 if (outcome === 'missing')
                     return yield* new ApiKeyNotFound({ id })
 

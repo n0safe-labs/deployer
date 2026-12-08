@@ -57,6 +57,7 @@ import { ApprovalVotes } from '@/domains/releases/components/approval-votes'
 import {
     useApproveRelease,
     useBreakGlassRelease,
+    useCanaryRelease,
     useCancelRelease,
     useDiagnoseRelease,
     useDownloadReleaseLogs,
@@ -254,6 +255,7 @@ function ReleaseView({
     })
     const probe = useProbeRelease()
     const diagnose = useDiagnoseRelease()
+    const canary = useCanaryRelease()
     // Fail-closed: the service's promotion policy decides whether the action exists at all.
     const promotion = usePromotionEligibility(release.serviceId)
 
@@ -568,6 +570,63 @@ function ReleaseView({
                 <ReleaseComparisonPanel comparison={release.comparison} />
             ) : null}
 
+            {release.canary !== null ? (
+                <Panel
+                    title="Canary rollout"
+                    description={`Step ${String(release.canary.step + 1)} of ${String(release.canary.totalSteps)} · ${String(release.canary.weight)}% to the new version`}
+                >
+                    <div className="space-y-3">
+                        <div className="text-muted-foreground text-sm">
+                            {release.canary.state === 'ramping'
+                                ? 'Both versions are serving. The ramp advances on its own after each observation window, or when someone promotes it.'
+                                : release.canary.state === 'aborted'
+                                  ? 'The ramp was aborted; the previous version is serving.'
+                                  : 'The new version is serving.'}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                size="sm"
+                                variant="primary"
+                                disabled={
+                                    !release.canary.canPromote ||
+                                    canary.isPending
+                                }
+                                onClick={() => {
+                                    canary.mutate({
+                                        id: release.id,
+                                        action: 'promote',
+                                    })
+                                }}
+                            >
+                                Promote now
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="danger"
+                                disabled={
+                                    !release.canary.canAbort || canary.isPending
+                                }
+                                onClick={() => {
+                                    canary.mutate({
+                                        id: release.id,
+                                        action: 'abort',
+                                    })
+                                }}
+                            >
+                                Abort and keep the old version
+                            </Button>
+                        </div>
+                        {canary.error ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="Canary control failed"
+                            >
+                                {errorMessage(canary.error)}
+                            </InlineAlert>
+                        ) : null}
+                    </div>
+                </Panel>
+            ) : null}
             {approval !== null ? (
                 <Panel
                     title="Approval"

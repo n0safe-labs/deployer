@@ -37,6 +37,28 @@ export class ServiceObservabilityController {
             })
     }
 
+    @Implement(bffContract.serviceObservability.logsHistory)
+    logsHistory() {
+        return procedure(bffContract.serviceObservability.logsHistory)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.logsHistory({
+                    serviceId: input.params.serviceId,
+                    deploymentId: input.query.deploymentId,
+                    environment: input.query.environment,
+                    containers: input.query.containers,
+                    levels: input.query.levels,
+                    search: input.query.search,
+                    since: input.query.since,
+                    until: input.query.until,
+                    before: input.query.before,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
     @Implement(bffContract.serviceObservability.logsStream)
     logsStream() {
         return procedure(bffContract.serviceObservability.logsStream)

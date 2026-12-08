@@ -31,10 +31,15 @@ import {
     useNodeDomains,
     useRefreshCertificates,
 } from '@/domains/certificates/hooks'
-import { STATUS, daysLeft } from '@/domains/certificates/model'
+import {
+    STATUS,
+    certificateFailure,
+    daysLeft,
+} from '@/domains/certificates/model'
 import type { CertificateRow, CertStatus } from '@/domains/certificates/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
+import { useNow } from '@/lib/use-now'
 import { useUrlState } from '@/lib/use-url-state'
 
 /**
@@ -85,6 +90,7 @@ export default function NetworkCertificatesPage() {
     const certificates = useCertificates(!domains.loading)
     const refresh = useRefreshCertificates()
     const address = useNodeAddress()
+    const now = useNow()
 
     const allRows = useMemo(
         () => certificateRows(certificates.rows, domains.refs),
@@ -214,32 +220,42 @@ export default function NetworkCertificatesPage() {
                             id: 'status',
                             header: 'Status',
                             sortable: true,
-                            cell: (row) => (
-                                <span className="flex min-w-0 flex-col">
-                                    <StatusMark
-                                        tone={STATUS[row.status].tone}
-                                        word={STATUS[row.status].word}
-                                    />
-                                    {row.lastError === null ? null : (
-                                        <Tooltip content={row.lastError}>
-                                            <span
-                                                tabIndex={0}
-                                                className="text-destructive max-w-48 truncate text-xs"
-                                            >
-                                                Handshake failed
-                                            </span>
-                                        </Tooltip>
-                                    )}
-                                </span>
-                            ),
+                            cell: (row) => {
+                                const failure = certificateFailure(row)
+                                return (
+                                    <span className="flex min-w-0 flex-col">
+                                        <StatusMark
+                                            tone={STATUS[row.status].tone}
+                                            word={STATUS[row.status].word}
+                                        />
+                                        {failure === null ? null : (
+                                            <Tooltip content={failure.hint}>
+                                                <span
+                                                    tabIndex={0}
+                                                    className="text-destructive max-w-48 truncate text-xs"
+                                                >
+                                                    {failure.word}
+                                                </span>
+                                            </Tooltip>
+                                        )}
+                                    </span>
+                                )
+                            },
                         },
                         {
                             id: 'issuer',
                             header: 'Issuer',
                             hideBelow: 'lg',
                             cell: (row) => (
-                                <span className="block max-w-48 truncate text-sm">
-                                    {row.issuer ?? '—'}
+                                <span className="flex min-w-0 flex-col">
+                                    <span className="max-w-48 truncate text-sm">
+                                        {row.issuer ?? '—'}
+                                    </span>
+                                    {row.subject === null ? null : (
+                                        <span className="text-muted-foreground max-w-48 truncate text-xs">
+                                            {row.subject}
+                                        </span>
+                                    )}
                                 </span>
                             ),
                         },
@@ -255,7 +271,7 @@ export default function NetworkCertificatesPage() {
                                         </span>
                                     )
                                 }
-                                const left = daysLeft(row.notAfter, Date.now())
+                                const left = daysLeft(row.notAfter, now)
                                 return (
                                     <span className="inline-flex flex-col">
                                         <Time value={row.notAfter} />
@@ -287,6 +303,20 @@ export default function NetworkCertificatesPage() {
                             cell: (row) => <Time value={row.lastCheckedAt} />,
                         },
                     ]}
+                    rowActions={(row) =>
+                        row.status === 'valid'
+                            ? []
+                            : [
+                                  {
+                                      label: 'Retry probe',
+                                      disabled: checking,
+                                      onSelect: () => {
+                                          refresh.mutate({})
+                                      },
+                                  },
+                              ]
+                    }
+                    rowActionsLabel={(row) => `Actions for ${row.host}`}
                     sort={state.sort}
                     onSortChange={(sort) => {
                         set({ sort })

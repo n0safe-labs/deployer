@@ -124,6 +124,19 @@ export type UsageReportFile = z.output<typeof usageReportFileSchema>
 export const usageScheduleCadenceSchema = z.enum(['daily', 'weekly', 'monthly'])
 export type UsageScheduleCadence = z.output<typeof usageScheduleCadenceSchema>
 
+/** The outcome of one scheduled run, as the ledger records it. */
+export const usageScheduleDeliverySchema = z.object({
+    status: z.enum(['delivered', 'failed']),
+    /** When the delivery succeeded, or the failed attempt's time. */
+    at: z.string(),
+    periodStart: z.string(),
+    periodEnd: z.string(),
+    recipients: z.array(z.string()),
+    format: z.string(),
+    error: z.string().nullable(),
+})
+export type UsageScheduleDelivery = z.output<typeof usageScheduleDeliverySchema>
+
 export const usageScheduleSchema = z.object({
     id: z.string(),
     name: z.string(),
@@ -133,8 +146,10 @@ export const usageScheduleSchema = z.object({
     cadence: usageScheduleCadenceSchema.nullable(),
     enabled: z.boolean(),
     recipients: z.array(z.string()),
-    /** A configuration stores no output format, so there is none to name. */
+    /** The file format a delivery renders. CSV unless the schedule declared PDF. */
     format: usageReportFormatSchema.nullable(),
+    /** The newest delivery attempt, or null when the schedule has not run yet. */
+    lastDelivery: usageScheduleDeliverySchema.nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })
@@ -182,6 +197,8 @@ export const usageScheduleCreateInputSchema = z.object({
     kind: usageReportKindSchema,
     cadence: z.enum(['weekly', 'monthly']),
     recipient: z.email(),
+    /** CSV is the default; PDF goes through the declared report renderer. */
+    format: z.enum(['csv', 'pdf']).default('csv'),
 })
 
 /**

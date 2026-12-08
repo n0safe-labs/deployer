@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { planSettingsImpact } from './settings-impact'
+import { resolveDeploymentRequest } from './deployment-request-resolution'
+import { planSettingsImpact, resolveDeploymentDryRun } from './settings-impact'
 
 import type { SavedServiceConfig } from './deployment-request-resolution'
 
@@ -140,5 +141,204 @@ describe('planSettingsImpact', () => {
         expect(severities({ set: { 'runtime.replicas': 'three' } })).toEqual([
             'noop',
         ])
+    })
+})
+
+describe('resolveDeploymentDryRun', () => {
+    const NOW = new Date('2026-12-08T10:00:00.000Z')
+
+    function dryRun() {
+        const resolved = resolveDeploymentRequest({
+            service: service(),
+            environment: 'production',
+        })
+        return resolveDeploymentDryRun({
+            serviceId: '11111111-1111-4111-8111-111111111111',
+            service: service(),
+            settings: resolved,
+            environment: {
+                id: '22222222-2222-4222-8222-222222222222',
+                name: 'production',
+                type: 'production',
+                kind: 'stable',
+            },
+            effectiveEnvironment: {
+                NODE_ENV: 'production',
+                TOKEN: 'super-secret',
+            },
+            live: {
+                id: '33333333-3333-4333-8333-333333333333',
+                containerImage: 'ghcr.io/acme/api:old',
+                imageDigest: `sha256:${'a'.repeat(64)}`,
+                effectiveConfig: { runtime: { replicas: 2 } },
+                environmentVariables: { NODE_ENV: { hash: 'old-hash' } },
+            },
+            routes: [
+                {
+                    host: 'api.example.com',
+                    basePath: null,
+                    primary: true,
+                    ssl: true,
+                },
+            ],
+            verdicts: {
+                approval: {
+                    required: true,
+                    approvers: 2,
+                    satisfiable: true,
+                    problem: null,
+                    sources: ['environment'],
+                    allowList: ['owner-1'],
+                },
+                freeze: {
+                    decision: 'allow',
+                    window: null,
+                    reason: null,
+                    until: null,
+                },
+                scan: {
+                    enabled: true,
+                    threshold: 'high',
+                    failOnScannerError: true,
+                    verdict: 'block',
+                },
+            },
+            now: NOW,
+        })
+    }
+
+    it('resolves every fact a release screen needs, without writing', () => {
+        const result = dryRun()
+
+        expect(result.writes).toBe(false)
+        expect(result.source).toMatchObject({
+            sourceType: 'github',
+            repositoryUrl: 'https://github.com/acme/api',
+            ref: 'main',
+            refKind: 'branch',
+        })
+        expect(result.runner).toMatchObject({
+            builder: 'dockerfile',
+            runner: 'dockerfile',
+            replicas: 2,
+        })
+        expect(result.ports).toContainEqual({
+            container: 3000,
+            protocol: 'tcp',
+        })
+        expect(result.routes).toEqual([
+            {
+                host: 'api.example.com',
+                basePath: null,
+                primary: true,
+                ssl: true,
+            },
+        ])
+        expect(result.environmentVariables).toEqual([
+            { key: 'NODE_ENV', value: 'production', masked: false },
+            { key: 'TOKEN', value: '***', masked: true },
+        ])
+        expect(result.verdicts.approval.allowList).toEqual(['owner-1'])
+        expect(result.verdicts.freeze.decision).toBe('allow')
+        expect(result.verdicts.scan.verdict).toBe('block')
+        expect(result.generatedAt).toBe(NOW.toISOString())
+    })
+
+    it('reports an image digest only when the release names that exact image', () => {
+        // A git source builds a NEW image; the live release's image is not it.
+        expect(dryRun().image).toMatchObject({
+            reference: null,
+            digest: null,
+            resolved: false,
+        })
+
+        const imageService = service({
+            providerId: 'container-registry',
+            providerConfig: { image: 'ghcr.io/acme/api:old' },
+        })
+        const imageSettings = resolveDeploymentRequest({
+            service: imageService,
+            environment: 'production',
+        })
+        const resolved = resolveDeploymentDryRun({
+            serviceId: '11111111-1111-4111-8111-111111111111',
+            service: imageService,
+            settings: imageSettings,
+            environment: null,
+            effectiveEnvironment: null,
+            live: {
+                id: '33333333-3333-4333-8333-333333333333',
+                containerImage: 'ghcr.io/acme/api:old',
+                imageDigest: `sha256:${'a'.repeat(64)}`,
+                effectiveConfig: {},
+                environmentVariables: {},
+            },
+            routes: [],
+            verdicts: {
+                approval: {
+                    required: false,
+                    approvers: 0,
+                    satisfiable: true,
+                    problem: null,
+                    sources: [],
+                    allowList: [],
+                },
+                freeze: {
+                    decision: 'allow',
+                    window: null,
+                    reason: null,
+                    until: null,
+                },
+                scan: {
+                    enabled: false,
+                    threshold: 'high',
+                    failOnScannerError: true,
+                    verdict: 'disabled',
+                },
+            },
+            now: NOW,
+        })
+        expect(resolved.image).toMatchObject({
+            reference: 'ghcr.io/acme/api:old',
+            digest: `sha256:${'a'.repeat(64)}`,
+            resolved: true,
+        })
+        const withoutLive = resolveDeploymentDryRun({
+            serviceId: '11111111-1111-4111-8111-111111111111',
+            service: imageService,
+            settings: imageSettings,
+            environment: null,
+            effectiveEnvironment: null,
+            live: null,
+            routes: [],
+            verdicts: {
+                approval: {
+                    required: false,
+                    approvers: 0,
+                    satisfiable: true,
+                    problem: null,
+                    sources: [],
+                    allowList: [],
+                },
+                freeze: {
+                    decision: 'allow',
+                    window: null,
+                    reason: null,
+                    until: null,
+                },
+                scan: {
+                    enabled: false,
+                    threshold: 'high',
+                    failOnScannerError: true,
+                    verdict: 'disabled',
+                },
+            },
+            now: NOW,
+        })
+        expect(withoutLive.image.reference).toBe('ghcr.io/acme/api:old')
+        expect(withoutLive.image.resolved).toBe(false)
+        expect(withoutLive.image.digest).toBeNull()
+        expect(withoutLive.image.reason).toMatch(/No successful release/)
+        expect(withoutLive.diff.previousReleaseId).toBeNull()
     })
 })

@@ -19,11 +19,25 @@
         "dist",
         "README.md"
     ],
+    "keywords": [
+        "deployer",
+        "api",
+        "client",
+        "sdk",
+        "orpc",
+        "typescript"
+    ],
+    "engines": {
+        "node": ">=20"
+    },
     "scripts": {
         "build": "bun --bun pkg-build",
         "build:types": "bun --bun pkg-build --types",
         "clean": "rimraf dist",
         "dev": "bun --bun pkg-build --watch",
+        "docs:api": "bun --bun scripts/generate-api-reference.ts",
+        "docs:api:check": "bun --bun scripts/generate-api-reference.ts --check",
+        "prepublishOnly": "bun run build && bun run docs:api:check",
         "format": "bun fmt .",
         "format:check": "bun fmt --check .",
         "lint": "bun lint --no-script --type-aware",

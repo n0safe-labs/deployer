@@ -1,6 +1,7 @@
 'use client'
 
 import { ServiceSettingsForm } from '@/domains/service-settings/components/settings-form'
+import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
 
 import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
@@ -25,6 +26,9 @@ export default function ServiceSettingsPage() {
                         changed below it.
                     </p>
                     <ServiceSettingsForm serviceId={serviceId} />
+                    <div id="environments" className="scroll-mt-4">
+                        <ServicePlacementPanel serviceId={serviceId} />
+                    </div>
                 </div>
             )}
         </ServiceFrame>

@@ -393,10 +393,22 @@ export interface LedgerApiKey {
     start: string | null
     role: string
     permissions: readonly string[]
+    scope:
+        | { readonly type: 'platform' }
+        | { readonly type: 'project'; readonly projectId: string }
+        | {
+              readonly type: 'environment'
+              readonly projectId: string
+              readonly environmentId: string
+          }
+    rotatedFromId: string | null
+    rotatedToId: string | null
+    rotationEndsAt: DateLike | null
     expiresAt: DateLike | null
     createdAt: DateLike
     lastUsedAt: DateLike | null
     enabled: boolean
+    revokedAt: DateLike | null
 }
 
 /** Disabled wins over expired: a key that was turned off is not "waiting to expire". */
@@ -423,10 +435,28 @@ export function toApiKeyRow(
         role: key.role,
         roleLabel: roleLabelOf(roles, key.role) ?? key.role,
         permissions: [...key.permissions],
+        scope:
+            key.scope.type === 'platform'
+                ? { type: 'platform', projectId: null, environmentId: null }
+                : key.scope.type === 'project'
+                  ? {
+                        type: 'project',
+                        projectId: key.scope.projectId,
+                        environmentId: null,
+                    }
+                  : {
+                        type: 'environment',
+                        projectId: key.scope.projectId,
+                        environmentId: key.scope.environmentId,
+                    },
+        rotatedFromId: key.rotatedFromId,
+        rotatedToId: key.rotatedToId,
+        rotationEndsAt: toIsoOrNull(key.rotationEndsAt),
         state: apiKeyState(key, now),
         expiresAt: toIsoOrNull(key.expiresAt),
         createdAt: toIso(key.createdAt),
         lastUsedAt: toIsoOrNull(key.lastUsedAt),
+        revokedAt: toIsoOrNull(key.revokedAt),
     }
 }
 
@@ -455,10 +485,12 @@ const VERBS: Readonly<Record<string, string>> = {
     unban: 'reinstated',
     'password-changed': 'changed the password of',
     'session-revoked': 'revoked a session of',
+    'api-key-created': 'created an API key for',
+    'api-key-renamed': 'renamed the API key',
+    'api-key-rotated': 'rotated the API key',
+    'api-key-revoked': 'revoked an API key of',
     'two-factor-enabled': 'enabled two-factor for',
     'passkey-added': 'added a passkey to',
-    'api-key-created': 'created an API key for',
-    'api-key-revoked': 'revoked an API key of',
     'invite-created': 'invited',
     'invite-revoked': 'revoked an invitation for',
     'invite-accepted': 'accepted the invitation for',

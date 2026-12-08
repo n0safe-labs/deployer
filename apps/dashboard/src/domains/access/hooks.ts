@@ -146,6 +146,32 @@ export function useApiKeys() {
     })
 }
 
+/**
+ * Projects and their environments, for the key-scope picker.
+ *
+ * A key's scope is a label the caller chooses for their own credential; the list
+ * is the projects this caller can see, so the picker cannot offer a project the
+ * account does not know about.
+ */
+export function useKeyScopeProjects() {
+    return useQuery({
+        ...orpc.projects.list.queryOptions({
+            input: { query: { limit: 100, offset: 0 } },
+        }),
+        staleTime: 60_000,
+    })
+}
+
+export function useKeyScopeEnvironments(projectId: string) {
+    return useQuery({
+        ...orpc.projects.get.queryOptions({
+            input: { params: { projectId } },
+        }),
+        enabled: projectId !== '',
+        staleTime: 60_000,
+    })
+}
+
 export interface AuditFilters {
     action: string
     actorId: string
@@ -374,6 +400,31 @@ export function useRevokeKey(onDone?: () => void) {
         success: 'API key revoked',
         invalidate: ACCESS_SCOPE(),
         onSuccess: () => onDone?.(),
+    })
+}
+
+export function useRenameKey(onDone?: (name: string) => void) {
+    return useMutationToast({
+        ...orpc.access.keys.rename.mutationOptions(),
+        label: 'Rename API key',
+        success: 'API key renamed',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: (key) => onDone?.(key.name),
+    })
+}
+
+export function useRotateKey(
+    onMinted: (key: string, apiKey: AccessApiKey) => void
+) {
+    return useMutationToast({
+        ...orpc.access.keys.rotate.mutationOptions(),
+        label: 'Rotate API key',
+        success:
+            'API key rotated; the old key keeps working until the overlap ends',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: (minted) => {
+            onMinted(minted.key, minted.apiKey)
+        },
     })
 }
 

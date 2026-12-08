@@ -162,17 +162,59 @@ class AccessCredentialsServiceImpl {
         })
     }
 
-    mintKey(name: string, role: string, expiresInDays: number) {
+    mintKey(
+        name: string,
+        role: string,
+        expiresInDays: number,
+        scope?:
+            | { type: 'platform' }
+            | { type: 'project'; projectId: string }
+            | { type: 'environment'; projectId: string; environmentId: string }
+    ) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
             const minted = yield* identity.effect.apiKey.create({
                 name,
                 role,
                 expiresInDays,
+                ...(scope === undefined ? {} : { scope }),
             })
             return {
                 apiKey: toApiKeyRow(minted.apiKey, [], Date.now()),
                 key: minted.key,
+            }
+        })
+    }
+
+    renameKey(id: string, name: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const renamed = yield* identity.effect.apiKey.rename({
+                params: { id },
+                body: { name },
+            })
+            return toApiKeyRow(renamed, [], Date.now())
+        })
+    }
+
+    /**
+     * Mint a replacement and keep the old key authenticating until the overlap
+     * ends. The identity service caps the old expiry; this read returns the new
+     * key once, exactly like minting.
+     */
+    rotateKey(
+        id: string,
+        input: { expiresInDays?: number; overlapHours?: number }
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const rotated = yield* identity.effect.apiKey.rotate({
+                params: { id },
+                body: input,
+            })
+            return {
+                apiKey: toApiKeyRow(rotated.apiKey, [], Date.now()),
+                key: rotated.key,
             }
         })
     }

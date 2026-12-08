@@ -21,6 +21,11 @@ const serviceListQuery = createFilterConfig(serviceOps)
         defaultDirection: 'desc',
     })
     .withFiltering({
+        id: {
+            schema: z.uuid(),
+            // A catalog page asks for the rows it already renders.
+            operators: ['eq', 'in'] as const,
+        },
         projectId: {
             schema: serviceObjectShape.shape.projectId,
             // `in` lets the service narrow a list to the caller's accessible projects.

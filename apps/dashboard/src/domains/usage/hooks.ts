@@ -74,6 +74,7 @@ export function useCreateSchedule() {
             kind: 'usage' | 'deployments' | 'audit'
             cadence: 'weekly' | 'monthly'
             recipient: string
+            format: 'csv' | 'pdf'
         }) => orpcClient.usage.scheduleCreate(input),
         invalidate: USAGE,
     })

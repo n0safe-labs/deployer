@@ -14,7 +14,13 @@ import {
     requiredInteger,
     requiredString,
 } from './args'
-import { asRecord, numberOrNull, requireRecord, stringOrNull } from './shapes'
+import {
+    asRecord,
+    numberOr,
+    numberOrNull,
+    requireRecord,
+    stringOrNull,
+} from './shapes'
 import {
     ToolExecutionError,
     ToolInputError,
@@ -52,6 +58,33 @@ type RollbackAction = Readonly<Record<string, unknown>> & {
 type ScaleAction = Readonly<Record<string, unknown>> & {
     readonly serviceId: string
     readonly replicas: number
+}
+
+type CancelAction = Readonly<Record<string, unknown>> & {
+    readonly releaseId: string
+    readonly reason?: string
+}
+
+type RetryAction = Readonly<Record<string, unknown>> & {
+    readonly releaseId: string
+}
+
+type PromoteAction = Readonly<Record<string, unknown>> & {
+    readonly releaseId: string
+    readonly environmentId: string
+    readonly note?: string
+}
+
+type ReleaseSetCreateAction = Readonly<Record<string, unknown>> & {
+    readonly serviceIds: readonly string[]
+    readonly environment: string
+    readonly environmentId?: string
+    readonly idempotencyKey?: string
+}
+
+type ReleaseSetRollbackAction = Readonly<Record<string, unknown>> & {
+    readonly releaseSetId: string
+    readonly reason?: string
 }
 
 type PlanDraft = {
@@ -267,6 +300,293 @@ export const deploymentsScaleTool: ToolDefinition = {
     },
 }
 
+export const deploymentsCancelTool: ToolDefinition = {
+    name: 'deployments.cancel',
+    title: 'Plan or cancel a deployment',
+    description:
+        'Two-phase cancel. Without approve it returns a plan (a read only, nothing is cancelled): the release facts, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute. The runtime decides whether the release may still be cancelled.',
+    inputSchema: {
+        type: 'object',
+        properties: {
+            releaseId: {
+                type: 'string',
+                description: 'The release to cancel.',
+                minLength: 1,
+                maxLength: 128,
+            },
+            reason: {
+                type: 'string',
+                description:
+                    'Optional reason recorded with the cancel. Do not put credentials here.',
+                maxLength: 500,
+            },
+            approve: {
+                type: 'boolean',
+                description:
+                    'Set true only to execute the plan named by planHash.',
+            },
+            planHash: {
+                type: 'string',
+                description:
+                    'The planHash returned by the plan call. Required with approve: true.',
+                minLength: 1,
+                maxLength: 128,
+            },
+        },
+        required: ['releaseId'],
+        additionalProperties: false,
+    },
+    annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+    },
+    async handler(args, context) {
+        const action = cancelAction(args)
+        return handleWrite({
+            tool: 'deployments.cancel',
+            args,
+            context,
+            action,
+            describe: () => cancelPlan(context, action),
+            execute: (request) => executeCancel(context, action, request),
+        })
+    },
+}
+
+export const deploymentsRetryTool: ToolDefinition = {
+    name: 'deployments.retry',
+    title: 'Plan or retry a deployment',
+    description:
+        'Two-phase retry. Without approve it returns a plan (a read only, no release starts): the failed release facts, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute.',
+    inputSchema: {
+        type: 'object',
+        properties: {
+            releaseId: {
+                type: 'string',
+                description: 'The failed or cancelled release to retry.',
+                minLength: 1,
+                maxLength: 128,
+            },
+            approve: {
+                type: 'boolean',
+                description:
+                    'Set true only to execute the plan named by planHash.',
+            },
+            planHash: {
+                type: 'string',
+                description:
+                    'The planHash returned by the plan call. Required with approve: true.',
+                minLength: 1,
+                maxLength: 128,
+            },
+        },
+        required: ['releaseId'],
+        additionalProperties: false,
+    },
+    annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+    },
+    async handler(args, context) {
+        const action = retryAction(args)
+        return handleWrite({
+            tool: 'deployments.retry',
+            args,
+            context,
+            action,
+            describe: () => retryPlan(context, action),
+            execute: (request) => executeRetry(context, action, request),
+        })
+    },
+}
+
+export const deploymentsPromoteTool: ToolDefinition = {
+    name: 'deployments.promote',
+    title: 'Plan or promote a deployment',
+    description:
+        'Two-phase promote. Without approve it returns a plan (a read only, no release starts): the source release, the target environment and the exact BFF request. Call it again with approve: true and the same planHash to execute. Nothing is rebuilt: the target deploys the same image and digest.',
+    inputSchema: {
+        type: 'object',
+        properties: {
+            releaseId: {
+                type: 'string',
+                description: 'The successful release whose build is promoted.',
+                minLength: 1,
+                maxLength: 128,
+            },
+            environmentId: {
+                type: 'string',
+                description:
+                    'Target environment id (a project environment, not a name).',
+                minLength: 1,
+                maxLength: 128,
+            },
+            note: {
+                type: 'string',
+                description: 'Optional note recorded with the promotion.',
+                maxLength: 500,
+            },
+            approve: {
+                type: 'boolean',
+                description:
+                    'Set true only to execute the plan named by planHash.',
+            },
+            planHash: {
+                type: 'string',
+                description:
+                    'The planHash returned by the plan call. Required with approve: true.',
+                minLength: 1,
+                maxLength: 128,
+            },
+        },
+        required: ['releaseId', 'environmentId'],
+        additionalProperties: false,
+    },
+    annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+    },
+    async handler(args, context) {
+        const action = promoteAction(args)
+        return handleWrite({
+            tool: 'deployments.promote',
+            args,
+            context,
+            action,
+            describe: () => promotePlan(context, action),
+            execute: (request) => executePromote(context, action, request),
+        })
+    },
+}
+
+export const releaseSetsCreateTool: ToolDefinition = {
+    name: 'releaseSets.create',
+    title: 'Plan or create a release set',
+    description:
+        'Two-phase release set. Without approve it reads every named service and returns a plan (no release starts). Call it again with approve: true and the same planHash to create the set. A production environment may park members for approval.',
+    inputSchema: {
+        type: 'object',
+        properties: {
+            serviceIds: {
+                type: 'array',
+                description: 'Services to release together (1-50).',
+                items: { type: 'string', minLength: 1, maxLength: 128 },
+            },
+            environment: {
+                type: 'string',
+                description: 'Target environment name or slug.',
+                minLength: 1,
+                maxLength: 128,
+            },
+            environmentId: {
+                type: 'string',
+                description: 'Target environment id (skips name resolution).',
+                minLength: 1,
+                maxLength: 128,
+            },
+            idempotencyKey: {
+                type: 'string',
+                description:
+                    'Repeat a create with the same key; the runtime answers with the same set.',
+                minLength: 8,
+                maxLength: 200,
+            },
+            approve: {
+                type: 'boolean',
+                description:
+                    'Set true only to execute the plan named by planHash.',
+            },
+            planHash: {
+                type: 'string',
+                description:
+                    'The planHash returned by the plan call. Required with approve: true.',
+                minLength: 1,
+                maxLength: 128,
+            },
+        },
+        required: ['serviceIds', 'environment'],
+        additionalProperties: false,
+    },
+    annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+    },
+    async handler(args, context) {
+        const action = releaseSetCreateAction(args)
+        return handleWrite({
+            tool: 'releaseSets.create',
+            args,
+            context,
+            action,
+            describe: () => releaseSetCreatePlan(context, action),
+            execute: (request) => executeReleaseSetCreate(context, request),
+        })
+    },
+}
+
+export const releaseSetsRollbackTool: ToolDefinition = {
+    name: 'releaseSets.rollback',
+    title: 'Plan or roll back a release set',
+    description:
+        'Two-phase set rollback. Without approve it reads the set and returns a plan (no release starts). Call it again with approve: true and the same planHash to restore every member to its previous release.',
+    inputSchema: {
+        type: 'object',
+        properties: {
+            releaseSetId: {
+                type: 'string',
+                description: 'The release set to roll back.',
+                minLength: 1,
+                maxLength: 128,
+            },
+            reason: {
+                type: 'string',
+                description: 'Optional reason recorded with the rollback.',
+                maxLength: 500,
+            },
+            approve: {
+                type: 'boolean',
+                description:
+                    'Set true only to execute the plan named by planHash.',
+            },
+            planHash: {
+                type: 'string',
+                description:
+                    'The planHash returned by the plan call. Required with approve: true.',
+                minLength: 1,
+                maxLength: 128,
+            },
+        },
+        required: ['releaseSetId'],
+        additionalProperties: false,
+    },
+    annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+    },
+    async handler(args, context) {
+        const action = releaseSetRollbackAction(args)
+        return handleWrite({
+            tool: 'releaseSets.rollback',
+            args,
+            context,
+            action,
+            describe: () => releaseSetRollbackPlan(context, action),
+            execute: (request, action) =>
+                executeReleaseSetRollback(context, action, request),
+        })
+    },
+}
+
 async function handleWrite<A extends Readonly<Record<string, unknown>>>(input: {
     readonly tool: WriteToolName
     readonly args: ToolArguments
@@ -274,7 +594,8 @@ async function handleWrite<A extends Readonly<Record<string, unknown>>>(input: {
     readonly action: A
     readonly describe: () => Promise<PlanDraft>
     readonly execute: (
-        request: BffWrite
+        request: BffWrite,
+        action: A
     ) => Promise<Readonly<Record<string, unknown>>>
 }): Promise<unknown> {
     const approve = optionalBoolean(input.args, 'approve')
@@ -295,7 +616,7 @@ async function handleWrite<A extends Readonly<Record<string, unknown>>>(input: {
         if (!lookup.ok) {
             throw new ToolExecutionError(planRefusal(lookup.reason))
         }
-        const result = await input.execute(lookup.plan.request)
+        const result = await input.execute(lookup.plan.request, input.action)
         return {
             mode: 'executed',
             tool: input.tool,
@@ -689,6 +1010,356 @@ async function executeScale(
         replicas,
         runningReplicas: numberOrNull(body.runningReplicas),
         message: safeMessage(body.message, 500),
+    }
+}
+
+function cancelAction(args: ToolArguments): CancelAction {
+    const reason = optionalFreeText(args, 'reason')
+    return {
+        releaseId: requiredTrimmed(args, 'releaseId'),
+        ...(reason === undefined ? {} : { reason }),
+    }
+}
+
+function retryAction(args: ToolArguments): RetryAction {
+    return { releaseId: requiredTrimmed(args, 'releaseId') }
+}
+
+function promoteAction(args: ToolArguments): PromoteAction {
+    const note = optionalFreeText(args, 'note')
+    return {
+        releaseId: requiredTrimmed(args, 'releaseId'),
+        environmentId: requiredTrimmed(args, 'environmentId'),
+        ...(note === undefined ? {} : { note }),
+    }
+}
+
+function releaseSetCreateAction(args: ToolArguments): ReleaseSetCreateAction {
+    const raw = args.serviceIds
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 50) {
+        throw new ToolInputError(
+            'serviceIds must be an array with between 1 and 50 ids.'
+        )
+    }
+    const serviceIds = raw.map((value) => {
+        if (typeof value !== 'string' || value.trim().length === 0) {
+            throw new ToolInputError(
+                'every serviceIds entry must be a non-empty string.'
+            )
+        }
+        return value.trim()
+    })
+    if (new Set(serviceIds).size !== serviceIds.length) {
+        throw new ToolInputError('serviceIds must not contain duplicates.')
+    }
+    const environmentId = optionalTrimmedId(args, 'environmentId')
+    const idempotencyKey = optionalFreeText(args, 'idempotencyKey')
+    return {
+        serviceIds,
+        environment: requiredTrimmed(args, 'environment'),
+        ...(environmentId === undefined ? {} : { environmentId }),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    }
+}
+
+function releaseSetRollbackAction(
+    args: ToolArguments
+): ReleaseSetRollbackAction {
+    const reason = optionalFreeText(args, 'reason')
+    return {
+        releaseSetId: requiredTrimmed(args, 'releaseSetId'),
+        ...(reason === undefined ? {} : { reason }),
+    }
+}
+
+async function cancelPlan(
+    context: ToolContext,
+    action: CancelAction
+): Promise<PlanDraft> {
+    const release = releaseFacts(
+        requireRecord(
+            await context.sdk.releases.get({
+                params: { id: action.releaseId },
+            }),
+            'release detail'
+        )
+    )
+    let summary = `Cancel release ${action.releaseId} (${releaseLabel(release)}, status ${release.status ?? 'unknown'}).`
+    if (action.reason !== undefined) summary += ` Reason: ${action.reason}.`
+    return {
+        summary,
+        target: { release, reason: action.reason ?? null },
+        request: {
+            procedure: 'releases.cancel',
+            method: 'POST',
+            path: `/releases/run/${encodeSegment(action.releaseId)}/cancel`,
+            body: {
+                ...(action.reason === undefined
+                    ? {}
+                    : { reason: action.reason }),
+            },
+        },
+    }
+}
+
+async function retryPlan(
+    context: ToolContext,
+    action: RetryAction
+): Promise<PlanDraft> {
+    const release = releaseFacts(
+        requireRecord(
+            await context.sdk.releases.get({
+                params: { id: action.releaseId },
+            }),
+            'release detail'
+        )
+    )
+    return {
+        summary: `Retry release ${action.releaseId} (${releaseLabel(release)}, status ${release.status ?? 'unknown'}), starting a new release from the same source.`,
+        target: { release },
+        request: {
+            procedure: 'releases.retry',
+            method: 'POST',
+            path: `/releases/run/${encodeSegment(action.releaseId)}/retry`,
+            body: {},
+        },
+    }
+}
+
+async function promotePlan(
+    context: ToolContext,
+    action: PromoteAction
+): Promise<PlanDraft> {
+    const release = releaseFacts(
+        requireRecord(
+            await context.sdk.releases.get({
+                params: { id: action.releaseId },
+            }),
+            'release detail'
+        )
+    )
+    const environments =
+        release.serviceId === null
+            ? null
+            : await readEnvironments(context, release.serviceId)
+    const environment = environmentFact(action.environmentId, environments)
+    let summary = `Promote release ${action.releaseId} (${releaseLabel(release)}) to ${environment.name ?? `environment ${action.environmentId}`}.`
+    if (action.note !== undefined) summary += ` Note: ${action.note}.`
+    if (environment.resolved === false) {
+        summary +=
+            ' The environment id was not found in this service’s environment list; the BFF will refuse it if it is invalid.'
+    }
+    return {
+        summary,
+        target: {
+            release,
+            environment,
+            note: action.note ?? null,
+        },
+        request: {
+            procedure: 'releases.promote',
+            method: 'POST',
+            path: `/releases/run/${encodeSegment(action.releaseId)}/promote`,
+            body: {
+                environmentId: action.environmentId,
+                ...(action.note === undefined ? {} : { note: action.note }),
+            },
+        },
+    }
+}
+
+async function releaseSetCreatePlan(
+    context: ToolContext,
+    action: ReleaseSetCreateAction
+): Promise<PlanDraft> {
+    const services = await Promise.all(
+        action.serviceIds.map(async (serviceId) => {
+            const view = requireRecord(
+                await context.sdk.services.get({ params: { serviceId } }),
+                'service detail'
+            )
+            const service = asRecord(view.service)
+            const project = asRecord(view.project)
+            return {
+                id: serviceId,
+                name: safeFact(service?.name),
+                projectId: stringOrNull(project?.id),
+                projectName: safeFact(project?.name),
+            }
+        })
+    )
+    const environmentName = action.environment
+    return {
+        summary: `Release ${String(services.length)} service(s) together in ${environmentName} as one release set: ${services.map((service) => service.name ?? service.id).join(', ')}.`,
+        target: {
+            services,
+            environment: {
+                name: environmentName,
+                id: action.environmentId ?? null,
+            },
+            serviceCount: services.length,
+        },
+        request: {
+            procedure: 'releases.createSet',
+            method: 'POST',
+            path: '/release-sets',
+            body: {
+                serviceIds: action.serviceIds,
+                environment: action.environment,
+                ...(action.environmentId === undefined
+                    ? {}
+                    : { environmentId: action.environmentId }),
+                ...(action.idempotencyKey === undefined
+                    ? {}
+                    : { idempotencyKey: action.idempotencyKey }),
+            },
+        },
+    }
+}
+
+async function releaseSetRollbackPlan(
+    context: ToolContext,
+    action: ReleaseSetRollbackAction
+): Promise<PlanDraft> {
+    const set = requireRecord(
+        await context.sdk.releases.getSet({
+            params: { releaseSetId: action.releaseSetId },
+        }),
+        'release set detail'
+    )
+    const progress = asRecord(set.progress)
+    const total = numberOr(progress?.total, 0)
+    const succeeded = numberOr(progress?.succeeded, 0)
+    let summary = `Roll back release set ${action.releaseSetId} (${String(succeeded)}/${String(total)} succeeded, status ${stringOrNull(set.status) ?? 'unknown'}).`
+    if (action.reason !== undefined) summary += ` Reason: ${action.reason}.`
+    return {
+        summary,
+        target: {
+            releaseSetId: action.releaseSetId,
+            projectId: stringOrNull(set.projectId),
+            environment: safeFact(set.environment, 128),
+            status: stringOrNull(set.status),
+            progress: progress ?? null,
+            reason: action.reason ?? null,
+        },
+        request: {
+            procedure: 'releases.rollbackSet',
+            method: 'POST',
+            path: `/release-sets/${encodeSegment(action.releaseSetId)}/rollback`,
+            body: {
+                ...(action.reason === undefined
+                    ? {}
+                    : { reason: action.reason }),
+            },
+        },
+    }
+}
+
+async function executeCancel(
+    context: ToolContext,
+    action: CancelAction,
+    _request: BffWrite
+): Promise<Readonly<Record<string, unknown>>> {
+    const body = requireRecord(
+        await context.sdk.releases.cancel({
+            params: { id: action.releaseId },
+            ...(action.reason === undefined
+                ? {}
+                : { body: { reason: action.reason } }),
+        }),
+        'release cancel'
+    )
+    return {
+        releaseId: stringOrNull(body.id),
+        message: safeMessage(body.message, 500),
+    }
+}
+
+async function executeRetry(
+    context: ToolContext,
+    action: RetryAction,
+    _request: BffWrite
+): Promise<Readonly<Record<string, unknown>>> {
+    const body = requireRecord(
+        await context.sdk.releases.retry({
+            params: { id: action.releaseId },
+        }),
+        'release retry'
+    )
+    return {
+        releaseId: stringOrNull(body.id),
+        message: safeMessage(body.message, 500),
+    }
+}
+
+async function executePromote(
+    context: ToolContext,
+    action: PromoteAction,
+    _request: BffWrite
+): Promise<Readonly<Record<string, unknown>>> {
+    const body = requireRecord(
+        await context.sdk.releases.promote({
+            params: { id: action.releaseId },
+            body: {
+                environmentId: action.environmentId,
+                ...(action.note === undefined ? {} : { note: action.note }),
+            },
+        }),
+        'release promote'
+    )
+    return {
+        releaseId: stringOrNull(body.id),
+        message: safeMessage(body.message, 500),
+    }
+}
+
+async function executeReleaseSetCreate(
+    context: ToolContext,
+    request: BffWrite
+): Promise<Readonly<Record<string, unknown>>> {
+    const body = request.body as ReleaseSetCreateAction
+    const set = requireRecord(
+        await context.sdk.releases.createSet({
+            serviceIds: [...body.serviceIds],
+            environment: body.environment,
+            ...(body.environmentId === undefined
+                ? {}
+                : { environmentId: body.environmentId }),
+            ...(body.idempotencyKey === undefined
+                ? {}
+                : { idempotencyKey: body.idempotencyKey }),
+        }),
+        'release set'
+    )
+    return {
+        releaseSetId: stringOrNull(set.id),
+        status: stringOrNull(set.status),
+        progress: set.progress ?? null,
+    }
+}
+
+async function executeReleaseSetRollback(
+    context: ToolContext,
+    action: ReleaseSetRollbackAction,
+    _request: BffWrite
+): Promise<Readonly<Record<string, unknown>>> {
+    const result = requireRecord(
+        await context.sdk.releases.rollbackSet({
+            params: { releaseSetId: action.releaseSetId },
+            ...(action.reason === undefined
+                ? {}
+                : { body: { reason: action.reason } }),
+        }),
+        'release set rollback'
+    )
+    return {
+        releaseSetId: stringOrNull(result.releaseSetId),
+        status: stringOrNull(result.status),
+        rolledBack: Array.isArray(result.rolledBack)
+            ? result.rolledBack.length
+            : 0,
+        failed: Array.isArray(result.failed) ? result.failed.length : 0,
+        message: safeMessage(result.message, 500),
     }
 }
 

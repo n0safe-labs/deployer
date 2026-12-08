@@ -5,7 +5,10 @@ import { Logger } from '@nestjs/common'
 import { getErrorMessage } from '@n0safe-labs/errors'
 
 import type { AuthAuditEvent, AuthAuditSink } from '@deployer/auth/audit'
-import { betterAuthFactory } from '@deployer/auth/server'
+import {
+    betterAuthFactory,
+    type SsoProviderConfig,
+} from '@deployer/auth/server'
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
 import * as authSchema from '@deployer/nest-schema/global/identity/auth'
 
@@ -110,7 +113,8 @@ function secretsFor(ring: AuthSecretRing) {
 export const createBetterAuth = <TSchema extends AnyRelations>(
     database: NodePgDatabase<TSchema>,
     envService: EnvService | AuthEnvValues,
-    platformSecret: AuthSecretRing
+    platformSecret: AuthSecretRing,
+    sso: { readonly providers?: readonly SsoProviderConfig[] } = {}
 ) => {
     return betterAuthFactory(
         database,
@@ -155,6 +159,7 @@ export const createBetterAuth = <TSchema extends AnyRelations>(
                         ? envService.get('NODE_ENV')
                         : envService.NODE_ENV,
             }),
+            ...(sso.providers === undefined ? {} : { sso: sso.providers }),
         }
     )
 }

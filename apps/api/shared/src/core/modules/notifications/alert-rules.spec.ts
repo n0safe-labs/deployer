@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
     PROJECT_SETTINGS_CHANNEL,
+    PROJECT_SETTINGS_EMAIL_CHANNEL,
     SERVICE_HEALTH_CHANNEL_PREFIX,
+    SERVICE_HEALTH_EMAIL_CHANNEL_PREFIX,
+    parseEmailRecipients,
     planAlertRuleChannels,
 } from './alert-rules'
 
@@ -96,5 +99,87 @@ describe('planAlertRuleChannels', () => {
         })
 
         expect(plan.emailRecipients).toBe(0)
+    })
+
+    it('materializes the project email recipients as a real email channel', () => {
+        const plan = planAlertRuleChannels({
+            projectId: 'project-1',
+            settings: {
+                enableEmailNotifications: true,
+                emailRecipients: ['ops@example.com', 'OPS@example.com'],
+                notifyOnDeploymentSuccess: true,
+            },
+        })
+
+        expect(
+            plan.channels.find(
+                (channel) => channel.name === PROJECT_SETTINGS_EMAIL_CHANNEL
+            )
+        ).toEqual({
+            name: PROJECT_SETTINGS_EMAIL_CHANNEL,
+            kind: 'email',
+            target: null,
+            eventTypes: [
+                'deployment.failed',
+                'deployment.recovered',
+                'deployment.succeeded',
+                'service.down',
+                'service.up',
+            ],
+            enabled: true,
+            config: { recipients: ['ops@example.com'] },
+        })
+    })
+
+    it('disables the project email channel instead of dropping it when email is off', () => {
+        const plan = planAlertRuleChannels({
+            projectId: 'project-1',
+            settings: {
+                enableEmailNotifications: false,
+                emailRecipients: ['ops@example.com'],
+            },
+        })
+
+        const email = plan.channels.find(
+            (channel) => channel.name === PROJECT_SETTINGS_EMAIL_CHANNEL
+        )
+        expect(email?.enabled).toBe(false)
+        expect(email?.config?.recipients).toEqual(['ops@example.com'])
+    })
+
+    it('materializes the service alert_email list without a hand-created channel', () => {
+        const plan = planAlertRuleChannels({
+            projectId: 'project-1',
+            settings: {},
+            serviceId: 'service-1',
+            health: {
+                alertOnFailure: true,
+                alertEmail: 'oncall@example.com, second@example.com',
+            },
+        })
+
+        expect(
+            plan.channels.find(
+                (channel) =>
+                    channel.name ===
+                    `${SERVICE_HEALTH_EMAIL_CHANNEL_PREFIX}service-1`
+            )
+        ).toMatchObject({
+            kind: 'email',
+            enabled: true,
+            eventTypes: ['service.down', 'service.up'],
+            config: {
+                recipients: ['oncall@example.com', 'second@example.com'],
+            },
+        })
+    })
+
+    it('parses a pasted alert_email list and drops invalid addresses', () => {
+        expect(
+            parseEmailRecipients(
+                ' a@example.com; b@example.com\nnot-an-address, a@example.com'
+            )
+        ).toEqual(['a@example.com', 'b@example.com'])
+        expect(parseEmailRecipients(null)).toEqual([])
     })
 })

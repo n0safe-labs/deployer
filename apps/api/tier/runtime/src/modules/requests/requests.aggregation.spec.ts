@@ -41,6 +41,8 @@ function event(
         service: overrides.service ?? 'api-svc@docker',
         entryPoint: overrides.entryPoint ?? 'public',
         requestId: overrides.requestId ?? null,
+        capture: overrides.capture ?? null,
+        captured: overrides.captured ?? false,
     }
 }
 

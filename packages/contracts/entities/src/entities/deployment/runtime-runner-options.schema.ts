@@ -79,6 +79,24 @@ export const deploymentStrategyOptionsSchema = z
          * blue-green. The old version receives the remainder.
          */
         canaryWeight: z.number().int().min(1).max(99).optional(),
+        /**
+         * The explicit canary ramp. An empty/absent list uses the runner's
+         * 10 → 25 → 50 → 100 sequence. Weights must climb, and the runner appends
+         * a final 100 step when the list stops short, so a release always reaches
+         * the new version.
+         */
+        canarySteps: z
+            .array(
+                z
+                    .object({
+                        weight: z.number().int().min(1).max(100),
+                        pauseSeconds: z.number().int().nonnegative().optional(),
+                    })
+                    .strict()
+            )
+            .min(1)
+            .max(10)
+            .optional(),
         maxUnavailable: z.number().int().nonnegative().optional(),
         maxSurge: z.number().int().nonnegative().optional(),
     })

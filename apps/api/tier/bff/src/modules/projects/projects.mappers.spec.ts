@@ -57,6 +57,13 @@ describe('toProjectVariable', () => {
         references: [],
         maskedResolved: null,
         hasResolvedValue: false,
+        secretVersion: 1,
+        previousVersion: null,
+        hasPreviousValue: false,
+        rotationPending: false,
+        rotatedAt: null,
+        scanFindings: [],
+        valueRedacted: false,
         ...overrides,
     })
 
@@ -79,6 +86,13 @@ describe('toProjectVariable', () => {
             references: [],
             maskedResolved: null,
             hasResolvedValue: false,
+            secretVersion: 1,
+            previousVersion: null,
+            hasPreviousValue: false,
+            rotationPending: false,
+            rotatedAt: null,
+            scanFindings: [],
+            valueRedacted: false,
         })
     })
 

@@ -3,10 +3,14 @@ import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { observabilityScrapeContract } from '@deployer/runtime-contracts'
+import {
+    observabilityContract,
+    observabilityScrapeContract,
+} from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { ObservabilityScrapeService } from '../services/observability-scrape.service'
+import { RuntimeLogsReadService } from '../services/runtime-logs-read.service'
 
 /**
  * Project membership is decided beside the data (`SEC-010`): the runtime cannot see the
@@ -29,6 +33,24 @@ export class ObservabilityController {
                     serviceId: input.query.serviceId,
                     requesterId: callerId(context),
                 })
+            })
+    }
+
+    /**
+     * The persisted log history of one service.
+     *
+     * A service's output names its hosts, its dependencies and often its errors; the
+     * BFF re-checks the caller's project role before calling, and the runtime keeps
+     * this surface authenticated for a direct caller too.
+     */
+    @Implement(observabilityContract.logs)
+    logs() {
+        return procedure(observabilityContract.logs)
+            .use(requireAuth())
+            .use(accessDelegated(READ_SCOPE_REASON))
+            .effect(function* ({ input }) {
+                const logs = yield* RuntimeLogsReadService
+                return yield* logs.read(input.query)
             })
     }
 }

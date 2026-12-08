@@ -3,7 +3,6 @@ import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
 import {
-    databaseBackupExecutionSchema,
     databaseBackupScheduleCreateInputSchema,
     databaseBackupScheduleSchema,
     managedDatabaseCreateInputSchema,
@@ -16,6 +15,11 @@ import {
     type ComputeInputSchema,
 } from '@deployer/orpc-utils'
 
+import {
+    databaseBackupDrillInputSchema,
+    databaseBackupDrillOutcomeSchema,
+    databaseBackupExecutionDetailSchema,
+} from './backups'
 import { databaseConnectionHelperSchema } from './connection-helper'
 import {
     databaseHaEnableInputSchema,
@@ -39,6 +43,7 @@ import {
     databasePitrWalStatusResponseSchema,
 } from './pitr'
 
+export * from './backups'
 export * from './connection-helper'
 export * from './ha'
 export * from './import'
@@ -50,8 +55,12 @@ const backupScheduleOps = standard.zod(
     'databaseBackupSchedule'
 )
 const backupExecutionOps = standard.zod(
-    databaseBackupExecutionSchema,
+    databaseBackupExecutionDetailSchema,
     'databaseBackupExecution'
+)
+const backupDrillOps = standard.zod(
+    databaseBackupDrillOutcomeSchema,
+    'databaseBackupDrill'
 )
 const pitrStatusOps = standard.zod(
     databasePitrStatusResponseSchema,
@@ -249,6 +258,23 @@ export const databaseImportExecutionListContract = importExecutionListOps
     .build()
 
 /**
+ * GET /databases/:id/imports/:executionId — one ledger row. The stream follows
+ * a running job; this read lets a screen reconnect to the result after a reload
+ * and shows a terminal row without opening a subscription.
+ */
+export const databaseImportExecutionGetContract = importExecutionOps
+    .read()
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/${p('id', z.uuid())}/imports/${p('executionId', z.uuid())}`
+        )
+    )
+    .output(databaseImportExecutionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
  * GET /databases/:id/imports/:executionId/stream — the accepted job's ledger
  * row as it changes, ending with the terminal row. `importDump` returns before
  * the Docker load finishes; this is how the screen follows it without polling.
@@ -315,7 +341,24 @@ export const databaseBackupExecutionListContract = backupExecutionOps
                 .default({ limit: 50 })
         )
     )
-    .output(z.object({ data: z.array(databaseBackupExecutionSchema) }))
+    .output(z.object({ data: z.array(databaseBackupExecutionDetailSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/backups/drill — restore one artifact into a generated
+ * scratch database, verify its checksum and row probes, then drop it again.
+ * The failure is recorded on the execution row before it is returned, so the
+ * history still shows what happened.
+ */
+export const databaseBackupDrillContract = backupDrillOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/backups/drill`)
+            .body(databaseBackupDrillInputSchema)
+    )
+    .output(databaseBackupDrillOutcomeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -327,7 +370,7 @@ export const databaseBackupRunContract = backupExecutionOps
             .params((p) => p`/${p('id', z.uuid())}/backups`)
             .body(z.object({ scheduleId: z.uuid().optional() }).default({}))
     )
-    .output(databaseBackupExecutionSchema)
+    .output(databaseBackupExecutionDetailSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -479,6 +522,7 @@ export const databaseContract = oc
         connectionString: databaseConnectionStringContract,
         importDump: databaseImportContract,
         importExecutionList: databaseImportExecutionListContract,
+        importExecutionGet: databaseImportExecutionGetContract,
         importExecutionStream: databaseImportExecutionStreamContract,
         connectionHelper: databaseConnectionHelperContract,
         backupScheduleList: databaseBackupScheduleListContract,
@@ -486,6 +530,7 @@ export const databaseContract = oc
         backupScheduleDelete: databaseBackupScheduleDeleteContract,
         backupExecutionList: databaseBackupExecutionListContract,
         backupRun: databaseBackupRunContract,
+        backupDrill: databaseBackupDrillContract,
         pitrStatus: databasePitrStatusContract,
         pitrEnable: databasePitrEnableContract,
         pitrDisable: databasePitrDisableContract,

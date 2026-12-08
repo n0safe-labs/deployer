@@ -1010,6 +1010,47 @@ export class ProjectStoreImpl {
         })
     }
 
+    /**
+     * The newest SUCCESSFUL deployment that would have picked up a variable of
+     * this scope.
+     *
+     * Used by app-secret rotation: a previous generation stays valid until the
+     * scope redeploys successfully, because that is the first moment every
+     * running workload has the new value. An environment-layer row (`serviceId`
+     * null) is retired by any service's success in the environment.
+     */
+    latestSuccessfulDeploymentAt(
+        environmentId: string,
+        serviceId?: string | null
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select({
+                        completedAt: deployments.deployCompletedAt,
+                        createdAt: deployments.createdAt,
+                    })
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.environmentId, environmentId),
+                            eq(deployments.status, 'success'),
+                            ...(serviceId === undefined || serviceId === null
+                                ? []
+                                : [eq(deployments.serviceId, serviceId)])
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
+                const row = rows[0]
+                return row === undefined
+                    ? null
+                    : (row.completedAt ?? row.createdAt)
+            })
+        })
+    }
+
     /** Persist the derived environment status (the column is the last-known value). */
     updateEnvironmentStatus(
         environmentId: string,

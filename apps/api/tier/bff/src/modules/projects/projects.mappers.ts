@@ -125,6 +125,13 @@ export function toProjectVariable(
         references: variable.references,
         maskedResolved: variable.maskedResolved,
         hasResolvedValue: variable.hasResolvedValue,
+        secretVersion: variable.secretVersion,
+        previousVersion: variable.previousVersion,
+        hasPreviousValue: variable.hasPreviousValue,
+        rotationPending: variable.rotationPending,
+        rotatedAt: variable.rotatedAt,
+        scanFindings: variable.scanFindings,
+        valueRedacted: variable.valueRedacted,
     }
 }
 

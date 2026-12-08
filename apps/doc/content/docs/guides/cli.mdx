@@ -1,0 +1,87 @@
+---
+title: Command line
+description: 'Install the Deployer CLI, sign in with the device flow, and drive projects, releases, approvals, domains, databases and backups.'
+order: 3
+---
+
+The CLI (`@deployer/cli`) is a thin client of the public BFF. It owns a
+credential file, prints one machine-readable envelope with `--json`, and never
+runs a background daemon.
+
+## Install
+
+```bash
+bun add --global @deployer/cli
+# or
+npm install --global @deployer/cli
+```
+
+The published package ships a built `deployer` bin. From this repository you
+can run the same entry directly:
+
+```bash
+bun --cwd apps/cli run start -- --help
+```
+
+## Sign in
+
+```bash
+deployer login --api https://deployer.example.com
+deployer whoami
+```
+
+Login uses the device flow. The token is stored under the CLI config directory
+(override it with `--config <dir>`), never in the repository.
+
+## Find your way
+
+| Command                                                          | What it does                                                         |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------- | -------- | -------------------------------------------------- | ------------------------------------------------------ | ----------- | ----------------------------- | ---------------------------------------------------- | -------- | ------------------------- |
+| `deployer projects list` / `show <id>` / `create <name>`         | Read projects or create one.                                         |
+| `deployer services list` / `create <name> --group <id>`          | Read services or create one from an image or git repository.         |
+| `deployer deployments list` / `logs`                             | Read releases and their logs (a deployment is a release on the BFF). |
+| `deployer deployments create <serviceId>`                        | Start a release.                                                     |
+| `deployer deployments cancel` / `retry` / `rollback` / `promote` | Move a release through its lifecycle.                                |
+| `deployer deployments approve` / `reject` / `approvals`          | Decide a parked release, or list what is waiting.                    |
+| `deployer deployments sets list                                  | show                                                                 | create   | rollback`                                          | Release several services together, one wave at a time. |
+| `deployer deployments previews list                              | extend                                                               | destroy` | Manage preview environments.                       |
+| `deployer domains list                                           | add                                                                  | verify   | remove`                                            | Attach a custom domain and print its DNS record.       |
+| `deployer env list                                               | set                                                                  | unset`   | Read or write one service environment’s variables. |
+| `deployer databases list                                         | show                                                                 | create   | delete                                             | start                                                  | stop        | restart                       | connection                                           | backups` | Manage managed databases. |
+| `deployer backups list                                           | create                                                               | restore  | drill                                              | copy                                                   | delete`     | Manage platform self-backups. |
+| `deployer access overview                                        | users                                                                | user     | roles                                              | keys                                                   | invitations | audit`                        | Read people, roles, API keys and the identity audit. |
+| `deployer audit list                                             | verify                                                               | export   | retention`                                         | Read, verify and export the platform audit chain.      |
+| `deployer health` / `deployer nodes`                             | Read platform health and the fleet.                                  |
+
+Every command accepts the global flags `--json`, `--quiet`, `--yes`, `--api`,
+`--config` and `--env`. `--json` prints one envelope on stdout, so a script can
+read `.data` without parsing human text.
+
+## Safe writes
+
+- `rollback`, `cancel`, `retry` and `promote` start or change a release; the
+  runtime still decides whether the state allows it.
+- `approvals` is read-only. `approve` and `reject` are separate commands because
+  a decision is recorded against your own account and cannot be delegated to a
+  shared token.
+- `backups restore` and `backups delete` require `--yes`; restore also needs the
+  exact backup id because it overwrites the platform database.
+- `databases connection` prints a one-time connection string. Treat stdout as a
+  secret and do not paste it into a ticket.
+
+## Exit codes
+
+`0` success, `1` a failed operation, `2` a usage error, `3` a refused
+credential, `4` a degraded platform report, `5` an unreachable platform and `6`
+an unexpected refusal. Scripts should branch on the code, not on the message.
+
+## Automation
+
+```bash
+DEPLOYER_API_URL=https://deployer.example.com \
+DEPLOYER_TOKEN=dk_live_… \
+deployer deployments list --json --limit 5
+```
+
+`DEPLOYER_TOKEN` is read before the credential file; a `dk_…` API key is sent as
+both `Authorization: Bearer` and `x-api-key`.

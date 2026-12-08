@@ -70,8 +70,9 @@ const summary: PlatformOperationalSummary = {
     backups: null,
     certificates: null,
     apiTokens: null,
+    slo: null,
     alerts: [],
-    notChecked: ['backups', 'certificates', 'apiTokens'],
+    notChecked: ['backups', 'certificates', 'apiTokens', 'slo'],
     denied: [],
     generatedAt: '2026-06-01T12:00:00.000Z',
 }

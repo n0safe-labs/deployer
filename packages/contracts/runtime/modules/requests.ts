@@ -59,6 +59,11 @@ export const requestsEventSchema = z.object({
     service: z.string().nullable(),
     entryPoint: z.string().nullable(),
     requestId: z.string().nullable(),
+    /**
+     * True when a bounded, redacted request/response capture was stored for this
+     * event. The capture itself is fetched by `requests.detail`, never in the list.
+     */
+    captured: z.boolean(),
 })
 export type RequestsEvent = z.output<typeof requestsEventSchema>
 
@@ -154,6 +159,50 @@ export const requestsQuerySchema = z.object({
 })
 export type RequestsQuery = z.output<typeof requestsQuerySchema>
 
+/**
+ * The live tail's filters. `since` is the reconnect cursor: a client that lost the
+ * stream asks again from the newest event it received instead of replaying the
+ * whole window. Absent, the runtime starts at "now".
+ */
+export const requestsStreamQuerySchema = z.object({
+    host: z.string().trim().min(1).max(255).optional(),
+    path: z.string().trim().min(1).max(512).optional(),
+    method: requestsMethodSchema.optional(),
+    status: z.int().min(100).max(599).optional(),
+    statusClass: requestsStatusClassSchema.optional(),
+    service: z.string().trim().min(1).max(200).optional(),
+    router: z.string().trim().min(1).max(200).optional(),
+    since: z.coerce.date().optional(),
+})
+export type RequestsStreamQuery = z.output<typeof requestsStreamQuerySchema>
+
+/**
+ * One event's captured headers and bodies. Null fields mean the ingress did not
+ * emit that part, not that it was empty. Everything was redacted and capped
+ * before it was written.
+ */
+export const requestsCaptureSchema = z.object({
+    eventId: z.uuid(),
+    requestHeaders: z.record(z.string(), z.string()).nullable(),
+    responseHeaders: z.record(z.string(), z.string()).nullable(),
+    requestBody: z.string().nullable(),
+    responseBody: z.string().nullable(),
+    /** True when any value hit the size cap and was cut. */
+    truncated: z.boolean(),
+    capturedAt: z.string(),
+})
+export type RequestsCapture = z.output<typeof requestsCaptureSchema>
+
+export const requestsDetailSchema = z.object({
+    event: requestsEventSchema,
+    capture: requestsCaptureSchema.nullable(),
+})
+export type RequestsDetail = z.output<typeof requestsDetailSchema>
+
+export const requestsDetailQuerySchema = z.object({
+    id: z.uuid(),
+})
+
 export const requestsReadOutputSchema = z.object({
     range: requestsRangeSchema,
     applied: requestsAppliedFiltersSchema,
@@ -179,6 +228,34 @@ export const requestsGetContract = requestsOps
     .errors((error) => [...standardDomainErrorContracts(error)])
     .build()
 
+/**
+ * The live tail. It emits rows the store accepted after the client's cursor, so a
+ * reconnect with `since` resumes rather than replays. Filters are the same ones
+ * the table uses; the event `id` is the SSE event id.
+ */
+const requestsStreamOps = standard.zod(requestsEventSchema, 'requestsStream')
+
+export const requestsStreamContract = requestsStreamOps
+    .list()
+    .path('/requests/stream')
+    .input((builder) => builder.query(requestsStreamQuerySchema))
+    .output((builder) => builder.observable(requestsEventSchema))
+    .errors((error) => [...standardDomainErrorContracts(error)])
+    .build()
+
+const requestsDetailOps = standard.zod(requestsDetailSchema, 'requestsDetail')
+
+export const requestsDetailContract = requestsDetailOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((builder) =>
+        builder.params((p) => p`/requests/${p('id', z.uuid())}`)
+    )
+    .output(requestsDetailSchema)
+    .errors((error) => [...standardDomainErrorContracts(error)])
+    .build()
+
 export const requestsContract = oc.router({
     get: requestsGetContract,
+    stream: requestsStreamContract,
+    detail: requestsDetailContract,
 })

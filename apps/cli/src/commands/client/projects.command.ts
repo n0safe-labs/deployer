@@ -33,6 +33,14 @@ const showInput = z.object({
     options: globalOptions,
 })
 
+const createInput = z.object({
+    args: z.array(z.string()).length(1),
+    options: globalOptions.extend({
+        description: z.string().trim().min(1).max(500).optional(),
+        baseDomain: z.string().trim().min(1).max(255).optional(),
+    }),
+})
+
 const logsInput = z.object({
     args: z.array(z.string()).length(1),
     options: globalOptions.extend({
@@ -137,6 +145,63 @@ export class ProjectsShowCommand extends CliCommand<
 }
 
 @SubCommand({
+    name: 'create',
+    description: 'Create a project',
+})
+@Injectable()
+export class ProjectsCreateCommand extends CliCommand<
+    ProjectsCommandService | BffClient | CredentialStore
+> {
+    execute(
+        args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<
+        CommandResult<{ readonly id: string; readonly name: string }>,
+        CommandError,
+        ProjectsCommandService | BffClient | CredentialStore
+    > {
+        return Effect.gen(function* () {
+            const parsed = createInput.safeParse({ args, options })
+            if (!parsed.success) {
+                return yield* new CommandUsageError(parsed.error.issues)
+            }
+            const [name] = parsed.data.args
+            if (name === undefined) {
+                return yield* new CommandUsageError([
+                    { path: ['args'], message: 'a project name is required' },
+                ])
+            }
+            const service = yield* ProjectsCommandService
+            return yield* service.create({
+                name,
+                ...(parsed.data.options.description === undefined
+                    ? {}
+                    : { description: parsed.data.options.description }),
+                ...(parsed.data.options.baseDomain === undefined
+                    ? {}
+                    : { baseDomain: parsed.data.options.baseDomain }),
+            })
+        }).pipe(Effect.withSpan('cli.projects.create.command'))
+    }
+
+    @Option({
+        flags: '--description <text>',
+        description: 'Project description',
+    })
+    parseDescription(value: string): string {
+        return value
+    }
+
+    @Option({
+        flags: '--base-domain <domain>',
+        description: 'Default domain for the project’s services',
+    })
+    parseBaseDomain(value: string): string {
+        return value
+    }
+}
+
+@SubCommand({
     name: 'logs',
     description: 'Read the latest release log of a project',
 })
@@ -228,10 +293,11 @@ export class ProjectsLogsCommand extends CliCommand<
 
 @Command({
     name: 'projects',
-    description: 'Read projects, one project and its release logs',
+    description: 'Create projects, read one project and its release logs',
     subCommands: [
         ProjectsListCommand,
         ProjectsShowCommand,
+        ProjectsCreateCommand,
         ProjectsLogsCommand,
     ],
 })

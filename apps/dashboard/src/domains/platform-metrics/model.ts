@@ -1,6 +1,9 @@
 import type {
     PlatformAlertCode,
     PlatformMetricSource,
+    PlatformSloKind,
+    PlatformSloObjective,
+    PlatformSloState,
 } from '@deployer/bff-contracts'
 
 /** How an alert code reads on the page and where a person goes to act on it. */
@@ -31,6 +34,14 @@ const ALERTS: Readonly<
         label: 'Scanner gate blocked',
         href: '/releases',
     },
+    'slo-budget-exhausted': {
+        label: 'SLO budget exhausted',
+        href: '/platform-health',
+    },
+    'slo-burn-rate': {
+        label: 'SLO burning too fast',
+        href: '/platform-health',
+    },
 }
 
 export function alertLabel(code: PlatformAlertCode): string {
@@ -52,6 +63,7 @@ const SOURCES: Readonly<Record<PlatformMetricSource, string>> = {
     backups: 'platform backups',
     certificates: 'certificates',
     apiTokens: 'your API keys',
+    slo: 'service and deployment SLOs',
 }
 
 export function sourceLabel(source: PlatformMetricSource): string {
@@ -65,6 +77,7 @@ const ALERT_SOURCES: ReadonlySet<PlatformMetricSource> = new Set([
     'backups',
     'certificates',
     'apiTokens',
+    'slo',
 ])
 
 export function isAlertSource(source: PlatformMetricSource): boolean {
@@ -78,4 +91,81 @@ export function countLabel(
 ): string {
     if (!checked) return 'Not checked'
     return value === null || value === undefined ? 'Not checked' : String(value)
+}
+
+// ─── SLO presentation ────────────────────────────────────────────────────
+
+export function sloKindLabel(kind: PlatformSloKind): string {
+    switch (kind) {
+        case 'availability':
+            return 'Availability'
+        case 'latency':
+            return 'Probe latency'
+        case 'deployment-success':
+            return 'Deployment success'
+        case 'deployment-latency':
+            return 'Deployment duration'
+    }
+}
+
+export function sloStateLabel(state: PlatformSloState): string {
+    switch (state) {
+        case 'meeting':
+            return 'Meeting'
+        case 'at-risk':
+            return 'At risk'
+        case 'exhausted':
+            return 'Exhausted'
+        case 'unknown':
+            return 'Not enough samples'
+    }
+}
+
+/** The one place an SLO state becomes a shape: live, motion, fault or idle only. */
+export function sloStateTone(
+    state: PlatformSloState
+): 'live' | 'motion' | 'fault' | 'idle' {
+    switch (state) {
+        case 'meeting':
+            return 'live'
+        case 'at-risk':
+            return 'motion'
+        case 'exhausted':
+            return 'fault'
+        case 'unknown':
+            return 'idle'
+    }
+}
+
+/** `99.9%` for a ratio objective, `95% ≤ 900 ms` for a latency objective. */
+export function sloObjectiveLabel(objective: PlatformSloObjective): string {
+    if (objective.thresholdMs !== null) {
+        return `${String(round1(objective.target * 100))}% ≤ ${String(objective.thresholdMs)} ms`
+    }
+    return `${String(round1(objective.target * 100))}%`
+}
+
+/** `99.95%` observed availability, or the p95 for a latency objective. */
+export function sloObservedLabel(objective: PlatformSloObjective): string {
+    const latency =
+        objective.kind === 'latency' || objective.kind === 'deployment-latency'
+    if (latency && objective.observedP95Ms !== null) {
+        return `p95 ${String(Math.round(objective.observedP95Ms))} ms`
+    }
+    if (objective.observedRatio === null) return 'No samples'
+    return `${String(round1(objective.observedRatio * 100))}%`
+}
+
+/** A burn rate, to one decimal; a missing window is "not checked", never 0. */
+export function sloBurnLabel(value: number | null): string {
+    return value === null ? '—' : `${String(round1(value))}×`
+}
+
+/** The percentage of the budget left, floored so 0 shows the exhaustion. */
+export function sloBudgetLabel(objective: PlatformSloObjective): string {
+    return `${String(round1(objective.errorBudget.remainingRatio * 100))}%`
+}
+
+function round1(value: number): number {
+    return Math.round(value * 10) / 10
 }

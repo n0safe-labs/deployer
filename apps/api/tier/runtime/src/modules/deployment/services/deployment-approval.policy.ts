@@ -43,6 +43,16 @@ export type DeploymentApprovalPolicyInput = {
     readonly approvalSetting: unknown
     /** The setting `releases.approvers`: 1-10, a numeric string, or an object. */
     readonly approversSetting: unknown
+    /**
+     * Optional per-environment approver configuration, keyed by environment
+     * name/slug. Either an allow-list, or `{ approvers, allowList }`.
+     */
+    readonly environmentApproversSetting?: unknown
+    /**
+     * Delegated approvals: `{ delegateUserId: approverUserId | approverUserIds[] }`.
+     * A delegate may decide where the delegator could, except their own request.
+     */
+    readonly delegationsSetting?: unknown
 }
 
 export type DeploymentApprovalPolicy = {
@@ -51,6 +61,13 @@ export type DeploymentApprovalPolicy = {
     readonly approvers: number
     readonly sources: readonly DeploymentApprovalSource[]
     readonly requiredRole: 'owner' | 'maintainer'
+    /**
+     * The resolved per-environment allow-list. Empty means "any eligible role",
+     * which is the historical rule; a non-empty list narrows it to those users.
+     */
+    readonly allowList: readonly string[]
+    /** `delegateUserId → approverUserIds`; resolved from the same settings. */
+    readonly delegations: Readonly<Record<string, readonly string[]>>
 }
 
 export type DeploymentBreakGlassAuditEvent = {
@@ -64,6 +81,24 @@ export type DeploymentBreakGlassAuditEvent = {
 
 const MIN_APPROVERS = 1
 const MAX_APPROVERS = 10
+
+/**
+ * The settings column stores a parsed value or, when written through a text
+ * control, its JSON string. Accept both: an unparseable string is kept as-is so
+ * the caller's "unknown shape" fallback still applies.
+ */
+function jsonSetting(value: unknown): unknown {
+    if (typeof value !== 'string') return value
+    const trimmed = value.trim()
+    if (trimmed === '' || (trimmed[0] !== '{' && trimmed[0] !== '[')) {
+        return value
+    }
+    try {
+        return JSON.parse(trimmed)
+    } catch {
+        return value
+    }
+}
 
 function clampApprovers(value: number): number {
     return Math.min(MAX_APPROVERS, Math.max(MIN_APPROVERS, Math.trunc(value)))
@@ -110,6 +145,97 @@ function approvalSettingRequiresApproval(value: unknown): boolean {
     return false
 }
 
+function stringIds(value: unknown): string[] {
+    if (!Array.isArray(value)) return []
+    return [
+        ...new Set(
+            value.filter(
+                (entry): entry is string =>
+                    typeof entry === 'string' && entry.trim().length > 0
+            )
+        ),
+    ]
+}
+
+/** The per-environment slice of an approver setting, by name or slug. */
+function environmentSettingOf(
+    value: unknown,
+    environmentName: string
+): unknown {
+    value = jsonSetting(value)
+    if (!isRecord(value)) return undefined
+    if (value[environmentName] !== undefined) return value[environmentName]
+    const environments = value.environments
+    if (!isRecord(environments)) return undefined
+    return environments[environmentName]
+}
+
+/** An allow-list from a bare array or an object's `allowList`/`approvers` list. */
+function allowListOf(value: unknown): string[] {
+    value = jsonSetting(value)
+    if (Array.isArray(value)) return stringIds(value)
+    if (!isRecord(value)) return []
+    return [
+        ...stringIds(value.allowList),
+        ...stringIds(value.approvers),
+        ...stringIds(value.users),
+    ]
+}
+
+/** The approver count a per-environment value may override, when it names one. */
+function environmentApproversOf(value: unknown): number | null {
+    if (isRecord(value)) {
+        return (
+            approversFrom(value.approvers) ??
+            approversFrom(value.count) ??
+            approversFrom(value.requiredApprovals)
+        )
+    }
+    return approversFrom(value)
+}
+
+function resolveAllowList(input: {
+    environmentName: string
+    approversSetting: unknown
+    environmentApproversSetting: unknown
+}): readonly string[] {
+    const perEnvironment = environmentSettingOf(
+        input.environmentApproversSetting,
+        input.environmentName
+    )
+    const fromSetting = [
+        ...allowListOf(perEnvironment),
+        ...allowListOf(
+            environmentSettingOf(input.approversSetting, input.environmentName)
+        ),
+        ...allowListOf(input.environmentApproversSetting),
+        ...allowListOf(input.approversSetting),
+    ]
+    return [...new Set(fromSetting)]
+}
+
+/**
+ * Delegations are `{ delegate: approver | approver[] }`. Both directions are
+ * common in an operator's head, so an explicit `delegatedBy`/`delegates` key is
+ * also accepted; the map is normalised to `delegate → approvers`.
+ */
+function resolveDelegations(
+    value: unknown
+): Readonly<Record<string, readonly string[]>> {
+    value = jsonSetting(value)
+    if (!isRecord(value)) return {}
+    const out: Record<string, string[]> = {}
+    for (const [key, raw] of Object.entries(value)) {
+        const ids =
+            typeof raw === 'string' && raw.trim().length > 0
+                ? [raw.trim()]
+                : stringIds(raw)
+        if (ids.length === 0) continue
+        out[key] = [...new Set([...(out[key] ?? []), ...ids])]
+    }
+    return out
+}
+
 /**
  * The one place the three approval sources are resolved.
  *
@@ -133,11 +259,30 @@ export function resolveDeploymentApprovalPolicy(
         sources.push('project')
     }
     const required = sources.length > 0
+    const perEnvironmentApprovers =
+        environmentApproversOf(
+            environmentSettingOf(
+                input.environmentApproversSetting,
+                input.environmentName
+            )
+        ) ??
+        environmentApproversOf(
+            environmentSettingOf(input.approversSetting, input.environmentName)
+        )
     return {
         required,
-        approvers: required ? parseApprovers(input.approversSetting) : 0,
+        approvers: required
+            ? (perEnvironmentApprovers ??
+              parseApprovers(input.approversSetting))
+            : 0,
         sources,
         requiredRole: 'maintainer',
+        allowList: resolveAllowList({
+            environmentName: input.environmentName,
+            approversSetting: input.approversSetting,
+            environmentApproversSetting: input.environmentApproversSetting,
+        }),
+        delegations: resolveDelegations(input.delegationsSetting),
     }
 }
 
@@ -185,9 +330,35 @@ export function canDecideDeploymentApproval(input: {
     soleProjectMember: boolean
     /** The caller triggered this attempt. */
     isRequester: boolean
+    /** The resolved per-environment allow-list; empty means any eligible role. */
+    allowList?: readonly string[] | undefined
+    /** `delegateUserId → approverUserIds`. */
+    delegations?: Readonly<Record<string, readonly string[]>> | undefined
+    /** The caller, when the allow-list or a delegation must be resolved. */
+    userId?: string | null | undefined
 }): boolean {
     const role = input.role
-    if (role !== 'owner' && role !== 'maintainer') return false
+    const allowList = input.allowList ?? []
+    const delegatedFrom = input.userId
+        ? (input.delegations?.[input.userId] ?? [])
+        : []
+    const hasRole = role === 'owner' || role === 'maintainer'
+    const delegated =
+        delegatedFrom.length > 0 &&
+        (allowList.length === 0 ||
+            delegatedFrom.some((approver) => allowList.includes(approver)))
+    // An allow-list narrows the eligible population; a delegation can carry a
+    // named approver's authority to someone who is not a project owner.
+    if (!hasRole && !delegated) return false
+    if (
+        allowList.length > 0 &&
+        !delegated &&
+        (input.userId === null ||
+            input.userId === undefined ||
+            !allowList.includes(input.userId))
+    ) {
+        return false
+    }
     // No self-approval: the point of the gate is a second person. A one-person
     // project has no second person, so its owner is the documented exception.
     if (input.isRequester && !input.soleProjectMember) return false
@@ -204,6 +375,9 @@ export function approvalDecisionProblem(input: {
     soleProjectMember: boolean
     isRequester: boolean
     alreadyDecided: boolean
+    allowList?: readonly string[] | undefined
+    delegations?: Readonly<Record<string, readonly string[]>> | undefined
+    userId?: string | null | undefined
 }): string | null {
     if (input.alreadyDecided) {
         return 'This deployment approval has already been decided'
@@ -213,8 +387,28 @@ export function approvalDecisionProblem(input: {
             role: input.role,
             soleProjectMember: input.soleProjectMember,
             isRequester: input.isRequester,
+            allowList: input.allowList,
+            delegations: input.delegations,
+            userId: input.userId,
         })
     ) {
+        const allowList = input.allowList ?? []
+        const delegatedFrom = input.userId
+            ? (input.delegations?.[input.userId] ?? [])
+            : []
+        const delegated =
+            delegatedFrom.length > 0 &&
+            (allowList.length === 0 ||
+                delegatedFrom.some((approver) => allowList.includes(approver)))
+        if (
+            allowList.length > 0 &&
+            !delegated &&
+            (input.userId === null ||
+                input.userId === undefined ||
+                !allowList.includes(input.userId))
+        ) {
+            return 'Only an approver named for this environment (or their delegate) can decide this deployment approval'
+        }
         if (input.role !== 'owner' && input.role !== 'maintainer') {
             return 'Only a project owner or maintainer can decide a deployment approval'
         }
@@ -246,6 +440,80 @@ export function approvalPolicyProblem(input: {
         return `${String(input.approvers)} distinct approvals are required, but only ${String(input.eligibleApprovers)} project member(s) can decide this request; add collaborators or lower 'Approvers required'.`
     }
     return null
+}
+
+/**
+ * A plain, serialisable notification for the shared event outbox.
+ *
+ * The notifications catalogue already names `approval.requested` and
+ * `approval.expiring`; the deployment gate is their producer. Keeping the
+ * envelope here means the requested and expiring events cannot disagree about
+ * the aggregate or the ids the notification links to.
+ */
+export type DeploymentApprovalNotification = {
+    readonly eventType: 'approval.requested' | 'approval.expiring'
+    readonly aggregateType: 'approval'
+    readonly aggregateId: string
+    readonly occurredAt: string
+    readonly payload: {
+        readonly approvalId: string
+        readonly deploymentId: string
+        readonly serviceId: string
+        readonly environment: string
+        readonly requestedBy: string | null
+        readonly expiresAt: string
+        readonly requiredApprovals: number
+        readonly approvals: number
+    }
+}
+
+export function deploymentApprovalNotification(input: {
+    eventType: 'approval.requested' | 'approval.expiring'
+    approval: Pick<
+        DeploymentApproval,
+        | 'id'
+        | 'deploymentId'
+        | 'requestedBy'
+        | 'expiresAt'
+        | 'requiredApprovals'
+        | 'approvals'
+    >
+    serviceId: string
+    environment: string
+    now?: Date
+}): DeploymentApprovalNotification {
+    return {
+        eventType: input.eventType,
+        aggregateType: 'approval',
+        aggregateId: input.approval.id,
+        occurredAt: (input.now ?? new Date()).toISOString(),
+        payload: {
+            approvalId: input.approval.id,
+            deploymentId: input.approval.deploymentId,
+            serviceId: input.serviceId,
+            environment: input.environment,
+            requestedBy: input.approval.requestedBy,
+            expiresAt: input.approval.expiresAt,
+            requiredApprovals: input.approval.requiredApprovals,
+            approvals: input.approval.approvals,
+        },
+    }
+}
+
+/**
+ * Whether a pending request is close enough to its deadline that the expiring
+ * notification should fire. One hour is the window the catalogue's wording
+ * implies; an already-notified request is filtered by the caller.
+ */
+export function isApprovalExpiringSoon(
+    approval: Pick<DeploymentApproval, 'status' | 'expiresAt'>,
+    now: Date = new Date(),
+    windowMs: number = 60 * 60 * 1000
+): boolean {
+    if (approval.status !== 'pending') return false
+    const expiresAt = new Date(approval.expiresAt).getTime()
+    const remaining = expiresAt - now.getTime()
+    return remaining > 0 && remaining <= windowMs
 }
 
 /**

@@ -265,6 +265,13 @@ describe('dynamic environment variables', () => {
             ],
             maskedResolved: '****',
             hasResolvedValue: true,
+            secretVersion: 1,
+            previousVersion: null,
+            hasPreviousValue: false,
+            rotationPending: false,
+            rotatedAt: null,
+            scanFindings: [],
+            valueRedacted: false,
         }
         expect(environmentVariableEntrySchema.safeParse(entry).success).toBe(
             true

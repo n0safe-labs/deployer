@@ -1,12 +1,10 @@
 'use client'
 
-import { CalendarPlus, DatabaseBackup, Play } from 'lucide-react'
+import { CalendarPlus, DatabaseBackup, Play, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 
-import type {
-    DatabaseBackupExecution,
-    DatabaseBackupSchedule,
-} from '@deployer/contracts-entities'
+import type { DatabaseBackupExecutionDetail } from '@deployer/bff-contracts'
+import type { DatabaseBackupSchedule } from '@deployer/contracts-entities'
 import {
     Bytes,
     Button,
@@ -24,9 +22,12 @@ import {
     useDatabaseBackupExecutions,
     useDatabaseBackupSchedules,
     useDeleteDatabaseBackupSchedule,
+    useDrillDatabaseBackup,
     useRunDatabaseBackup,
 } from '@/domains/databases/hooks'
 import {
+    backupDrillDetail,
+    backupDrillStatus,
     backupExecutionStatus,
     backupScheduleEnabled,
     shortHash,
@@ -94,7 +95,7 @@ const scheduleColumns: DataTableColumn<DatabaseBackupSchedule>[] = [
     },
 ]
 
-const executionColumns: DataTableColumn<DatabaseBackupExecution>[] = [
+const executionColumns: DataTableColumn<DatabaseBackupExecutionDetail>[] = [
     {
         id: 'startedAt',
         header: 'Started',
@@ -136,6 +137,30 @@ const executionColumns: DataTableColumn<DatabaseBackupExecution>[] = [
         ),
     },
     {
+        id: 'drill',
+        header: 'Restore drill',
+        hideBelow: 'lg',
+        cell: (execution) => {
+            const mark = backupDrillStatus(execution.lastDrill)
+            const detail = backupDrillDetail(execution.lastDrill)
+            return (
+                <span className="flex flex-col gap-1">
+                    <StatusMark tone={mark.tone} word={mark.word} />
+                    {detail === null ? null : (
+                        <span className="text-muted-foreground text-xs">
+                            {detail}
+                        </span>
+                    )}
+                    {execution.lastDrill?.status === 'failed' ? (
+                        <span className="text-fault text-xs">
+                            {execution.lastDrill.message}
+                        </span>
+                    ) : null}
+                </span>
+            )
+        },
+    },
+    {
         id: 'error',
         header: 'Detail',
         hideBelow: 'lg',
@@ -158,6 +183,7 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
     const schedules = useDatabaseBackupSchedules(databaseId)
     const executions = useDatabaseBackupExecutions(databaseId)
     const run = useRunDatabaseBackup()
+    const drill = useDrillDatabaseBackup()
     const remove = useDeleteDatabaseBackupSchedule()
     const [scheduleOpen, setScheduleOpen] = useState(false)
     const [deleteTarget, setDeleteTarget] =
@@ -274,6 +300,24 @@ export function BackupsTab({ databaseId }: { databaseId: string }) {
                                 title="No backup execution yet"
                                 hint="Schedules and manual runs appear here once the runtime records one. A failed run keeps its error so you can see what stopped it."
                             />
+                        }
+                        rowActions={(execution) => [
+                            {
+                                label: 'Verify backup',
+                                icon: <ShieldCheck aria-hidden />,
+                                disabled:
+                                    execution.status !== 'succeeded' ||
+                                    drill.pending,
+                                onSelect: () => {
+                                    drill.mutate({
+                                        databaseId,
+                                        executionId: execution.id,
+                                    })
+                                },
+                            },
+                        ]}
+                        rowActionsLabel={(execution) =>
+                            `Actions for the backup started ${execution.startedAt.toISOString()}`
                         }
                     />
                 )}

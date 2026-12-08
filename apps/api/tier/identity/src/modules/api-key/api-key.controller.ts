@@ -4,7 +4,9 @@ import { Implement } from '@orpc/nest'
 import {
     apiKeyCreateContract,
     apiKeyListContract,
+    apiKeyRenameContract,
     apiKeyRevokeContract,
+    apiKeyRotateContract,
 } from '@deployer/identity-contracts'
 import { accessSelf, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
@@ -39,10 +41,32 @@ export class ApiKeyController {
         return procedure(apiKeyListContract)
             .use(requireAuth())
             .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
-            .effect(function* () {
+            .effect(function* ({ input }) {
                 const keys = yield* ApiKeyService
-                const data = yield* keys.list()
+                const data = yield* keys.list(input)
                 return { data }
+            })
+    }
+
+    @Implement(apiKeyRenameContract)
+    rename() {
+        return procedure(apiKeyRenameContract)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ input }) {
+                const keys = yield* ApiKeyService
+                return yield* keys.rename(input.params.id, input.body.name)
+            })
+    }
+
+    @Implement(apiKeyRotateContract)
+    rotate() {
+        return procedure(apiKeyRotateContract)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ input }) {
+                const keys = yield* ApiKeyService
+                return yield* keys.rotate(input.params.id, input.body ?? {})
             })
     }
 

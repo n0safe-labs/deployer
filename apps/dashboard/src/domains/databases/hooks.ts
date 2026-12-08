@@ -350,6 +350,26 @@ export function useDatabaseImportProgress(
         null
     )
     const [error, setError] = useState<string | null>(null)
+    // The stream is the live path; this read is the durable one. It seeds the
+    // row after a reload and keeps a terminal result visible without opening a
+    // subscription to a job that no longer changes.
+    const job = useQuery({
+        ...orpc.databases.importExecutionGet.queryOptions({
+            input: {
+                params: {
+                    id: databaseId,
+                    executionId: executionId ?? '',
+                },
+            },
+        }),
+        enabled: executionId !== null,
+    })
+
+    useEffect(() => {
+        if (executionId === null || job.data === undefined) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the durable row seeds the live state when a job already finished
+        setExecution(job.data)
+    }, [executionId, job.data])
 
     useEffect(() => {
         if (executionId === null) {
@@ -441,6 +461,34 @@ export function useDeleteDatabaseBackupSchedule() {
                 params: { id: scheduleId },
             }),
         invalidate: DATABASES,
+    })
+}
+
+/**
+ * Restore drill: restore the artifact into a scratch database, verify the
+ * checksum and probes, drop it. A failed drill throws so the toast names the
+ * runtime's sentence; the history row keeps the recorded failure.
+ */
+export function useDrillDatabaseBackup() {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Verify backup',
+        success: (outcome) => outcome.message,
+        mutationFn: (input: { databaseId: string; executionId?: string }) =>
+            orpcClient.databases.backupDrill({
+                params: { id: input.databaseId },
+                body:
+                    input.executionId === undefined
+                        ? {}
+                        : { executionId: input.executionId },
+            }),
+        invalidate: DATABASES,
+        onError: () => {
+            // A failed drill is still a row with the failure recorded.
+            void queryClient.invalidateQueries({
+                queryKey: orpc.databases.key(),
+            })
+        },
     })
 }
 

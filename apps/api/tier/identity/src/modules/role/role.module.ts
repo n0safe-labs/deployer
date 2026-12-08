@@ -6,6 +6,8 @@ import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 
 import { RoleController } from './controllers/role.controller'
 import { InvitationController } from './invitations/controllers/invitation.controller'
+import { EmailOutboxRepository } from './invitations/email/email-outbox.repository'
+import { EmailOutboxService } from './invitations/email/email-outbox.service'
 import { InvitationRepository } from './invitations/invitation.repository'
 import { InvitationService } from './invitations/invitation.service'
 import { ProjectAccessService } from './project-access.service'
@@ -32,9 +34,21 @@ export class RoleDomainModule extends createModuleContext(
             },
             {
                 provide: InvitationService,
-                useFactory: (repository: InvitationRepository['Service']) =>
-                    new InvitationService.live(repository),
-                inject: [InvitationRepository],
+                useFactory: (
+                    repository: InvitationRepository['Service'],
+                    mailer: EmailOutboxService['Service']
+                ) => new InvitationService.live(repository, mailer),
+                inject: [InvitationRepository, EmailOutboxService],
+            },
+            {
+                provide: EmailOutboxService,
+                useFactory: (repository: EmailOutboxRepository['Service']) =>
+                    new EmailOutboxService.live(repository),
+                inject: [EmailOutboxRepository],
+            },
+            {
+                provide: EmailOutboxRepository,
+                useClass: EmailOutboxRepository.live,
             },
             { provide: RoleRepository, useClass: RoleRepository.live },
             {

@@ -49,6 +49,23 @@ export interface ServiceVariable {
     maskedResolved: string | null
     /** A resolved value exists, whether or not it may be read back. */
     hasResolvedValue: boolean
+    /** The active credential generation (1 for a non-rotated secret). */
+    secretVersion: number
+    /** The retained generation, shown while the overlap is open. */
+    previousVersion: number | null
+    /** A previous generation is kept until the next successful redeploy. */
+    hasPreviousValue: boolean
+    rotationPending: boolean
+    /** When the active generation replaced the previous one. */
+    rotatedAt: string | null
+    /** Credential shapes found in a non-secret legacy value (the value is withheld). */
+    scanFindings: {
+        provider: string
+        label: string
+        confidence: 'high' | 'medium' | 'low'
+    }[]
+    /** The stored literal matched a credential shape; it is not editable here. */
+    valueRedacted: boolean
 }
 
 export interface VariableDraft {

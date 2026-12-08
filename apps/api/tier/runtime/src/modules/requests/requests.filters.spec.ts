@@ -19,6 +19,8 @@ const EVENT: RequestEventRecord = {
     service: 'api-svc@docker',
     entryPoint: 'public',
     requestId: null,
+    capture: null,
+    captured: false,
 }
 
 const FROM = new Date('2026-12-08T11:59:00.000Z')

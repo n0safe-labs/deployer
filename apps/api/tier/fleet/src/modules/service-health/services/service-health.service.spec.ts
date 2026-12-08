@@ -24,6 +24,11 @@ import {
 import { ServiceHealthEventPort } from '../service-health.ports'
 
 import {
+    ServiceHealthNodeProbe,
+    type ServiceHealthContainerProbeResult,
+    type ServiceHealthNodeProbeShape,
+} from './service-health-node-probe.service'
+import {
     ServiceHealthProbe,
     type ServiceHealthProbeResult,
     type ServiceHealthProbeShape,
@@ -46,6 +51,7 @@ function serviceRow(
         id: SERVICE_ID,
         projectId: PROJECT_ID,
         name: 'web',
+        port: null,
         healthCheckPath: '/health',
         healthCheckInterval: 30,
         healthCheckTimeout: 10,
@@ -101,6 +107,7 @@ function repository(
         listActiveServices: () => Effect.succeed([serviceRow()]),
         listConfigs: () => Effect.succeed(new Map()),
         latestChecks: () => Effect.succeed(new Map()),
+        latestEnvironments: () => Effect.succeed(new Map()),
         insertCheck: (row: ServiceHealthCheckInsert) =>
             Effect.succeed({
                 id: 'check-1',
@@ -124,8 +131,17 @@ function repository(
 }
 
 const TARGET: ServiceHealthTarget = {
+    mode: 'http',
     url: 'https://app.example.com/health',
     source: 'declared',
+}
+
+const CONTAINER_TARGET: ServiceHealthTarget = {
+    mode: 'container',
+    probe: 'health',
+    command: null,
+    url: null,
+    source: 'container',
 }
 
 function targets(
@@ -154,6 +170,24 @@ function probe(result: ServiceHealthProbeResult = UNHEALTHY) {
     return { probe: vi.fn(() => Effect.succeed(result)) }
 }
 
+const CONTAINER_HEALTHY: ServiceHealthContainerProbeResult = {
+    found: true,
+    nodeId: 'node-agent-a',
+    container: 'platform-web.1',
+    healthy: true,
+    status: 'healthy',
+    message: 'docker healthcheck healthy',
+    latencyMs: 30,
+    httpStatus: null,
+    exitCode: 0,
+}
+
+function nodeProbe(
+    result: ServiceHealthContainerProbeResult = CONTAINER_HEALTHY
+): ServiceHealthNodeProbeShape {
+    return { probe: vi.fn(() => Effect.succeed(result)) }
+}
+
 type EventPortShape = {
     readonly enqueue: (input: {
         readonly topic: string
@@ -178,6 +212,7 @@ interface Fakes {
     readonly repository: ServiceHealthRepositoryShape
     readonly targets?: ServiceHealthTargetsShape
     readonly probe?: ServiceHealthProbeShape
+    readonly nodeProbe?: ServiceHealthNodeProbeShape
     readonly events?: EventPortShape
 }
 
@@ -189,6 +224,10 @@ function withFakes<A, E, R>(
         Effect.provideService(ServiceHealthRepository, fakes.repository),
         Effect.provideService(ServiceHealthTargets, fakes.targets ?? targets()),
         Effect.provideService(ServiceHealthProbe, fakes.probe ?? probe()),
+        Effect.provideService(
+            ServiceHealthNodeProbe,
+            fakes.nodeProbe ?? nodeProbe()
+        ),
         Effect.provideService(
             ServiceHealthEventPort,
             fakes.events ?? { enqueue: () => Effect.void }
@@ -258,6 +297,100 @@ describe('ServiceHealthService.runOnce rows', () => {
             responseTime: 40,
             details: { httpStatus: 200, target: 'declared' },
         })
+    })
+
+    it('attributes a check to the newest successful deployment environment', async () => {
+        const insertCheck = vi.fn((row: ServiceHealthCheckInsert) =>
+            Effect.succeed({ id: 'check-1', createdAt: NOW, ...row })
+        )
+        const service = new ServiceHealthService.live(() => NOW)
+        await run(service, {
+            repository: repository({
+                insertCheck,
+                latestEnvironments: () =>
+                    Effect.succeed(
+                        new Map([
+                            [
+                                SERVICE_ID,
+                                {
+                                    id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                                    name: 'production',
+                                },
+                            ],
+                        ])
+                    ),
+            }),
+            probe: probe(HEALTHY),
+        })
+        expect(insertCheck.mock.calls[0]?.[0]).toMatchObject({
+            environmentId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+            status: 'healthy',
+        })
+    })
+
+    it('runs a private service through the node-agent and stores a docker row', async () => {
+        const insertCheck = vi.fn((row: ServiceHealthCheckInsert) =>
+            Effect.succeed({ id: 'check-1', createdAt: NOW, ...row })
+        )
+        const containerProbe = nodeProbe()
+        const service = new ServiceHealthService.live(() => NOW)
+        await run(service, {
+            repository: repository({
+                insertCheck,
+                latestEnvironments: () =>
+                    Effect.succeed(
+                        new Map([
+                            [
+                                SERVICE_ID,
+                                {
+                                    id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                                    name: 'production',
+                                },
+                            ],
+                        ])
+                    ),
+            }),
+            targets: targets(new Map([[SERVICE_ID, CONTAINER_TARGET]])),
+            nodeProbe: containerProbe,
+        })
+        expect(containerProbe.probe).toHaveBeenCalledWith(
+            expect.objectContaining({
+                serviceId: SERVICE_ID,
+                environment: 'production',
+                probe: 'health',
+            })
+        )
+        expect(insertCheck.mock.calls[0]?.[0]).toMatchObject({
+            environmentId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+            status: 'healthy',
+            checkType: 'docker',
+            details: {
+                target: 'container',
+                probe: 'health',
+                nodeId: 'node-agent-a',
+                container: 'platform-web.1',
+            },
+        })
+    })
+
+    it('writes no row when no node reports the private service container', async () => {
+        const insertCheck = vi.fn((row: ServiceHealthCheckInsert) =>
+            Effect.succeed({ id: 'check-1', createdAt: NOW, ...row })
+        )
+        const service = new ServiceHealthService.live(() => NOW)
+        await run(service, {
+            repository: repository({ insertCheck }),
+            targets: targets(new Map([[SERVICE_ID, CONTAINER_TARGET]])),
+            nodeProbe: nodeProbe({
+                ...CONTAINER_HEALTHY,
+                found: false,
+                healthy: false,
+                status: 'unknown',
+                message: 'no container',
+                latencyMs: null,
+            }),
+        })
+        expect(insertCheck).not.toHaveBeenCalled()
     })
 
     it('prunes checks older than 30 days', async () => {
@@ -450,12 +583,28 @@ describe('ServiceHealthService transition alerts', () => {
 })
 
 describe('ServiceHealthService skipping', () => {
-    it('writes no row for a command probe and never asks for a target', async () => {
+    it('runs a command declaration through the node-agent instead of skipping it', async () => {
         const insertCheck = vi.fn((row: ServiceHealthCheckInsert) =>
             Effect.succeed({ id: 'check-1', createdAt: NOW, ...row })
         )
         const probeSpy = probe()
-        const resolve = vi.fn(() => Effect.succeed(new Map()))
+        const nodeProbeSpy = nodeProbe()
+        const resolve = vi.fn(() =>
+            Effect.succeed(
+                new Map([
+                    [
+                        SERVICE_ID,
+                        {
+                            mode: 'container' as const,
+                            probe: 'command' as const,
+                            command: 'curl -f http://localhost',
+                            url: null,
+                            source: 'container' as const,
+                        },
+                    ],
+                ])
+            )
+        )
         const service = new ServiceHealthService.live(() => NOW)
         await run(service, {
             repository: repository({
@@ -469,10 +618,19 @@ describe('ServiceHealthService skipping', () => {
             }),
             targets: { resolve },
             probe: probeSpy,
+            nodeProbe: nodeProbeSpy,
         })
-        expect(resolve).toHaveBeenCalledWith([])
+        expect(nodeProbeSpy.probe).toHaveBeenCalledWith(
+            expect.objectContaining({
+                serviceId: SERVICE_ID,
+                probe: 'command',
+                command: 'curl -f http://localhost',
+            })
+        )
         expect(probeSpy.probe).not.toHaveBeenCalled()
-        expect(insertCheck).not.toHaveBeenCalled()
+        expect(insertCheck).toHaveBeenCalledWith(
+            expect.objectContaining({ checkType: 'command' })
+        )
     })
 
     it('writes no row when no public target resolves', async () => {

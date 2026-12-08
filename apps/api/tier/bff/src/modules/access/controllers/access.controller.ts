@@ -345,7 +345,36 @@ export class AccessController {
                 return yield* credentials.mintKey(
                     input.name,
                     input.role,
-                    input.expiresInDays
+                    input.expiresInDays,
+                    input.scope
+                )
+            })
+    }
+
+    @Implement(access.keys.rename)
+    renameKey() {
+        return procedure(access.keys.rename)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const credentials = yield* AccessCredentialsService
+                return yield* credentials.renameKey(
+                    input.params.id,
+                    input.body.name
+                )
+            })
+    }
+
+    @Implement(access.keys.rotate)
+    rotateKey() {
+        return procedure(access.keys.rotate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const credentials = yield* AccessCredentialsService
+                return yield* credentials.rotateKey(
+                    input.params.id,
+                    input.body ?? {}
                 )
             })
     }

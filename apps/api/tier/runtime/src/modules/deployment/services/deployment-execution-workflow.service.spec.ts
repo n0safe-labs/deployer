@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DatabasePreDeploySnapshotService } from '../../database/services/database-pre-deploy-snapshot.service'
+
 import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
@@ -73,9 +75,13 @@ describe('DeploymentExecutionWorkflow', () => {
     let deploymentCommand: { run: ReturnType<typeof vi.fn> }
     let operatorNotifier: { notify: ReturnType<typeof vi.fn> }
     let imageScan: { scanImage: ReturnType<typeof vi.fn> }
+    let preDeploySnapshot: { snapshotBeforeDeploy: ReturnType<typeof vi.fn> }
 
     beforeEach(() => {
         operatorNotifier = { notify: vi.fn().mockResolvedValue(undefined) }
+        preDeploySnapshot = {
+            snapshotBeforeDeploy: vi.fn(() => Effect.succeed(null)),
+        }
         imageScan = {
             scanImage: vi.fn().mockResolvedValue({
                 vulnerabilities: [],
@@ -225,7 +231,13 @@ describe('DeploymentExecutionWorkflow', () => {
             },
             {
                 run: (effect) =>
-                    Effect.runPromise(effect as Effect.Effect<never>),
+                    Effect.runPromise(
+                        Effect.provideService(
+                            effect as Effect.Effect<never>,
+                            DatabasePreDeploySnapshotService,
+                            preDeploySnapshot as never
+                        )
+                    ),
                 runUnwrapped: (effect) =>
                     Effect.runPromise(effect as Effect.Effect<never>),
             },
@@ -2137,6 +2149,136 @@ describe('DeploymentExecutionWorkflow', () => {
             expect(
                 deploymentRepository.recordSchemaMigration
             ).not.toHaveBeenCalled()
+        })
+
+        it('takes the pre-deploy snapshot before the migration and records the restore pointer', async () => {
+            const snapshot = {
+                databaseId: 'database-1',
+                databaseName: 'orders',
+                executionId: 'backup-1',
+                status: 'succeeded' as const,
+                sizeBytes: 1_024,
+                storageKey: 'database-1/backup-1.dbk',
+                checksum: 'a'.repeat(64),
+                startedAt: '2026-12-08T10:00:00.000Z',
+                finishedAt: '2026-12-08T10:00:01.000Z',
+                error: null,
+                restore: {
+                    kind: 'backup-execution' as const,
+                    databaseId: 'database-1',
+                    executionId: 'backup-1',
+                    procedure: 'databases.backupDrill' as const,
+                },
+            }
+            preDeploySnapshot.snapshotBeforeDeploy.mockReturnValue(
+                Effect.succeed(snapshot)
+            )
+
+            await service.persistBuildExecutionResult('deployment-1', {
+                ...deployment,
+                lifecycleCommands: {
+                    preDeployCommand: 'bun run migrate',
+                    preDeploySnapshot: true,
+                },
+            })
+
+            const snapshotCall =
+                preDeploySnapshot.snapshotBeforeDeploy.mock
+                    .invocationCallOrder[0] ?? 0
+            const migrationCall =
+                deploymentCommand.run.mock.invocationCallOrder[0] ?? 0
+            const rolloutCall =
+                runtimeRunnerRegistryService.execute.mock
+                    .invocationCallOrder[0] ?? 0
+            expect(snapshotCall).toBeLessThan(migrationCall)
+            expect(migrationCall).toBeLessThan(rolloutCall)
+            expect(preDeploySnapshot.snapshotBeforeDeploy).toHaveBeenCalledWith(
+                'service-1'
+            )
+
+            expect(deploymentRepository.updateMetadata).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    preDeploySnapshot: expect.objectContaining({
+                        executionId: 'backup-1',
+                    }),
+                })
+            )
+            expect(deploymentRepository.updateMetadata).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    rollbackPlan: expect.objectContaining({
+                        schemaMigrated: true,
+                        restoreStrategy:
+                            'restore-pre-deploy-snapshot-then-redeploy',
+                        databaseSnapshot: expect.objectContaining({
+                            executionId: 'backup-1',
+                        }),
+                    }),
+                })
+            )
+        })
+
+        it('aborts before the migration and routing when the pre-deploy snapshot fails', async () => {
+            preDeploySnapshot.snapshotBeforeDeploy.mockReturnValue(
+                Effect.succeed({
+                    databaseId: 'database-1',
+                    databaseName: 'orders',
+                    executionId: 'backup-1',
+                    status: 'failed' as const,
+                    sizeBytes: 0,
+                    storageKey: null,
+                    checksum: null,
+                    startedAt: '2026-12-08T10:00:00.000Z',
+                    finishedAt: '2026-12-08T10:00:01.000Z',
+                    error: 'the dump command produced no output',
+                    restore: {
+                        kind: 'backup-execution' as const,
+                        databaseId: 'database-1',
+                        executionId: 'backup-1',
+                        procedure: 'databases.backupDrill' as const,
+                    },
+                })
+            )
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    ...deployment,
+                    lifecycleCommands: {
+                        preDeployCommand: 'bun run migrate',
+                        preDeploySnapshot: true,
+                    },
+                })
+            ).rejects.toThrow(/Pre-deploy database snapshot failed/)
+
+            expect(deploymentCommand.run).not.toHaveBeenCalled()
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+            // The pointer is kept: the operator can see which artifact failed.
+            expect(deploymentRepository.updateMetadata).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    preDeploySnapshot: expect.objectContaining({
+                        status: 'failed',
+                    }),
+                })
+            )
+        })
+
+        it('refuses to route when a migration is required but none is configured', async () => {
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    ...deployment,
+                    lifecycleCommands: {
+                        requirePreDeployMigration: true,
+                    },
+                })
+            ).rejects.toThrow(/requires a pre-deploy migration/)
+
+            expect(
+                preDeploySnapshot.snapshotBeforeDeploy
+            ).not.toHaveBeenCalled()
+            expect(deploymentCommand.run).not.toHaveBeenCalled()
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
         })
     })
 })

@@ -10,6 +10,10 @@ import type {
     PlatformInventoryCounts,
     PlatformOperationalSummary,
     PlatformQueueCounts,
+    PlatformSloObjective,
+    PlatformSloState,
+    PlatformSloSummary,
+    PlatformSloWindow,
 } from '@deployer/bff-contracts'
 import { securityScanMetadataSchema } from '@deployer/contracts-entities'
 import type {
@@ -55,6 +59,8 @@ export const ALERT_SEVERITY: Readonly<
     'api-token-expiring': 'action',
     'api-token-expired': 'blocking',
     'scanner-gate-blocked': 'action',
+    'slo-budget-exhausted': 'blocking',
+    'slo-burn-rate': 'action',
 }
 
 /** The alert codes in a stable exposition order. */
@@ -69,6 +75,7 @@ export const ALERT_SOURCES = [
     'backups',
     'certificates',
     'apiTokens',
+    'slo',
 ] as const
 
 // ─── Raw rows the repository and clients return ───────────────────────────
@@ -158,6 +165,41 @@ export type RawApiKey = {
     readonly enabled: boolean
 }
 
+// ─── SLO raw rows ────────────────────────────────────────────────────────
+
+/** One window's aggregate, exactly as SQL produced it. */
+export type RawSloWindow = {
+    readonly samples: number
+    readonly good: number
+    /** Good samples that also met the latency threshold; 0 for objectives without one. */
+    readonly latencyGood: number
+    /** p95 over the samples that carried a duration. */
+    readonly p95Ms: number | null
+}
+
+export type RawSloWindows = {
+    readonly oneHour: RawSloWindow
+    readonly sixHours: RawSloWindow
+    readonly day: RawSloWindow
+    /** The budget window (thirty days). */
+    readonly month: RawSloWindow
+}
+
+/** A service-level objective's evidence: probe counts and latency. */
+export type RawServiceSlo = {
+    readonly serviceId: string
+    readonly projectId: string
+    readonly serviceName: string
+    readonly windows: RawSloWindows
+}
+
+/** A project-level objective's evidence: finished releases and their duration. */
+export type RawProjectDeploymentSlo = {
+    readonly projectId: string
+    readonly projectName: string
+    readonly windows: RawSloWindows
+}
+
 type AlertInputs = {
     readonly nowMs: number
     readonly engine: readonly RawEngineNode[] | null
@@ -165,6 +207,8 @@ type AlertInputs = {
     readonly backups: PlatformBackupSummary | null
     readonly certificates: readonly RawCertificate[] | null
     readonly apiTokens: readonly RawApiKey[] | null
+    /** Optional so a caller that predates SLOs contributes no SLO alerts, not a fabricated clear. */
+    readonly slo?: PlatformSloSummary | null
 }
 
 // ─── Normalisation helpers ────────────────────────────────────────────────
@@ -405,6 +449,350 @@ function formatScanCounts(metadata: SecurityScanMetadata): string {
         .join(', ')
 }
 
+// ─── SLOs, error budgets and burn rates ──────────────────────────────────
+
+/** Every objective is measured over a thirty-day budget window. */
+export const SLO_WINDOW_SECONDS = 30 * 24 * 60 * 60
+export const SLO_ONE_HOUR_SECONDS = 60 * 60
+export const SLO_SIX_HOURS_SECONDS = 6 * 60 * 60
+export const SLO_ONE_DAY_SECONDS = 24 * 60 * 60
+
+/** A percentage over fewer samples than this is noise; the state stays unknown. */
+export const SLO_MIN_SAMPLES = 10
+
+export const SLO_SERVICE_AVAILABILITY_TARGET = 0.999
+export const SLO_SERVICE_LATENCY_TARGET = 0.95
+export const SLO_SERVICE_LATENCY_THRESHOLD_MS = 1_000
+export const SLO_DEPLOYMENT_SUCCESS_TARGET = 0.95
+export const SLO_DEPLOYMENT_LATENCY_TARGET = 0.9
+export const SLO_DEPLOYMENT_P95_THRESHOLD_MS = 15 * 60 * 1_000
+
+/**
+ * The multi-window burn thresholds, from the SRE workbook shape: a fast burn
+ * that would spend the budget in two days pages now, a slow burn that would
+ * spend it in a month is an action item.
+ */
+export const SLO_CRITICAL_BURN_ONE_HOUR = 14.4
+export const SLO_CRITICAL_BURN_SIX_HOURS = 6
+export const SLO_AT_RISK_BURN_ONE_HOUR = 6
+export const SLO_AT_RISK_BURN_SIX_HOURS = 2
+export const SLO_AT_RISK_BURN_DAY = 1
+
+/** The list the console can draw without a paginated query. */
+export const SLO_MAX_OBJECTIVES = 250
+
+const round3 = (value: number): number => Math.round(value * 1000) / 1000
+
+/** Bad ratio ÷ allowed bad ratio. Null with no samples, never a healthy zero. */
+export function sloBurnRate(
+    window: { readonly samples: number; readonly good: number },
+    target: number
+): number | null {
+    if (window.samples <= 0) return null
+    const badRatio = 1 - window.good / window.samples
+    const allowedBadRatio = 1 - target
+    if (allowedBadRatio <= 0) return badRatio === 0 ? 0 : null
+    return round3(Math.max(0, badRatio / allowedBadRatio))
+}
+
+export function sloGoodRatio(window: {
+    readonly samples: number
+    readonly good: number
+}): number | null {
+    return window.samples <= 0
+        ? null
+        : Math.min(1, Math.max(0, window.good / window.samples))
+}
+
+/**
+ * The error budget inside one window.
+ *
+ * `allowed` is fractional on purpose: 0.1% of 500 samples is half a sample, and
+ * rounding it up to one would claim a budget the objective never granted.
+ * `remainingRatio` is the screen's number and is clamped to [0, 1].
+ */
+export function sloErrorBudget(
+    window: { readonly samples: number; readonly good: number },
+    target: number
+): PlatformSloObjective['errorBudget'] {
+    const allowed = window.samples * (1 - target)
+    const consumed = Math.max(0, window.samples - window.good)
+    const remaining = Math.max(0, allowed - consumed)
+    const remainingRatio =
+        allowed <= 0
+            ? consumed === 0
+                ? 1
+                : 0
+            : Math.min(1, Math.max(0, remaining / allowed))
+    return {
+        allowed: round3(allowed),
+        consumed,
+        remaining: round3(remaining),
+        remainingRatio: round3(remainingRatio),
+        exhausted: allowed <= 0 ? consumed > 0 : consumed >= allowed,
+    }
+}
+
+/** One raw window as the contract's window shape. */
+export function toPlatformSloWindow(
+    raw: RawSloWindow,
+    target: number,
+    seconds: number
+): PlatformSloWindow {
+    return {
+        seconds,
+        samples: raw.samples,
+        good: raw.good,
+        p95Ms: raw.p95Ms,
+        burnRate: sloBurnRate(raw, target),
+    }
+}
+
+/**
+ * The state of one objective.
+ *
+ * The budget window decides exhaustion; the fast windows decide whether the
+ * budget will be gone long before the window closes. A short window with too few
+ * samples is `unknown`, even when its ratio looks perfect.
+ */
+export function platformSloState(input: {
+    readonly samples: number
+    readonly budgetExhausted: boolean
+    readonly burn: {
+        readonly oneHour: number | null
+        readonly sixHours: number | null
+        readonly day: number | null
+    }
+}): PlatformSloState {
+    if (input.samples < SLO_MIN_SAMPLES) return 'unknown'
+    const critical =
+        input.budgetExhausted ||
+        (input.burn.oneHour !== null &&
+            input.burn.oneHour >= SLO_CRITICAL_BURN_ONE_HOUR) ||
+        (input.burn.sixHours !== null &&
+            input.burn.sixHours >= SLO_CRITICAL_BURN_SIX_HOURS)
+    if (critical) return 'exhausted'
+    const atRisk =
+        (input.burn.oneHour !== null &&
+            input.burn.oneHour >= SLO_AT_RISK_BURN_ONE_HOUR) ||
+        (input.burn.sixHours !== null &&
+            input.burn.sixHours >= SLO_AT_RISK_BURN_SIX_HOURS) ||
+        (input.burn.day !== null && input.burn.day >= SLO_AT_RISK_BURN_DAY)
+    return atRisk ? 'at-risk' : 'meeting'
+}
+
+function objectiveOf(input: {
+    readonly key: string
+    readonly kind: PlatformSloObjective['kind']
+    readonly scope: PlatformSloObjective['scope']
+    readonly serviceId: string | null
+    readonly projectId: string
+    readonly subject: string
+    readonly target: number
+    readonly thresholdMs: number | null
+    readonly windows: RawSloWindows
+    /** Which window field carries the good count for this objective. */
+    readonly goodOf: (window: RawSloWindow) => number
+}): PlatformSloObjective {
+    const month = input.windows.month
+    const good = input.goodOf(month)
+    const burn = {
+        oneHour: sloBurnRate(
+            {
+                samples: input.windows.oneHour.samples,
+                good: input.goodOf(input.windows.oneHour),
+            },
+            input.target
+        ),
+        sixHours: sloBurnRate(
+            {
+                samples: input.windows.sixHours.samples,
+                good: input.goodOf(input.windows.sixHours),
+            },
+            input.target
+        ),
+        day: sloBurnRate(
+            {
+                samples: input.windows.day.samples,
+                good: input.goodOf(input.windows.day),
+            },
+            input.target
+        ),
+    }
+    const budget = sloErrorBudget(
+        { samples: month.samples, good },
+        input.target
+    )
+    return {
+        key: input.key,
+        kind: input.kind,
+        scope: input.scope,
+        serviceId: input.serviceId,
+        projectId: input.projectId,
+        subject: input.subject,
+        target: input.target,
+        windowSeconds: SLO_WINDOW_SECONDS,
+        thresholdMs: input.thresholdMs,
+        samples: month.samples,
+        good,
+        observedRatio: sloGoodRatio({ samples: month.samples, good }),
+        observedP95Ms: month.p95Ms,
+        errorBudget: budget,
+        burnRate: burn,
+        state: platformSloState({
+            samples: month.samples,
+            budgetExhausted: budget.exhausted,
+            burn,
+        }),
+    }
+}
+
+function stateRank(state: PlatformSloState): number {
+    switch (state) {
+        case 'exhausted':
+            return 0
+        case 'at-risk':
+            return 1
+        case 'unknown':
+            return 2
+        case 'meeting':
+            return 3
+    }
+}
+
+/** The stable reading order inside one subject, independent of alphabetical luck. */
+function kindRank(kind: PlatformSloObjective['kind']): number {
+    switch (kind) {
+        case 'availability':
+            return 0
+        case 'latency':
+            return 1
+        case 'deployment-success':
+            return 2
+        case 'deployment-latency':
+            return 3
+    }
+}
+
+/**
+ * The objectives a platform can state from stored evidence.
+ *
+ * Services get availability (the share of healthy probes) and latency (the share
+ * of probes inside one second). Projects get deployment success (successful over
+ * finished releases) and deployment duration (successful releases whose rollout
+ * finished inside fifteen minutes). The subject is the service/project name, so
+ * an alert can be acted on without another read.
+ */
+export function toPlatformSloSummary(input: {
+    readonly services: readonly RawServiceSlo[]
+    readonly projects: readonly RawProjectDeploymentSlo[]
+    readonly now: Date
+}): PlatformSloSummary {
+    const objectives: PlatformSloObjective[] = []
+    for (const service of input.services) {
+        objectives.push(
+            objectiveOf({
+                key: `service:${service.serviceId}:availability`,
+                kind: 'availability',
+                scope: 'service',
+                serviceId: service.serviceId,
+                projectId: service.projectId,
+                subject: service.serviceName,
+                target: SLO_SERVICE_AVAILABILITY_TARGET,
+                thresholdMs: null,
+                windows: service.windows,
+                goodOf: (window) => window.good,
+            }),
+            objectiveOf({
+                key: `service:${service.serviceId}:latency`,
+                kind: 'latency',
+                scope: 'service',
+                serviceId: service.serviceId,
+                projectId: service.projectId,
+                subject: service.serviceName,
+                target: SLO_SERVICE_LATENCY_TARGET,
+                thresholdMs: SLO_SERVICE_LATENCY_THRESHOLD_MS,
+                windows: service.windows,
+                goodOf: (window) => window.latencyGood,
+            })
+        )
+    }
+    for (const project of input.projects) {
+        objectives.push(
+            objectiveOf({
+                key: `project:${project.projectId}:deployment-success`,
+                kind: 'deployment-success',
+                scope: 'project',
+                serviceId: null,
+                projectId: project.projectId,
+                subject: project.projectName,
+                target: SLO_DEPLOYMENT_SUCCESS_TARGET,
+                thresholdMs: null,
+                windows: project.windows,
+                goodOf: (window) => window.good,
+            }),
+            objectiveOf({
+                key: `project:${project.projectId}:deployment-latency`,
+                kind: 'deployment-latency',
+                scope: 'project',
+                serviceId: null,
+                projectId: project.projectId,
+                subject: project.projectName,
+                target: SLO_DEPLOYMENT_LATENCY_TARGET,
+                thresholdMs: SLO_DEPLOYMENT_P95_THRESHOLD_MS,
+                windows: project.windows,
+                goodOf: (window) => window.latencyGood,
+            })
+        )
+    }
+    objectives.sort(
+        (left, right) =>
+            stateRank(left.state) - stateRank(right.state) ||
+            left.subject.localeCompare(right.subject) ||
+            kindRank(left.kind) - kindRank(right.kind)
+    )
+    const bounded = objectives.slice(0, SLO_MAX_OBJECTIVES)
+    return {
+        objectives: bounded,
+        exhausted: bounded.filter(
+            (objective) => objective.state === 'exhausted'
+        ).length,
+        atRisk: bounded.filter((objective) => objective.state === 'at-risk')
+            .length,
+        generatedAt: input.now.toISOString(),
+    }
+}
+
+function sloAlerts(summary: PlatformSloSummary | null): PlatformAlert[] {
+    if (summary === null) return []
+    const alerts: PlatformAlert[] = []
+    for (const objective of summary.objectives) {
+        if (objective.state === 'exhausted') {
+            alerts.push({
+                code: 'slo-budget-exhausted',
+                severity: ALERT_SEVERITY['slo-budget-exhausted'],
+                subject: `${objective.subject} · ${objective.kind}`,
+                message: `The ${objective.kind} objective is exhausted: ${String(objective.good)} of ${String(objective.samples)} samples were good against a ${String(round3(objective.target * 100))}% target.`,
+                // The budget is a derived statement about a window; the store does not record a crossing time.
+                since: null,
+            })
+        } else if (objective.state === 'at-risk') {
+            const fastest =
+                objective.burnRate.oneHour ??
+                objective.burnRate.sixHours ??
+                objective.burnRate.day
+            alerts.push({
+                code: 'slo-burn-rate',
+                severity: ALERT_SEVERITY['slo-burn-rate'],
+                subject: `${objective.subject} · ${objective.kind}`,
+                message: `The ${objective.kind} objective is burning at ${String(round3(fastest ?? 0))}× the budget rate; ${String(round3(objective.errorBudget.remainingRatio * 100))}% of the thirty-day budget remains.`,
+                since: null,
+            })
+        }
+    }
+    return alerts
+}
+
 // ─── Alert derivation ────────────────────────────────────────────────────
 
 function nodeAlerts(engine: readonly RawEngineNode[] | null): PlatformAlert[] {
@@ -640,6 +1028,7 @@ export function derivePlatformAlerts(input: AlertInputs): PlatformAlert[] {
         ...backupAlerts(input.backups, input.nowMs),
         ...certificateAlerts(input.certificates, input.nowMs),
         ...tokenAlerts(input.apiTokens, input.nowMs),
+        ...sloAlerts(input.slo ?? null),
     ].sort(
         (left, right) =>
             severityRank(left.severity) - severityRank(right.severity) ||
@@ -721,6 +1110,7 @@ export function renderPlatformPrometheus(
         'backups',
         'certificates',
         'apiTokens',
+        'slo',
     ] as const
     lines.push(
         '# HELP deployer_platform_source_checked 1 when the source was read, 0 when it was not checked or denied.',
@@ -934,6 +1324,41 @@ export function renderPlatformPrometheus(
                 [label('scope', 'caller'), label('state', 'expired')],
                 summary.apiTokens.expired
             )
+        )
+    }
+
+    if (summary.slo !== null) {
+        const byState = new Map<string, number>()
+        for (const objective of summary.slo.objectives) {
+            byState.set(
+                objective.state,
+                (byState.get(objective.state) ?? 0) + 1
+            )
+        }
+        const worstBurn = summary.slo.objectives.reduce(
+            (worst, objective) =>
+                Math.max(
+                    worst,
+                    objective.burnRate.oneHour ?? 0,
+                    objective.burnRate.sixHours ?? 0,
+                    objective.burnRate.day ?? 0
+                ),
+            0
+        )
+        lines.push(
+            '# HELP deployer_platform_slo_objectives Objectives by state.',
+            '# TYPE deployer_platform_slo_objectives gauge',
+            ...(['meeting', 'at-risk', 'exhausted', 'unknown'] as const).map(
+                (state) =>
+                    line(
+                        'deployer_platform_slo_objectives',
+                        [label('state', state)],
+                        byState.get(state) ?? 0
+                    )
+            ),
+            '# HELP deployer_platform_slo_worst_burn_rate The highest burn rate across every objective and window.',
+            '# TYPE deployer_platform_slo_worst_burn_rate gauge',
+            line('deployer_platform_slo_worst_burn_rate', [], worstBurn)
         )
     }
 

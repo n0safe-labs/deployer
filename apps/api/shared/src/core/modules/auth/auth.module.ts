@@ -9,6 +9,7 @@ import {
 } from '@deployer/node-state'
 
 import { createBetterAuth } from '../../../config/auth/auth'
+import { loadSsoProviders } from '../../../config/auth/sso'
 import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { accessPolicy } from '../../authz/access-policy'
 import { GLOBAL_DATABASE_CONNECTION } from '../database/database-connection'
@@ -75,8 +76,14 @@ export class AuthModule extends createGlobalModule(
                     // `.env`) must win over the generated one.
                     process.env.AUTH_SECRET ??= ring.value
                     process.env.BETTER_AUTH_SECRET ??= ring.value
+                    // `SEC-080`: providers are read here, not per request, because Better Auth resolves its
+                    // `socialProviders` during `init`. A provider whose sealed secret cannot be opened is skipped
+                    // inside the loader, so password/passkey sign-in still starts.
+                    const sso = await loadSsoProviders(database, ring.value)
                     return {
-                        auth: createBetterAuth(database, env, ring).auth,
+                        auth: createBetterAuth(database, env, ring, {
+                            providers: sso,
+                        }).auth,
                         // CORS is the GATEWAY's job (`createGateway` mounts
                         // `createCorsMiddleware` before Nest, and it answers the same
                         // policy for `/api/auth` as for the oRPC routes). Better Auth's

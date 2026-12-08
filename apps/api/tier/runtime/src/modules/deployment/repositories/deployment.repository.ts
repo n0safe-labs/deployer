@@ -50,6 +50,8 @@ import {
     serviceEnvironments,
 } from '@deployer/nest-schema/global/project/environment'
 import {
+    groupEnvironments,
+    groupServiceEnvironments,
     groupSettings,
     groups,
 } from '@deployer/nest-schema/global/project/group'
@@ -96,6 +98,10 @@ import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
 import { toQueueJob } from '../queue/repositories/deployment-queue.repository'
+import {
+    environmentPlacementAllows,
+    placementNamesOf,
+} from '../services/environment-placement'
 
 import type { DeploymentLogSink } from '../log-drains/log-drain.sink'
 import type { DynamicEnvironmentRow } from '../services/dynamic-environment'
@@ -1174,6 +1180,7 @@ export class DeploymentRepository {
         const [row] = await this.databaseService.db
             .select({
                 environmentId: environments.id,
+                environmentName: environments.name,
                 environmentActive: environments.isActive,
                 environmentKind: environments.kind,
                 environmentRules: environments.rules,
@@ -1209,6 +1216,14 @@ export class DeploymentRepository {
             .limit(1)
 
         if (!row) {
+            return { environment: null, link: null }
+        }
+
+        // The trigger policy must refuse an environment the service was never
+        // placed in, before an automatic trigger can create a deployment. The
+        // manual path is refused by `resolveEnvironment` as well.
+        const placement = await this.placementNames(serviceId)
+        if (!environmentPlacementAllows(placement, row.environmentName)) {
             return { environment: null, link: null }
         }
 
@@ -1625,6 +1640,11 @@ export class DeploymentRepository {
             .orderBy(asc(environments.createdAt), asc(environments.id))
             .limit(1)
         if (!row) return null
+        // The tree's placement choice is the ONE model for "which environments this
+        // service runs in". A service with no placement rows keeps every environment
+        // of its project; one with rows may deploy only into the selected ones.
+        const placement = await this.placementNames(serviceId)
+        if (!environmentPlacementAllows(placement, row.name)) return null
         return {
             id: row.id,
             name: row.name,
@@ -1632,6 +1652,25 @@ export class DeploymentRepository {
             kind: row.kind,
             requireApproval: row.metadata?.requireApproval === true,
         }
+    }
+
+    /**
+     * The declared environment names the tree placed this service in.
+     *
+     * `group_service_environments` holds declaration ids; a deployment addresses a
+     * project environment row, so the two are joined by NAME (the declaration's
+     * stable label). Empty means the service made no placement choice.
+     */
+    private async placementNames(serviceId: string): Promise<string[]> {
+        const rows = await this.databaseService.db
+            .select({ name: groupEnvironments.name })
+            .from(groupServiceEnvironments)
+            .innerJoin(
+                groupEnvironments,
+                eq(groupEnvironments.id, groupServiceEnvironments.environmentId)
+            )
+            .where(eq(groupServiceEnvironments.serviceId, serviceId))
+        return placementNamesOf(rows)
     }
 
     /**

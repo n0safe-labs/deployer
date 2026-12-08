@@ -23,6 +23,8 @@ export const SERVICE_DOOR_PROCEDURES: NonNullable<
     'relay.call',
     // One node's container output, read from its Docker engine (forwarded to the named node's agent when `node` is set).
     'logs.stream',
+    // One service's in-container probe: Docker health, an HTTP probe or the declared command.
+    'probe.exec',
     // Whether a caller's credential is this swarm's: no secret is returned.
     'access.verify',
     // The cluster's replicated settings: read them, publish one (the API's `node.doors`), see the roster.

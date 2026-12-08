@@ -138,6 +138,14 @@ stored scan", never "clean image".
 - `service.crud.{list,findById,create,update,delete}`
 - `service.lifecycle.toggleActive`
 - `service.dependencies.{list,add,remove}`
+
+The dependency router now also exposes `graph` (the resolved deploy order/waves/gating) and
+`update` (requiredness + PROJ-164 target policy). `service.catalog` is a separate list read:
+identity plus the nearest `ownership.owner` on the group chain and declared dependency counts,
+so a catalog page does not load the full service DTO. Its BFF counterpart is
+`services.catalog`, and the BFF also forwards dependency CRUD/graph under
+`services.{dependencies,dependencyGraph,addDependency,updateDependency,removeDependency}`.
+
 - `service.streams.query`
 
 This migration keeps existing contract operation files (`list.ts`, `crud.ts`, `stream.ts`) while normalizing consumer access to domain-structured keys in both API controller bindings and web domain endpoints/hooks.
@@ -239,3 +247,36 @@ administrator/operator role; the runtime re-checks it, owns the `pg_dump` /
 `pg_restore` containers and the `deployer-db-backups` volume. The `/backups`
 console page reads the BFF procedures and sends `confirm: true` only from the
 restore confirmation dialog.
+
+## Managed-database safety: restore drills, import jobs, migration policy
+
+### Added: 2026-12-08
+
+Two procedures on the runtime `database` router (published unchanged by the BFF
+`databases` namespace):
+
+- `database.backupDrill` — `POST /databases/{id}/backups/drill` with
+  `{ executionId?: uuid }`. Omitted drills the newest successful artifact. The
+  runtime verifies the recorded SHA-256, decrypts with the node platform secret,
+  restores into a generated scratch database on the same managed-database task,
+  probes base tables and rows, and drops the scratch database. The result is
+  stored on the execution row (`lastDrill` on every execution read), and a failed
+  drill is a 409 with the same sentence the row carries.
+- `database.importExecutionGet` — `GET /databases/{id}/imports/{executionId}`.
+  The durable job read beside `importExecutionList` and the live
+  `importExecutionStream`; a reloaded screen shows the terminal row without
+  subscribing to a job that no longer changes.
+
+Dump imports accept an optional `idempotencyKey`; a repeated key returns the
+first ledger row instead of starting a second Docker load. A job that outlives
+its 30-minute budget is interrupted and recorded `failed` with a terminal
+sentence, and the next boot releases containers/temp volumes left by a stopped
+process.
+
+The service runner config gained two optional release-phase policies:
+`preDeploySnapshot` (take a managed-database backup before the migration; a
+missing database or failed snapshot aborts before routing) and
+`requirePreDeployMigration` (refuse to route when no pre-deploy command is
+configured). When either runs, the workflow records `preDeploySnapshot` and a
+`rollbackPlan` (schema-migrated flag plus the snapshot restore pointer) in the
+deployment metadata before touching routes.

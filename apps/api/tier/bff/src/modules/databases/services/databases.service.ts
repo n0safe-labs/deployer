@@ -105,6 +105,14 @@ class DatabasesServiceImpl {
         })
     }
 
+    /** One job row; the durable read a screen uses after a reload. */
+    importExecutionGet(input: DatabaseInput<'importExecutionGet'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.importExecutionGet(input)
+        })
+    }
+
     /**
      * The accepted import row as it changes. The runtime serves it as an
      * observable; this forwarder keeps the stream shape so a subscriber's
@@ -161,6 +169,14 @@ class DatabasesServiceImpl {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()
             return yield* runtime.backupRun(input)
+        })
+    }
+
+    /** The runtime drills the artifact and records the pass/failure on its row. */
+    backupDrill(input: DatabaseInput<'backupDrill'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupDrill(input)
         })
     }
 

@@ -14,7 +14,7 @@ import {
 
 import { encryptedText } from '../../codecs/codec-registry'
 import { user } from '../identity/auth'
-import { projects } from '../project/deployment'
+import { projects, services } from '../project/deployment'
 
 /**
  * The severity vocabulary shared by the channel matrix and the dispatcher.
@@ -137,6 +137,11 @@ export const notificationChannels = pgTable(
     (table) => [
         index('notification_channels_project_idx').on(table.projectId),
         index('notification_channels_enabled_idx').on(table.enabled),
+        // One managed personal channel per person; the prefix is reserved by the
+        // channel service, so this cannot collide with an operator's channel.
+        uniqueIndex('notification_channels_user_email_key')
+            .on(table.name)
+            .where(sql`${table.name} like 'user-email:%'`),
     ]
 )
 
@@ -428,6 +433,200 @@ export const notificationIncidentEscalations = pgTable(
         index('notification_incident_escalations_created_idx').on(
             table.createdAt
         ),
+    ]
+)
+
+/**
+ * Per-person notification control.
+ *
+ * ── WHY PREFS ARE A USER ROW, NOT A CHANNEL ─────────────────────────────────
+ * A channel says WHERE an alert goes; a preference says WHETHER this person wants
+ * it and WHEN. The dispatcher materializes a managed `email` channel per opted-in
+ * user (name `user-email:<userId>`) so the delivery ledger, cooldowns and incident
+ * dedupe keep working unchanged, while this row stays the source of truth for
+ * routing. Quiet hours are wall-clock ranges in the person's own zone; the pure
+ * planner in `shared` reads them with `Intl`, so a DST transition moves the
+ * boundary instead of shifting it by an hour forever.
+ */
+export const notificationPreferences = pgTable(
+    'notification_preferences',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        userId: text('user_id')
+            .notNull()
+            .unique()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        /** Master switch for this person's personal routing. */
+        enabled: boolean('enabled').notNull().default(true),
+        /** Send the person's own email copy of an accepted event. */
+        emailEnabled: boolean('email_enabled').notNull().default(true),
+        /** Subscribed event types; empty means every notifiable type. */
+        eventTypes: jsonb('event_types')
+            .$type<string[]>()
+            .notNull()
+            .default([]),
+        /** Optional floor; null delivers every severity the event carries. */
+        minSeverity: text('min_severity', {
+            enum: ['critical', 'warning', 'info'],
+        }),
+        quietHoursEnabled: boolean('quiet_hours_enabled')
+            .notNull()
+            .default(false),
+        /** Local `HH:mm`, inclusive. */
+        quietHoursStart: text('quiet_hours_start').notNull().default('22:00'),
+        /** Local `HH:mm`, exclusive. */
+        quietHoursEnd: text('quiet_hours_end').notNull().default('07:00'),
+        /** IANA zone; the range is read on this wall clock. */
+        quietHoursTimezone: text('quiet_hours_timezone')
+            .notNull()
+            .default('UTC'),
+        /** Critical/recovery messages break quiet hours unless this is off. */
+        quietHoursAllowCritical: boolean('quiet_hours_allow_critical')
+            .notNull()
+            .default(true),
+        /** `immediate` sends each event; the others collect a digest. */
+        digestCadence: text('digest_cadence', {
+            enum: ['immediate', 'hourly', 'daily'],
+        })
+            .notNull()
+            .default('immediate'),
+        /** Local hour (0–23) a daily digest is due. */
+        digestHour: integer('digest_hour').notNull().default(9),
+        createdAt: timestamp('created_at').notNull().defaultNow(),
+        updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    },
+    (table) => [index('notification_preferences_enabled_idx').on(table.enabled)]
+)
+
+/**
+ * Events held for a person until their digest is due.
+ *
+ * The unique `(user_id, event_id)` is the idempotency guarantee: a retried outbox
+ * envelope cannot create a second digest row, exactly as the delivery ledger
+ * prevents a second channel send. The message is snapshotted so a digest still
+ * reads correctly after the source incident is gone.
+ */
+export const notificationDigestQueue = pgTable(
+    'notification_digest_queue',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        /** The managed personal-email channel the digest is delivered through. */
+        channelId: uuid('channel_id')
+            .notNull()
+            .references(() => notificationChannels.id, { onDelete: 'cascade' }),
+        /** The outbox envelope id; also the delivery-ledger event id. */
+        eventId: uuid('event_id').notNull(),
+        eventType: text('event_type').notNull(),
+        severity: text('severity', {
+            enum: ['critical', 'warning', 'info', 'resolved'],
+        }).notNull(),
+        title: text('title').notNull(),
+        body: text('body').notNull(),
+        resourceKey: text('resource_key').notNull(),
+        projectId: uuid('project_id'),
+        link: text('link'),
+        occurredAt: timestamp('occurred_at', {
+            withTimezone: true,
+        }).notNull(),
+        /** When the digest may be sent, already adjusted for quiet hours. */
+        dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+        status: text('status', {
+            enum: ['pending', 'delivered', 'failed'],
+        })
+            .notNull()
+            .default('pending'),
+        attempts: integer('attempts').notNull().default(0),
+        lastError: text('last_error'),
+        deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+        createdAt: timestamp('created_at').notNull().defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('notification_digest_queue_user_event_key').on(
+            table.userId,
+            table.eventId
+        ),
+        index('notification_digest_queue_due_idx').on(
+            table.status,
+            table.dueAt
+        ),
+        index('notification_digest_queue_user_idx').on(table.userId),
+    ]
+)
+
+/**
+ * Scheduled maintenance windows.
+ *
+ * A window is either a one-off absolute interval or a recurring local-time range
+ * (the same shape release freezes use: `days` names the day the range starts,
+ * `from` inclusive, `to` exclusive, `from > to` crosses midnight). It answers two
+ * independent questions: does it silence alerts, and what should a deployment do.
+ * Both are columns, not prose, so the dispatcher and the release policy read the
+ * same row and cannot disagree.
+ *
+ * `nodeId` is a Swarm node id, not a foreign key: the node inventory lives in the
+ * node-local SQLite store, while windows are platform-wide Postgres rows.
+ */
+export const maintenanceWindows = pgTable(
+    'maintenance_windows',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        name: text('name').notNull(),
+        scope: text('scope', {
+            enum: ['platform', 'project', 'service', 'node'],
+        }).notNull(),
+        /** Required for `project`; null otherwise. */
+        projectId: uuid('project_id').references(() => projects.id, {
+            onDelete: 'cascade',
+        }),
+        /** Required for `service`; null otherwise. */
+        serviceId: uuid('service_id').references(() => services.id, {
+            onDelete: 'cascade',
+        }),
+        /** Required for `node`; a Swarm node id. */
+        nodeId: text('node_id'),
+        scheduleKind: text('schedule_kind', {
+            enum: ['one_off', 'recurring'],
+        })
+            .notNull()
+            .default('one_off'),
+        /** Half-open absolute interval for a one-off window. */
+        startsAt: timestamp('starts_at', { withTimezone: true }),
+        endsAt: timestamp('ends_at', { withTimezone: true }),
+        /** 0 = Sunday … 6 = Saturday; empty means every day. */
+        days: jsonb('days').$type<number[]>().notNull().default([]),
+        /** Local `HH:mm`, inclusive. */
+        fromTime: text('from_time').notNull().default('00:00'),
+        /** Local `HH:mm`, exclusive. */
+        toTime: text('to_time').notNull().default('00:00'),
+        /** IANA zone for a recurring window (and its silence/digest boundary). */
+        timezone: text('timezone').notNull().default('UTC'),
+        /** Silence channel and personal notifications while active. */
+        suppressNotifications: boolean('suppress_notifications')
+            .notNull()
+            .default(true),
+        /** What a release attempt does: allow, hold until close, or refuse. */
+        deploymentAction: text('deployment_action', {
+            enum: ['allow', 'block', 'queue'],
+        })
+            .notNull()
+            .default('allow'),
+        enabled: boolean('enabled').notNull().default(true),
+        reason: text('reason'),
+        createdBy: text('created_by'),
+        createdAt: timestamp('created_at').notNull().defaultNow(),
+        updatedAt: timestamp('updated_at').notNull().defaultNow(),
+    },
+    (table) => [
+        index('maintenance_windows_enabled_idx').on(table.enabled),
+        index('maintenance_windows_scope_idx').on(
+            table.scope,
+            table.projectId,
+            table.serviceId
+        ),
+        index('maintenance_windows_starts_idx').on(table.startsAt),
     ]
 )
 

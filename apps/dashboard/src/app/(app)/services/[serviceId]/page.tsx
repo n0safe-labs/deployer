@@ -51,6 +51,7 @@ import {
     useService,
     useUpdateServiceById,
 } from '@/domains/services/hooks'
+import { ServiceDependenciesPanel } from '@/domains/services-index/dependencies-panel'
 import { ComposeSourcePanel } from '@/domains/topology/components/compose-review'
 import { ServiceComponentsPanel } from '@/domains/topology/components/service-components-panel'
 import { composeNeedsReview } from '@/domains/topology/compose-source'
@@ -848,6 +849,13 @@ export default function ServicePage() {
                     onMove={() => {
                         setMoving(true)
                     }}
+                />
+            </div>
+
+            <div id="dependencies" className="scroll-mt-4">
+                <ServiceDependenciesPanel
+                    serviceId={serviceId}
+                    projectId={projectId}
                 />
             </div>
 

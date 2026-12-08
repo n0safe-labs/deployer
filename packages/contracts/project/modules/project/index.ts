@@ -30,6 +30,7 @@ import {
     projectListEnvironmentVariablesContract,
     projectResolveEnvironmentVariablesContract,
     projectResolveServiceEnvironmentVariablesContract,
+    projectRotateEnvironmentVariableContract,
     projectUpdateEnvironmentVariableContract,
     projectUpdateEnvironmentVariablesContract,
 } from './environment-variables'
@@ -108,6 +109,7 @@ export const projectContract = oc
         listEnvironmentVariables: projectListEnvironmentVariablesContract,
         createEnvironmentVariable: projectCreateEnvironmentVariableContract,
         updateEnvironmentVariable: projectUpdateEnvironmentVariableContract,
+        rotateEnvironmentVariable: projectRotateEnvironmentVariableContract,
         deleteEnvironmentVariable: projectDeleteEnvironmentVariableContract,
         updateEnvironmentVariables: projectUpdateEnvironmentVariablesContract,
         resolveEnvironmentVariables: projectResolveEnvironmentVariablesContract,

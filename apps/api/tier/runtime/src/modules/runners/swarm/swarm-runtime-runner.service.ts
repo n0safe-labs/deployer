@@ -39,8 +39,17 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict } from '../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
+import {
+    canaryControlAction,
+    canaryObservationProblem,
+    canaryWindowForStep,
+    nextCanaryControlPollMs,
+    resolveCanarySteps,
+    type CanaryObservation,
+} from '../base/release-canary'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
@@ -59,6 +68,7 @@ import {
     sanitizeEnvironmentVariables,
     sanitizeExecutorLabels,
     supersededServiceNames,
+    swarmCanaryServiceName,
     swarmServiceName,
 } from './swarm-runner.helpers'
 
@@ -83,6 +93,7 @@ export type SwarmRunnerServices =
     | RunnerEnvPort
     | RegistryCredentials
     | RegistryCredentialsRequirements
+    | DeploymentRepositoryPort
 
 /** The swarm runner also manages the services it deployed (SW-027). */
 export type SwarmRuntimeRunnerShape =
@@ -332,6 +343,151 @@ export class SwarmRuntimeRunner extends Context.Service<
                     )
                 }
                 return { check, taskList }
+            })
+        }
+
+        /** One health/metric sample across the candidate service's running tasks. */
+        private observeCanaryService(
+            docker: DockerEngineShape,
+            serviceId: string
+        ): Effect.Effect<CanaryObservation> {
+            return Effect.gen(function* () {
+                const tasks = yield* docker.swarmServices.listTasks(serviceId)
+                const containerIds = tasks
+                    .filter((task) => task.Status.State === 'running')
+                    .map((task) => task.Status.ContainerStatus?.ContainerID)
+                    .filter(
+                        (id): id is string =>
+                            typeof id === 'string' && id.length > 0
+                    )
+                if (containerIds.length === 0) {
+                    return {
+                        healthy: false,
+                        status: 'no running tasks',
+                        restartCount: 0,
+                    }
+                }
+                const health = yield* Effect.forEach(
+                    containerIds,
+                    (id) => docker.containers.health(id),
+                    { concurrency: 'unbounded' }
+                )
+                const memoryUsageBytes = health.reduce(
+                    (sum, sample) => sum + (sample.resources.memoryUsage ?? 0),
+                    0
+                )
+                const memoryLimitBytes = health.reduce(
+                    (sum, sample) => sum + (sample.resources.memoryLimit ?? 0),
+                    0
+                )
+                return {
+                    healthy: health.every((sample) => sample.isHealthy),
+                    status: health.map((sample) => sample.status).join(', '),
+                    restartCount: health.reduce(
+                        (sum, sample) => sum + sample.restartCount,
+                        0
+                    ),
+                    ...(memoryUsageBytes > 0 ? { memoryUsageBytes } : {}),
+                    ...(memoryLimitBytes > 0 ? { memoryLimitBytes } : {}),
+                }
+            }).pipe(
+                Effect.catch(() =>
+                    Effect.succeed({
+                        healthy: false,
+                        status: 'unreachable',
+                        restartCount: 0,
+                    })
+                )
+            )
+        }
+
+        /** The weighted ramp, shared in shape with the docker runner. */
+        private runCanaryRamp(input: {
+            deploymentId: string
+            oldContainerName: string
+            newContainerName: string
+            steps: ReturnType<typeof resolveCanarySteps>
+            observe: Effect.Effect<CanaryObservation>
+        }): Effect.Effect<
+            {
+                outcome: 'promoted' | 'aborted' | 'failed'
+                reason: string | null
+            },
+            never,
+            SwarmRunnerServices
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* DeploymentRepositoryPort
+                const startedAt = new Date().toISOString()
+                const baseline = yield* input.observe
+                for (let index = 0; index < input.steps.length; index++) {
+                    const step = input.steps[index]
+                    if (step === undefined) continue
+                    const window = canaryWindowForStep({
+                        oldContainerName: input.oldContainerName,
+                        newContainerName: input.newContainerName,
+                        stepIndex: index,
+                        steps: input.steps,
+                        startedAt,
+                    })
+                    yield* Effect.tryPromise(() =>
+                        repository.mergeMetadata(input.deploymentId, {
+                            canary: window,
+                        })
+                    ).pipe(Effect.ignore)
+                    yield* Effect.logInfo(
+                        `Swarm canary step ${String(index + 1)}/${String(input.steps.length)}: sending ${String(step.weight)}% to ${input.newContainerName}`
+                    )
+                    const stepStarted = Date.now()
+                    for (;;) {
+                        const record = yield* Effect.tryPromise(() =>
+                            repository.findById(input.deploymentId)
+                        ).pipe(
+                            Effect.catch(() =>
+                                Effect.succeed(
+                                    null as {
+                                        metadata?: Record<
+                                            string,
+                                            unknown
+                                        > | null
+                                    } | null
+                                )
+                            )
+                        )
+                        const control = canaryControlAction(record?.metadata)
+                        if (control !== null) {
+                            yield* Effect.tryPromise(() =>
+                                repository.mergeMetadata(input.deploymentId, {
+                                    canaryControl: null,
+                                })
+                            ).pipe(Effect.ignore)
+                            if (control === 'abort') {
+                                return {
+                                    outcome: 'aborted' as const,
+                                    reason: 'Canary aborted by an operator',
+                                }
+                            }
+                            break
+                        }
+                        const observation = yield* input.observe
+                        const problem = canaryObservationProblem(
+                            observation,
+                            baseline
+                        )
+                        if (problem !== null) {
+                            return {
+                                outcome: 'failed' as const,
+                                reason: problem,
+                            }
+                        }
+                        const elapsed = Date.now() - stepStarted
+                        if (elapsed >= step.pauseMs) break
+                        yield* Effect.sleep(
+                            nextCanaryControlPollMs(step.pauseMs, elapsed)
+                        )
+                    }
+                }
+                return { outcome: 'promoted' as const, reason: null }
             })
         }
 
@@ -847,34 +1003,13 @@ export class SwarmRuntimeRunner extends Context.Service<
                 )
 
                 const start = Date.now()
-                const {
-                    summary: serviceSummary,
-                    created,
-                }: {
-                    summary: DockerodeServiceSummary
-                    created: boolean
-                } = yield* this.createOrUpdateService(
-                    docker,
-                    serviceName,
-                    spec,
-                    registryAuth
-                )
-
-                // Docker types `ID` as optional; a service we just created or
-                // inspected must have one. Fail fast rather than assert a string.
-                const serviceId = serviceSummary.ID
-                if (serviceId === undefined) {
-                    return yield* Effect.fail(
-                        new AppError(
-                            `Swarm service ${serviceName} was inspected without an ID`,
-                            'SWARM_SERVICE_MISSING_ID',
-                            {
-                                serviceName,
-                            }
-                        )
-                    )
+                const strategy = deployment.deploymentStrategy ?? {
+                    mode: 'rolling' as const,
                 }
-
+                const canarySteps =
+                    strategy.mode === 'canary' || strategy.mode === 'blue-green'
+                        ? resolveCanarySteps(strategy)
+                        : []
                 const retryIntervalMs = Math.max(
                     500,
                     healthGateConfig.retryIntervalMs
@@ -895,40 +1030,207 @@ export class SwarmRuntimeRunner extends Context.Service<
                     healthGateConfig.maxRetries,
                     healthcheckBudgetAttempts
                 )
-                // A failed UPDATE must not leave a half-rolled service: the engine's
-                // FailureAction is the first line, an explicit rollback is the second,
-                // and the previous tasks keep serving in both cases. A failed CREATE
-                // has nothing to roll back to.
-                const converged = yield* Effect.exit(
-                    this.awaitTaskConvergence(
-                        docker,
-                        serviceId,
+                let serviceSummary: DockerodeServiceSummary
+                let created: boolean
+                let check: ReturnType<typeof computeTaskStateCheck>
+                let taskList: DockerodeTaskSummary[]
+                const existing =
+                    canarySteps.length === 0
+                        ? ({ found: false } as const)
+                        : yield* docker.swarmServices.inspect(serviceName).pipe(
+                              Effect.map((summary) => ({
+                                  found: true as const,
+                                  summary,
+                              })),
+                              Effect.catchTag('DockerNotFound', () =>
+                                  Effect.succeed({ found: false as const })
+                              )
+                          )
+                if (canarySteps.length > 0 && existing.found) {
+                    const repository = yield* DeploymentRepositoryPort
+                    const candidateName = swarmCanaryServiceName(
                         serviceName,
-                        maxRetries,
-                        retryIntervalMs,
-                        workloadHealthcheck ? healthCheckPath : null
+                        deployment.deploymentId
                     )
-                )
-                if (Exit.isFailure(converged)) {
-                    if (!created) {
+                    const candidateSpecInput: SwarmServiceSpecInput = {
+                        ...specInput,
+                        name: candidateName,
+                        labels: {
+                            ...specInput.labels,
+                            'deployer.canary_parent': serviceName,
+                        },
+                    }
+                    const candidate = yield* this.createOrUpdateService(
+                        docker,
+                        candidateName,
+                        toDockerServiceSpec(candidateSpecInput),
+                        registryAuth
+                    )
+                    const candidateId = candidate.summary.ID
+                    if (candidateId === undefined) {
+                        return yield* Effect.fail(
+                            new AppError(
+                                `Swarm canary service ${candidateName} was inspected without an ID`,
+                                'SWARM_SERVICE_MISSING_ID',
+                                { serviceName: candidateName }
+                            )
+                        )
+                    }
+                    const stopCandidate = Effect.gen(function* () {
+                        yield* Effect.tryPromise(() =>
+                            repository.removeMetadataKey(
+                                deployment.deploymentId,
+                                'canary'
+                            )
+                        ).pipe(Effect.ignore)
+                        yield* docker.swarmServices
+                            .remove(candidateName)
+                            .pipe(Effect.ignore)
+                    })
+                    const candidateConverged = yield* Effect.exit(
+                        this.awaitTaskConvergence(
+                            docker,
+                            candidateId,
+                            candidateName,
+                            maxRetries,
+                            retryIntervalMs,
+                            workloadHealthcheck ? healthCheckPath : null
+                        )
+                    )
+                    if (Exit.isFailure(candidateConverged)) {
+                        yield* stopCandidate
+                        return yield* Effect.failCause(candidateConverged.cause)
+                    }
+                    const ramp = yield* this.runCanaryRamp({
+                        deploymentId: deployment.deploymentId,
+                        oldContainerName: serviceName,
+                        newContainerName: candidateName,
+                        steps: canarySteps,
+                        observe: this.observeCanaryService(docker, candidateId),
+                    })
+                    if (ramp.outcome !== 'promoted') {
+                        yield* stopCandidate
+                        return yield* Effect.fail(
+                            new RuntimeConflict({
+                                reason:
+                                    ramp.reason ??
+                                    'The swarm canary ramp did not complete',
+                            })
+                        )
+                    }
+                    // The 100% step made the candidate serve; now update the
+                    // stable service in place so the final route is the stable
+                    // name, then retire the candidate.
+                    const stable = yield* this.createOrUpdateService(
+                        docker,
+                        serviceName,
+                        spec,
+                        registryAuth
+                    )
+                    const stableId = stable.summary.ID
+                    if (stableId === undefined) {
+                        yield* stopCandidate
+                        return yield* Effect.fail(
+                            new AppError(
+                                `Swarm service ${serviceName} was inspected without an ID`,
+                                'SWARM_SERVICE_MISSING_ID',
+                                { serviceName }
+                            )
+                        )
+                    }
+                    const stableConverged = yield* Effect.exit(
+                        this.awaitTaskConvergence(
+                            docker,
+                            stableId,
+                            serviceName,
+                            maxRetries,
+                            retryIntervalMs,
+                            workloadHealthcheck ? healthCheckPath : null
+                        )
+                    )
+                    if (Exit.isFailure(stableConverged)) {
                         yield* docker.swarmServices
                             .rollback(serviceName)
-                            .pipe(
-                                Effect.catch((error) =>
-                                    Effect.logWarning(
-                                        `Rollback of ${serviceName} after a failed update failed: ${String(error)}`
+                            .pipe(Effect.ignore)
+                        yield* stopCandidate
+                        return yield* Effect.failCause(stableConverged.cause)
+                    }
+                    yield* stopCandidate
+                    serviceSummary = stable.summary
+                    created = false
+                    check = stableConverged.value.check
+                    taskList = stableConverged.value.taskList
+                } else {
+                    const upserted = yield* this.createOrUpdateService(
+                        docker,
+                        serviceName,
+                        spec,
+                        registryAuth
+                    )
+                    serviceSummary = upserted.summary
+                    created = upserted.created
+
+                    // Docker types `ID` as optional; a service we just created or
+                    // inspected must have one. Fail fast rather than assert a string.
+                    const serviceId = serviceSummary.ID
+                    if (serviceId === undefined) {
+                        return yield* Effect.fail(
+                            new AppError(
+                                `Swarm service ${serviceName} was inspected without an ID`,
+                                'SWARM_SERVICE_MISSING_ID',
+                                {
+                                    serviceName,
+                                }
+                            )
+                        )
+                    }
+
+                    // A failed UPDATE must not leave a half-rolled service: the engine's
+                    // FailureAction is the first line, an explicit rollback is the second,
+                    // and the previous tasks keep serving in both cases. A failed CREATE
+                    // has nothing to roll back to.
+                    const converged = yield* Effect.exit(
+                        this.awaitTaskConvergence(
+                            docker,
+                            serviceId,
+                            serviceName,
+                            maxRetries,
+                            retryIntervalMs,
+                            workloadHealthcheck ? healthCheckPath : null
+                        )
+                    )
+                    if (Exit.isFailure(converged)) {
+                        if (!created) {
+                            yield* docker.swarmServices
+                                .rollback(serviceName)
+                                .pipe(
+                                    Effect.catch((error) =>
+                                        Effect.logWarning(
+                                            `Rollback of ${serviceName} after a failed update failed: ${String(error)}`
+                                        )
                                     )
                                 )
-                            )
+                        }
+                        return yield* Effect.failCause(converged.cause)
                     }
-                    return yield* Effect.failCause(converged.cause)
+                    check = converged.value.check
+                    taskList = converged.value.taskList
                 }
-                const { check, taskList } = converged.value
 
                 const verifiedAt = new Date().toISOString()
                 yield* Effect.logInfo(
                     `Swarm service ${serviceName} converged (${String(check.runningCount)} running, created=${String(created)}, durationMs=${String(Date.now() - start)})`
                 )
+                const resultServiceId = serviceSummary.ID
+                if (resultServiceId === undefined) {
+                    return yield* Effect.fail(
+                        new AppError(
+                            `Swarm service ${serviceName} was inspected without an ID`,
+                            'SWARM_SERVICE_MISSING_ID',
+                            { serviceName }
+                        )
+                    )
+                }
 
                 // One workload per service: remove the services this deploy superseded
                 // (pre-stable-naming ones carry the service label). Best effort — a
@@ -1011,7 +1313,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                 }
 
                 return {
-                    containerId: serviceId,
+                    containerId: resultServiceId,
                     containerName: serviceName,
                     containerImage,
                     // DEPLOY-005: the builder's digest reference is what the tasks pull, so the digest
@@ -1021,7 +1323,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                     healthGate: {
                         passed: true as const,
                         mode: 'swarm_task' as const,
-                        containerId: serviceId,
+                        containerId: resultServiceId,
                         // A loopback probe is not a reachable URL: only an explicit
                         // one is recorded, so reconciliation never probes 127.0.0.1.
                         healthCheckUrl,
@@ -1030,7 +1332,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                         retryIntervalMs,
                         verifiedAt,
                     },
-                    serviceId,
+                    serviceId: resultServiceId,
                     serviceName,
                     taskIds: taskList.map((task) => task.ID),
                     managedRuntime: {

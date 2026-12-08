@@ -354,6 +354,23 @@ export const projectVariableSchema = z.object({
     maskedResolved: z.string().nullable(),
     /** A resolved value exists, whether or not it is readable. */
     hasResolvedValue: z.boolean(),
+    // ── Secret generations (SEC-016) ────────────────────────────────────────
+    secretVersion: z.number().int().positive(),
+    previousVersion: z.number().int().positive().nullable(),
+    /** A previous generation is retained until the next successful deploy. */
+    hasPreviousValue: z.boolean(),
+    rotationPending: z.boolean(),
+    /** When the active generation replaced the previous one. */
+    rotatedAt: z.string().nullable(),
+    /** Credential shapes found in a NON-secret legacy value; the value is withheld. */
+    scanFindings: z.array(
+        z.object({
+            provider: z.string(),
+            label: z.string(),
+            confidence: z.enum(['high', 'medium', 'low']),
+        })
+    ),
+    valueRedacted: z.boolean(),
 })
 export type ProjectVariable = z.output<typeof projectVariableSchema>
 
@@ -581,6 +598,21 @@ export const projectVariableUpdateInputSchema = z
             }
         }
     })
+
+/**
+ * A new secret generation. The previous value stays valid until the service's
+ * next successful deployment; `retirePrevious` replaces an overlap that never
+ * deployed instead of keeping a third generation.
+ */
+export const projectVariableRotateInputSchema = z
+    .object({
+        value: z.string().min(1).max(65_536),
+        retirePrevious: z.boolean().optional(),
+    })
+    .strict()
+export type ProjectVariableRotateInput = z.infer<
+    typeof projectVariableRotateInputSchema
+>
 /**
  * A rollout strategy as the create/update screens send it. `mode` is the
  * sequence; the numbers are the knobs that sequence reads. `perEnvironment`

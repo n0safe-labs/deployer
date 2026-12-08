@@ -167,6 +167,9 @@ const executionPlanSchema = z.object({
             preDeployCommand: z.string().min(1).nullable().optional(),
             postDeployCommand: z.string().min(1).nullable().optional(),
             timeoutSeconds: z.number().int().positive().nullable().optional(),
+            /** Data-safety policies resolved from the saved service. */
+            preDeploySnapshot: z.boolean().optional(),
+            requirePreDeployMigration: z.boolean().optional(),
         })
         .nullable()
         .optional(),

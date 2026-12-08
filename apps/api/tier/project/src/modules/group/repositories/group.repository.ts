@@ -1,14 +1,24 @@
-import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    eq,
+    inArray,
+    isNotNull,
+    isNull,
+    ne,
+    notInArray,
+    or,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
-    projectCollaborators,
     projects,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
 import {
     groupBlueprints,
     groupEnvironments,
+    groupGrants,
     groupServiceEnvironments,
     groupSettingAllows,
     groupSettings,
@@ -469,10 +479,26 @@ class GroupStoreImpl {
                 )
             }
 
-            const collaborating = db
-                .select({ id: projectCollaborators.projectId })
-                .from(projectCollaborators)
-                .where(eq(projectCollaborators.userId, ownerId))
+            // Membership is read from the granted model: a user grant on a project's
+            // group is what makes that project appear in this account's tree. The
+            // legacy collaborator rows are mirrored into grants by migration 0108
+            // (and kept in sync while both models run), so this is the single read.
+            const granted = db
+                .select({ id: groups.projectId })
+                .from(groupGrants)
+                .innerJoin(
+                    groups,
+                    and(
+                        eq(groups.id, groupGrants.groupId),
+                        isNotNull(groups.projectId)
+                    )
+                )
+                .where(
+                    and(
+                        eq(groupGrants.subjectType, 'user'),
+                        eq(groupGrants.subjectId, ownerId)
+                    )
+                )
             const projectRows = yield* Effect.promise(() =>
                 db
                     .select({ id: projects.id, name: projects.name })
@@ -480,7 +506,7 @@ class GroupStoreImpl {
                     .where(
                         or(
                             eq(projects.ownerId, ownerId),
-                            inArray(projects.id, collaborating)
+                            inArray(projects.id, granted)
                         )
                     )
             )

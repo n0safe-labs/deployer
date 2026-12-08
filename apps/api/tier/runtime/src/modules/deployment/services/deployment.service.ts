@@ -9,6 +9,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
 import { roleGrants } from '@deployer/auth/authz'
+import { resolveNodeId } from '@deployer/env'
 import type {
     DeploymentStatus,
     DeploymentLog,
@@ -57,7 +58,16 @@ import type {
     DeploymentApproval,
     DeploymentApprovalStatus,
 } from '@deployer/runtime-contracts/modules/deployment/approval'
+import type {
+    DeploymentCanaryStatus,
+    DeploymentCanaryWindow,
+} from '@deployer/runtime-contracts/modules/deployment/canary'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type {
+    DeploymentDryRunInput,
+    DeploymentDryRunResult,
+} from '@deployer/runtime-contracts/modules/deployment/dry-run'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type {
     DeploymentProgressEvent,
@@ -76,6 +86,7 @@ import type { DeploymentStateMachineShape } from '@deployer/shared/core/modules/
 import type { PreviewEnvOverlayServiceShape } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import type { CoreEventSyncServiceShape } from '@deployer/shared/core/modules/events/index'
+import type { LocalEventOutboxRepositoryShape } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 import type { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
@@ -116,8 +127,10 @@ import {
     approvalExpiryFrom,
     approvalPolicyProblem,
     canUseDeploymentBreakGlass,
+    deploymentApprovalNotification,
     DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY,
     isApprovalExpired,
+    isApprovalExpiringSoon,
     resolveDeploymentApprovalPolicy,
 } from './deployment-approval.policy'
 import {
@@ -139,6 +152,10 @@ import {
     type DeploymentOrigin,
 } from './deployment-trigger.policy'
 import { dynamicEnvironmentValues } from './dynamic-environment'
+import {
+    resolveDeploymentDryRun,
+    type DeploymentDryRunLiveRelease,
+} from './settings-impact'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
@@ -436,6 +453,149 @@ type CreatedDeployment = Awaited<
     ReturnType<Context.Service.Shape<typeof DeploymentRepositoryPort>['create']>
 >
 
+/** The approval rules sealed on the deployment when it was parked. */
+function approvalPolicyMetadata(input: {
+    allowList: readonly string[]
+    delegations: Readonly<Record<string, readonly string[]>>
+}): Record<string, unknown> {
+    return {
+        approvalPolicy: {
+            allowList: [...input.allowList],
+            delegations: Object.fromEntries(
+                Object.entries(input.delegations).map(([delegate, ids]) => [
+                    delegate,
+                    [...ids],
+                ])
+            ),
+        },
+    }
+}
+
+/** The approval rules sealed on the deployment when it was parked. */
+function approvalRulesFromMetadata(
+    metadata: Record<string, unknown> | null | undefined
+): {
+    allowList: readonly string[]
+    delegations: Readonly<Record<string, readonly string[]>>
+} {
+    const policy = isRecord(metadata?.approvalPolicy)
+        ? metadata.approvalPolicy
+        : null
+    const allowList = Array.isArray(policy?.allowList)
+        ? [
+              ...new Set(
+                  policy.allowList.filter(
+                      (id): id is string =>
+                          typeof id === 'string' && id.length > 0
+                  )
+              ),
+          ]
+        : []
+    const delegations: Record<string, string[]> = {}
+    if (isRecord(policy?.delegations)) {
+        for (const [delegate, raw] of Object.entries(policy.delegations)) {
+            const ids = Array.isArray(raw)
+                ? raw.filter(
+                      (id): id is string =>
+                          typeof id === 'string' && id.length > 0
+                  )
+                : typeof raw === 'string' && raw.length > 0
+                  ? [raw]
+                  : []
+            if (ids.length > 0) delegations[delegate] = [...new Set(ids)]
+        }
+    }
+    return { allowList, delegations }
+}
+
+/** The canary window the runner persisted, or null when no ramp is running. */
+function canaryWindowOf(
+    metadata: Record<string, unknown> | null | undefined
+): DeploymentCanaryWindow | null {
+    const value = metadata?.canary
+    if (!isRecord(value)) return null
+    const oldContainerName = value.oldContainerName
+    const newContainerName = value.newContainerName
+    const oldWeight = value.oldWeight
+    const newWeight = value.newWeight
+    const until = value.until
+    if (
+        typeof oldContainerName !== 'string' ||
+        typeof newContainerName !== 'string' ||
+        typeof oldWeight !== 'number' ||
+        typeof newWeight !== 'number' ||
+        typeof until !== 'string'
+    ) {
+        return null
+    }
+    return {
+        oldContainerName,
+        newContainerName,
+        oldWeight,
+        newWeight,
+        until,
+        ...(typeof value.step === 'number' ? { step: value.step } : {}),
+        ...(typeof value.totalSteps === 'number'
+            ? { totalSteps: value.totalSteps }
+            : {}),
+        ...(typeof value.requestedWeight === 'number'
+            ? { requestedWeight: value.requestedWeight }
+            : {}),
+        ...(value.state === 'ramping' ||
+        value.state === 'promoted' ||
+        value.state === 'aborted'
+            ? { state: value.state }
+            : {}),
+        ...(typeof value.startedAt === 'string'
+            ? { startedAt: value.startedAt }
+            : {}),
+        ...(typeof value.updatedAt === 'string'
+            ? { updatedAt: value.updatedAt }
+            : {}),
+    }
+}
+
+/**
+ * The dynamic source a dry-run names. The trigger contract carries a dynamic
+ * ref per provider, not a flat branch/commit, so the same ref is wrapped in the
+ * saved provider's shape. An image/upload service has no repository ref here.
+ */
+function dryRunSourceInput(
+    service: {
+        providerId: string | null
+        providerConfig: Record<string, unknown> | null
+    },
+    input: {
+        branch?: string | undefined
+        commitSha?: string | undefined
+        tag?: string | undefined
+    }
+): DeploymentTriggerSource | undefined {
+    const branch = input.branch ?? input.tag
+    const commitSha = input.commitSha
+    if (branch === undefined && commitSha === undefined) return undefined
+    const repositoryUrl =
+        typeof service.providerConfig?.sourceUrl === 'string'
+            ? service.providerConfig.sourceUrl
+            : ''
+    const refs = {
+        ...(branch === undefined ? {} : { branch }),
+        ...(commitSha === undefined ? {} : { commitSha }),
+    }
+    switch (service.providerId) {
+        case 'github':
+            return { sourceType: 'github', repositoryUrl, ...refs }
+        case 'gitlab':
+            return { sourceType: 'gitlab', repositoryUrl, ...refs }
+        case 'gitea':
+            return { sourceType: 'gitea', repositoryUrl, ...refs }
+        case 'bitbucket':
+            return { sourceType: 'bitbucket', repositoryUrl, ...refs }
+        default:
+            return undefined
+    }
+}
+
 /**
  * The deployment core: triggers, cancels, rollbacks and retries, the queue's claim/heartbeat/complete/fail, the
  * compiled plans and execution checkpoints, and the progress streams.
@@ -469,7 +629,16 @@ export class DeploymentServiceImpl {
         private readonly previewEnvOverlay: PreviewEnvOverlayServiceShape,
         private readonly ingressRefresher: TraefikConfigRefresherShape,
         private readonly host: Pick<EffectHostShape, 'runUnwrapped'>,
-        private readonly approvalGuard: ApprovalGuardShape
+        private readonly approvalGuard: ApprovalGuardShape,
+        /**
+         * The shared notification outbox. Optional so the service can be built
+         * without the notifications module (specs, a stripped runtime); an absent
+         * outbox means approvals are recorded but no chat notification is emitted.
+         */
+        private readonly approvalOutbox?: Pick<
+            LocalEventOutboxRepositoryShape,
+            'enqueue'
+        >
     ) {}
 
     private readonly templateProvenanceByDeployment = new Map<
@@ -1336,6 +1505,48 @@ export class DeploymentServiceImpl {
         })
     }
 
+    /**
+     * Emit the approval's domain notification through the shared outbox.
+     *
+     * The notifications catalogue owns delivery; the deployment gate owns the
+     * fact. A failure to enqueue must never fail the deploy — the approval row is
+     * already committed and the inbox is the durable surface — so it is ignored.
+     */
+    private emitApprovalNotification(
+        eventType: 'approval.requested' | 'approval.expiring',
+        approval: DeploymentApproval,
+        deployment: { serviceId: string; environment: string }
+    ): void {
+        const outbox = this.approvalOutbox
+        if (outbox === undefined) return
+        const envelope = deploymentApprovalNotification({
+            eventType,
+            approval,
+            serviceId: deployment.serviceId,
+            environment: deployment.environment,
+        })
+        void this.host
+            .runUnwrapped(
+                outbox.enqueue({
+                    topic: envelope.eventType,
+                    nodeId: resolveNodeId(),
+                    payload: {
+                        eventId: randomUUID(),
+                        aggregateType: envelope.aggregateType,
+                        aggregateId: envelope.aggregateId,
+                        eventType: envelope.eventType,
+                        version: '1',
+                        occurredAt: envelope.occurredAt,
+                        payload: envelope.payload,
+                        metadata: { source: 'deployment.service' },
+                    },
+                })
+            )
+            .catch(() => {
+                // Notification delivery is best effort; the approval row is the record.
+            })
+    }
+
     private emitApprovalStatusChanged(
         deployment: { id: string; serviceId: string },
         previousStatus: DeploymentStatus,
@@ -1468,6 +1679,8 @@ export class DeploymentServiceImpl {
         approvers: number
         requiredRole: 'owner' | 'maintainer'
         breakGlassCapability: string | null
+        allowList: readonly string[]
+        delegations: Readonly<Record<string, readonly string[]>>
     }> {
         const policy = resolveDeploymentApprovalPolicy({
             environmentName: input.environmentName,
@@ -1477,6 +1690,9 @@ export class DeploymentServiceImpl {
                 input.projectRequireApprovalForProduction,
             approvalSetting: input.settings['releases.approvals'],
             approversSetting: input.settings['releases.approvers'],
+            environmentApproversSetting:
+                input.settings['releases.environmentApprovers'],
+            delegationsSetting: input.settings['releases.approvalDelegations'],
         })
         const soleProjectMember =
             input.requesterId !== null
@@ -1486,10 +1702,19 @@ export class DeploymentServiceImpl {
                   )
                 : false
         const eligibleApprovers = policy.required
-            ? await this.deploymentRepository.countEligibleApprovers(
-                  input.projectId,
-                  soleProjectMember ? null : input.requesterId
-              )
+            ? policy.allowList.length > 0
+                ? policy.allowList.filter(
+                      (id) =>
+                          !(
+                              input.requesterId !== null &&
+                              !soleProjectMember &&
+                              id === input.requesterId
+                          )
+                  ).length
+                : await this.deploymentRepository.countEligibleApprovers(
+                      input.projectId,
+                      soleProjectMember ? null : input.requesterId
+                  )
             : 0
         const problem = approvalPolicyProblem({
             approvers: policy.approvers,
@@ -1511,6 +1736,8 @@ export class DeploymentServiceImpl {
                 input.actorPlatformRole,
                 input.projectId
             ),
+            allowList: policy.allowList,
+            delegations: policy.delegations,
         }
     }
 
@@ -1523,7 +1750,10 @@ export class DeploymentServiceImpl {
      * the repository's unique index would give, but before any write is attempted.
      */
     private async assertApprovalDecisionAccess(
-        deployment: { serviceId: string },
+        deployment: {
+            serviceId: string
+            metadata?: Record<string, unknown> | null
+        },
         approval: DeploymentApproval,
         userId: string,
         actorPlatformRole: PlatformRole | null
@@ -1577,11 +1807,17 @@ export class DeploymentServiceImpl {
                     )
                     .then((collaborator) => collaborator?.role ?? null)
         const alreadyDecided = approval.status !== 'pending'
+        const { allowList, delegations } = approvalRulesFromMetadata(
+            deployment.metadata
+        )
         const problem = approvalDecisionProblem({
             role,
             soleProjectMember,
             isRequester,
             alreadyDecided,
+            allowList,
+            delegations,
+            userId,
         })
         if (problem !== null) {
             if (alreadyDecided) {
@@ -1908,6 +2144,40 @@ export class DeploymentServiceImpl {
         })
     }
 
+    /**
+     * Mark and emit the one warning before a pending request expires.
+     *
+     * There is no scheduler for approvals; the inbox/detail read is the sweep.
+     * The metadata flag is what keeps a page refresh from reminding everyone on
+     * every poll, and it is written only when the notification actually fires.
+     */
+    private async notifyApprovalExpiring(
+        approval: DeploymentApproval,
+        deployment:
+            | {
+                  id: string
+                  serviceId: string
+                  environment: string
+                  metadata: Record<string, unknown> | null
+              }
+            | null
+            | undefined
+    ): Promise<void> {
+        if (deployment === null || deployment === undefined) return
+        if (!isApprovalExpiringSoon(approval)) return
+        if (typeof deployment.metadata?.approvalExpiryNotifiedAt === 'string') {
+            return
+        }
+        try {
+            await this.deploymentRepository.mergeMetadata(deployment.id, {
+                approvalExpiryNotifiedAt: new Date().toISOString(),
+            })
+        } catch {
+            // The notification is best effort; a failed marker only risks a repeat.
+        }
+        this.emitApprovalNotification('approval.expiring', approval, deployment)
+    }
+
     getDeploymentApproval(
         deploymentId: string,
         requesterId: string,
@@ -1924,6 +2194,7 @@ export class DeploymentServiceImpl {
                 await this.deploymentRepository.findApproval(deploymentId)
             if (approval === null) return null
             const deployment = await this.getDeploymentByIdRun(deploymentId)
+            await this.notifyApprovalExpiring(approval, deployment)
             const projectId =
                 await this.deploymentRepository.getServiceProjectId(
                     deployment.serviceId
@@ -1971,6 +2242,16 @@ export class DeploymentServiceImpl {
         await this.expireOverdueApprovals()
         const items =
             await this.deploymentRepository.listPendingApprovals(input)
+        await Promise.all(
+            items
+                .filter((item) => isApprovalExpiringSoon(item))
+                .map(async (item) => {
+                    const deployment = await this.deploymentRepository.findById(
+                        item.deploymentId
+                    )
+                    await this.notifyApprovalExpiring(item, deployment)
+                })
+        )
         return { items, total: items.length }
     }
 
@@ -2595,7 +2876,15 @@ export class DeploymentServiceImpl {
             sourceConfig: settings.source,
             releaseManifest,
             status: requiresApproval ? 'awaiting_approval' : 'queued',
-            metadata: freezeUntil !== null ? { freezeUntil } : {},
+            metadata: {
+                ...(freezeUntil !== null ? { freezeUntil } : {}),
+                ...(requiresApproval
+                    ? approvalPolicyMetadata({
+                          allowList: approvalGate.allowList,
+                          delegations: approvalGate.delegations,
+                      })
+                    : {}),
+            },
             ...(freeze.auditEvent
                 ? {
                       auditEvents: [
@@ -2673,6 +2962,10 @@ export class DeploymentServiceImpl {
                 deployment.id,
                 approval
             )
+            this.emitApprovalNotification('approval.requested', approval, {
+                serviceId: deployment.serviceId,
+                environment: deployment.environment,
+            })
         }
 
         return {
@@ -3830,6 +4123,297 @@ export class DeploymentServiceImpl {
         })
     }
 
+    /**
+     * Read-only release resolution: what a deploy WOULD do, without writing a row,
+     * starting a container or pulling an image. The same policy/resolution functions
+     * the trigger uses are called here, so the answer cannot drift from a real run.
+     */
+    dryRunDeployment(
+        input: DeploymentDryRunInput,
+        requesterId: string,
+        actorPlatformRole: PlatformRole | null
+    ) {
+        return attempt(async (): Promise<DeploymentDryRunResult> => {
+            await this.assertReadAccessRun(
+                { serviceId: input.serviceId },
+                requesterId,
+                actorPlatformRole
+            )
+            const environment = await this.resolveDeploymentEnvironment(
+                input.serviceId,
+                input.environmentId ?? 'production'
+            )
+            const overlayKind =
+                environment.kind === 'preview' ? null : environment.type
+            const seed =
+                await this.deploymentRepository.getRuntimeConfigurationSeed(
+                    input.serviceId,
+                    overlayKind
+                )
+            if (seed === null) {
+                throw new RuntimeNotFound({
+                    reason: `Service '${input.serviceId}' not found`,
+                })
+            }
+            const storedSettings = seed.settings ?? {}
+            const storedService =
+                Object.keys(storedSettings).length === 0
+                    ? seed.service
+                    : applySettingsToSavedService(seed.service, {
+                          set: storedSettings,
+                          unset: [],
+                      })
+            const source = dryRunSourceInput(storedService, input)
+            const settings = resolveDeploymentRequest({
+                service: storedService,
+                ...(source === undefined ? {} : { source }),
+                environment: environment.type,
+            })
+            const resolvedRuntimeConfiguration = await this.host.runUnwrapped(
+                this.runtimeConfigurationAccessor.resolveForDeployment({
+                    serviceId: input.serviceId,
+                    projectId: seed.projectId,
+                    environment: environment.type,
+                    sourceType: settings.source.sourceType,
+                    projectSettings: seed.projectSettings,
+                    serviceRecord: seed.service,
+                })
+            )
+            const policy = resolveDeploymentApprovalPolicy({
+                environmentName: environment.name,
+                isProduction:
+                    this.legacyEnvironmentOf(environment, environment.name) ===
+                    'production',
+                environmentRequireApproval: environment.requireApproval,
+                projectRequireApprovalForProduction:
+                    seed.projectSettings?.[
+                        'deployment.requireApprovalForProduction'
+                    ] === true,
+                approvalSetting: storedSettings['releases.approvals'],
+                approversSetting: storedSettings['releases.approvers'],
+                environmentApproversSetting:
+                    storedSettings['releases.environmentApprovers'],
+                delegationsSetting:
+                    storedSettings['releases.approvalDelegations'],
+            })
+            const soleProjectMember =
+                await this.deploymentRepository.isSoleProjectMember(
+                    seed.projectId,
+                    requesterId
+                )
+            const eligibleApprovers = policy.required
+                ? policy.allowList.length > 0
+                    ? policy.allowList.filter(
+                          (id) => !(!soleProjectMember && id === requesterId)
+                      ).length
+                    : await this.deploymentRepository.countEligibleApprovers(
+                          seed.projectId,
+                          soleProjectMember ? null : requesterId
+                      )
+                : 0
+            const approvalProblem = approvalPolicyProblem({
+                approvers: policy.approvers,
+                eligibleApprovers,
+                soleProjectMember,
+            })
+            const freeze = evaluateFreezePolicy({
+                value: storedSettings['releases.freezeWindows'],
+                now: new Date(),
+                deploymentId: null,
+                actorId: requesterId,
+            })
+            const live =
+                await this.deploymentRepository.findLatestSuccessfulDeployment(
+                    input.serviceId,
+                    { id: environment.id, name: environment.name }
+                )
+            const manifest = isRecord(live?.releaseManifest)
+                ? live.releaseManifest
+                : {}
+            const manifestEnvironment = isRecord(manifest.environmentVariables)
+                ? Object.fromEntries(
+                      Object.entries(manifest.environmentVariables).filter(
+                          (entry): entry is [string, { hash: string }] =>
+                              isRecord(entry[1]) &&
+                              typeof entry[1].hash === 'string'
+                      )
+                  )
+                : {}
+            const liveRelease: DeploymentDryRunLiveRelease | null =
+                live === null
+                    ? null
+                    : {
+                          id: live.id,
+                          containerImage: live.containerImage,
+                          imageDigest: live.imageDigest,
+                          effectiveConfig: isRecord(manifest.effectiveConfig)
+                              ? manifest.effectiveConfig
+                              : {},
+                          environmentVariables: manifestEnvironment,
+                      }
+            let routes: {
+                host: string
+                basePath: string | null
+                primary: boolean
+                ssl: boolean
+            }[] = []
+            try {
+                const urls = await this.host.runUnwrapped(
+                    this.domainRoutingService.resolveServiceUrls(
+                        input.serviceId
+                    )
+                )
+                routes = urls.map((url) => ({
+                    host: url.host,
+                    basePath: url.basePath,
+                    primary: url.isPrimary,
+                    ssl: url.sslEnabled,
+                }))
+            } catch {
+                // A dry-run must still answer when the domain read is down.
+            }
+            const scan = settings.securityScan
+            return resolveDeploymentDryRun({
+                serviceId: input.serviceId,
+                service: storedService,
+                settings,
+                environment: {
+                    id: environment.id,
+                    name: environment.name,
+                    type: environment.type,
+                    kind: environment.kind,
+                },
+                effectiveEnvironment:
+                    resolvedRuntimeConfiguration.effective.environment,
+                live: liveRelease,
+                routes,
+                verdicts: {
+                    approval: {
+                        required: policy.required,
+                        approvers: policy.approvers,
+                        satisfiable: approvalProblem === null,
+                        problem: approvalProblem,
+                        sources: policy.sources,
+                        allowList: policy.allowList,
+                    },
+                    freeze: {
+                        decision: freeze.decision,
+                        window: freeze.window?.name ?? null,
+                        reason: freeze.reason ?? null,
+                        until: freeze.until ?? null,
+                    },
+                    scan: {
+                        enabled: scan.enabled,
+                        threshold: scan.severityThreshold,
+                        failOnScannerError: scan.failOnScannerError,
+                        verdict: scan.enabled ? 'block' : 'disabled',
+                    },
+                },
+            })
+        })
+    }
+
+    /** The canary state a release page renders, or null when no ramp is running. */
+    getDeploymentCanary(deployment: {
+        id: string
+        status: DeploymentStatus
+        metadata: Record<string, unknown> | null
+    }): DeploymentCanaryStatus | null {
+        const window = canaryWindowOf(deployment.metadata)
+        if (window === null) return null
+        const active =
+            deployment.status === 'deploying' &&
+            window.state !== 'aborted' &&
+            Date.parse(window.until) > Date.now()
+        const state = window.state ?? (active ? 'ramping' : 'promoted')
+        const step = window.step ?? 0
+        const totalSteps = window.totalSteps ?? 1
+        return {
+            deploymentId: deployment.id,
+            state,
+            step,
+            totalSteps,
+            weight: window.newWeight,
+            oldWeight: window.oldWeight,
+            oldContainerName: window.oldContainerName,
+            newContainerName: window.newContainerName,
+            startedAt: window.startedAt ?? null,
+            updatedAt: window.updatedAt ?? null,
+            until: window.until,
+            canPromote: active && window.newWeight < 100,
+            canAbort: active,
+        }
+    }
+
+    /** Tell a running ramp to advance now, or stop and leave the old version serving. */
+    setDeploymentCanary(
+        deploymentId: string,
+        action: 'promote' | 'abort',
+        requesterId: string,
+        actorPlatformRole: PlatformRole | null,
+        reason?: string
+    ) {
+        return attempt(async () => {
+            const deployment = await this.getDeploymentByIdRun(deploymentId)
+            await this.assertDeploymentServiceAccess(
+                deployment.serviceId,
+                requesterId,
+                ['owner', 'maintainer', 'deployer'],
+                actorPlatformRole
+            )
+            if (deployment.status !== 'deploying') {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${deploymentId}' is not deploying (status '${deployment.status}')`,
+                })
+            }
+            const window = canaryWindowOf(deployment.metadata)
+            const status = this.getDeploymentCanary(deployment)
+            if (window === null || status?.canAbort !== true) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${deploymentId}' has no canary ramp to ${action}`,
+                })
+            }
+            if (action === 'promote' && !status.canPromote) {
+                throw new RuntimeConflict({
+                    reason: 'The canary is already at its final step',
+                })
+            }
+            await this.deploymentRepository.mergeMetadata(deploymentId, {
+                canaryControl: {
+                    action,
+                    requestedAt: new Date().toISOString(),
+                    requestedBy: requesterId,
+                    ...(reason === undefined ? {} : { reason }),
+                },
+            })
+            await this.deploymentRepository.insertLog(deploymentId, {
+                level: 'info',
+                message:
+                    action === 'promote'
+                        ? `Canary promoted by ${requesterId}${reason ? `: ${reason}` : ''}`
+                        : `Canary aborted by ${requesterId}; the previous version keeps serving${reason ? `: ${reason}` : ''}`,
+                phase: 'updating_routes',
+                step: 'canary',
+                stage: 'runner',
+                correlationId: deploymentId,
+                metadata: {
+                    structured: true,
+                    canaryAction: action,
+                    requestedBy: requesterId,
+                },
+            })
+            return {
+                deploymentId,
+                action,
+                state: {
+                    ...status,
+                    canAbort: false,
+                    canPromote: false,
+                },
+            }
+        })
+    }
+
     cancelDeployment(
         id: string,
         requesterId: string,
@@ -4203,7 +4787,13 @@ export class DeploymentServiceImpl {
                             ...(reason ? { rollbackReason: reason } : {}),
                             ...(freezeUntil !== null ? { freezeUntil } : {}),
                             ...(rollbackRequiresApproval
-                                ? { approvalRequired: true }
+                                ? {
+                                      approvalRequired: true,
+                                      ...approvalPolicyMetadata({
+                                          allowList: approvalGate.allowList,
+                                          delegations: approvalGate.delegations,
+                                      }),
+                                  }
                                 : {}),
                         },
                         ...(freeze.auditEvent
@@ -4321,6 +4911,10 @@ export class DeploymentServiceImpl {
                     rollback.id,
                     approval
                 )
+                this.emitApprovalNotification('approval.requested', approval, {
+                    serviceId: rollback.serviceId,
+                    environment: rollback.environment,
+                })
             }
 
             // The row and its job were written by ONE transaction; the lifecycle only announces it.
@@ -4583,6 +5177,12 @@ export class DeploymentServiceImpl {
                     promotedFromEnvironment: source.environment,
                     ...(reason ? { promotionReason: reason } : {}),
                     ...(freezeUntil !== null ? { freezeUntil } : {}),
+                    ...(requiresApproval
+                        ? approvalPolicyMetadata({
+                              allowList: approvalGate.allowList,
+                              delegations: approvalGate.delegations,
+                          })
+                        : {}),
                 },
                 ...(freeze.auditEvent
                     ? {
@@ -4658,6 +5258,10 @@ export class DeploymentServiceImpl {
                     promoted.id,
                     approval
                 )
+                this.emitApprovalNotification('approval.requested', approval, {
+                    serviceId: promoted.serviceId,
+                    environment: promoted.environment,
+                })
             }
 
             await this.recordPromotionLedgerQuietly({
@@ -5002,7 +5606,15 @@ export class DeploymentServiceImpl {
                 sourceConfig: deployment.sourceConfig ?? undefined,
                 releaseManifest: retryManifest,
                 status: retryRequiresApproval ? 'awaiting_approval' : 'queued',
-                metadata: freezeUntil !== null ? { freezeUntil } : {},
+                metadata: {
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
+                    ...(retryRequiresApproval
+                        ? approvalPolicyMetadata({
+                              allowList: approvalGate.allowList,
+                              delegations: approvalGate.delegations,
+                          })
+                        : {}),
+                },
                 ...(freeze.auditEvent
                     ? {
                           auditEvents: [
@@ -5059,6 +5671,10 @@ export class DeploymentServiceImpl {
                     retry.id,
                     approval
                 )
+                this.emitApprovalNotification('approval.requested', approval, {
+                    serviceId: retry.serviceId,
+                    environment: retry.environment,
+                })
             }
 
             // W10: enqueue the retry into the REAL queue (was a documented no-op).

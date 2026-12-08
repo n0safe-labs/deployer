@@ -351,6 +351,32 @@ export const environmentVariableEntrySchema = z.object({
     maskedResolved: z.string().nullable(),
     /** A resolved value exists, whether or not it is readable. */
     hasResolvedValue: z.boolean(),
+    // ── Secret generations ──────────────────────────────────────────────────
+    // A secret row keeps the active generation plus, after a rotation, the
+    // previous one until the next successful deployment of its scope. Neither
+    // value is returned; the version numbers are what the editor shows.
+    secretVersion: z.number().int().positive(),
+    previousVersion: z.number().int().positive().nullable(),
+    /** A previous generation is retained (the overlap window is open). */
+    hasPreviousValue: z.boolean(),
+    /** Same fact as `hasPreviousValue`, named for the rotation banner. */
+    rotationPending: z.boolean(),
+    /** When the active generation replaced the previous one. */
+    rotatedAt: z.string().nullable(),
+    /**
+     * Credential shapes found in a NON-secret value. Empty for a normal row; a
+     * legacy row pasted before scanning existed can carry one, and the read
+     * model redacts it (`value` is null) while this explains why.
+     */
+    scanFindings: z.array(
+        z.object({
+            provider: z.string(),
+            label: z.string(),
+            confidence: z.enum(['high', 'medium', 'low']),
+        })
+    ),
+    /** True when the stored literal matched a credential shape and was withheld. */
+    valueRedacted: z.boolean(),
 })
 export type EnvironmentVariableEntry = z.infer<
     typeof environmentVariableEntrySchema
@@ -472,6 +498,28 @@ export const environmentVariableUpdateInputSchema = z
     })
 export type EnvironmentVariableUpdateInput = z.infer<
     typeof environmentVariableUpdateInputSchema
+>
+
+/**
+ * Rotate a secret row: store a new generation and keep the previous one until
+ * the next successful deployment of its scope.
+ *
+ * Only a secret fixed row can rotate. A dynamic row's value is its template, and
+ * rotating that would change what the row MEANS, not just its credential.
+ */
+export const environmentVariableRotateInputSchema = z
+    .object({
+        value: z.string().min(1).max(65_536),
+        /**
+         * Replace a still-pending previous generation instead of keeping it.
+         * The editor offers this when the operator rotates twice before the
+         * service has redeployed; the older generation is then unreachable.
+         */
+        retirePrevious: z.boolean().optional(),
+    })
+    .strict()
+export type EnvironmentVariableRotateInput = z.infer<
+    typeof environmentVariableRotateInputSchema
 >
 
 /**

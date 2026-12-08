@@ -1,12 +1,25 @@
-import { and, desc, eq, gte, ilike, lt, lte, sql } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    desc,
+    eq,
+    gte,
+    ilike,
+    inArray,
+    lt,
+    lte,
+    sql,
+} from 'drizzle-orm'
 
 import { requestEvents } from '@deployer/nest-schema/global/runtime/index'
+import { requestCaptures } from '@deployer/nest-schema/global/runtime/logs'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { retentionCutoff } from '../requests.retention'
 import {
     REQUEST_EVENT_MAX_ROWS,
     type ParsedRequestEvent,
+    type RequestCaptureRecord,
     type RequestEventFilters,
     type RequestEventRecord,
     type RequestsStatusClass,
@@ -44,6 +57,9 @@ function toRecord(row: typeof requestEvents.$inferSelect): RequestEventRecord {
         service: row.service,
         entryPoint: row.entryPoint,
         requestId: row.requestId,
+        capture: null,
+        // Callers that need the flag fill it from `captureIds` for the page they return.
+        captured: false,
     }
 }
 
@@ -154,6 +170,190 @@ export class RequestsRepository implements RequestsRepositoryShape {
         return rows[0]?.occurredAt ?? null
     }
 
+    /**
+     * The live tail's read: matching events at or after `since`, oldest first.
+     *
+     * The stream advances its cursor to the newest row it emitted; a reconnect
+     * passes that timestamp back so the only lines replayed are the ones written
+     * in the same instant. The read is bounded; a denser burst is picked up by the
+     * next tick rather than replayed as an unbounded batch.
+     */
+    async listEventsSince(
+        filters: RequestEventFilters,
+        since: Date,
+        limit: number,
+        signal?: AbortSignal
+    ): Promise<readonly RequestEventRecord[]> {
+        signal?.throwIfAborted()
+        const conditions = [
+            gte(requestEvents.occurredAt, since),
+            lte(requestEvents.occurredAt, filters.to),
+        ]
+        if (filters.host !== undefined) {
+            conditions.push(
+                eq(
+                    sql`lower(${requestEvents.host})`,
+                    filters.host.toLowerCase()
+                )
+            )
+        }
+        if (filters.path !== undefined) {
+            conditions.push(
+                ilike(requestEvents.path, `%${escapeLike(filters.path)}%`)
+            )
+        }
+        if (filters.method !== undefined) {
+            conditions.push(
+                eq(requestEvents.method, filters.method.toUpperCase())
+            )
+        }
+        if (filters.status !== undefined) {
+            conditions.push(eq(requestEvents.status, filters.status))
+        }
+        if (filters.statusClass !== undefined) {
+            const range = statusClassRange(filters.statusClass)
+            conditions.push(gte(requestEvents.status, range.from))
+            conditions.push(lt(requestEvents.status, range.toExclusive))
+        }
+        if (filters.service !== undefined) {
+            conditions.push(
+                eq(
+                    sql`lower(${requestEvents.service})`,
+                    filters.service.toLowerCase()
+                )
+            )
+        }
+        if (filters.router !== undefined) {
+            conditions.push(
+                eq(
+                    sql`lower(${requestEvents.router})`,
+                    filters.router.toLowerCase()
+                )
+            )
+        }
+
+        const rows = await this.databaseService.db
+            .select()
+            .from(requestEvents)
+            .where(and(...conditions))
+            .orderBy(asc(requestEvents.occurredAt), asc(requestEvents.id))
+            .limit(Math.min(REQUEST_EVENT_MAX_ROWS, Math.max(1, limit)))
+        signal?.throwIfAborted()
+        return rows.map(toRecord)
+    }
+
+    /** The ids among `ids` that have a capture row; the list marks `captured` from this. */
+    async captureIds(
+        ids: readonly string[],
+        signal?: AbortSignal
+    ): Promise<ReadonlySet<string>> {
+        if (ids.length === 0) return new Set()
+        signal?.throwIfAborted()
+        const rows = await this.databaseService.db
+            .select({ eventId: requestCaptures.eventId })
+            .from(requestCaptures)
+            .where(inArray(requestCaptures.eventId, [...ids]))
+        signal?.throwIfAborted()
+        return new Set(rows.map((row) => row.eventId))
+    }
+
+    /**
+     * Persist the optional captures attached to freshly parsed events.
+     *
+     * Events are written first, so their ids exist. The fingerprints are resolved
+     * in one query and each capture is inserted with `onConflictDoNothing`: a
+     * replayed access-log range updates nothing and never duplicates a capture.
+     */
+    async recordCaptures(
+        events: readonly ParsedRequestEvent[]
+    ): Promise<number> {
+        const withCapture = events.filter(
+            (
+                event
+            ): event is ParsedRequestEvent & {
+                capture: NonNullable<ParsedRequestEvent['capture']>
+            } => event.capture !== null
+        )
+        if (withCapture.length === 0) return 0
+        const rows = await this.databaseService.db
+            .select({
+                id: requestEvents.id,
+                fingerprint: requestEvents.fingerprint,
+            })
+            .from(requestEvents)
+            .where(
+                inArray(
+                    requestEvents.fingerprint,
+                    withCapture.map((event) => event.fingerprint)
+                )
+            )
+        const idByFingerprint = new Map(
+            rows.map((row) => [row.fingerprint, row.id])
+        )
+        const values = withCapture.flatMap((event) => {
+            const eventId = idByFingerprint.get(event.fingerprint)
+            if (eventId === undefined) return []
+            return [
+                {
+                    eventId,
+                    requestHeaders: event.capture.requestHeaders,
+                    responseHeaders: event.capture.responseHeaders,
+                    requestBody: event.capture.requestBody,
+                    responseBody: event.capture.responseBody,
+                    truncated: event.capture.truncated,
+                },
+            ]
+        })
+        if (values.length === 0) return 0
+        const inserted = await this.databaseService.db
+            .insert(requestCaptures)
+            .values(values)
+            .onConflictDoNothing({ target: requestCaptures.eventId })
+            .returning({ eventId: requestCaptures.eventId })
+        return inserted.length
+    }
+
+    /** One event by id, for the detail drawer. */
+    async findEvent(
+        id: string,
+        signal?: AbortSignal
+    ): Promise<RequestEventRecord | null> {
+        signal?.throwIfAborted()
+        const rows = await this.databaseService.db
+            .select()
+            .from(requestEvents)
+            .where(eq(requestEvents.id, id))
+            .limit(1)
+        signal?.throwIfAborted()
+        const row = rows[0]
+        return row === undefined ? null : toRecord(row)
+    }
+
+    /** One event's stored capture, or null when the log carried none. */
+    async findCapture(
+        eventId: string,
+        signal?: AbortSignal
+    ): Promise<RequestCaptureRecord | null> {
+        signal?.throwIfAborted()
+        const rows = await this.databaseService.db
+            .select()
+            .from(requestCaptures)
+            .where(eq(requestCaptures.eventId, eventId))
+            .limit(1)
+        signal?.throwIfAborted()
+        const row = rows[0]
+        if (row === undefined) return null
+        return {
+            eventId: row.eventId,
+            requestHeaders: row.requestHeaders ?? null,
+            responseHeaders: row.responseHeaders ?? null,
+            requestBody: row.requestBody ?? null,
+            responseBody: row.responseBody ?? null,
+            truncated: row.truncated,
+            capturedAt: row.capturedAt,
+        }
+    }
+
     async recordEvents(events: readonly ParsedRequestEvent[]): Promise<number> {
         if (events.length === 0) return 0
         const rows = await this.databaseService.db
@@ -162,6 +362,9 @@ export class RequestsRepository implements RequestsRepositoryShape {
             // A replayed log range is the same request, not a second one.
             .onConflictDoNothing({ target: requestEvents.fingerprint })
             .returning({ id: requestEvents.id })
+        // The capture is optional and lives in its own table; writing it here keeps
+        // the collector free of a second ordering rule.
+        await this.recordCaptures(events)
         return rows.length
     }
 

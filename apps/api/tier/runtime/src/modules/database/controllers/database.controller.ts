@@ -9,6 +9,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 
 import { RuntimeForbidden, RuntimeNotFound } from '../../../core/runtime.errors'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+import { DatabaseBackupDrillService } from '../services/database-backup-drill.service'
 import { DatabaseBackupService } from '../services/database-backup.service'
 import { ManagedDatabaseService } from '../services/managed-database.service'
 
@@ -308,6 +309,27 @@ export class DatabaseController {
                 )
                 const backups = yield* DatabaseBackupService
                 return yield* backups.listExecutions(input.query)
+            })
+    }
+
+    /**
+     * A restore drill: checksum, decrypt, restore into a generated scratch
+     * database, probe tables and rows, drop the scratch database. The result is
+     * recorded on the execution row even when the drill fails, so the backups
+     * history is the place the failure is read.
+     */
+    @Implement(databaseContract.backupDrill)
+    backupDrill() {
+        return procedure(databaseContract.backupDrill)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const drills = yield* DatabaseBackupDrillService
+                return yield* drills.drillBackup({
+                    databaseId: input.params.id,
+                    executionId: input.body.executionId,
+                })
             })
     }
 

@@ -3,9 +3,13 @@ import {
     type ImpactItem,
     type WorkloadArtifacts,
 } from '@deployer/capabilities'
+import type { DeploymentDryRunResult } from '@deployer/runtime-contracts/modules/deployment/dry-run'
 
 import {
+    diffDeployableConfig,
+    hashEnvironmentVariables,
     resolveDeploymentRequest,
+    type DeployableConfigSnapshot,
     type ResolvedDeploymentSettings,
     type SavedServiceConfig,
 } from './deployment-request-resolution'
@@ -68,6 +72,250 @@ export function planSettingsImpact(input: {
             ? items.filter((item) => item.severity !== 'noop')
             : items
     return { items: meaningful, before, after }
+}
+
+/**
+ * The server-side deploy dry-run resolution.
+ *
+ * It consumes the SAME `resolveDeploymentRequest` the trigger uses, so the answer cannot
+ * disagree with a release about the source, builder, runner, ports, resources or scan policy.
+ * The two facts it cannot invent are the built image's digest (a build produces it) and the
+ * live release's route mappings; both are supplied by the caller that read them.
+ */
+export type DeploymentDryRunLiveRelease = {
+    readonly id: string
+    readonly containerImage: string | null
+    readonly imageDigest: string | null
+    readonly effectiveConfig: Record<string, unknown>
+    readonly environmentVariables: Record<string, { readonly hash: string }>
+}
+
+export type DeploymentDryRunVerdicts = {
+    readonly approval: {
+        readonly required: boolean
+        readonly approvers: number
+        readonly satisfiable: boolean
+        readonly problem: string | null
+        readonly sources: readonly string[]
+        readonly allowList: readonly string[]
+    }
+    readonly freeze: {
+        readonly decision: 'allow' | 'block' | 'queue'
+        readonly window: string | null
+        readonly reason: string | null
+        readonly until: string | null
+    }
+    readonly scan: {
+        readonly enabled: boolean
+        readonly threshold: string
+        readonly failOnScannerError: boolean
+        readonly verdict: 'block' | 'report' | 'disabled'
+    }
+}
+
+export type DeploymentDryRunRoute = {
+    readonly host: string
+    readonly basePath: string | null
+    readonly primary: boolean
+    readonly ssl: boolean
+}
+
+function sourceRef(source: ResolvedDeploymentSettings['source']): {
+    ref: string | null
+    refKind:
+        | 'branch'
+        | 'commit'
+        | 'tag'
+        | 'pull-request'
+        | 'image'
+        | 'upload'
+        | 'unknown'
+} {
+    if (source.sourceType === 'upload') {
+        return { ref: source.fileName ?? source.uploadId, refKind: 'upload' }
+    }
+    if (source.sourceType === 'custom') {
+        const image = source.customData?.containerImage
+        return {
+            ref: typeof image === 'string' ? image : null,
+            refKind: typeof image === 'string' ? 'image' : 'unknown',
+        }
+    }
+    if (source.commitSha !== undefined) {
+        return { ref: source.commitSha, refKind: 'commit' }
+    }
+    if (source.branch !== undefined) {
+        return { ref: source.branch, refKind: 'branch' }
+    }
+    if (
+        'pullRequestNumber' in source &&
+        source.pullRequestNumber !== undefined
+    ) {
+        return {
+            ref: `#${String(source.pullRequestNumber)}`,
+            refKind: 'pull-request',
+        }
+    }
+    if ('pullRequestId' in source && source.pullRequestId !== undefined) {
+        return {
+            ref: `#${String(source.pullRequestId)}`,
+            refKind: 'pull-request',
+        }
+    }
+    if ('mergeRequestIid' in source && source.mergeRequestIid !== undefined) {
+        return {
+            ref: `!${String(source.mergeRequestIid)}`,
+            refKind: 'pull-request',
+        }
+    }
+    return { ref: null, refKind: 'unknown' }
+}
+
+function resolvedEnvironmentVariables(
+    service: SavedServiceConfig,
+    effectiveEnvironment: Readonly<Record<string, string>> | null
+): { key: string; value: string; masked: boolean }[] {
+    const secrets = new Set(service.secretEnvironmentVariables ?? [])
+    const source = effectiveEnvironment ?? service.environmentVariables ?? {}
+    return Object.entries(source)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, value]) => ({
+            key,
+            value: secrets.has(key) ? '***' : value,
+            masked: secrets.has(key),
+        }))
+}
+
+export function resolveDeploymentDryRun(input: {
+    readonly serviceId: string
+    readonly service: SavedServiceConfig
+    readonly settings: ResolvedDeploymentSettings
+    readonly environment: {
+        readonly id: string
+        readonly name: string
+        readonly type: string
+        readonly kind: string
+    } | null
+    /** The resolved workload env; null falls back to the service's saved values. */
+    readonly effectiveEnvironment: Readonly<Record<string, string>> | null
+    readonly live: DeploymentDryRunLiveRelease | null
+    readonly routes: readonly DeploymentDryRunRoute[]
+    readonly verdicts: DeploymentDryRunVerdicts
+    readonly now?: Date
+}): DeploymentDryRunResult {
+    const artifacts = artifactsOf(input.settings, input.service)
+    const source = input.settings.source
+    const { ref, refKind } = sourceRef(source)
+    const imageReference =
+        source.sourceType === 'custom' &&
+        typeof source.customData?.containerImage === 'string'
+            ? source.customData.containerImage
+            : null
+    const digest =
+        input.live !== null &&
+        imageReference !== null &&
+        input.live.containerImage === imageReference
+            ? input.live.imageDigest
+            : null
+    const imageReason =
+        imageReference === null
+            ? 'The build produces this release image; no reference exists before it runs.'
+            : digest === null
+              ? 'No successful release has resolved this image reference to a digest yet.'
+              : null
+    const effectiveEnvironment = input.effectiveEnvironment ?? {}
+    const current: DeployableConfigSnapshot = {
+        effectiveConfig: input.settings.effectiveConfig,
+        environmentVariables: hashEnvironmentVariables({
+            ...effectiveEnvironment,
+        }),
+    }
+    const deployed: DeployableConfigSnapshot =
+        input.live === null
+            ? { effectiveConfig: {}, environmentVariables: {} }
+            : {
+                  effectiveConfig: input.live.effectiveConfig,
+                  environmentVariables: input.live.environmentVariables,
+              }
+    const diff = diffDeployableConfig({ deployed, current })
+    const portMappings = input.settings.runtimeRunnerOptions?.portMappings ?? []
+    const ports: {
+        container: number
+        host?: number
+        protocol: 'tcp' | 'udp'
+    }[] = artifacts.ports.map((port) => ({
+        container: port.container,
+        ...(port.published === undefined ? {} : { host: port.published }),
+        protocol: 'tcp' as const,
+    }))
+    for (const mapping of portMappings) {
+        if (ports.some((port) => port.container === mapping.containerPort)) {
+            continue
+        }
+        ports.push({
+            container: mapping.containerPort,
+            ...(mapping.hostPort === undefined
+                ? {}
+                : { host: mapping.hostPort }),
+            protocol: mapping.protocol,
+        })
+    }
+    return {
+        serviceId: input.serviceId,
+        environment: input.environment,
+        source: {
+            sourceType: source.sourceType,
+            repositoryUrl:
+                'repositoryUrl' in source ? source.repositoryUrl : null,
+            ref,
+            refKind,
+        },
+        image: {
+            reference: imageReference,
+            digest,
+            resolved: digest !== null,
+            reason: imageReason,
+        },
+        runner: {
+            builder: input.settings.builder,
+            runner: input.settings.runner,
+            replicas: artifacts.replicas,
+            strategy:
+                input.settings.runtimeRunnerOptions?.deploymentStrategy?.mode ??
+                null,
+            command: artifacts.command === null ? null : [...artifacts.command],
+            resources: {
+                cpu: artifacts.resources.cpu ?? null,
+                memory: artifacts.resources.memory ?? null,
+                cpuReserve: artifacts.resources.cpuReserve ?? null,
+                memoryReserve: artifacts.resources.memoryReserve ?? null,
+            },
+        },
+        environmentVariables: resolvedEnvironmentVariables(
+            input.service,
+            input.effectiveEnvironment
+        ),
+        ports,
+        routes: [...input.routes],
+        verdicts: {
+            ...input.verdicts,
+            approval: {
+                ...input.verdicts.approval,
+                sources: [...input.verdicts.approval.sources],
+                allowList: [...input.verdicts.approval.allowList],
+            },
+        },
+        diff: {
+            previousReleaseId: input.live?.id ?? null,
+            changes: diff.changes.map((change) => ({
+                kind: change.kind,
+                key: change.key,
+            })),
+            truncated: diff.truncated,
+        },
+        writes: false,
+        generatedAt: (input.now ?? new Date()).toISOString(),
+    }
 }
 
 /** The workload as the artifact model sees it, from the resolved settings the runner receives. */

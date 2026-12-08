@@ -1,11 +1,17 @@
 {
     "name": "@deployer/cli",
     "version": "0.1.0",
-    "description": "Deployer command line: device-flow login, deploy, logs, status, rollback, exec and env. Talks to the public API only.",
-    "private": true,
+    "description": "Deployer command line: device-flow login, releases, approvals, release sets, previews, domains, databases, backups, access and audit. Talks to the public BFF only.",
     "type": "module",
     "bin": {
-        "deployer": "./src/main.ts"
+        "deployer": "./dist/main.js"
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "engines": {
+        "bun": ">=1.4"
     },
     "scripts": {
         "format": "bun fmt .",
@@ -17,7 +23,8 @@
         "test": "bun --bun vitest run",
         "test:watch": "bun --bun vitest",
         "start": "bun --bun src/main.ts",
-        "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external"
+        "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",
+        "prepublishOnly": "bun run build"
     },
     "dependencies": {
         "@deployer/auth": "*",
@@ -37,6 +44,7 @@
         "@deployer/setup-contracts": "*",
         "@deployer/setup-e2e": "*",
         "@deployer/shared": "*",
+        "@deployer/sdk": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
@@ -65,5 +73,8 @@
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"
+    },
+    "publishConfig": {
+        "access": "public"
     }
 }

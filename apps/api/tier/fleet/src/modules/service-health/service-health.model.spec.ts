@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    buildContainerProbeUrl,
     buildDeclaredProbeUrl,
     isFailureTransition,
     isRecoveryTransition,
@@ -9,6 +10,8 @@ import {
     probeConfigSnapshot,
     probeStatus,
     retentionCutoff,
+    selectServiceHealthTarget,
+    SERVICE_HEALTH_MAX_COMMAND_LENGTH,
     SERVICE_HEALTH_RETENTION_MS,
     SERVICE_HEALTH_SWEEP_INTERVAL_MS,
 } from './service-health.model'
@@ -173,6 +176,137 @@ describe('probe config snapshot', () => {
             port: 443,
             expectedStatus: 204,
             expectedText: 'ok',
+        })
+    })
+})
+
+function declaration(
+    overrides: Partial<Parameters<typeof selectServiceHealthTarget>[0]> = {}
+): Parameters<typeof selectServiceHealthTarget>[0] {
+    return {
+        healthCheckCommand: null,
+        healthCheckPath: '/health',
+        healthCheckMethod: 'GET',
+        healthCheckScheme: 'http',
+        healthCheckHost: '127.0.0.1',
+        healthCheckPort: null,
+        port: 3000,
+        ...overrides,
+    }
+}
+
+describe('probe target selection', () => {
+    it('runs the declared command in the container before any URL', () => {
+        expect(
+            selectServiceHealthTarget(
+                declaration({
+                    healthCheckCommand:
+                        'wget -q --spider http://127.0.0.1:3000',
+                }),
+                'https://app.example.com/health'
+            )
+        ).toEqual({
+            mode: 'container',
+            probe: 'command',
+            command: 'wget -q --spider http://127.0.0.1:3000',
+            url: null,
+            source: 'container',
+        })
+    })
+
+    it('refuses a command that is too long or carries a NUL', () => {
+        expect(
+            selectServiceHealthTarget(
+                declaration({
+                    healthCheckCommand: 'x'.repeat(
+                        SERVICE_HEALTH_MAX_COMMAND_LENGTH + 1
+                    ),
+                }),
+                null
+            )
+        ).toBeNull()
+        expect(
+            selectServiceHealthTarget(
+                declaration({ healthCheckCommand: 'echo\u0000hi' }),
+                null
+            )
+        ).toBeNull()
+    })
+
+    it('prefers a public declared host, then the verified published route', () => {
+        expect(
+            selectServiceHealthTarget(
+                declaration({ healthCheckHost: 'app.example.com' }),
+                'https://other.example.com/health'
+            )
+        ).toEqual({
+            mode: 'http',
+            url: 'http://app.example.com/health',
+            source: 'declared',
+        })
+        expect(
+            selectServiceHealthTarget(
+                declaration(),
+                'https://app.example.com/health'
+            )
+        ).toEqual({
+            mode: 'http',
+            url: 'https://app.example.com/health',
+            source: 'published',
+        })
+    })
+
+    it('probes a private service over HTTP inside its container when it has a port', () => {
+        expect(selectServiceHealthTarget(declaration(), null)).toEqual({
+            mode: 'container',
+            probe: 'http',
+            command: null,
+            url: 'http://127.0.0.1:3000/health',
+            source: 'container',
+        })
+    })
+
+    it('falls back to Docker health when no container-local port is declared', () => {
+        expect(
+            selectServiceHealthTarget(
+                declaration({ port: null, healthCheckPort: null }),
+                null
+            )
+        ).toEqual({
+            mode: 'container',
+            probe: 'health',
+            command: null,
+            url: null,
+            source: 'container',
+        })
+    })
+
+    it('never sends a public hostname inside the container', () => {
+        expect(
+            buildContainerProbeUrl(
+                declaration({
+                    healthCheckHost: 'app.example.com',
+                    healthCheckPort: 8080,
+                })
+            )
+        ).toBe('http://127.0.0.1:8080/health')
+    })
+
+    it('refuses an unsafe path before it becomes a URL', () => {
+        expect(
+            buildContainerProbeUrl(declaration({ healthCheckPath: '/../etc' }))
+        ).toBeNull()
+        expect(
+            selectServiceHealthTarget(
+                declaration({ healthCheckPath: '/../etc', port: 3000 }),
+                null
+            )
+        ).toEqual({
+            mode: 'container',
+            probe: 'health',
+            command: null,
+            url: null,
+            source: 'container',
         })
     })
 })

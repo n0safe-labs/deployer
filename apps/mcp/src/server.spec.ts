@@ -109,10 +109,12 @@ describe('MCP handshake and tool listing', () => {
         expect(init.protocolVersion).toBe('2025-11-25')
         expect(init.capabilities).toEqual({
             tools: { listChanged: false },
+            resources: { listChanged: false, subscribe: false },
+            prompts: { listChanged: false },
         })
         expect(init.serverInfo).toMatchObject({
             name: 'deployer-mcp',
-            version: '0.2.0',
+            version: '0.3.0',
         })
 
         expect(
@@ -131,13 +133,35 @@ describe('MCP handshake and tool listing', () => {
             'deployments.list',
             'deployments.get',
             'deployments.logs',
+            'deployments.diagnose',
             'fleet.nodes',
             'domains.list',
             'deployer.health',
+            'metrics.summary',
             'deployer.version',
+            'approvals.list',
+            'releaseSets.list',
+            'releaseSets.get',
+            'previews.list',
+            'environment.list',
+            'groups.settings',
+            'groups.domains',
+            'audit.list',
+            'audit.verify',
+            'audit.retention',
+            'access.audit',
+            'databases.list',
+            'databases.get',
+            'databases.backups',
+            'backups.list',
             'deployments.trigger',
             'deployments.rollback',
             'deployments.scale',
+            'deployments.cancel',
+            'deployments.retry',
+            'deployments.promote',
+            'releaseSets.create',
+            'releaseSets.rollback',
         ])
         expect(
             listed.tools.every((tool) => tool.inputSchema.type === 'object')
@@ -383,6 +407,40 @@ describe('read tools over a fake BFF', () => {
         })
     })
 
+    it('reads pending approvals through the shared SDK', async () => {
+        const { fetchImpl, calls } = recordingFetch(() =>
+            jsonResponse({
+                items: [
+                    {
+                        id: 'a1',
+                        releaseId: 'r1',
+                        serviceName: 'api',
+                        environment: 'production',
+                        requestedByName: 'Ada',
+                        requestedByYou: false,
+                        requiredRole: 'admin',
+                        requiredApprovals: 2,
+                        approvals: 1,
+                        createdAt: '2026-12-04T00:00:00.000Z',
+                        expiresAt: '2026-12-05T00:00:00.000Z',
+                    },
+                ],
+                notChecked: [],
+                generatedAt: '2026-12-04T00:00:00.000Z',
+            })
+        )
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const result = await callTool(server, 'approvals.list')
+        expect(result.isError).toBe(false)
+        expect(calls[0]?.url.pathname).toBe('/releases/approvals')
+        expect(result.structuredContent).toMatchObject({
+            approvals: [{ releaseId: 'r1', approvals: 1 }],
+            notChecked: [],
+        })
+    })
+
     it('reads platform health and reports local version facts without a fetch', async () => {
         const { fetchImpl, calls } = recordingFetch(() =>
             jsonResponse({ state: 'healthy', services: [] })
@@ -401,11 +459,116 @@ describe('read tools over a fake BFF', () => {
         expect(calls).toHaveLength(1)
         expect(version.structuredContent).toMatchObject({
             name: 'deployer-mcp',
-            version: '0.2.0',
+            version: '0.3.0',
             protocolVersion: '2025-11-25',
             apiUrl: 'https://bff.example',
             projectId: null,
         })
+    })
+})
+
+describe('resources and prompts', () => {
+    it('advertises resources, templates and prompts', async () => {
+        const server = createServer(() => jsonResponse({}))
+        await initialize(server)
+
+        const listed = resultOf(await request(server, 'resources/list')) as {
+            resources: { uri: string; mimeType: string }[]
+        }
+        expect(listed.resources.map((resource) => resource.uri)).toEqual([
+            'deployer://projects',
+            'deployer://platform/health',
+            'deployer://platform/metrics',
+            'deployer://approvals',
+            'deployer://tools',
+        ])
+        expect(
+            listed.resources.every(
+                (resource) => resource.mimeType === 'application/json'
+            )
+        ).toBe(true)
+
+        const templates = resultOf(
+            await request(server, 'resources/templates/list')
+        ) as { resourceTemplates: { uriTemplate: string }[] }
+        expect(
+            templates.resourceTemplates.map((template) => template.uriTemplate)
+        ).toContain('deployer://projects/{projectId}')
+
+        const prompts = resultOf(await request(server, 'prompts/list')) as {
+            prompts: { name: string; arguments: unknown[] }[]
+        }
+        expect(prompts.prompts.map((prompt) => prompt.name)).toEqual([
+            'deploy-service',
+            'diagnose-release',
+            'review-approvals',
+        ])
+    })
+
+    it('reads a local resource without an upstream call', async () => {
+        const { fetchImpl, calls } = recordingFetch(() => jsonResponse({}))
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const read = resultOf(
+            await request(server, 'resources/read', {
+                uri: 'deployer://tools',
+            })
+        ) as { contents: { uri: string; text: string }[] }
+        expect(read.contents[0]?.uri).toBe('deployer://tools')
+        expect(read.contents[0]?.text).toContain('deployments.trigger')
+        expect(calls).toHaveLength(0)
+
+        const unknown = await request(server, 'resources/read', {
+            uri: 'deployer://not-a-resource',
+        })
+        expect('error' in unknown && unknown.error.code).toBe(-32602)
+    })
+
+    it('renders a local prompt', async () => {
+        const { fetchImpl, calls } = recordingFetch(() => jsonResponse({}))
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const prompt = resultOf(
+            await request(server, 'prompts/get', {
+                name: 'diagnose-release',
+                arguments: { releaseId: 'r1' },
+            })
+        ) as {
+            description: string
+            messages: {
+                role: string
+                content: { type: string; text: string }
+            }[]
+        }
+        expect(prompt.description).toContain('diagnosis')
+        expect(prompt.messages[0]?.content.text).toContain('r1')
+        expect(prompt.messages[0]?.content.text).toContain(
+            'deployments.diagnose'
+        )
+        expect(calls).toHaveLength(0)
+    })
+
+    it('declares an object schema for every tool', async () => {
+        const server = createServer(() => jsonResponse({}))
+        await initialize(server)
+        const listed = resultOf(await request(server, 'tools/list')) as {
+            tools: {
+                name: string
+                inputSchema: {
+                    type: string
+                    properties?: Record<string, unknown>
+                    required?: string[]
+                }
+            }[]
+        }
+        for (const tool of listed.tools) {
+            expect(tool.inputSchema.type).toBe('object')
+            for (const required of tool.inputSchema.required ?? []) {
+                expect(tool.inputSchema.properties).toHaveProperty(required)
+            }
+        }
     })
 })
 

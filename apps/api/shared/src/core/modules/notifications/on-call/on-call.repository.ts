@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, lt, notLike } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { user } from '@deployer/nest-schema/global/identity/auth'
@@ -19,6 +19,7 @@ import {
     storage,
     type StorageFailure,
 } from '../../database/storage'
+import { USER_EMAIL_CHANNEL_PREFIX } from '../channel-config'
 
 import type { OnCallScheduleDefinition } from './on-call'
 
@@ -788,6 +789,12 @@ export class OnCallRepository extends Context.Service<
                         kind: notificationChannels.kind,
                     })
                     .from(notificationChannels)
+                    .where(
+                        notLike(
+                            notificationChannels.name,
+                            `${USER_EMAIL_CHANNEL_PREFIX}%`
+                        )
+                    )
                     .orderBy(asc(notificationChannels.name))
             )
         }

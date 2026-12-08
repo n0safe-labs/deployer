@@ -231,6 +231,12 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     'builderConfig.preDeployCommand': plan(
         'lifecycleCommands.preDeployCommand'
     ),
+    'builderConfig.preDeploySnapshot': plan(
+        'lifecycleCommands.preDeploySnapshot -> workflow takes a managed-database backup before the migration'
+    ),
+    'builderConfig.requirePreDeployMigration': plan(
+        'lifecycleCommands.requirePreDeployMigration -> workflow refuses to route without a migration'
+    ),
     'builderConfig.postDeployCommand': plan(
         'lifecycleCommands.postDeployCommand'
     ),

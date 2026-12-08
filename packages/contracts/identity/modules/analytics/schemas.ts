@@ -183,6 +183,8 @@ export const reportConfigurationSchema = z.object({
     filters: z.record(z.string(), z.unknown()).optional(),
     schedule: z.enum(['none', 'daily', 'weekly', 'monthly']).default('none'),
     recipients: z.array(z.string()).optional(),
+    /** The file the scheduled delivery renders. PDF goes through the declared renderer. */
+    format: z.enum(['csv', 'pdf']).default('csv'),
 })
 
 export const analyticsReportSchema = z.object({

@@ -1,6 +1,11 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
+
+import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
+import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 
 import { NetworkController } from './controllers/network.controller'
 import { NetworkClientsPort } from './network.ports'
@@ -16,6 +21,7 @@ import { NetworkWriteService } from './services/network-write.service'
  */
 export class NetworkModule extends createModuleContext(
     {
+        imports: [PlatformAuditModule],
         controllers: [NetworkController],
         providers: [
             {
@@ -32,5 +38,9 @@ export class NetworkModule extends createModuleContext(
         exports: [NetworkReadService, NetworkClientsPort],
     },
     NetworkReadService,
-    NetworkClientsPort
+    NetworkWriteService,
+    NetworkClientsPort,
+    PlatformAuditService,
+    PlatformAuditRepository,
+    DatabasePort
 ) {}

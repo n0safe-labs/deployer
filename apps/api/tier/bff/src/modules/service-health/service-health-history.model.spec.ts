@@ -6,6 +6,7 @@ import {
     SERVICE_HEALTH_HISTORY_WINDOW_SECONDS,
     serviceHealthHttpStatusOf,
     toServiceHealthAlerting,
+    toServiceHealthEnvironments,
     toServiceHealthHistory,
     toServiceHealthLastProbe,
     toServiceHealthUptime,
@@ -81,12 +82,14 @@ describe('toServiceHealthHistory', () => {
                 status: 'healthy',
                 latencyMs: null,
                 httpStatus: null,
+                environmentId: null,
             },
             {
                 at: '2026-12-08T12:00:00.000Z',
                 status: 'unhealthy',
                 latencyMs: 900,
                 httpStatus: 503,
+                environmentId: null,
             },
         ])
     })
@@ -228,5 +231,62 @@ describe('toServiceHealthAlerting', () => {
         expect(alerting?.enabled).toBe(false)
         expect(alerting?.lastFailureAt).toBeNull()
         expect(alerting?.lastRecoveryAt).toBeNull()
+    })
+})
+
+describe('toServiceHealthEnvironments', () => {
+    const counts = [
+        { status: 'healthy' as const, count: 9 },
+        { status: 'unhealthy' as const, count: 1 },
+    ]
+
+    it('groups each environment with its own uptime and newest probe', () => {
+        const rows = toServiceHealthEnvironments([
+            {
+                environmentId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                environment: 'production',
+                day: counts,
+                week: counts,
+                month: counts,
+                lastProbe: probe({
+                    environmentId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                }),
+            },
+            {
+                environmentId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+                environment: 'qa',
+                day: counts,
+                week: counts,
+                month: counts,
+                lastProbe: null,
+            },
+        ])
+        expect(rows.map((row) => row.environment)).toEqual(['production', 'qa'])
+        expect(rows[0]?.uptime.day.percentage).toBe(90)
+        expect(rows[0]?.lastProbe?.status).toBe('healthy')
+        expect(rows[1]?.lastProbe).toBeNull()
+    })
+
+    it('drops a bucket that names no environment instead of rendering an unnamed row', () => {
+        expect(
+            toServiceHealthEnvironments([
+                {
+                    environmentId: null,
+                    environment: null,
+                    day: counts,
+                    week: counts,
+                    month: counts,
+                    lastProbe: null,
+                },
+                {
+                    environmentId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                    environment: 'production',
+                    day: [],
+                    week: [],
+                    month: [],
+                    lastProbe: null,
+                },
+            ]).map((row) => row.environment)
+        ).toEqual(['production'])
     })
 })

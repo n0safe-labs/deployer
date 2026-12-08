@@ -7,6 +7,14 @@ import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationDispatcher } from './dispatcher'
 
 import type {
+    NotificationControlRepositoryShape,
+    PreferenceTarget,
+} from './control.repository'
+import type {
+    MaintenanceEvaluation,
+    MaintenanceWindowDefinition,
+} from './maintenance-rules'
+import type {
     NotificationChannelRow,
     NotificationIncidentRow,
     NotificationRepositoryShape,
@@ -147,7 +155,8 @@ function makeRepository(channels: NotificationChannelRow[]) {
 function makeDispatcher(
     repository: NotificationRepositoryShape,
     delivered = true,
-    testBudgetMs?: number
+    testBudgetMs?: number,
+    control: NotificationControlRepositoryShape | null = null
 ) {
     const send = vi.fn(
         (
@@ -158,14 +167,58 @@ function makeDispatcher(
     )
     const adapters = new ChannelAdapterRegistry.live()
     Effect.runSync(adapters.register({ kind: 'slack', send }))
+    Effect.runSync(adapters.register({ kind: 'email', send }))
     const dispatcher = new NotificationDispatcher.live(
         repository,
         adapters,
         15 * 60 * 1000,
         () => NOW.getTime(),
-        testBudgetMs
+        testBudgetMs,
+        control
     )
     return { dispatcher, send }
+}
+
+const evaluation = (
+    suppressed: boolean,
+    windows: readonly MaintenanceWindowDefinition[] = []
+): MaintenanceEvaluation => ({
+    active: windows,
+    notificationsSuppressed: suppressed,
+    suppressUntil: suppressed ? '2026-11-16T11:00:00.000Z' : null,
+    deployment: { decision: 'allow', window: null, until: null, reason: null },
+})
+
+function makeControl(
+    options: {
+        readonly maintenance?: MaintenanceEvaluation
+        readonly targets?: readonly PreferenceTarget[]
+        readonly enqueued?: unknown[]
+    } = {}
+): NotificationControlRepositoryShape {
+    return {
+        getPreferences: () => Effect.succeed(null),
+        findUserEmail: () => Effect.succeed(null),
+        upsertPreferences: () => Effect.die('unused'),
+        listMaintenanceWindows: () => Effect.succeed([]),
+        findMaintenanceWindow: () => Effect.succeed(null),
+        createMaintenanceWindow: () => Effect.die('unused'),
+        updateMaintenanceWindow: () => Effect.succeed(null),
+        deleteMaintenanceWindow: () => Effect.succeed(false),
+        evaluateMaintenance: () =>
+            Effect.succeed(options.maintenance ?? evaluation(false)),
+        resolvePreferenceTargets: () =>
+            Effect.succeed([...(options.targets ?? [])]),
+        enqueueDigest: (input) =>
+            Effect.sync(() => {
+                options.enqueued?.push(input)
+            }),
+        listDueDigests: () => Effect.succeed([]),
+        findChannel: () => Effect.succeed(null),
+        markDigestDelivered: () => Effect.void,
+        bumpDigestAttempt: () => Effect.void,
+        markDigestFailed: () => Effect.void,
+    }
 }
 
 describe('NotificationDispatcher', () => {
@@ -659,5 +712,120 @@ describe('NotificationDispatcher', () => {
             'delivered',
             'delivered',
         ])
+    })
+
+    it('suppresses every channel inside a maintenance window', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [
+                    {
+                        id: 'maintenance-1',
+                        name: 'Migration',
+                        scope: 'platform',
+                        projectId: null,
+                        serviceId: null,
+                        nodeId: null,
+                        scheduleKind: 'recurring',
+                        startsAt: null,
+                        endsAt: null,
+                        days: [],
+                        from: '00:00',
+                        to: '00:00',
+                        timezone: 'UTC',
+                        suppressNotifications: true,
+                        deploymentAction: 'allow',
+                        enabled: true,
+                    },
+                ]),
+            })
+        )
+
+        await Effect.runPromise(dispatcher.handle(event()))
+
+        expect(send).not.toHaveBeenCalled()
+        expect([...deliveries.values()][0]?.status).toBe('suppressed')
+    })
+
+    it('delivers to a person whose preference plan is immediate', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const personal = channel({
+            id: 'personal-channel',
+            name: 'user-email:user-1',
+            kind: 'email',
+            target: null,
+            config: { recipients: ['person@example.com'] },
+        })
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                targets: [
+                    {
+                        userId: 'user-1',
+                        email: 'person@example.com',
+                        channel: personal,
+                        plan: { kind: 'immediate', dueAt: NOW },
+                    },
+                ],
+            })
+        )
+
+        await Effect.runPromise(dispatcher.handle(event()))
+
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(
+            [...deliveries.keys()].some((key) =>
+                key.endsWith(':personal-channel')
+            )
+        ).toBe(true)
+    })
+
+    it('queues a quiet-hours plan instead of sending it', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const personal = channel({
+            id: 'personal-channel',
+            name: 'user-email:user-1',
+            kind: 'email',
+            target: null,
+            config: { recipients: ['person@example.com'] },
+        })
+        const enqueued: unknown[] = []
+        const dueAt = new Date('2026-11-16T11:00:00.000Z')
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                enqueued,
+                targets: [
+                    {
+                        userId: 'user-1',
+                        email: 'person@example.com',
+                        channel: personal,
+                        plan: {
+                            kind: 'held',
+                            reason: 'quiet_hours',
+                            dueAt,
+                        },
+                    },
+                ],
+            })
+        )
+
+        await Effect.runPromise(dispatcher.handle(event()))
+
+        // Only the shared channel was sent to; the personal event is queued.
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(enqueued).toHaveLength(1)
+        expect(
+            [...deliveries.values()].some(
+                (row) => row.channelId === 'personal-channel'
+            )
+        ).toBe(true)
     })
 })

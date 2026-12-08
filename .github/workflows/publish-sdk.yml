@@ -1,0 +1,108 @@
+# Publishes @deployer/sdk only.
+#
+# The SDK is the one package meant for consumers outside this repository. The
+# CLI and MCP server stay private (they are distribution targets, not libraries),
+# and no service contract is published: the SDK's `bffContract` dependency is a
+# workspace package.
+#
+# Trigger it by pushing a tag that matches the package version:
+#
+#   git tag sdk-v0.1.0 && git push origin sdk-v0.1.0
+#
+# `workflow_dispatch` runs the same pipeline without publishing when dry_run is
+# true, which is what a release candidate uses.
+name: publish-sdk
+
+on:
+    push:
+        tags:
+            - 'sdk-v*'
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: Build and verify without publishing
+                type: boolean
+                default: true
+            tag:
+                description: Optional sdk-vX.Y.Z tag to verify (defaults to the package version)
+                type: string
+                required: false
+
+permissions:
+    contents: read
+    id-token: write
+
+concurrency:
+    group: publish-sdk-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    publish:
+        name: build and publish
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 20
+        env:
+            NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  registry-url: https://registry.npmjs.org
+
+            - name: Install
+              run: bun install --frozen-lockfile
+
+            - name: Read the package version
+              id: version
+              working-directory: packages/sdk
+              run: |
+                  version="$(node -p "require('./package.json').version")"
+                  echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+            - name: Verify the tag matches the package version
+              if: startsWith(github.ref, 'refs/tags/sdk-v') || inputs.tag != ''
+              env:
+                  PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  tag="${{ inputs.tag }}"
+                  if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+                  expected="sdk-v${PACKAGE_VERSION}"
+                  if [ "$tag" != "$expected" ]; then
+                      echo "::error::tag $tag does not match packages/sdk version $PACKAGE_VERSION (expected $expected)"
+                      exit 1
+                  fi
+
+            - name: Build the package
+              working-directory: packages/sdk
+              run: bun run build
+
+            - name: Verify the published entrypoints exist
+              working-directory: packages/sdk
+              run: |
+                  test -f dist/esm/index.mjs
+                  test -f dist/types/index.d.ts
+                  node -e "import('./dist/esm/index.mjs').then((m) => {
+                    if (typeof m.DeployerClient !== 'function') process.exit(1)
+                  })"
+
+            - name: Check the generated API reference is current
+              working-directory: packages/sdk
+              run: bun run docs:api:check
+
+            - name: Publish the package
+              if: ${{ !inputs.dry_run }}
+              working-directory: packages/sdk
+              run: npm publish --access public --provenance
+
+            - name: Dry-run summary
+              if: ${{ inputs.dry_run }}
+              run: |
+                  echo "Dry run: @deployer/sdk@${{ steps.version.outputs.version }} built and verified; nothing was published."

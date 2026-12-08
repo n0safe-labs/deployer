@@ -26,6 +26,21 @@ export {
 }
 
 export {
+    serviceDependenciesListOutputSchema,
+    dependencyEdgeSchema,
+} from './list'
+
+export {
+    serviceDependencyAddBodySchema,
+    serviceDependencyAddOutputSchema,
+} from './add'
+
+export {
+    serviceDependencyUpdateBodySchema,
+    serviceDependencyUpdateOutputSchema,
+} from './update'
+
+export {
     resolvedDependencyEdgeSchema,
     serviceDependencyGraphOutputSchema,
 } from './graph'

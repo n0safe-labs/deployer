@@ -2,6 +2,7 @@ import { Context } from 'effect'
 
 import type {
     ParsedRequestEvent,
+    RequestCaptureRecord,
     RequestEventFilters,
     RequestEventRecord,
 } from './requests.types'
@@ -22,10 +23,36 @@ export type RequestsRepositoryShape = {
     ) => Promise<readonly RequestEventRecord[]>
     /** The newest persisted event, or null when the store is empty. */
     readonly latestOccurredAt: (signal?: AbortSignal) => Promise<Date | null>
+    /** Matching events at or after `since`, oldest first, for the live tail. */
+    readonly listEventsSince: (
+        filters: RequestEventFilters,
+        since: Date,
+        limit: number,
+        signal?: AbortSignal
+    ) => Promise<readonly RequestEventRecord[]>
+    /** The subset of `ids` that have a stored capture. */
+    readonly captureIds: (
+        ids: readonly string[],
+        signal?: AbortSignal
+    ) => Promise<ReadonlySet<string>>
     /** Insert new events, ignoring a replayed fingerprint. Returns rows inserted. */
     readonly recordEvents: (
         events: readonly ParsedRequestEvent[]
     ) => Promise<number>
+    /** Insert the optional captures of freshly recorded events. */
+    readonly recordCaptures: (
+        events: readonly ParsedRequestEvent[]
+    ) => Promise<number>
+    /** One event, for the detail drawer. */
+    readonly findEvent: (
+        id: string,
+        signal?: AbortSignal
+    ) => Promise<RequestEventRecord | null>
+    /** One event's stored capture, or null when the ingress emitted none. */
+    readonly findCapture: (
+        eventId: string,
+        signal?: AbortSignal
+    ) => Promise<RequestCaptureRecord | null>
     /** Delete rows outside the age window, then rows beyond the hard row cap. */
     readonly prune: (now: Date) => Promise<void>
 }

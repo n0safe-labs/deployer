@@ -1,9 +1,14 @@
 import { createGlobalModule } from '@deployer/nest-effect'
 
+import { AccessCommandService } from '../commands/client/access.service'
+import { AuditCommandService } from '../commands/client/audit.service'
+import { BackupsCommandService } from '../commands/client/backups.service'
 import { ConfigCommandService } from '../commands/client/config.service'
 import { ContainersCommandService } from '../commands/client/containers.service'
+import { DatabasesCommandService } from '../commands/client/databases.service'
 import { DeployConfigCommandService } from '../commands/client/deploy-config.service'
 import { DeploymentsCommandService } from '../commands/client/deployments.service'
+import { DomainsCommandService } from '../commands/client/domains.service'
 import { EnvCommandService } from '../commands/client/env.service'
 import { EventsCommandService } from '../commands/client/events.service'
 import { LoginCommandService } from '../commands/client/login.service'
@@ -83,6 +88,26 @@ export function clientServicesModule(config: DeployerConfig) {
                 provide: WhoamiCommandService,
                 useClass: WhoamiCommandService.live,
             },
+            {
+                provide: DomainsCommandService,
+                useClass: DomainsCommandService.live,
+            },
+            {
+                provide: DatabasesCommandService,
+                useClass: DatabasesCommandService.live,
+            },
+            {
+                provide: BackupsCommandService,
+                useClass: BackupsCommandService.live,
+            },
+            {
+                provide: AccessCommandService,
+                useClass: AccessCommandService.live,
+            },
+            {
+                provide: AuditCommandService,
+                useClass: AuditCommandService.live,
+            },
         ],
         exports: [
             CredentialStore,
@@ -99,6 +124,11 @@ export function clientServicesModule(config: DeployerConfig) {
             LoginCommandService,
             LogoutCommandService,
             WhoamiCommandService,
+            DomainsCommandService,
+            DatabasesCommandService,
+            BackupsCommandService,
+            AccessCommandService,
+            AuditCommandService,
         ],
     })
 }

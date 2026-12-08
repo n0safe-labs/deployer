@@ -13,6 +13,7 @@ import { emailContract } from './modules/email'
 import { fleetContract } from './modules/fleet'
 import { groupAccessContract } from './modules/group-access'
 import { groupsContract } from './modules/groups'
+import { identitySsoContract } from './modules/identity-sso'
 import { inboxContract } from './modules/inbox'
 import { bffIngressContract } from './modules/ingress'
 import { integrationsContract } from './modules/integrations'
@@ -21,6 +22,8 @@ import { bffMeshContract } from './modules/mesh'
 import { bffMeteringContract } from './modules/metering'
 import { metricsContract } from './modules/platform-metrics'
 import { networkContract } from './modules/network'
+import { notificationsContract } from './modules/notifications'
+import { alertsContract } from './modules/alerts'
 import { onCallContract } from './modules/on-call'
 import { platformAuditContract } from './modules/platform-audit'
 import { bffPlatformContract } from './modules/platform-health'
@@ -79,6 +82,9 @@ type BffContractShape = {
     network: typeof networkContract
     metrics: typeof metricsContract
     access: typeof accessContract
+    identitySso: typeof identitySsoContract
+    notifications: typeof notificationsContract
+    alerts: typeof alertsContract
     audit: typeof platformAuditContract
     backups: typeof backupsContract
     settings: typeof settingsContract
@@ -125,6 +131,9 @@ export const bffContract: BffContractShape = oc.router({
     network: networkContract,
     metrics: metricsContract,
     access: accessContract,
+    identitySso: identitySsoContract,
+    notifications: notificationsContract,
+    alerts: alertsContract,
     audit: platformAuditContract,
     backups: backupsContract,
     settings: settingsContract,
@@ -175,6 +184,9 @@ export * from './modules/network'
 export * from './modules/log-drains'
 export * from './modules/platform-audit'
 export * from './modules/access'
+export * from './modules/identity-sso'
+export * from './modules/notifications'
+export * from './modules/alerts'
 export * from './modules/backups'
 export * from './modules/settings'
 export * from './modules/inbox'

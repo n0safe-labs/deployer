@@ -14,7 +14,7 @@ type AuditRequirements =
     PlatformAuditService | PlatformAuditRepository | DatabasePort
 
 export type ServiceVariableChange = {
-    readonly kind: 'create' | 'update' | 'delete'
+    readonly kind: 'create' | 'update' | 'rotate' | 'delete'
     readonly serviceId: string
     readonly variableId?: string | null
     /** The variable's NAME. A value is never part of this input. */
@@ -46,9 +46,11 @@ export function recordServiceVariableChange(
         const verb =
             input.kind === 'create'
                 ? 'Added'
-                : input.kind === 'update'
-                  ? 'Changed'
-                  : 'Removed'
+                : input.kind === 'rotate'
+                  ? 'Rotated'
+                  : input.kind === 'update'
+                    ? 'Changed'
+                    : 'Removed'
         const subject =
             key === null
                 ? 'an environment variable'

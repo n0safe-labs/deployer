@@ -22,11 +22,34 @@ export type ServicesRedeployOptions = {
     readonly environment?: string
 }
 
+export type ServiceCreateOptions = {
+    readonly name: string
+    readonly groupId: string
+    readonly source: 'git' | 'image'
+    readonly repositoryUrl?: string
+    readonly image?: string
+    readonly branch?: string
+    readonly port?: number
+    readonly kind?: 'application' | 'worker' | 'database'
+}
+
+export type ServiceCreated = {
+    readonly id: string
+    readonly name: string
+}
+
 export type ServicesCommandServiceShape = {
     readonly list: (
         options: ServicesListOptions
     ) => Effect.Effect<
         CommandResult<ServiceList>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly create: (
+        options: ServiceCreateOptions
+    ) => Effect.Effect<
+        CommandResult<ServiceCreated>,
         CommandError,
         BffClient | CredentialStore
     >
@@ -69,6 +92,35 @@ class ServicesCommandServiceImpl implements ServicesCommandServiceShape {
                 human: renderServices(page),
             }
         }).pipe(Effect.withSpan('cli.services.list'))
+    }
+
+    create(
+        options: ServiceCreateOptions
+    ): ReturnType<ServicesCommandServiceShape['create']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const created = yield* client.services.create({
+                name: options.name,
+                groupId: options.groupId,
+                source: options.source,
+                ...(options.repositoryUrl === undefined
+                    ? {}
+                    : { repositoryUrl: options.repositoryUrl }),
+                ...(options.image === undefined
+                    ? {}
+                    : { image: options.image }),
+                ...(options.branch === undefined
+                    ? {}
+                    : { branch: options.branch }),
+                ...(options.port === undefined ? {} : { port: options.port }),
+                ...(options.kind === undefined ? {} : { kind: options.kind }),
+            })
+            return {
+                data: created,
+                human: `Created service ${created.name} (${created.id}).`,
+            }
+        }).pipe(Effect.withSpan('cli.services.create'))
     }
 
     redeploy(

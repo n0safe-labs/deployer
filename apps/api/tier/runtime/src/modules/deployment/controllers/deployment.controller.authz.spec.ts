@@ -210,7 +210,7 @@ describe('DeploymentController authorization', () => {
 
         expect(violations).toEqual([])
         expect(stale).toEqual([])
-        expect(audit.declared).toHaveLength(71)
+        expect(audit.declared).toHaveLength(74)
         // DEPLOY-081: the deploy hook is the one route with no session; its token is
         // the credential, so the declaration is `accessPublic` and must say why.
         expect(audit.publicSurface.map((entry) => entry.path)).toEqual([

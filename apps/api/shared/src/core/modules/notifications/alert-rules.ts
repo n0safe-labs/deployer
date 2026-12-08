@@ -8,8 +8,21 @@
  * row. Instead the settings are projected onto ONE managed row per source, so cooldown,
  * one-open-incident and the delivery memo keep working unchanged.
  *
+ * ── WHY EMAIL IS A CHANNEL TOO ──────────────────────────────────────────────
+ * SMTP exists (`channels/email-adapter.ts`), so an address list in the settings is a
+ * real destination, not a promise the dispatcher reports and drops. The email rows are
+ * managed exactly like the Slack/webhook projections: the settings stay the source of
+ * truth, and the channel row is what carries the ledger/dedupe identity. An operator
+ * never has to hand-create a channel for `alert_email` or `emailRecipients`.
+ *
  * Managed rows are named, so a channel the operator creates by hand is never touched.
+ * The `user-email:` prefix is reserved for personal preference channels and is not a
+ * settings projection.
  */
+
+import { isValidEmailAddress, normalizeRecipients } from './channels/smtp'
+
+import type { NotificationChannelConfig } from './channel-config'
 
 export type ProjectNotificationSettings = {
     readonly enableEmailNotifications?: boolean | undefined
@@ -24,29 +37,53 @@ export type ProjectNotificationSettings = {
 export type ServiceHealthAlertConfig = {
     readonly alertOnFailure?: boolean | undefined
     readonly alertWebhookUrl?: string | null | undefined
+    /** The service's alert address list; comma/semicolon/whitespace separated. */
+    readonly alertEmail?: string | null | undefined
 }
 
 export type ManagedChannel = {
     readonly name: string
-    readonly kind: 'slack' | 'webhook'
+    readonly kind: 'slack' | 'webhook' | 'email'
     readonly target: string | null
     readonly eventTypes: readonly string[]
     readonly enabled: boolean
+    /** Non-secret adapter configuration the row needs (email recipients). */
+    readonly config?: NotificationChannelConfig
 }
 
 export const PROJECT_SETTINGS_CHANNEL = 'project-settings'
+export const PROJECT_SETTINGS_EMAIL_CHANNEL = 'project-settings-email'
 export const SERVICE_HEALTH_CHANNEL_PREFIX = 'service-health:'
+export const SERVICE_HEALTH_EMAIL_CHANNEL_PREFIX = 'service-health-email:'
 
 /**
  * The two managed channels an event can resolve to, and how many email recipients the
- * settings name.
+ * project settings name.
  *
- * Email is reported rather than turned into a channel: there is no email adapter yet
- * (`OBS-016`), and a row that can only fail would be the same lie the settings told.
+ * Email now materializes into channels as well; the count is kept for callers that
+ * report the settings' reach without re-reading the plan.
  */
 export type AlertRulePlan = {
     readonly channels: readonly ManagedChannel[]
     readonly emailRecipients: number
+}
+
+/**
+ * Parse the address list stored in a single text column (`alert_email`).
+ *
+ * The column predates a recipients table, and operators paste lists with commas,
+ * semicolons or newlines. Invalid entries are dropped rather than turned into a
+ * channel that can only fail; the service-health screen validates its own input.
+ */
+export function parseEmailRecipients(
+    value: string | null | undefined
+): readonly string[] {
+    if (value === null || value === undefined) return []
+    const pieces = value
+        .split(/[,;\s]+/)
+        .map((piece) => piece.trim())
+        .filter((piece) => piece.length > 0)
+    return normalizeRecipients(pieces).filter(isValidEmailAddress)
 }
 
 const eventTypesFor = (
@@ -76,11 +113,12 @@ export function planAlertRuleChannels(input: {
     readonly health?: ServiceHealthAlertConfig | null
 }): AlertRulePlan {
     const settings = input.settings ?? {}
-    const emailRecipients =
+    const projectRecipients = normalizeRecipients(
+        settings.emailRecipients ?? []
+    ).filter(isValidEmailAddress)
+    const emailEnabled =
         (settings.enableEmailNotifications ?? true) &&
-        (settings.emailRecipients ?? []).length > 0
-            ? (settings.emailRecipients ?? []).length
-            : 0
+        projectRecipients.length > 0
 
     const channels: ManagedChannel[] = []
     const slackTarget = settings.slackWebhookUrl?.trim() ?? ''
@@ -95,9 +133,19 @@ export function planAlertRuleChannels(input: {
             slackTarget !== '' &&
             eventTypes.length > 0,
     })
+    // Same event toggles, a different destination. A disabled row is still written so
+    // switching email off disables the channel that used to deliver.
+    channels.push({
+        name: PROJECT_SETTINGS_EMAIL_CHANNEL,
+        kind: 'email',
+        target: null,
+        eventTypes,
+        enabled: emailEnabled && eventTypes.length > 0,
+        config: { recipients: [...projectRecipients] },
+    })
 
-    const healthTarget = input.health?.alertWebhookUrl?.trim() ?? ''
     if (input.serviceId !== undefined && input.serviceId !== null) {
+        const healthTarget = input.health?.alertWebhookUrl?.trim() ?? ''
         channels.push({
             name: `${SERVICE_HEALTH_CHANNEL_PREFIX}${input.serviceId}`,
             kind: 'webhook',
@@ -106,7 +154,22 @@ export function planAlertRuleChannels(input: {
             enabled:
                 (input.health?.alertOnFailure ?? false) && healthTarget !== '',
         })
+
+        const healthRecipients = parseEmailRecipients(input.health?.alertEmail)
+        channels.push({
+            name: `${SERVICE_HEALTH_EMAIL_CHANNEL_PREFIX}${input.serviceId}`,
+            kind: 'email',
+            target: null,
+            eventTypes: ['service.down', 'service.up'],
+            enabled:
+                (input.health?.alertOnFailure ?? false) &&
+                healthRecipients.length > 0,
+            config: { recipients: [...healthRecipients] },
+        })
     }
 
-    return { channels, emailRecipients }
+    return {
+        channels,
+        emailRecipients: emailEnabled ? projectRecipients.length : 0,
+    }
 }

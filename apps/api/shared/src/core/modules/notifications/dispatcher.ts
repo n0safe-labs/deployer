@@ -26,6 +26,7 @@ import {
 } from './types'
 
 import type { ChannelAdapterRegistryShape } from './channels/registry'
+import type { NotificationControlRepositoryShape } from './control.repository'
 import type {
     NotificationChannelRow,
     NotificationRepositoryShape,
@@ -94,6 +95,33 @@ const targetOf = (channel: NotificationChannelRow): ChannelTarget => ({
     recipients: channel.config.recipients ?? [],
 })
 
+/** The node an event is about, for a node-scoped maintenance window. */
+function nodeIdOf(
+    event: CoreDomainEventEnvelope,
+    payload: Record<string, unknown>
+): string | null {
+    const value = payload.nodeId
+    if (typeof value === 'string' && value.length > 0) return value
+    if (event.aggregateType === 'node' && event.aggregateId.length > 0)
+        return event.aggregateId
+    return null
+}
+
+/** The scope ids an escalation's `<aggregateType>:<aggregateId>` key carries. */
+function scopeOfResourceKey(resourceKey: string): {
+    readonly serviceId: string | null
+    readonly nodeId: string | null
+} {
+    const separator = resourceKey.indexOf(':')
+    if (separator <= 0) return { serviceId: null, nodeId: null }
+    const kind = resourceKey.slice(0, separator)
+    const id = resourceKey.slice(separator + 1)
+    if (id.length === 0) return { serviceId: null, nodeId: null }
+    if (kind === 'service') return { serviceId: id, nodeId: null }
+    if (kind === 'node') return { serviceId: null, nodeId: id }
+    return { serviceId: null, nodeId: null }
+}
+
 /**
  * The notification engine: maps events to channels, deduplicates incidents and
  * records every delivery attempt.
@@ -125,23 +153,14 @@ export class NotificationDispatcher extends Context.Service<
              * dispatcher stops waiting `CHANNEL_TEST_OVERRUN_MS` later, so a test
              * still answers inside the dashboard proxy's 10 s abort.
              */
-            private readonly testBudgetMs: number = CHANNEL_TEST_BUDGET_MS
+            private readonly testBudgetMs: number = CHANNEL_TEST_BUDGET_MS,
+            /**
+             * Per-person routing and maintenance windows. Optional so a caller that
+             * composes only the channel store (tests, older hosts) still works; the
+             * module always provides it.
+             */
+            private readonly control: NotificationControlRepositoryShape | null = null
         ) {}
-
-        /** Once per project per process: settings name email recipients but no channel row carries them (`OBS-016`). */
-        private readonly warnedEmailProjects = new Set<string>()
-
-        private warnEmailUnavailable(
-            projectId: string | null
-        ): Effect.Effect<void> {
-            if (projectId === null || this.warnedEmailProjects.has(projectId))
-                return Effect.void
-            this.warnedEmailProjects.add(projectId)
-            return Effect.logWarning(
-                `notification settings for project ${projectId} name email recipients, ` +
-                    'but they are not materialized into an email channel (OBS-016): create an email channel to deliver them'
-            )
-        }
 
         /** One attempt, memoized per (event, channel). */
         private send(
@@ -272,11 +291,9 @@ export class NotificationDispatcher extends Context.Service<
 
                 // The settings the notification tab writes become channels here, once per
                 // event: a project with no project-scoped channel still gets its Slack alert
-                // and its cooldown, instead of a second "legacy" delivery path.
-                const rules = yield* repository.syncAlertRules(context)
-                if (rules.emailRecipients > 0) {
-                    yield* this.warnEmailUnavailable(context.projectId)
-                }
+                // and its cooldown, instead of a second "legacy" delivery path. Email
+                // addresses in the settings and `alert_email` materialize the same way.
+                yield* repository.syncAlertRules(context)
 
                 const eligible = yield* repository.findChannelsForEvent({
                     projectId: message.projectId,
@@ -293,6 +310,40 @@ export class NotificationDispatcher extends Context.Service<
                         message.severity
                     )
                 )
+
+                // A maintenance window silences every channel, including personal
+                // digests: the operator asked for the window, not for one transport to
+                // keep ringing. The suppression is a ledger row per channel, so the
+                // screen can explain the silence afterwards.
+                const maintenance =
+                    this.control === null
+                        ? null
+                        : yield* this.control.evaluateMaintenance({
+                              projectId: message.projectId,
+                              serviceId: context.serviceId,
+                              nodeId: nodeIdOf(normalized, payload),
+                              at: new Date(this.now()),
+                          })
+                if (maintenance?.notificationsSuppressed === true) {
+                    const window = maintenance.active.find(
+                        (entry) => entry.suppressNotifications
+                    )
+                    const reason = `maintenance window '${window?.name ?? 'unknown'}' suppresses notifications`
+                    yield* Effect.forEach(
+                        channels,
+                        (channel) =>
+                            repository.recordDelivery({
+                                eventId: message.eventId,
+                                channelId: channel.id,
+                                incidentId: null,
+                                status: 'suppressed',
+                                error: reason,
+                                attempts: 0,
+                            }),
+                        { concurrency: 4, discard: true }
+                    )
+                    return
+                }
 
                 const failures: NotificationDispatchFailed[] = []
                 yield* Effect.forEach(
@@ -311,10 +362,84 @@ export class NotificationDispatcher extends Context.Service<
                     { concurrency: 4, discard: true }
                 )
 
+                // Personal routes are evaluated after the shared channels: one person's
+                // quiet hours must not stop the team channel, and a digest is a separate
+                // delivery ledger row on the person's managed channel.
+                const preferenceFailures =
+                    yield* this.deliverPreferences(message)
+                failures.push(...preferenceFailures)
+
                 const first = failures[0]
                 // One failed channel is enough to keep the outbox row for a retry; the
                 // channels that succeeded are skipped by the delivery memo.
                 if (first !== undefined) return yield* Effect.fail(first)
+            })
+        }
+
+        /**
+         * Deliver the event to the people whose preferences accept it.
+         *
+         * An immediate plan goes through the same `deliverChannel` path as a shared
+         * channel (cooldown, one-open-incident, ledger). A held/digest plan is queued
+         * durably and recorded as a suppression on the person's channel; the digest
+         * worker sends it when `due_at` passes.
+         */
+        private deliverPreferences(
+            message: NotificationMessage
+        ): Effect.Effect<NotificationDispatchFailed[], StorageFailure> {
+            const { control, repository, now } = this
+            if (control === null) return Effect.succeed([])
+            return Effect.gen({ self: this }, function* () {
+                const at = new Date(now())
+                const targets = yield* control.resolvePreferenceTargets({
+                    message,
+                    at,
+                })
+                const failures: NotificationDispatchFailed[] = []
+                yield* Effect.forEach(
+                    targets,
+                    (target) =>
+                        Effect.gen({ self: this }, function* () {
+                            if (target.plan.kind === 'immediate') {
+                                yield* this.deliverChannel(
+                                    target.channel,
+                                    message
+                                ).pipe(
+                                    Effect.catchIf(
+                                        (error) =>
+                                            error instanceof
+                                            NotificationDispatchFailed,
+                                        (failure) =>
+                                            Effect.sync(() => {
+                                                failures.push(failure)
+                                            })
+                                    )
+                                )
+                                return
+                            }
+
+                            const dueAt = target.plan.dueAt
+                            yield* control.enqueueDigest({
+                                userId: target.userId,
+                                channelId: target.channel.id,
+                                dueAt,
+                                message,
+                            })
+                            yield* repository.recordDelivery({
+                                eventId: message.eventId,
+                                channelId: target.channel.id,
+                                incidentId: null,
+                                status: 'suppressed',
+                                error:
+                                    target.plan.kind === 'held'
+                                        ? `quiet hours until ${dueAt.toISOString()}`
+                                        : `digest due ${dueAt.toISOString()}`,
+                                attempts: 0,
+                            })
+                        }),
+                    { concurrency: 2, discard: true }
+                )
+                return failures
             })
         }
 
@@ -365,6 +490,35 @@ export class NotificationDispatcher extends Context.Service<
                         attempts: 0,
                     })
                     return { delivered: false, error }
+                }
+                // An escalation is a page, not an escape hatch from an operator's
+                // maintenance window. Scope ids come from the incident's own
+                // `<kind>:<id>` key when the message does not carry them.
+                if (this.control !== null) {
+                    const scope = scopeOfResourceKey(message.resourceKey)
+                    const maintenance = yield* this.control.evaluateMaintenance(
+                        {
+                            projectId: message.projectId,
+                            serviceId: scope.serviceId,
+                            nodeId: scope.nodeId,
+                            at: new Date(this.now()),
+                        }
+                    )
+                    if (maintenance.notificationsSuppressed) {
+                        const window = maintenance.active.find(
+                            (entry) => entry.suppressNotifications
+                        )
+                        const error = `maintenance window '${window?.name ?? 'unknown'}' suppresses notifications`
+                        yield* repository.recordDelivery({
+                            eventId: input.eventId,
+                            channelId: channel.id,
+                            incidentId: input.incidentId,
+                            status: 'suppressed',
+                            error,
+                            attempts: 0,
+                        })
+                        return { delivered: false, error }
+                    }
                 }
                 return yield* this.send(channel, message, input.incidentId)
             })

@@ -49,10 +49,14 @@ function mergeLines(
     base: readonly ServiceObservabilityLogLine[],
     extra: readonly ServiceObservabilityLogLine[]
 ): ServiceObservabilityLogLine[] {
-    const byId = new Map<string, ServiceObservabilityLogLine>()
-    for (const line of base) byId.set(line.id, line)
-    for (const line of extra) byId.set(line.id, line)
-    return [...byId.values()]
+    const byKey = new Map<string, ServiceObservabilityLogLine>()
+    // The live tail and the persisted store identify the same line differently;
+    // the content key merges them without collapsing distinct lines.
+    const keyOf = (line: ServiceObservabilityLogLine) =>
+        `${line.containerId}\u0000${line.at}\u0000${line.stream}\u0000${line.text}`
+    for (const line of base) byKey.set(keyOf(line), line)
+    for (const line of extra) byKey.set(keyOf(line), line)
+    return [...byKey.values()]
         .sort((left, right) => left.at.localeCompare(right.at))
         .slice(-MAX_LOG_LINES)
 }
@@ -103,6 +107,8 @@ export interface ServiceLogStreamOptions extends ServiceObservabilityScope {
      * the release page uses it so pausing never loses a line.
      */
     pauseBehavior?: 'close' | 'freeze'
+    /** Start of the persisted history read; defaults to the last 24 hours. */
+    historySince?: Date
 }
 
 export interface ServiceLogWindow {
@@ -128,6 +134,14 @@ export interface ServiceLogWindow {
     reconnect: () => void
     /** Re-read the tail and the container list. */
     refresh: () => void
+    /** Load the page before the oldest history line currently held. */
+    loadOlder: () => void
+    loadingOlder: boolean
+    /** True when the store has older lines behind the loaded page. */
+    hasOlder: boolean
+    /** The oldest instant the runtime's store currently keeps. */
+    retentionFrom: string | null
+    historyError: string | null
 }
 
 interface FollowStatus {
@@ -298,6 +312,7 @@ export function useServiceLogStream(
         revision,
         enabled = true,
         pauseBehavior = 'close',
+        historySince,
     } = options
     const containersKey = containerKey(containers)
     const readEnabled = enabled && serviceId !== ''
@@ -343,11 +358,43 @@ export function useServiceLogStream(
         refetchOnWindowFocus: false,
     })
 
+    // A service's retained history comes from the runtime store, not from the
+    // engine's in-memory tail: a line survives the replica that wrote it.
+    const history = useQuery({
+        ...orpc.serviceObservability.logsHistory.queryOptions({
+            input: {
+                params: { serviceId },
+                query: {
+                    limit: 1_000,
+                    ...(historySince === undefined
+                        ? {}
+                        : { since: historySince }),
+                    ...(deploymentId === undefined ? {} : { deploymentId }),
+                },
+            },
+        }),
+        enabled: readEnabled,
+        staleTime: 30_000,
+        refetchOnWindowFocus: false,
+    })
+    const [olderCursor, setOlderCursor] = useState<string | null>(null)
+    const [loadingOlder, setLoadingOlder] = useState(false)
+    const [historyError, setHistoryError] = useState<string | null>(null)
+
+    useEffect(() => {
+        const page = history.data
+        if (page === undefined) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the persisted page replaces the previous window
+        setOlderCursor(page.nextCursor)
+        setLines((current) => mergeLines(page.lines, current))
+    }, [history.data])
+
     // A new narrowing is a new window: the previous service's lines must not be attributed
     // to the new containers.
     useEffect(() => {
         bufferRef.current = []
         // eslint-disable-next-line react-hooks/set-state-in-effect -- the log stream resets its buffer when the stream key changes
+        setOlderCursor(null)
         setLines([])
     }, [serviceId, deploymentId, containersKey])
 
@@ -444,7 +491,36 @@ export function useServiceLogStream(
         },
         refresh: () => {
             void query.refetch()
+            void history.refetch()
         },
+        loadOlder: () => {
+            if (olderCursor === null || loadingOlder) return
+            setLoadingOlder(true)
+            setHistoryError(null)
+            void orpcClient.serviceObservability
+                .logsHistory({
+                    params: { serviceId },
+                    query: {
+                        limit: 1_000,
+                        before: new Date(olderCursor),
+                        ...(deploymentId === undefined ? {} : { deploymentId }),
+                    },
+                })
+                .then((page) => {
+                    setOlderCursor(page.nextCursor)
+                    setLines((current) => mergeLines(page.lines, current))
+                })
+                .catch((cause: unknown) => {
+                    setHistoryError(messageOf(cause))
+                })
+                .finally(() => {
+                    setLoadingOlder(false)
+                })
+        },
+        loadingOlder,
+        hasOlder: olderCursor !== null,
+        retentionFrom: history.data?.retentionFrom ?? null,
+        historyError,
     }
 }
 

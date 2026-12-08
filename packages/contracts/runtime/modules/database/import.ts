@@ -35,6 +35,11 @@ export const databaseImportInputSchema = z.object({
     replace: z.boolean().default(false),
     /** Explicit acknowledgement of the data loss `replace` causes. */
     confirm: z.boolean().default(false),
+    /**
+     * Client-chosen retry key. A second request with the same key (and database)
+     * returns the first ledger row instead of starting a second Docker load.
+     */
+    idempotencyKey: z.string().min(8).max(128).optional(),
 })
 export type DatabaseImportInput = z.output<typeof databaseImportInputSchema>
 
@@ -64,6 +69,8 @@ export const databaseImportExecutionSchema = z.object({
     startedAt: z.date(),
     finishedAt: z.date().nullable(),
     error: z.string().nullable(),
+    /** The retry key the request supplied, or null for a one-off import. */
+    idempotencyKey: z.string().nullable(),
 })
 export type DatabaseImportExecution = z.output<
     typeof databaseImportExecutionSchema

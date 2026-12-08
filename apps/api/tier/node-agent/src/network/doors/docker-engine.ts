@@ -14,6 +14,9 @@ import { Context, Data, Effect } from 'effect'
 
 import { framesOfPayload, logFrames, type LogFrame } from './log-frames'
 
+/** The most output an exec probe may carry back; the probe never stores it. */
+const MAX_EXEC_BYTES = 16 * 1024
+
 export type ContainerSummary = {
     readonly id: string
     readonly running: boolean
@@ -22,6 +25,19 @@ export type ContainerSummary = {
     readonly networks: string[]
     /** Container ports (`80/tcp`) the engine currently publishes on the host. */
     readonly publishedPorts: string[]
+    /** Docker's own healthcheck verdict; `none` when the container declares no healthcheck. */
+    readonly health: 'healthy' | 'unhealthy' | 'starting' | 'none'
+    /**
+     * The command Docker runs for the healthcheck, when it declares a shell test.
+     * A probe may only re-run THIS command; the service socket is not a shell.
+     */
+    readonly healthcheckCommand: string | null
+    /** The newest healthcheck result, when Docker recorded one. */
+    readonly healthLog: {
+        readonly start: string | null
+        readonly end: string | null
+        readonly exitCode: number | null
+    } | null
 }
 
 /** The fields a log selector needs from the engine's container list. */
@@ -37,6 +53,13 @@ export type ContainerLogOptions = {
     readonly tail?: number
     readonly follow?: boolean
     readonly since?: string
+}
+
+/** One bounded `docker exec` result. The output is capped and never stored by the probe. */
+export type ContainerExecResult = {
+    readonly exitCode: number | null
+    readonly output: string
+    readonly timedOut: boolean
 }
 
 /** The engine refused a call (`status`), or the socket itself failed (`status` 0). */
@@ -62,6 +85,19 @@ export type DockerEngineShape = {
         idOrName: string,
         options?: ContainerLogOptions
     ) => Effect.Effect<AsyncIterable<LogFrame>, DockerEngineError>
+    /**
+     * Run one shell command inside a container, bounded by the caller's deadline.
+     *
+     * The container's own shell is what makes an HTTP probe possible for an image
+     * without a healthcheck. A timeout closes the stream; Docker has no portable
+     * kill for an exec, so the result says `timedOut` instead of pretending the
+     * command stopped.
+     */
+    readonly execInContainer: (
+        idOrName: string,
+        command: string,
+        timeoutMs: number
+    ) => Effect.Effect<ContainerExecResult, DockerEngineError>
     /** The engine's own Swarm node id, or null when it is not a Swarm member. */
     readonly swarmNodeId: () => Effect.Effect<string | null, DockerEngineError>
     readonly createContainer: (
@@ -117,6 +153,54 @@ const toEngineError = (error: unknown): DockerEngineError => {
     const failure = error as EngineFailure
     const message = failure.json?.message ?? failure.message
     return new DockerEngineError({ status: failure.statusCode ?? 0, message })
+}
+
+/** Docker's health string, narrowed; an absent healthcheck is `none`, not `unknown`. */
+function healthOf(value: unknown): ContainerSummary['health'] {
+    switch (value) {
+        case 'healthy':
+        case 'unhealthy':
+        case 'starting':
+            return value
+        default:
+            return 'none'
+    }
+}
+
+/**
+ * The shell command a container's healthcheck runs.
+ *
+ * Only `CMD-SHELL` has one command string; a `CMD` test is an argv array and is
+ * joined for comparison. `NONE` and an absent test are null: there is nothing to
+ * re-run, so a command probe is refused.
+ */
+function healthcheckCommandOf(value: unknown): string | null {
+    if (!Array.isArray(value) || value.length < 2) return null
+    const parts: readonly unknown[] = value as readonly unknown[]
+    const kind = parts[0]
+    if (kind === 'CMD-SHELL' && typeof parts[1] === 'string') return parts[1]
+    if (kind === 'CMD') {
+        return parts
+            .slice(1)
+            .filter((part): part is string => typeof part === 'string')
+            .join(' ')
+    }
+    return null
+}
+
+/** The newest healthcheck log entry, when Docker recorded one. */
+function healthLogOf(value: unknown): ContainerSummary['healthLog'] {
+    if (!Array.isArray(value) || value.length === 0) return null
+    const latest = value[value.length - 1] as {
+        readonly Start?: unknown
+        readonly End?: unknown
+        readonly ExitCode?: unknown
+    }
+    return {
+        start: typeof latest.Start === 'string' ? latest.Start : null,
+        end: typeof latest.End === 'string' ? latest.End : null,
+        exitCode: typeof latest.ExitCode === 'number' ? latest.ExitCode : null,
+    }
 }
 
 /** A call that may legitimately answer `not found` (the engine's 404) instead of failing. */
@@ -176,6 +260,13 @@ export const SocketDockerEngine = {
                                               (bindings ?? []).length > 0
                                       )
                                       .map(([port]) => port),
+                                  health: healthOf(body.State?.Health?.Status),
+                                  healthcheckCommand: healthcheckCommandOf(
+                                      body.Config?.Healthcheck?.Test
+                                  ),
+                                  healthLog: healthLogOf(
+                                      body.State?.Health?.Log
+                                  ),
                                   /* eslint-enable @typescript-eslint/no-unnecessary-condition */
                               }
                 ),
@@ -230,6 +321,83 @@ export const SocketDockerEngine = {
                         )
                     }
                     return logFrames(raw)
+                }),
+
+            execInContainer: (idOrName, command, timeoutMs) =>
+                attempt(async () => {
+                    const container = client.getContainer(idOrName)
+                    const exec = await (
+                        container.exec as (
+                            options: Record<string, unknown>
+                        ) => Promise<{
+                            start: (
+                                options: Record<string, unknown>
+                            ) => Promise<NodeJS.ReadableStream>
+                            inspect: () => Promise<{
+                                ExitCode?: number | null
+                            }>
+                        }>
+                    )({
+                        Cmd: ['sh', '-c', command],
+                        AttachStdout: true,
+                        AttachStderr: true,
+                    })
+                    const stream = await exec.start({
+                        hijack: true,
+                        stdin: false,
+                    })
+                    const chunks: Buffer[] = []
+                    let bytes = 0
+                    const collect = (chunk: unknown): void => {
+                        if (bytes >= MAX_EXEC_BYTES) return
+                        const buffer = Buffer.isBuffer(chunk)
+                            ? chunk
+                            : Buffer.from(String(chunk))
+                        const room = MAX_EXEC_BYTES - bytes
+                        chunks.push(buffer.subarray(0, room))
+                        bytes += Math.min(buffer.length, room)
+                    }
+                    const finished = new Promise<'ended' | 'timeout'>(
+                        (resolve) => {
+                            const timer = setTimeout(() => {
+                                ;(
+                                    stream as unknown as {
+                                        destroy: () => void
+                                    }
+                                ).destroy()
+                                resolve('timeout')
+                            }, timeoutMs)
+                            stream.on('data', collect)
+                            stream.once('end', () => {
+                                clearTimeout(timer)
+                                resolve('ended')
+                            })
+                            stream.once('error', () => {
+                                clearTimeout(timer)
+                                resolve('ended')
+                            })
+                        }
+                    )
+                    const outcome = await finished
+                    const info =
+                        outcome === 'timeout'
+                            ? null
+                            : await Promise.race([
+                                  exec.inspect(),
+                                  new Promise<null>((resolve) => {
+                                      setTimeout(() => {
+                                          resolve(null)
+                                      }, 1_000)
+                                  }),
+                              ])
+                    return {
+                        exitCode:
+                            info !== null && typeof info.ExitCode === 'number'
+                                ? info.ExitCode
+                                : null,
+                        output: Buffer.concat(chunks).toString('utf8'),
+                        timedOut: outcome === 'timeout',
+                    }
                 }),
 
             swarmNodeId: () =>

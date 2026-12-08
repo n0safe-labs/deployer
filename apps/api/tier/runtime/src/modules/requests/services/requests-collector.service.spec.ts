@@ -95,10 +95,58 @@ class MemoryRepository {
                 service: event.service,
                 entryPoint: event.entryPoint,
                 requestId: event.requestId,
+                capture: event.capture,
+                captured: event.capture !== null,
             })
             inserted += 1
         }
         return Promise.resolve(inserted)
+    }
+
+    recordCaptures(events: readonly ParsedRequestEvent[]): Promise<number> {
+        return Promise.resolve(
+            events.filter((event) => event.capture !== null).length
+        )
+    }
+
+    listEventsSince(
+        filters: RequestEventFilters,
+        since: Date,
+        limit: number
+    ): Promise<readonly RequestEventRecord[]> {
+        return Promise.resolve(
+            this.events
+                .filter(
+                    (event) =>
+                        event.occurredAt.getTime() >= since.getTime() &&
+                        matchesRequestFilters(event, filters)
+                )
+                .sort(
+                    (left, right) =>
+                        left.occurredAt.getTime() - right.occurredAt.getTime()
+                )
+                .slice(0, limit)
+        )
+    }
+
+    captureIds(ids: readonly string[]): Promise<ReadonlySet<string>> {
+        return Promise.resolve(
+            new Set(
+                this.events
+                    .filter((event) => event.captured && ids.includes(event.id))
+                    .map((event) => event.id)
+            )
+        )
+    }
+
+    findEvent(id: string): Promise<RequestEventRecord | null> {
+        return Promise.resolve(
+            this.events.find((event) => event.id === id) ?? null
+        )
+    }
+
+    findCapture(): Promise<null> {
+        return Promise.resolve(null)
     }
 
     prune(now: Date): Promise<void> {

@@ -194,6 +194,8 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
             preDeployCommand: 'bun run migrate',
             postDeployCommand: 'bun run seed',
             timeoutSeconds: 900,
+            preDeploySnapshot: false,
+            requirePreDeployMigration: false,
         })
         // The sealed plan carries the commands, so the executor runs what was resolved at trigger time.
         expect(settings.effectiveConfig.lifecycleCommands).toEqual(
@@ -1180,7 +1182,7 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
         })
     })
 
-    it('carries a canary weight into the sealed strategy', () => {
+    it('carries a canary weight and explicit steps into the sealed strategy', () => {
         const settings = resolveDeploymentRequest({
             service: {
                 ...savedService(),
@@ -1190,6 +1192,10 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
                     strategyOptions: {
                         canaryPauseSeconds: 30,
                         canaryWeight: 25,
+                        canarySteps: [
+                            { weight: 10, pauseSeconds: 5 },
+                            { weight: 50 },
+                        ],
                     },
                 },
             },
@@ -1200,6 +1206,7 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
             mode: 'canary',
             canaryPauseSeconds: 30,
             canaryWeight: 25,
+            canarySteps: [{ weight: 10, pauseSeconds: 5 }, { weight: 50 }],
         })
     })
 

@@ -2,6 +2,14 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
 import {
+    serviceCatalogContract,
+    serviceCatalogEntrySchema,
+    serviceCatalogOutputSchema,
+    serviceCatalogQuerySchema,
+    type ServiceCatalogEntry,
+    type ServiceCatalogQuery,
+} from './catalog'
+import {
     serviceCrudContract,
     serviceListContract,
     serviceListConfigSchemas,
@@ -18,17 +26,23 @@ import {
     type ServiceUpdateInput,
 } from './crud'
 import {
-    serviceSettingsContract,
-    serviceSettingsExplainContract,
-    serviceSettingsExplainSchema,
-    serviceSettingsImpactContract,
-    serviceSettingsImpactSchema,
-    servicePromotionPolicyViewSchema,
-    serviceSettingsPatchContract,
-    serviceSettingsReadContract,
-    serviceSettingsViewSchema,
-    type ServicePromotionPolicyView,
-} from './settings'
+    serviceDependenciesContract,
+    serviceGetDependenciesContract,
+    serviceDependencyGraphContract,
+    serviceDependencyGraphOutputSchema,
+    serviceAddDependencyContract,
+    serviceDependencyAddBodySchema,
+    serviceDependencyAddOutputSchema,
+    serviceUpdateDependencyContract,
+    serviceDependencyUpdateBodySchema,
+    serviceDependencyUpdateOutputSchema,
+    serviceDependenciesListOutputSchema,
+    serviceRemoveDependencyContract,
+    serviceDependencyTargetConfigSchema,
+    serviceDependencyTargetModeSchema,
+    defaultServiceDependencyTargetConfig,
+    type ServiceDependencyTargetConfig,
+} from './dependencies'
 import {
     serviceCreateDeployHookContract,
     serviceDeployHookContract,
@@ -38,18 +52,6 @@ import {
     type ServiceCreateDeployHookOutput,
     type ServiceDeployHookStatus,
 } from './deploy-hook'
-import {
-    serviceDependenciesContract,
-    serviceGetDependenciesContract,
-    serviceDependencyGraphContract,
-    serviceAddDependencyContract,
-    serviceUpdateDependencyContract,
-    serviceRemoveDependencyContract,
-    serviceDependencyTargetConfigSchema,
-    serviceDependencyTargetModeSchema,
-    defaultServiceDependencyTargetConfig,
-    type ServiceDependencyTargetConfig,
-} from './dependencies'
 import {
     serviceLifecycleContract,
     serviceToggleActiveContract,
@@ -73,6 +75,18 @@ import {
     type PreviewResolutionKind,
 } from './preview-topology'
 import {
+    serviceSettingsContract,
+    serviceSettingsExplainContract,
+    serviceSettingsExplainSchema,
+    serviceSettingsImpactContract,
+    serviceSettingsImpactSchema,
+    servicePromotionPolicyViewSchema,
+    serviceSettingsPatchContract,
+    serviceSettingsReadContract,
+    serviceSettingsViewSchema,
+    type ServicePromotionPolicyView,
+} from './settings'
+import {
     serviceStreamsContract,
     serviceQueryStreamContract,
     serviceStreamEventTypeSchema,
@@ -86,6 +100,7 @@ export const serviceContract = oc
     .meta(openapi({ tags: ['Service'], prefix: '/services' }))
     .router({
         crud: serviceCrudContract,
+        catalog: serviceCatalogContract,
         lifecycle: serviceLifecycleContract,
         dependencies: serviceDependenciesContract,
         streams: serviceStreamsContract,
@@ -99,6 +114,10 @@ export type ServiceContract = typeof serviceContract
 
 export {
     serviceCrudContract,
+    serviceCatalogContract,
+    serviceCatalogEntrySchema,
+    serviceCatalogOutputSchema,
+    serviceCatalogQuerySchema,
     serviceListContract,
     serviceListConfigSchemas,
     serviceFindByIdContract,
@@ -118,6 +137,12 @@ export {
     serviceAddDependencyContract,
     serviceUpdateDependencyContract,
     serviceRemoveDependencyContract,
+    serviceDependencyAddBodySchema,
+    serviceDependencyAddOutputSchema,
+    serviceDependencyUpdateBodySchema,
+    serviceDependencyUpdateOutputSchema,
+    serviceDependenciesListOutputSchema,
+    serviceDependencyGraphOutputSchema,
     serviceDependencyTargetConfigSchema,
     serviceDependencyTargetModeSchema,
     defaultServiceDependencyTargetConfig,
@@ -129,6 +154,8 @@ export {
 }
 
 export type {
+    ServiceCatalogEntry,
+    ServiceCatalogQuery,
     ServiceListInput,
     ServiceCreateInput,
     ServiceUpdateInput,

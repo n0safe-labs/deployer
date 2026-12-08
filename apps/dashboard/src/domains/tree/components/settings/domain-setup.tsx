@@ -3,7 +3,10 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
-import type { ProjectDomainRow } from '@deployer/bff-contracts'
+import type {
+    NetworkCertificate,
+    ProjectDomainRow,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -21,8 +24,15 @@ import {
     Switch,
     TextInput,
     Time,
+    Tooltip,
 } from '@deployer/ui/dashboard'
 
+import { useCertificates } from '@/domains/certificates/hooks'
+import {
+    certificateFailure,
+    STATUS,
+    daysLeft,
+} from '@/domains/certificates/model'
 import {
     useCreateDnsRecord,
     useNetworkDnsRecordCheck,
@@ -33,6 +43,7 @@ import { groupById } from '@/domains/tree/path'
 import { resolveSetting } from '@/domains/tree/settings'
 import { setSetting } from '@/domains/tree/state'
 import { AppLink } from '@/lib/app-link'
+import { useNow } from '@/lib/use-now'
 
 import {
     useAddProjectDomain,
@@ -121,10 +132,18 @@ function DomainRecords({
     readOnly: boolean
 }) {
     const rows = useGroupDomainRows(ctx.nodeId)
+    const certificates = useCertificates()
     const accounts = useDnsAccounts()
     const add = useAddProjectDomain(projectId ?? '')
     const verify = useVerifyProjectDomain(projectId ?? '')
     const remove = useRemoveProjectDomain(projectId ?? '')
+
+    const certificateByDomain = new Map(
+        certificates.rows.map((certificate) => [
+            certificate.projectDomainId,
+            certificate,
+        ])
+    )
 
     const [adding, setAdding] = useState(false)
     const [draft, setDraft] = useState('')
@@ -308,6 +327,15 @@ function DomainRecords({
                             key={row.id}
                             row={row}
                             providerId={providerId}
+                            certificate={
+                                certificateByDomain.get(row.id) ?? null
+                            }
+                            certificateUnread={certificates.notChecked.includes(
+                                'certificates'
+                            )}
+                            certificateDenied={certificates.denied.includes(
+                                'certificates'
+                            )}
                             verifying={
                                 verify.isPending && verify.variables === row.id
                             }
@@ -455,6 +483,9 @@ function DomainRecords({
 function DomainRow({
     row,
     providerId,
+    certificate,
+    certificateUnread,
+    certificateDenied,
     verifying,
     removing,
     disabled,
@@ -463,6 +494,12 @@ function DomainRow({
 }: {
     row: ProjectDomainRow
     providerId: string
+    /** The last probe of this domain, when the inventory has one. */
+    certificate: NetworkCertificate | null
+    /** True when the inventory did not answer: no row is not "no certificate". */
+    certificateUnread: boolean
+    /** True when this caller may not read the inventory. */
+    certificateDenied: boolean
     verifying: boolean
     removing: boolean
     disabled: boolean
@@ -475,6 +512,13 @@ function DomainRow({
             : row.verification === 'failed'
               ? { tone: 'fault' as const, word: 'Failed' }
               : { tone: 'motion' as const, word: 'Waiting for the record' }
+    const now = useNow()
+    const failure =
+        certificate === null ? null : certificateFailure(certificate)
+    const left =
+        certificate?.notAfter === null || certificate?.notAfter === undefined
+            ? null
+            : daysLeft(certificate.notAfter, now)
 
     return (
         <li className="space-y-3 p-4">
@@ -511,15 +555,60 @@ function DomainRow({
             </div>
 
             {row.verification === 'verified' ? (
-                <p className="text-muted-foreground text-sm">
-                    Services can bind a subdomain now.
-                    {row.verifiedAt === null ? null : (
-                        <>
-                            {' '}
-                            Verified <Time value={row.verifiedAt} />.
-                        </>
+                <div className="space-y-2">
+                    <p className="text-muted-foreground text-sm">
+                        Services can bind a subdomain now.
+                        {row.verifiedAt === null ? null : (
+                            <>
+                                {' '}
+                                Verified <Time value={row.verifiedAt} />.
+                            </>
+                        )}
+                    </p>
+                    {certificateDenied ? (
+                        <p className="text-muted-foreground text-sm">
+                            Your role cannot read the certificate inventory, so
+                            this domain&rsquo;s certificate state is hidden.
+                        </p>
+                    ) : certificateUnread ? (
+                        <p className="text-muted-foreground text-sm">
+                            The certificate inventory was not read, so this
+                            domain&rsquo;s certificate state is unknown.
+                        </p>
+                    ) : certificate === null ? (
+                        <p className="text-muted-foreground text-sm">
+                            No certificate has been probed for this domain yet.
+                            Probe the inventory from Network &rarr;
+                            Certificates.
+                        </p>
+                    ) : (
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <StatusMark
+                                tone={STATUS[certificate.status].tone}
+                                word={STATUS[certificate.status].word}
+                            />
+                            {certificate.notAfter === null ? null : (
+                                <span className="text-muted-foreground">
+                                    {left === null
+                                        ? `Valid until ${certificate.notAfter}`
+                                        : left <= 0
+                                          ? 'Expired'
+                                          : `${String(left)} days left`}
+                                </span>
+                            )}
+                            {failure === null ? null : (
+                                <Tooltip content={failure.hint}>
+                                    <span
+                                        tabIndex={0}
+                                        className="text-destructive"
+                                    >
+                                        {failure.word}
+                                    </span>
+                                </Tooltip>
+                            )}
+                        </div>
                     )}
-                </p>
+                </div>
             ) : (
                 <VerificationRecord row={row} providerId={providerId} />
             )}

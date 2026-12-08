@@ -35,6 +35,18 @@ import { ManagedDatabaseService } from './managed-database.service'
 
 export type DatabaseImportServiceShape = DatabaseImportServiceImpl
 
+/** The terminal sentence a job that outlived its budget gets. */
+export const DATABASE_IMPORT_TIMED_OUT =
+    'The import did not finish within its job budget; the runtime stopped it and released its container and temp volume.'
+
+/** Default budget for one import; the RPC is detached, so this is the only bound on a stuck load. */
+const DEFAULT_IMPORT_JOB_TIMEOUT_MS = 30 * 60 * 1_000
+
+export type DatabaseImportServiceOptions = {
+    /** Overridable in a spec; defaults to 30 minutes. */
+    readonly jobTimeoutMs?: number
+}
+
 function reasonOf(cause: unknown): string {
     if (
         typeof cause === 'object' &&
@@ -91,6 +103,13 @@ type ImportJob = {
  * last line of defence.
  */
 export class DatabaseImportServiceImpl {
+    private readonly jobTimeoutMs: number
+
+    constructor(options: DatabaseImportServiceOptions = {}) {
+        this.jobTimeoutMs =
+            options.jobTimeoutMs ?? DEFAULT_IMPORT_JOB_TIMEOUT_MS
+    }
+
     importDump(
         input: DatabaseImportInput & {
             readonly databaseId: string
@@ -111,6 +130,17 @@ export class DatabaseImportServiceImpl {
                         reason: `Managed database "${input.databaseId}" was not found`,
                     })
                 )
+            }
+
+            // A retry of an accepted request returns the first row. It is
+            // checked before the running/credential checks: the retry asks
+            // "what happened to my job", not "may I start another one".
+            if (input.idempotencyKey !== undefined) {
+                const existing = yield* ledger.findByIdempotencyKey(
+                    input.databaseId,
+                    input.idempotencyKey
+                )
+                if (existing !== null) return existing
             }
 
             const validated = validateDatabaseImport(database.engine, input)
@@ -167,6 +197,7 @@ export class DatabaseImportServiceImpl {
                 filename: validated.filename,
                 sizeBytes: validated.sizeBytes,
                 mode: validated.mode,
+                idempotencyKey: input.idempotencyKey ?? null,
             })
 
             const docker = yield* DockerEngine
@@ -239,6 +270,22 @@ export class DatabaseImportServiceImpl {
         })
     }
 
+    /** One ledger row; the durable answer after a reload, beside the live stream. */
+    getExecution(databaseId: string, executionId: string) {
+        return Effect.gen(function* () {
+            const ledger = yield* DatabaseImportStore
+            const execution = yield* ledger.read(executionId)
+            if (execution?.databaseId !== databaseId) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Import execution "${executionId}" was not found for this database`,
+                    })
+                )
+            }
+            return execution
+        })
+    }
+
     /**
      * Run the job and write exactly one terminal row. The `Ref` makes the
      * completion path and the interruption finalizer idempotent; the finalizer
@@ -269,6 +316,19 @@ export class DatabaseImportServiceImpl {
                 )
 
             const exit = yield* this.execute(input).pipe(
+                // The RPC is detached, so the job needs its own bound. A
+                // timeout is a failure, not an interruption: the scoped
+                // container/volume finalizers still run and the exit branch
+                // below writes the terminal row.
+                Effect.timeoutOrElse({
+                    duration: this.jobTimeoutMs,
+                    orElse: () =>
+                        Effect.fail(
+                            new RuntimeInvalid({
+                                reason: DATABASE_IMPORT_TIMED_OUT,
+                            })
+                        ),
+                }),
                 Effect.exit,
                 Effect.onInterrupt(() =>
                     finish({

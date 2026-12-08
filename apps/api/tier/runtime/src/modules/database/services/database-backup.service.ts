@@ -26,7 +26,12 @@ export type DatabaseBackupServiceShape = DatabaseBackupServiceImpl
 
 const DEFAULT_RETENTION = { count: 7, days: 0, maxStorageBytes: 0 }
 
-function backupRoot(): string {
+/**
+ * The directory the encrypted artifacts are written under. Exported because a
+ * restore drill reads the SAME artifact the backup wrote; there must not be a
+ * second path resolver that can drift when `DATABASE_BACKUP_DIR` changes.
+ */
+export function databaseBackupRoot(): string {
     // eslint-disable-next-line turbo/no-undeclared-env-vars
     const configured = process.env.DATABASE_BACKUP_DIR
     return resolve(configured ?? join(process.cwd(), 'storage', 'backups'))
@@ -175,7 +180,7 @@ export class DatabaseBackupServiceImpl {
                     }),
             })
             const storageKey = artifactKey(database.id, executionId)
-            const target = join(backupRoot(), storageKey)
+            const target = join(databaseBackupRoot(), storageKey)
             yield* Effect.tryPromise({
                 try: async () => {
                     await mkdir(dirname(target), {
@@ -242,7 +247,9 @@ export class DatabaseBackupServiceImpl {
                 const key = artifact.storageKey
                 if (key === null) continue
                 yield* Effect.promise(() =>
-                    unlink(join(backupRoot(), key)).catch(() => undefined)
+                    unlink(join(databaseBackupRoot(), key)).catch(
+                        () => undefined
+                    )
                 ).pipe(Effect.ignore)
             }
             yield* store.deleteExecutions(doomed.map((artifact) => artifact.id))

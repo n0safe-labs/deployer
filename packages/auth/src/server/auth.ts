@@ -27,6 +27,14 @@ import {
     useTwoFactor,
 } from './plugins'
 import { passkeyCoordinates } from './plugins/securityPlugins'
+import {
+    renderEmailChangeEmail,
+    renderEmailChangingEmail,
+    renderPasswordResetEmail,
+    renderVerifyEmail,
+} from './mail-templates'
+import { buildSsoPlugin } from './sso/provider'
+import type { SsoProviderConfig } from './sso/types'
 
 import type { MailSink } from '../mail'
 import type { StepUpSink } from './plugins/step-up'
@@ -121,6 +129,15 @@ export interface AuthFactoryOptions {
      * a deployment that re-enables it without an invitation authority still refuses every attempt.
      */
     readonly signUp?: SignUpAuthority
+    /**
+     * Enterprise SSO/OIDC providers (`SEC-080`), loaded and decrypted by the identity service at boot.
+     *
+     * Better Auth resolves `socialProviders` while initializing, before a request can read the database, so this is a
+     * static list — not a loader. Each provider becomes a `signIn.social` target; password, passkey, 2FA and API keys
+     * stay registered exactly as before. Absent means no SSO endpoint at all, which is the safe direction for an install
+     * that has not configured an IdP.
+     */
+    readonly sso?: readonly SsoProviderConfig[]
 }
 
 /** Request-derived values the factory computes and the config builder consumes. */
@@ -341,15 +358,41 @@ function buildAuthConfig<TSchema extends AnyRelations>(
                           user: { email: string }
                           url: string
                       }) => {
+                          const rendered = renderPasswordResetEmail({ url })
                           await options.mail?.send({
                               to: user.email,
-                              subject: 'Reset your Deployer password',
-                              text: `Someone asked to reset the password for this account.\n\n${url}\n\nIf it was not you, ignore this message; the link expires on its own.`,
+                              subject: rendered.subject,
+                              text: rendered.text,
                               kind: 'password-reset',
                           })
                       },
                   }),
         },
+        // Email verification (`AUTH-015`). It is the same transport as reset: a deployment without one does not offer a
+        // flow that would send people to an inbox that never receives the link.
+        ...(options.mail === undefined
+            ? {}
+            : {
+                  emailVerification: {
+                      sendOnSignUp: true,
+                      autoSignInAfterVerification: false,
+                      sendVerificationEmail: async ({
+                          user,
+                          url,
+                      }: {
+                          user: { email: string }
+                          url: string
+                      }) => {
+                          const rendered = renderVerifyEmail({ url })
+                          await options.mail?.send({
+                              to: user.email,
+                              subject: rendered.subject,
+                              text: rendered.text,
+                              kind: 'verify-email',
+                          })
+                      },
+                  },
+              }),
         // Changing an email address (`AUTH-015`). Only offered when a transport exists: without one the flow would send
         // the person to an inbox that never receives the link, so the feature is absent rather than broken.
         ...(options.mail === undefined
@@ -370,16 +413,18 @@ function buildAuthConfig<TSchema extends AnyRelations>(
                           newEmail: string
                           url: string
                       }) => {
+                          const confirmation = renderEmailChangeEmail({ url })
                           await options.mail?.send({
                               to: newEmail,
-                              subject: 'Confirm your new Deployer email',
-                              text: `Confirm this address for your account:\n\n${url}\n\nIf you did not ask for this, ignore the message.`,
+                              subject: confirmation.subject,
+                              text: confirmation.text,
                               kind: 'email-change',
                           })
+                          const alarm = renderEmailChangingEmail({ newEmail })
                           await options.mail?.send({
                               to: user.email,
-                              subject: 'Your Deployer email is changing',
-                              text: `A change to ${newEmail} was requested. If it was not you, contact an administrator immediately.`,
+                              subject: alarm.subject,
+                              text: alarm.text,
                               kind: 'email-change',
                           })
                       },
@@ -516,6 +561,11 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // Records the method used to sign in, so the sign-in page can hint
             // which one the user used last.
             useLastLoginMethod(),
+            // Enterprise SSO/OIDC (`SEC-080`). Each configured provider becomes a `signIn.social` target; absent means no
+            // provider button and no callback route. Password, passkey, 2FA and device flow above are untouched.
+            ...(options.sso === undefined || options.sso.length === 0
+                ? []
+                : [buildSsoPlugin(options.sso)]),
         ],
         // ── AUDIT (AUTH-029) ────────────────────────────────────────────────
         // One `after` hook for every endpoint: the mapping decides which requests are audited, so a new provider or a

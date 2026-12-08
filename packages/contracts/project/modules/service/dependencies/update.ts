@@ -5,7 +5,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { serviceDependencyTargetConfigSchema } from './shared'
 
 /** PROJ-164: edit an existing edge's requiredness / target policy. */
-const serviceDependencyUpdateBodySchema = z
+export const serviceDependencyUpdateBodySchema = z
     .object({
         isRequired: z.boolean().optional(),
         targetConfig: serviceDependencyTargetConfigSchema.optional(),
@@ -16,7 +16,7 @@ const serviceDependencyUpdateBodySchema = z
         { message: 'Provide isRequired and/or targetConfig' }
     )
 
-const serviceDependencyUpdateOutputSchema = z.object({
+export const serviceDependencyUpdateOutputSchema = z.object({
     id: z.uuid(),
     serviceId: z.uuid(),
     dependsOnServiceId: z.uuid(),

@@ -3,7 +3,11 @@
 import { keepPreviousData, useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import type { ReleaseListInput, ReleaseLogs } from '@deployer/bff-contracts'
+import type {
+    ReleaseCanaryResult,
+    ReleaseListInput,
+    ReleaseLogs,
+} from '@deployer/bff-contracts'
 
 import { liveOrpc } from '@/lib/live-orpc'
 import { orpc, orpcClient } from '@/lib/orpc'
@@ -176,6 +180,43 @@ export function useTriggerRelease(
         }) => orpcClient.releases.trigger(input),
         invalidate: STARTED,
         onSuccess: (started) => options.onStarted?.(started.releaseId),
+    })
+}
+
+/**
+ * Resolve a release without starting it: the runtime's source/image/env/routes
+ * and its approval, freeze and scan verdicts. A read, so it never invalidates.
+ */
+export function useDryRunRelease() {
+    return useMutation({
+        ...orpc.releases.dryRun.mutationOptions(),
+    })
+}
+
+/** Advance or abort the live canary ramp. The runtime accepts both only while it runs. */
+export function useCanaryRelease(options: { onDone?: () => void } = {}) {
+    return useMutationToast({
+        label: 'Canary',
+        success: (result: ReleaseCanaryResult) =>
+            result.action === 'promote'
+                ? 'Canary advanced'
+                : 'Canary aborted; the previous version keeps serving',
+        mutationFn: (input: {
+            id: string
+            action: 'promote' | 'abort'
+            reason?: string
+        }) =>
+            orpcClient.releases.canary({
+                params: { id: input.id },
+                body: {
+                    action: input.action,
+                    ...(input.reason === undefined
+                        ? {}
+                        : { reason: input.reason }),
+                },
+            }),
+        invalidate: ALL,
+        onSuccess: () => options.onDone?.(),
     })
 }
 

@@ -307,6 +307,20 @@ export const environmentVariables = pgTable(
         resolvedValue: encryptedText('resolved_value'), // Resolved value for dynamic variables — a secret too, so sealed like `value`.
         resolutionError: text('resolution_error'), // Error message if resolution fails
         lastResolved: timestamp('last_resolved'),
+        /**
+         * App-secret rotation (SEC-016 follow-up).
+         *
+         * A secret row carries a GENERATION: `value` is the active one and
+         * `previousValue` the generation a running workload may still be using.
+         * Rotation moves the old value here and bumps the version; the previous
+         * generation is retired on the next SUCCESSFUL deployment of its scope.
+         * Both columns are sealed by the same codec as `value`, so an old
+         * generation is no easier to read than the active one.
+         */
+        secretVersion: integer('secret_version').default(1).notNull(),
+        previousValue: encryptedText('previous_value'),
+        previousVersion: integer('previous_version'),
+        rotatedAt: timestamp('rotated_at'),
         // Variable references for dependency tracking
         references: jsonb('references')
             .$type<
@@ -333,6 +347,58 @@ export const environmentVariables = pgTable(
             table.environmentId,
             table.serviceId
         ),
+    ]
+)
+
+/**
+ * One recorded secret-scan finding (SEC-017).
+ *
+ * A finding is written when a write path sees a credential shape it did not
+ * store in the clear (redacted), refused (blocked), or when a rotation stores a
+ * token the operator intentionally supplied. The row keeps a fingerprint and a
+ * short preview — never the matched text — so the same leak can be correlated
+ * across environments without the table becoming a second secret store.
+ *
+ * `variableId`/`deploymentId` are nullable: an environment-layer finding and a
+ * build-log finding have no variable, and the build-log writer owns its own
+ * persistence (the shared scanner only produces these values). No FK on
+ * `deploymentId` on purpose: this table lives in the project schema and must not
+ * import the runtime schema back.
+ */
+export const secretScanFindings = pgTable(
+    'secret_scan_findings',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        environmentId: uuid('environment_id')
+            .notNull()
+            .references(() => environments.id, { onDelete: 'cascade' }),
+        serviceId: uuid('service_id').references(() => services.id, {
+            onDelete: 'set null',
+        }),
+        variableId: uuid('variable_id').references(
+            () => environmentVariables.id,
+            { onDelete: 'cascade' }
+        ),
+        deploymentId: uuid('deployment_id'),
+        key: text('key'),
+        provider: text('provider').notNull(),
+        confidence: text('confidence').notNull(),
+        /** Already redacted; enough to recognise, never enough to use. */
+        preview: text('preview').notNull(),
+        fingerprint: text('fingerprint').notNull(),
+        /** `blocked` refused the write; `redacted` stored a mask; `recorded` is an intentional secret. */
+        policy: text('policy').notNull(),
+        source: text('source').notNull(),
+        detectedAt: timestamp('detected_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        index('secret_scan_findings_environment_detected_idx').on(
+            table.environmentId,
+            table.detectedAt
+        ),
+        index('secret_scan_findings_variable_idx').on(table.variableId),
     ]
 )
 

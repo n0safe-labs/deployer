@@ -9,7 +9,9 @@ import {
     breakGlassAuditEvent,
     canDecideDeploymentApproval,
     canUseDeploymentBreakGlass,
+    deploymentApprovalNotification,
     isApprovalExpired,
+    isApprovalExpiringSoon,
     requiresProductionApproval,
     resolveDeploymentApprovalPolicy,
     type DeploymentApprovalPolicyInput,
@@ -316,6 +318,143 @@ describe('resolveDeploymentApprovalPolicy — approver count', () => {
 
     it('reports zero approvers when no source requires approval', () => {
         expect(policy({ approversSetting: 5 }).approvers).toBe(0)
+    })
+})
+
+describe('per-environment allow-list and delegation', () => {
+    it('narrows a production approval to the environment allow-list', () => {
+        const resolved = policy({
+            environmentName: 'production',
+            isProduction: true,
+            approvalSetting: true,
+            environmentApproversSetting: {
+                production: { allowList: ['owner-1', 'maintainer-2'] },
+            },
+        })
+        expect(resolved.allowList).toEqual(['owner-1', 'maintainer-2'])
+
+        expect(
+            canDecideDeploymentApproval({
+                role: 'maintainer',
+                soleProjectMember: false,
+                isRequester: false,
+                allowList: resolved.allowList,
+                userId: 'maintainer-2',
+            })
+        ).toBe(true)
+        expect(
+            canDecideDeploymentApproval({
+                role: 'owner',
+                soleProjectMember: false,
+                isRequester: false,
+                allowList: resolved.allowList,
+                userId: 'owner-9',
+            })
+        ).toBe(false)
+    })
+
+    it('lets a named delegate decide, including one without a project role', () => {
+        const delegations = {
+            'delegate-1': ['owner-1'],
+        }
+        expect(
+            canDecideDeploymentApproval({
+                role: 'deployer',
+                soleProjectMember: false,
+                isRequester: false,
+                allowList: ['owner-1'],
+                delegations,
+                userId: 'delegate-1',
+            })
+        ).toBe(true)
+        expect(
+            canDecideDeploymentApproval({
+                role: 'deployer',
+                soleProjectMember: false,
+                isRequester: false,
+                allowList: ['owner-1'],
+                delegations,
+                userId: 'stranger',
+            })
+        ).toBe(false)
+    })
+
+    it('still refuses a delegate approving their own request', () => {
+        const problem = approvalDecisionProblem({
+            role: 'owner',
+            soleProjectMember: false,
+            isRequester: true,
+            alreadyDecided: false,
+            allowList: ['owner-1'],
+            delegations: { 'delegate-1': ['owner-1'] },
+            userId: 'delegate-1',
+        })
+        expect(problem).toMatch(/requested/)
+    })
+
+    it('reads delegations from the policy settings', () => {
+        const resolved = policy({
+            approvalSetting: true,
+            delegationsSetting: { 'delegate-1': 'owner-1' },
+        })
+        expect(resolved.delegations).toEqual({
+            'delegate-1': ['owner-1'],
+        })
+    })
+})
+
+describe('approval notifications', () => {
+    const approval = {
+        id: 'approval-1',
+        deploymentId: 'deployment-1',
+        requestedBy: 'user-1',
+        expiresAt: new Date(NOW.getTime() + 30 * 60 * 1000).toISOString(),
+        requiredApprovals: 2,
+        approvals: 1,
+    }
+
+    it('builds an approval aggregate the catalogue can link to', () => {
+        const event = deploymentApprovalNotification({
+            eventType: 'approval.requested',
+            approval,
+            serviceId: 'service-1',
+            environment: 'production',
+            now: NOW,
+        })
+        expect(event).toMatchObject({
+            eventType: 'approval.requested',
+            aggregateType: 'approval',
+            aggregateId: 'approval-1',
+            payload: {
+                approvalId: 'approval-1',
+                deploymentId: 'deployment-1',
+                serviceId: 'service-1',
+                environment: 'production',
+                requiredApprovals: 2,
+                approvals: 1,
+            },
+        })
+    })
+
+    it('warns only once inside the hour, and never for a settled request', () => {
+        expect(
+            isApprovalExpiringSoon({ ...approval, status: 'pending' }, NOW)
+        ).toBe(true)
+        expect(
+            isApprovalExpiringSoon(
+                {
+                    ...approval,
+                    status: 'pending',
+                    expiresAt: new Date(
+                        NOW.getTime() + 2 * 60 * 60 * 1000
+                    ).toISOString(),
+                },
+                NOW
+            )
+        ).toBe(false)
+        expect(
+            isApprovalExpiringSoon({ ...approval, status: 'approved' }, NOW)
+        ).toBe(false)
     })
 })
 

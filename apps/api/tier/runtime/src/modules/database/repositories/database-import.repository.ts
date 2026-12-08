@@ -46,6 +46,8 @@ interface StoredImportExecution {
     readonly startedAt: string
     readonly finishedAt: string | null
     readonly error: string | null
+    /** The client retry key, or null for a one-off request. */
+    readonly idempotencyKey: string | null
 }
 
 function defaultImportRoot(): string {
@@ -107,6 +109,9 @@ function parseExecution(value: unknown): DatabaseImportExecution | null {
         startedAt,
         finishedAt,
         error: typeof row.error === 'string' ? row.error : null,
+        // Rows written before the key existed simply have no retry identity.
+        idempotencyKey:
+            typeof row.idempotencyKey === 'string' ? row.idempotencyKey : null,
     }
 }
 
@@ -122,6 +127,7 @@ function toStored(execution: DatabaseImportExecution): StoredImportExecution {
         startedAt: execution.startedAt.toISOString(),
         finishedAt: execution.finishedAt?.toISOString() ?? null,
         error: execution.error,
+        idempotencyKey: execution.idempotencyKey,
     }
 }
 
@@ -242,6 +248,7 @@ export class DatabaseImportStoreImpl {
         readonly filename: string
         readonly sizeBytes: number
         readonly mode: DatabaseImportMode
+        readonly idempotencyKey?: string | null
     }) {
         return Effect.gen({ self: this }, function* () {
             const execution: DatabaseImportExecution = {
@@ -255,9 +262,55 @@ export class DatabaseImportStoreImpl {
                 startedAt: this.now(),
                 finishedAt: null,
                 error: null,
+                idempotencyKey: input.idempotencyKey ?? null,
             }
             yield* this.write(execution)
             return execution
+        })
+    }
+
+    /**
+     * The first row accepted for a client retry key. Scoped to the database so
+     * the same key on two databases cannot return another database's history.
+     */
+    findByIdempotencyKey(databaseId: string, key: string) {
+        return Effect.gen({ self: this }, function* () {
+            const rows = yield* this.list(databaseId, 1_000)
+            return (
+                rows.find((execution) => execution.idempotencyKey === key) ??
+                null
+            )
+        })
+    }
+
+    /** Rows still marked `running`; the boot cleanup reads container/volume names from them. */
+    listRunning() {
+        return Effect.gen({ self: this }, function* () {
+            const names = yield* this.files()
+            const executions: DatabaseImportExecution[] = []
+            for (const name of names) {
+                if (!name.endsWith('.json')) continue
+                const raw = yield* fromAbortable(
+                    (signal) =>
+                        readFile(join(this.root, name), {
+                            encoding: 'utf8',
+                            signal,
+                        }),
+                    () => null
+                ).pipe(Effect.catch(() => Effect.succeed(null)))
+                if (raw === null) continue
+                let parsed: unknown
+                try {
+                    parsed = JSON.parse(raw)
+                } catch {
+                    continue
+                }
+                const execution = parseExecution(parsed)
+                if (execution?.status === 'running') {
+                    executions.push(execution)
+                }
+            }
+            return executions
         })
     }
 

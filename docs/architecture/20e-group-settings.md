@@ -23,23 +23,23 @@ same resolver, so a group change reaches a deployment through one algorithm rath
 
 ## 1. What exists today, grounded
 
-| Concern | Today | Where |
-|---|---|---|
-| Values, enforcement, value scope | `group_settings(group_id, key, value, enforced, env_kind)`, unique on `(group_id, key, coalesce(env_kind,'*'))` | `packages/nest/schema/src/global/project/group.ts` |
-| Narrowing | `group_setting_allows(group_id, key, env_kind, allow)`; `allow` is `{kind:'values',values}` or `{kind:'range',min?,max?}` | same file |
-| Declared environments | `group_environments` (`name`, `kind` ∈ production/staging/development/custom, `order`, `enforced`) | same file |
-| Creation defaults | `group_blueprints` (stack, primitive, builder, runner kind, tier, owner) | same file |
-| Wire | `groupContract`: `tree`, `sync`, `save` (whole-tree apply), `setSetting`, `resetSetting`, `create/update/remove`, environments, blueprint, `moveService`, `schema` | `packages/contracts/project/modules/group/index.ts` |
-| Project-side write | `setSetting` checks enforced ancestors by value only; `apply` deletes and reinserts every `group_settings`, `group_setting_allows`, `group_environments`, `group_blueprints` row of the tree | `apps/api/tier/project/src/modules/group/repositories/group.repository.ts` |
-| Value equality | `containsSettingValue` / `sameValue` (JSON, order-insensitive) | `apps/api/tier/project/src/modules/group/setting-value.ts`, re-exported by `@deployer/capabilities` |
-| Server resolution for services | Layers `default → project → group → service → environment`; **root group is labelled `project`**; groups are collapsed nearest-wins into one `group` layer; allows use "nearest narrowing wins" | `apps/api/tier/project/src/modules/service/services/service-settings.service.ts` (`layersOf`) |
-| Pure resolver | `resolveSettings`, `explainSetting`, `SettingLayer`, `ResolutionIssue` | `packages/capabilities/src/resolve.ts` |
-| Runtime seed | `getRuntimeConfigurationSeed` folds group rows itself: `isNull(envKind)` only, `enforced` wins as an overwrite, no allows, no project boundary | `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.ts` |
-| Runtime projection | `applySettingsToSavedService` maps registry keys onto the legacy service shape | `apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config.ts` |
-| Dashboard authority | `resolveSetting`, `validateWrite` (client); `allowedSet`, `constraintOf`, `violationsOf`, `blocksDeploy`, `ladderOf` (client narrowing) | `apps/dashboard/src/domains/tree/settings.ts`, `.../policy.ts` |
-| Dashboard writes | every change is one `groups.save(toApply(state))`; failures are swallowed by `.catch()` → invalidate | `apps/dashboard/src/domains/tree/store.ts` |
-| Optimistic UI | `lock-impact.ts` counts groups/services a lock would change, in the browser | `.../components/settings/lock-impact.ts` |
-| Audit | `config_revisions` with `resource_type ∈ {project, service, environment}` | `packages/nest/schema/src/global/project/config-revision.ts` |
+| Concern                          | Today                                                                                                                                                                                           | Where                                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Values, enforcement, value scope | `group_settings(group_id, key, value, enforced, env_kind)`, unique on `(group_id, key, coalesce(env_kind,'*'))`                                                                                 | `packages/nest/schema/src/global/project/group.ts`                                                  |
+| Narrowing                        | `group_setting_allows(group_id, key, env_kind, allow)`; `allow` is `{kind:'values',values}` or `{kind:'range',min?,max?}`                                                                       | same file                                                                                           |
+| Declared environments            | `group_environments` (`name`, `kind` ∈ production/staging/development/custom, `order`, `enforced`)                                                                                              | same file                                                                                           |
+| Creation defaults                | `group_blueprints` (stack, primitive, builder, runner kind, tier, owner)                                                                                                                        | same file                                                                                           |
+| Wire                             | `groupContract`: `tree`, `sync`, `save` (whole-tree apply), `setSetting`, `resetSetting`, `create/update/remove`, environments, blueprint, `moveService`, `schema`                              | `packages/contracts/project/modules/group/index.ts`                                                 |
+| Project-side write               | `setSetting` checks enforced ancestors by value only; `apply` deletes and reinserts every `group_settings`, `group_setting_allows`, `group_environments`, `group_blueprints` row of the tree    | `apps/api/tier/project/src/modules/group/repositories/group.repository.ts`                          |
+| Value equality                   | `containsSettingValue` / `sameValue` (JSON, order-insensitive)                                                                                                                                  | `apps/api/tier/project/src/modules/group/setting-value.ts`, re-exported by `@deployer/capabilities` |
+| Server resolution for services   | Layers `default → project → group → service → environment`; **root group is labelled `project`**; groups are collapsed nearest-wins into one `group` layer; allows use "nearest narrowing wins" | `apps/api/tier/project/src/modules/service/services/service-settings.service.ts` (`layersOf`)       |
+| Pure resolver                    | `resolveSettings`, `explainSetting`, `SettingLayer`, `ResolutionIssue`                                                                                                                          | `packages/capabilities/src/resolve.ts`                                                              |
+| Runtime seed                     | `getRuntimeConfigurationSeed` folds group rows itself: `isNull(envKind)` only, `enforced` wins as an overwrite, no allows, no project boundary                                                  | `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.ts`                |
+| Runtime projection               | `applySettingsToSavedService` maps registry keys onto the legacy service shape                                                                                                                  | `apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config.ts`               |
+| Dashboard authority              | `resolveSetting`, `validateWrite` (client); `allowedSet`, `constraintOf`, `violationsOf`, `blocksDeploy`, `ladderOf` (client narrowing)                                                         | `apps/dashboard/src/domains/tree/settings.ts`, `.../policy.ts`                                      |
+| Dashboard writes                 | every change is one `groups.save(toApply(state))`; failures are swallowed by `.catch()` → invalidate                                                                                            | `apps/dashboard/src/domains/tree/store.ts`                                                          |
+| Optimistic UI                    | `lock-impact.ts` counts groups/services a lock would change, in the browser                                                                                                                     | `.../components/settings/lock-impact.ts`                                                            |
+| Audit                            | `config_revisions` with `resource_type ∈ {project, service, environment}`                                                                                                                       | `packages/nest/schema/src/global/project/config-revision.ts`                                        |
 
 Six defects make the aggregate not-first-class:
 
@@ -64,14 +64,21 @@ Six defects make the aggregate not-first-class:
 
 ### 2.1 Authoritative tables
 
-| Table | Authoritative for | Not authoritative for |
-|---|---|---|
-| `groups` | identity, parent, slug/path, `project_id` (the project boundary), `reserved` | anything settable |
-| `group_settings` | a value at a group, `enforced`, `env_kind` | narrowing, environments, creation defaults |
-| `group_setting_allows` | a narrowing at a group for one key and `env_kind` | values |
-| `group_environments` | the environments a group declares (name, kind, order, enforced) | the environment *instances* of the deployment plane (`environments`) |
-| `group_blueprints` | what a new service in the group starts with | cascade values |
-| `group_service_environments` | which declared environments a service runs in | cascade values |
+| Table                        | Authoritative for                                                            | Not authoritative for                                                |
+| ---------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `groups`                     | identity, parent, slug/path, `project_id` (the project boundary), `reserved` | anything settable                                                    |
+| `group_settings`             | a value at a group, `enforced`, `env_kind`                                   | narrowing, environments, creation defaults                           |
+| `group_setting_allows`       | a narrowing at a group for one key and `env_kind`                            | values                                                               |
+| `group_environments`         | the environments a group declares (name, kind, order, enforced)              | the environment _instances_ of the deployment plane (`environments`) |
+| `group_blueprints`           | what a new service in the group starts with                                  | cascade values                                                       |
+| `group_service_environments` | which declared environments a service runs in                                | cascade values                                                       |
+
+The placement rows are enforced by the deploy path, not only drawn by the tree: the runtime
+resolves a service's declaration names from `group_service_environments` and refuses a project
+environment whose name is not among them. A service with no rows keeps every environment of its
+project (the pre-placement behaviour). The same panel on the service page and in its settings is
+where the per-environment enable is edited; both write through the tree save, so the deploy gate
+and the screen can never disagree.
 | `service_settings` + `service_environments.overrides` | service and environment layers | project/group layers |
 
 Two additive columns are added (G0):
@@ -91,12 +98,12 @@ kind with `allow_kind_unsupported` rather than ignoring it.
 A row lives on a group; services never own a `group_settings` row (the FK forbids it — see the
 defect in [20](./20-service-settings-model.md) §20.1.4).
 
-| Level | Identity | Meaning of a value row | Meaning of an allow row |
-|---|---|---|---|
-| **project** | the nearest ancestor group with `project_id != null`; when there is none, the root group (`parent_id = null`) | the project-wide value; the lowest override layer above the registry default | the project-wide ceiling for its subtree |
-| **group** | every other group on the lineage, root → leaf: the root and any group between it and the project group, then every group below the project group down to the target | this subtree's value; nearest wins, unless locked | this subtree's ceiling; intersected with every level above |
-| **service** | `services.group_id` is the leaf; values live in `service_settings`, never here | the service's own value | not applicable (a service has no subtree) |
-| **environment** | `service_settings.env_kind` / `service_environments.overrides.settings` | a per-kind replacement for the service layer | not applicable |
+| Level           | Identity                                                                                                                                                            | Meaning of a value row                                                       | Meaning of an allow row                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| **project**     | the nearest ancestor group with `project_id != null`; when there is none, the root group (`parent_id = null`)                                                       | the project-wide value; the lowest override layer above the registry default | the project-wide ceiling for its subtree                   |
+| **group**       | every other group on the lineage, root → leaf: the root and any group between it and the project group, then every group below the project group down to the target | this subtree's value; nearest wins, unless locked                            | this subtree's ceiling; intersected with every level above |
+| **service**     | `services.group_id` is the leaf; values live in `service_settings`, never here                                                                                      | the service's own value                                                      | not applicable (a service has no subtree)                  |
+| **environment** | `service_settings.env_kind` / `service_environments.overrides.settings`                                                                                             | a per-kind replacement for the service layer                                 | not applicable                                             |
 
 Consequences worth stating because the code does not do this today:
 
@@ -131,10 +138,10 @@ One rule per role, because values and restrictions must not be escapable the sam
 
 `enforced` is a property of a value row, not a mode:
 
-| Key mode | An enforced row at level L means | A lower write may |
-|---|---|---|
-| `override` / `default` | the exact value is fixed from L down | nothing but the same value (`sameValue`); `unset` is refused |
-| `merge` | the value is a **floor**: lower levels may add, never remove an item the level set | add items (`containsSettingValue(enforced, candidate)`); a value that drops one is refused |
+| Key mode               | An enforced row at level L means                                                   | A lower write may                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `override` / `default` | the exact value is fixed from L down                                               | nothing but the same value (`sameValue`); `unset` is refused                               |
+| `merge`                | the value is a **floor**: lower levels may add, never remove an item the level set | add items (`containsSettingValue(enforced, candidate)`); a value that drops one is refused |
 
 - An enforced row must carry a value. `enforced` without a value is refused (`enforce_no_value`).
 - `enforceable: false` in the registry (or `appliesTo` not including `group`) refuses enforcement
@@ -163,18 +170,18 @@ never locks one. The invariants:
 
 ### 2.6 Invariants
 
-| # | Invariant | Enforced by |
-|---|---|---|
-| 1 | A row addresses `(group_id, key, coalesce(env_kind,'*'))` and is unique | existing unique index |
-| 2 | `key` is declared in `SETTING_SPECS` | write gate |
-| 3 | `key.appliesTo` includes `group` for a value or enforcement write | write gate |
-| 4 | `enforced ⇒ value present` | write gate + DB `CHECK (not enforced or value is not null)` |
-| 5 | `allow ≠ widening`, `allow ≠ empty`, `allow` excludes nothing enforced above | write gate |
-| 6 | A child value is permitted by the full allow chain at write time | write gate |
-| 7 | A lower write never removes what an enforced ancestor set | write gate |
-| 8 | `reserved` groups accept no settings write | write gate |
-| 9 | A settings write bumps `groups.settings_version` for every touched group | repository transaction |
-| 10 | A tree apply touches only changed rows | diff writer (§5.2) |
+| #   | Invariant                                                                    | Enforced by                                                 |
+| --- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 1   | A row addresses `(group_id, key, coalesce(env_kind,'*'))` and is unique      | existing unique index                                       |
+| 2   | `key` is declared in `SETTING_SPECS`                                         | write gate                                                  |
+| 3   | `key.appliesTo` includes `group` for a value or enforcement write            | write gate                                                  |
+| 4   | `enforced ⇒ value present`                                                   | write gate + DB `CHECK (not enforced or value is not null)` |
+| 5   | `allow ≠ widening`, `allow ≠ empty`, `allow` excludes nothing enforced above | write gate                                                  |
+| 6   | A child value is permitted by the full allow chain at write time             | write gate                                                  |
+| 7   | A lower write never removes what an enforced ancestor set                    | write gate                                                  |
+| 8   | `reserved` groups accept no settings write                                   | write gate                                                  |
+| 9   | A settings write bumps `groups.settings_version` for every touched group     | repository transaction                                      |
+| 10  | A tree apply touches only changed rows                                       | diff writer (§5.2)                                          |
 
 ---
 
@@ -182,18 +189,18 @@ never locks one. The invariants:
 
 ### 3.1 Files
 
-| File | Role |
-|---|---|
-| `packages/contracts/project/modules/group/settings.ts` (new) | zod shapes + five contracts; re-exported from `.../group/index.ts` |
-| `apps/api/tier/project/src/modules/group/controllers/group-settings.controller.ts` (new) | `@Implement` wiring; mirrors `group.controller.ts` |
-| `apps/api/tier/project/src/modules/group/services/group-settings.service.ts` (new) | read, patch, enforcement, allow, explain |
-| `apps/api/tier/project/src/modules/group/services/group-settings-write.ts` (new) | the single write gate: validation, cascade assertion, revision recording |
-| `apps/api/tier/project/src/modules/group/services/group-settings-impact.ts` (new) | subtree enumeration + per-service before/after severity |
-| `apps/api/tier/project/src/modules/group/services/group-settings.snapshot.ts` (new) | redacted snapshot for `config_revisions` |
-| `apps/api/tier/project/src/modules/group/repositories/group-settings.repository.ts` (new) | row read by lineage, diff write, etag, subtree query |
-| `apps/api/tier/project/src/modules/group/domain/group-settings.errors.ts` (new) | typed refusals |
-| `packages/capabilities/src/cascade.ts` (new) | `buildCascadeLayers`, `resolveCascade`, `allowedSetAt`, `explainCascade`, `postPassExclusions` |
-| `packages/capabilities/src/cascade.spec.ts` (new) | the algorithm's table tests |
+| File                                                                                      | Role                                                                                           |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `packages/contracts/project/modules/group/settings.ts` (new)                              | zod shapes + five contracts; re-exported from `.../group/index.ts`                             |
+| `apps/api/tier/project/src/modules/group/controllers/group-settings.controller.ts` (new)  | `@Implement` wiring; mirrors `group.controller.ts`                                             |
+| `apps/api/tier/project/src/modules/group/services/group-settings.service.ts` (new)        | read, patch, enforcement, allow, explain                                                       |
+| `apps/api/tier/project/src/modules/group/services/group-settings-write.ts` (new)          | the single write gate: validation, cascade assertion, revision recording                       |
+| `apps/api/tier/project/src/modules/group/services/group-settings-impact.ts` (new)         | subtree enumeration + per-service before/after severity                                        |
+| `apps/api/tier/project/src/modules/group/services/group-settings.snapshot.ts` (new)       | redacted snapshot for `config_revisions`                                                       |
+| `apps/api/tier/project/src/modules/group/repositories/group-settings.repository.ts` (new) | row read by lineage, diff write, etag, subtree query                                           |
+| `apps/api/tier/project/src/modules/group/domain/group-settings.errors.ts` (new)           | typed refusals                                                                                 |
+| `packages/capabilities/src/cascade.ts` (new)                                              | `buildCascadeLayers`, `resolveCascade`, `allowedSetAt`, `explainCascade`, `postPassExclusions` |
+| `packages/capabilities/src/cascade.spec.ts` (new)                                         | the algorithm's table tests                                                                    |
 
 `groupSettingsContract` is mounted in `groupContract` as `settings`:
 
@@ -212,8 +219,19 @@ so a caller addresses `groups.settings.read`, `groups.settings.patch`, … witho
 // packages/contracts/project/modules/group/settings.ts
 import { jsonSchema } from '@deployer/capabilities'
 
-export const envKindSchema = z.enum(['production', 'staging', 'development', 'custom'])
-export const groupSettingSourceSchema = z.enum(['default', 'project', 'group', 'service', 'environment'])
+export const envKindSchema = z.enum([
+    'production',
+    'staging',
+    'development',
+    'custom',
+])
+export const groupSettingSourceSchema = z.enum([
+    'default',
+    'project',
+    'group',
+    'service',
+    'environment',
+])
 
 /** What one level did for one key: the ladder row, and the input to `explain`. */
 export const groupSettingLayerSchema = z.object({
@@ -222,7 +240,13 @@ export const groupSettingLayerSchema = z.object({
     levelId: z.uuid().nullable(),
     levelName: z.string(),
     action: z.enum([
-        'default', 'set', 'merge', 'skip-locked', 'skip-scope', 'skip-hidden', 'skip-excluded',
+        'default',
+        'set',
+        'merge',
+        'skip-locked',
+        'skip-scope',
+        'skip-hidden',
+        'skip-excluded',
     ]),
     value: jsonSchema.optional(),
     /** This level's own row for the key and scope, when it has one. */
@@ -252,14 +276,20 @@ export const groupSettingValueSchema = z.object({
     visible: z.boolean(),
     disabledReason: z.string().optional(),
     set: z.boolean(),
-    value: jsonSchema.optional(),           // omitted for a secret
+    value: jsonSchema.optional(), // omitted for a secret
     secret: z.boolean(),
     source: groupSettingSourceSchema.nullable(),
     levelId: z.uuid().nullable(),
     levelName: z.string().nullable(),
     locked: z.boolean(),
     lockedBy: z.object({ levelId: z.uuid(), levelName: z.string() }).optional(),
-    status: z.enum(['ok', 'defaulted-by-policy', 'needs-choice', 'blocked', 'violation']),
+    status: z.enum([
+        'ok',
+        'defaulted-by-policy',
+        'needs-choice',
+        'blocked',
+        'violation',
+    ]),
     allowed: groupSettingAllowedSchema,
     /** Root → leaf; levels that did nothing are omitted. */
     layers: z.array(groupSettingLayerSchema),
@@ -278,39 +308,51 @@ export const groupSettingsReadSchema = z.object({
         services: z.number().int().nonnegative(),
         servicesInViolation: z.number().int().nonnegative(),
     }),
-    issues: z.array(z.object({
-        key: z.string(),
-        code: z.enum([
-            'unknown-key', 'wrong-scope', 'not-allowed', 'out-of-range',
-            'enforced', 'merge-removes-enforced',
-        ]),
-        message: z.string(),
-    })),
+    issues: z.array(
+        z.object({
+            key: z.string(),
+            code: z.enum([
+                'unknown-key',
+                'wrong-scope',
+                'not-allowed',
+                'out-of-range',
+                'enforced',
+                'merge-removes-enforced',
+            ]),
+            message: z.string(),
+        })
+    ),
     etag: z.string(),
 })
 
 export const groupSettingsWriteResultSchema = groupSettingsReadSchema.extend({
     /** Descendants that refused a `scope: 'subtree'` write, with the gate's own code. */
-    skipped: z.array(z.object({
-        groupId: z.uuid(),
-        path: z.string(),
-        code: z.string(),
-        message: z.string(),
-    })).default([]),
+    skipped: z
+        .array(
+            z.object({
+                groupId: z.uuid(),
+                path: z.string(),
+                code: z.string(),
+                message: z.string(),
+            })
+        )
+        .default([]),
     /** One per touched group: what `groups.settings.revisions` lists. */
     revisionIds: z.array(z.uuid()).default([]),
 })
 
-export const groupSettingsPatchSchema = z.object({
-    environmentKind: envKindSchema.nullable().default(null),
-    set: z.record(z.string(), jsonSchema).default({}),
-    unset: z.array(z.string()).default([]),
-    /** The `etag` the operator read; a mismatch is a conflict, not last-write-wins. */
-    expectedEtag: z.string().optional(),
-    dryRun: z.boolean().default(false),
-    /** `group` writes this group only; `subtree` writes the same change on every descendant that accepts it. */
-    scope: z.enum(['group', 'subtree']).default('group'),
-}).strict()
+export const groupSettingsPatchSchema = z
+    .object({
+        environmentKind: envKindSchema.nullable().default(null),
+        set: z.record(z.string(), jsonSchema).default({}),
+        unset: z.array(z.string()).default([]),
+        /** The `etag` the operator read; a mismatch is a conflict, not last-write-wins. */
+        expectedEtag: z.string().optional(),
+        dryRun: z.boolean().default(false),
+        /** `group` writes this group only; `subtree` writes the same change on every descendant that accepts it. */
+        scope: z.enum(['group', 'subtree']).default('group'),
+    })
+    .strict()
 
 export const groupSettingsEnforcementSchema = z.object({
     key: z.string().min(1),
@@ -329,34 +371,60 @@ export const groupSettingsAllowSchema = z.object({
 })
 
 export const changeSeveritySchema = z.enum([
-    'noop', 'scale', 'rollout', 'recreate', 'route', 'release', 'approval', 'destructive',
+    'noop',
+    'scale',
+    'rollout',
+    'recreate',
+    'route',
+    'release',
+    'approval',
+    'destructive',
 ])
 
 export const groupSettingsImpactSchema = z.object({
     /** Per key: the change that was previewed. */
-    changes: z.array(z.object({ key: z.string(), before: jsonSchema.optional(), after: jsonSchema.optional() })),
+    changes: z.array(
+        z.object({
+            key: z.string(),
+            before: jsonSchema.optional(),
+            after: jsonSchema.optional(),
+        })
+    ),
     summary: z.object({
         groups: z.number().int().nonnegative(),
         services: z.number().int().nonnegative(),
         affected: z.number().int().nonnegative(),
         blocked: z.number().int().nonnegative(),
-        bySeverity: z.record(changeSeveritySchema, z.number().int().nonnegative()),
+        bySeverity: z.record(
+            changeSeveritySchema,
+            z.number().int().nonnegative()
+        ),
     }),
-    items: z.array(z.object({
-        serviceId: z.uuid(),
-        serviceName: z.string(),
-        servicePath: z.string(),
-        key: z.string(),
-        severity: changeSeveritySchema,
-        before: jsonSchema.optional(),
-        after: jsonSchema.optional(),
-        explanation: z.string(),
-        /** Present when the write would be refused for this service. */
-        blocked: z.object({
-            code: z.enum(['enforced', 'not-allowed', 'out-of-range', 'reserved', 'no-consumer']),
-            message: z.string(),
-        }).optional(),
-    })),
+    items: z.array(
+        z.object({
+            serviceId: z.uuid(),
+            serviceName: z.string(),
+            servicePath: z.string(),
+            key: z.string(),
+            severity: changeSeveritySchema,
+            before: jsonSchema.optional(),
+            after: jsonSchema.optional(),
+            explanation: z.string(),
+            /** Present when the write would be refused for this service. */
+            blocked: z
+                .object({
+                    code: z.enum([
+                        'enforced',
+                        'not-allowed',
+                        'out-of-range',
+                        'reserved',
+                        'no-consumer',
+                    ]),
+                    message: z.string(),
+                })
+                .optional(),
+        })
+    ),
     truncated: z.boolean(),
 })
 ```
@@ -373,15 +441,15 @@ drops it at G4.
 
 ### 3.3 Procedures
 
-| Procedure | HTTP | Body / query | Returns |
-|---|---|---|---|
-| `groups.settings.read` | `GET /groups/:groupId/settings` | `?environmentKind=` | `groupSettingsReadSchema` |
-| `groups.settings.patch` | `PATCH /groups/:groupId/settings` | `groupSettingsPatchSchema` | `groupSettingsWriteResultSchema` (for `dryRun` too; `dryRun` writes nothing) |
-| `groups.settings.enforcement` | `PATCH /groups/:groupId/settings/enforcement` | `groupSettingsEnforcementSchema` | `groupSettingsWriteResultSchema` |
-| `groups.settings.allow` | `PATCH /groups/:groupId/settings/allow` | `groupSettingsAllowSchema` | `groupSettingsWriteResultSchema` |
-| `groups.settings.explain` | `GET /groups/:groupId/settings/explain` | `?key=&environmentKind=` | `groupSettingValueSchema` |
-| `groups.settings.impact` | `POST /groups/:groupId/settings/impact` | `groupSettingsPatchSchema` (preview only) | `groupSettingsImpactSchema` |
-| `groups.settings.revisions` | `GET /groups/:groupId/settings/revisions` | `?limit=` | existing `configRevisionViewSchema` list |
+| Procedure                     | HTTP                                          | Body / query                              | Returns                                                                      |
+| ----------------------------- | --------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `groups.settings.read`        | `GET /groups/:groupId/settings`               | `?environmentKind=`                       | `groupSettingsReadSchema`                                                    |
+| `groups.settings.patch`       | `PATCH /groups/:groupId/settings`             | `groupSettingsPatchSchema`                | `groupSettingsWriteResultSchema` (for `dryRun` too; `dryRun` writes nothing) |
+| `groups.settings.enforcement` | `PATCH /groups/:groupId/settings/enforcement` | `groupSettingsEnforcementSchema`          | `groupSettingsWriteResultSchema`                                             |
+| `groups.settings.allow`       | `PATCH /groups/:groupId/settings/allow`       | `groupSettingsAllowSchema`                | `groupSettingsWriteResultSchema`                                             |
+| `groups.settings.explain`     | `GET /groups/:groupId/settings/explain`       | `?key=&environmentKind=`                  | `groupSettingValueSchema`                                                    |
+| `groups.settings.impact`      | `POST /groups/:groupId/settings/impact`       | `groupSettingsPatchSchema` (preview only) | `groupSettingsImpactSchema`                                                  |
+| `groups.settings.revisions`   | `GET /groups/:groupId/settings/revisions`     | `?limit=`                                 | existing `configRevisionViewSchema` list                                     |
 
 `groups.settings.enforcement` and `groups.settings.allow` exist as separate procedures, not patch
 keys, because they are the two writes whose refusals need a different explanation than "invalid
@@ -403,19 +471,22 @@ errors, so they map onto the existing effect-oRPC kinds (`validation`, `conflict
 transport change.
 
 ```ts
-export class GroupSettingsInvalid extends domainError('GroupSettingsInvalid', 'validation')<{
+export class GroupSettingsInvalid extends domainError(
+    'GroupSettingsInvalid',
+    'validation'
+)<{
     readonly etag: string
     readonly issues: readonly {
-        readonly path: string                  // the key, or the row path inside it
+        readonly path: string // the key, or the row path inside it
         readonly key: string
         readonly code:
             | 'unknown_key'
-            | 'not_settable'                   // appliesTo excludes group, or role-only key
+            | 'not_settable' // appliesTo excludes group, or role-only key
             | 'not_enforceable'
             | 'enforce_no_value'
             | 'not_narrowable'
-            | 'no_consumer'                    // registry binding.consumer === 'none'
-            | 'scope_env'                      // env_kind on a service-scoped key
+            | 'no_consumer' // registry binding.consumer === 'none'
+            | 'scope_env' // env_kind on a service-scoped key
             | 'enforced'
             | 'merge_removes_enforced'
             | 'not_allowed'
@@ -426,33 +497,36 @@ export class GroupSettingsInvalid extends domainError('GroupSettingsInvalid', 'v
             | 'check_failed'
             | 'type'
             | 'reserved'
-            | 'apply_legacy_settings'          // groups.save still carried settings/allows
+            | 'apply_legacy_settings' // groups.save still carried settings/allows
         readonly message: string
         readonly enforcedBy?: { levelId: string; levelName: string }
-        readonly condition?: unknown           // the registry Check that failed
+        readonly condition?: unknown // the registry Check that failed
         readonly hint?: string
     }[]
 }>() {}
 
-export class GroupSettingsConflict extends domainError('GroupSettingsConflict', 'conflict')<{
+export class GroupSettingsConflict extends domainError(
+    'GroupSettingsConflict',
+    'conflict'
+)<{
     readonly reason: string
-    readonly etag: string        // the current one, so the client can re-apply
+    readonly etag: string // the current one, so the client can re-apply
 }>() {}
 ```
 
-| Situation | Class | Code |
-|---|---|---|
-| stale `expectedEtag` | `GroupSettingsConflict` | `stale_etag` |
-| concurrent enforcement change found inside the transaction | `GroupSettingsConflict` | `stale_etag` |
-| unknown group / wrong owner | `ResourceNotFound` | — |
-| reserved group write | `GroupSettingsInvalid` | `reserved` |
-| value not declared | `GroupSettingsInvalid` | `unknown_key` |
-| value outside the allow chain | `GroupSettingsInvalid` | `not_allowed` |
-| clearing or loosening an enforced ancestor | `GroupSettingsInvalid` | `enforced` / `merge_removes_enforced` |
-| widening / emptying an allow | `GroupSettingsInvalid` | `allow_widen` / `allow_empty` |
-| allow excluding an enforced value | `GroupSettingsInvalid` | `allow_excludes_enforced` |
-| registry check failed after the patch was applied | `GroupSettingsInvalid` | `check_failed` |
-| subtree descendant that refuses the bulk write | not an error | the gate's code in `skipped[]` |
+| Situation                                                  | Class                   | Code                                  |
+| ---------------------------------------------------------- | ----------------------- | ------------------------------------- |
+| stale `expectedEtag`                                       | `GroupSettingsConflict` | `stale_etag`                          |
+| concurrent enforcement change found inside the transaction | `GroupSettingsConflict` | `stale_etag`                          |
+| unknown group / wrong owner                                | `ResourceNotFound`      | —                                     |
+| reserved group write                                       | `GroupSettingsInvalid`  | `reserved`                            |
+| value not declared                                         | `GroupSettingsInvalid`  | `unknown_key`                         |
+| value outside the allow chain                              | `GroupSettingsInvalid`  | `not_allowed`                         |
+| clearing or loosening an enforced ancestor                 | `GroupSettingsInvalid`  | `enforced` / `merge_removes_enforced` |
+| widening / emptying an allow                               | `GroupSettingsInvalid`  | `allow_widen` / `allow_empty`         |
+| allow excluding an enforced value                          | `GroupSettingsInvalid`  | `allow_excludes_enforced`             |
+| registry check failed after the patch was applied          | `GroupSettingsInvalid`  | `check_failed`                        |
+| subtree descendant that refuses the bulk write             | not an error            | the gate's code in `skipped[]`        |
 
 `condition` and `conditionPath`-equivalent detail come from the registry `Check` that failed, so
 the form can mark the exact field instead of re-deriving the rule.
@@ -512,7 +586,7 @@ Order:
 
 ```ts
 export type SettingLayer = {
-    readonly id: SettingLayerId          // unchanged union
+    readonly id: SettingLayerId // unchanged union
     readonly levelId?: string
     readonly levelName?: string
     readonly values: Readonly<Record<string, MaybeValue>>
@@ -540,24 +614,24 @@ For each spec, in `spec.order`:
 3. **Candidate layers** — for each level, apply the `env_kind` value rule (§2.3): the scoped row
    for `K` if present, else the unscoped row.
 4. **Enforcement** — the nearest layer with this key in `enforced`:
-   - scalar key: that value wins; every higher layer is `skip-locked`; `locked = true`,
-     `lockedBy = { levelId, levelName }`.
-   - merge key: fold from the enforcing layer up, checking that each higher contribution
-     `containsSettingValue(enforcedFloor, candidate)`; a contribution that removes an item is
-     reported `merge-removes-enforced` and skipped.
+    - scalar key: that value wins; every higher layer is `skip-locked`; `locked = true`,
+      `lockedBy = { levelId, levelName }`.
+    - merge key: fold from the enforcing layer up, checking that each higher contribution
+      `containsSettingValue(enforcedFloor, candidate)`; a contribution that removes an item is
+      reported `merge-removes-enforced` and skipped.
 5. **Modes** (no enforcement):
-   - `override` — nearest layer wins.
-   - `default` — nearest layer wins, but the value is a suggestion: a *service* value or
-     environment overlay replaces it without a conflict; the read model reports
-     `source = level` and the form renders "starts from" rather than "set".
-   - `merge` — fold root → leaf; arrays union by value (lower order preserved), maps shallow-merge.
+    - `override` — nearest layer wins.
+    - `default` — nearest layer wins, but the value is a suggestion: a _service_ value or
+      environment overlay replaces it without a conflict; the read model reports
+      `source = level` and the form renders "starts from" rather than "set".
+    - `merge` — fold root → leaf; arrays union by value (lower order preserved), maps shallow-merge.
 6. **Post-pass against the final allow chain** — the effective value must be permitted by `A`.
    This is the step both current implementations miss.
-   - If the winning layer is **not the node's own** (an inherited value), it is skipped and the
-     nearest remaining permitted layer is tried; if none remains, go to 7.
-   - If the winning layer **is the node's own** (a stored group value, a service value, an
-     environment overlay), it is kept and the value's `status` is `violation`; the deploy path
-     turns that into a block at G3.
+    - If the winning layer is **not the node's own** (an inherited value), it is skipped and the
+      nearest remaining permitted layer is tried; if none remains, go to 7.
+    - If the winning layer **is the node's own** (a stored group value, a service value, an
+      environment overlay), it is kept and the value's `status` is `violation`; the deploy path
+      turns that into a block at G3.
 7. **Fallbacks** — a permitted `spec.default`, else the sole member of `A` when
    `A.limited && |A.values| = 1` (`status: 'defaulted-by-policy'`, source `policy`), else
    `ABSENT` (`needs-choice` when `A.limited`, else `ok`). `A.empty` ⇒ `status: 'blocked'` and no
@@ -604,17 +678,17 @@ The read model's `groupSettingValueSchema` is the provenance. Two additions to t
 
 ### 4.6 Fixes to the code this replaces
 
-| Current code | Correction |
-|---|---|
+| Current code                                                                  | Correction                                                                                                                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `service-settings.service.ts` `layersOf`: `depth === 0` is labelled `project` | project layer = nearest ancestor with `projectId`, else root; the company root is no longer the project of a project group |
-| `layersOf` collapses groups into one `group` map | one layer per group, with `levelId`; enforcement stays per level |
-| `layersOf` keeps the nearest allow per key | intersect every allow from the project down; scope-intersect (§2.3) |
-| `resolve.ts` checks allows only on the `set` step | check the final value in a post-pass, and skip inherited values that the chain excludes (§4.2.6) |
-| `resolve.ts` reports unknown keys only from `layer.values` | also report unknown allows (`allow_kind_unsupported` for a shape the resolver does not know) |
-| `group.repository.setSetting` checks ancestors but not `allow` | the write gate resolves the proposed cascade and refuses `not_allowed` |
-| `group.repository.resetSetting` has no enforcement check | refuse `enforced`/`merge_removes_enforced` when any ancestor is enforced |
-| runtime seed folds with `isNull(envKind)` | resolve with the target `env_kind` (§6) |
-| runtime seed treats `enforced` as last-write-wins | apply scalar locking and merge floor through `resolveCascade` |
+| `layersOf` collapses groups into one `group` map                              | one layer per group, with `levelId`; enforcement stays per level                                                           |
+| `layersOf` keeps the nearest allow per key                                    | intersect every allow from the project down; scope-intersect (§2.3)                                                        |
+| `resolve.ts` checks allows only on the `set` step                             | check the final value in a post-pass, and skip inherited values that the chain excludes (§4.2.6)                           |
+| `resolve.ts` reports unknown keys only from `layer.values`                    | also report unknown allows (`allow_kind_unsupported` for a shape the resolver does not know)                               |
+| `group.repository.setSetting` checks ancestors but not `allow`                | the write gate resolves the proposed cascade and refuses `not_allowed`                                                     |
+| `group.repository.resetSetting` has no enforcement check                      | refuse `enforced`/`merge_removes_enforced` when any ancestor is enforced                                                   |
+| runtime seed folds with `isNull(envKind)`                                     | resolve with the target `env_kind` (§6)                                                                                    |
+| runtime seed treats `enforced` as last-write-wins                             | apply scalar locking and merge floor through `resolveCascade`                                                              |
 
 ---
 
@@ -626,24 +700,24 @@ The gate is one function, `assertGroupSettingsWrite(proposal, current)`, called 
 `enforcement`, `allow` and the tree apply. It runs in this order so the message names the most
 specific rule first:
 
-| Write | Refused when | Code |
-|---|---|---|
-| `set[key] = v` | `key ∉ SETTING_SPECS` | `unknown_key` |
-| | `spec.binding.consumer === 'none'` | `no_consumer` |
-| | `spec.appliesTo` excludes `group` | `not_settable` |
-| | `spec.scope === 'service'` and `envKind ≠ null` | `scope_env` |
-| | group is `reserved` | `reserved` |
-| | registry check fails on the resolved result | `check_failed` |
-| | `enforced` ancestor is scalar and `!sameValue(ancestor.value, v)` | `enforced` + `enforcedBy` |
-| | `enforced` ancestor is merge and `!containsSettingValue(ancestor.value, v)` | `merge_removes_enforced` + `enforcedBy` |
-| | `v ∉ A(node, key, envKind)` | `not_allowed` + the excluding level |
-| `unset[key]` | any ancestor enforces the key | `enforced` / `merge_removes_enforced` |
-| `enforcement[key] = true` | key not `enforceable`, not group-applicable, or no value present | `not_enforceable` / `not_settable` / `enforce_no_value` |
-| `enforcement[key] = false` | the value was enforced by an ancestor (a lower level cannot unlock what it did not lock) | `enforced` |
-| `allow[key] = a` | key not `narrowable`, `no_consumer`, or `a` is not a subset of `A(parent)` | `not_narrowable` / `no_consumer` / `allow_widen` |
-| | `a` is empty | `allow_empty` |
-| | `a` excludes a value enforced at or above this level | `allow_excludes_enforced` |
-| `allow[key] = null` | no narrowing row exists | no-op (idempotent) |
+| Write                      | Refused when                                                                             | Code                                                    |
+| -------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `set[key] = v`             | `key ∉ SETTING_SPECS`                                                                    | `unknown_key`                                           |
+|                            | `spec.binding.consumer === 'none'`                                                       | `no_consumer`                                           |
+|                            | `spec.appliesTo` excludes `group`                                                        | `not_settable`                                          |
+|                            | `spec.scope === 'service'` and `envKind ≠ null`                                          | `scope_env`                                             |
+|                            | group is `reserved`                                                                      | `reserved`                                              |
+|                            | registry check fails on the resolved result                                              | `check_failed`                                          |
+|                            | `enforced` ancestor is scalar and `!sameValue(ancestor.value, v)`                        | `enforced` + `enforcedBy`                               |
+|                            | `enforced` ancestor is merge and `!containsSettingValue(ancestor.value, v)`              | `merge_removes_enforced` + `enforcedBy`                 |
+|                            | `v ∉ A(node, key, envKind)`                                                              | `not_allowed` + the excluding level                     |
+| `unset[key]`               | any ancestor enforces the key                                                            | `enforced` / `merge_removes_enforced`                   |
+| `enforcement[key] = true`  | key not `enforceable`, not group-applicable, or no value present                         | `not_enforceable` / `not_settable` / `enforce_no_value` |
+| `enforcement[key] = false` | the value was enforced by an ancestor (a lower level cannot unlock what it did not lock) | `enforced`                                              |
+| `allow[key] = a`           | key not `narrowable`, `no_consumer`, or `a` is not a subset of `A(parent)`               | `not_narrowable` / `no_consumer` / `allow_widen`        |
+|                            | `a` is empty                                                                             | `allow_empty`                                           |
+|                            | `a` excludes a value enforced at or above this level                                     | `allow_excludes_enforced`                               |
+| `allow[key] = null`        | no narrowing row exists                                                                  | no-op (idempotent)                                      |
 
 `set` also accepts the case where the value equals the inherited value: it writes an explicit row
 (the UI offers "inherit" instead, but a script may pin). That is not a widening of anything.
@@ -680,7 +754,7 @@ a tree save.
 - Every write accepts `expectedEtag`; a mismatch fails `GroupSettingsConflict` with the current
   etag. The dashboard refetches and re-applies, never merges silently.
 - The write transaction does `UPDATE groups SET settings_version = settings_version + 1 WHERE id = $1
-  AND settings_version = $expected` for the target; zero rows updated ⇒ `stale_etag`. A bulk
+AND settings_version = $expected` for the target; zero rows updated ⇒ `stale_etag`. A bulk
   write bumps every touched group in the same transaction.
 - `SELECT … FOR UPDATE` on the lineage groups before validating enforcement, so a concurrent
   lock added by an ancestor between validation and write is caught rather than raced.
@@ -876,13 +950,13 @@ This replaces `lockImpact` and the client-only peer count, and it is the same ob
 
 ### 8.1 Phases
 
-| Phase | Change | Exit criterion | Rollback |
-|---|---|---|---|
-| **G0 — storage + pure resolver** | add `groups.settings_version`, `version` on `group_settings`/`group_setting_allows`, DB checks from §2.6, `environments.cascade_kind` + backfill, `'group'` in the revision enum; add `packages/capabilities/src/cascade.ts` and its spec; `SettingLayer.levelId`; `appliesTo`/`narrowable` in `SettingSpec` | `cascade.spec.ts` reproduces every fixture of `resolve.spec.ts`, `policy.spec.ts` and the service-settings specs; no reader changed | additive columns/enum; drop them |
-| **G1 — dual-read, shadow** | service settings and a new `groups.settings.read` use `resolveCascade`; the dashboard still resolves locally; a shadow comparator logs mismatches (`group-settings-shadow.ts`) | a fixture of current stored trees has zero mismatches on values, locks and allowed sets; mismatches are reported, never refused | delete the route; readers fall back |
-| **G2 — switch settings writes** | `groups.settings.*` becomes the only settings writer; `groups.save` stops accepting `settings`/`allows` (rejects a non-empty list with `apply_legacy_settings`) and diffs whatever it still accepts; `setSetting`/`resetSetting` become aliases for one release window, then 410 | `group-settings-write.spec.ts`, `group-settings.repository.spec.ts`; no service id reaches `group_settings`; a tree save changes only changed rows | re-enable the old `apply` path behind `groupSettingsWrite=legacy`; data is unchanged by the switch |
-| **G3 — enforcement authoritative** | the server refuses what the browser refuses; violations and impact come from the server; the runtime seed uses `resolveCascade` with `cascade_kind` | `group-settings-enforcement.spec.ts`, `group-settings.runtime-seed.spec.ts`; a group change reaches a deployment plan in an integration test | `enforcement=report` makes G3 refuse nothing; the old seed path still exists as `legacySeed=true` for one release |
-| **G4 — delete** | remove `tree/settings.ts`'s resolver, `tree/policy.ts`, `lock-impact.ts`'s subtree walk, `settings-schema.data.ts`, `groups.setSetting`/`resetSetting`, `groupSettingSchema` in the tree view; the ladder reads the server only | grep for `resolveSetting(`/`allowedSet(`/`violationsOf(` under `apps/dashboard/src/domains/tree` is empty except tests; `bun check` green | the code is deleted only after G3 has shipped for a release; a revert is a git revert, data untouched |
+| Phase                              | Change                                                                                                                                                                                                                                                                                                       | Exit criterion                                                                                                                                     | Rollback                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **G0 — storage + pure resolver**   | add `groups.settings_version`, `version` on `group_settings`/`group_setting_allows`, DB checks from §2.6, `environments.cascade_kind` + backfill, `'group'` in the revision enum; add `packages/capabilities/src/cascade.ts` and its spec; `SettingLayer.levelId`; `appliesTo`/`narrowable` in `SettingSpec` | `cascade.spec.ts` reproduces every fixture of `resolve.spec.ts`, `policy.spec.ts` and the service-settings specs; no reader changed                | additive columns/enum; drop them                                                                                  |
+| **G1 — dual-read, shadow**         | service settings and a new `groups.settings.read` use `resolveCascade`; the dashboard still resolves locally; a shadow comparator logs mismatches (`group-settings-shadow.ts`)                                                                                                                               | a fixture of current stored trees has zero mismatches on values, locks and allowed sets; mismatches are reported, never refused                    | delete the route; readers fall back                                                                               |
+| **G2 — switch settings writes**    | `groups.settings.*` becomes the only settings writer; `groups.save` stops accepting `settings`/`allows` (rejects a non-empty list with `apply_legacy_settings`) and diffs whatever it still accepts; `setSetting`/`resetSetting` become aliases for one release window, then 410                             | `group-settings-write.spec.ts`, `group-settings.repository.spec.ts`; no service id reaches `group_settings`; a tree save changes only changed rows | re-enable the old `apply` path behind `groupSettingsWrite=legacy`; data is unchanged by the switch                |
+| **G3 — enforcement authoritative** | the server refuses what the browser refuses; violations and impact come from the server; the runtime seed uses `resolveCascade` with `cascade_kind`                                                                                                                                                          | `group-settings-enforcement.spec.ts`, `group-settings.runtime-seed.spec.ts`; a group change reaches a deployment plan in an integration test       | `enforcement=report` makes G3 refuse nothing; the old seed path still exists as `legacySeed=true` for one release |
+| **G4 — delete**                    | remove `tree/settings.ts`'s resolver, `tree/policy.ts`, `lock-impact.ts`'s subtree walk, `settings-schema.data.ts`, `groups.setSetting`/`resetSetting`, `groupSettingSchema` in the tree view; the ladder reads the server only                                                                              | grep for `resolveSetting(`/`allowedSet(`/`violationsOf(` under `apps/dashboard/src/domains/tree` is empty except tests; `bun check` green          | the code is deleted only after G3 has shipped for a release; a revert is a git revert, data untouched             |
 
 Compatibility rules:
 
@@ -932,16 +1006,16 @@ levels are out of scope here.
 
 Unit (Vitest, colocated):
 
-| File | Asserts |
-|---|---|
-| `packages/capabilities/src/cascade.spec.ts` | layer order with a project group nested under the root; one layer per group; `env_kind` replaces a value and intersects an allow; `override`/`default`/`merge`; scalar lock, merge floor; post-pass skip of an inherited excluded value; a node's own excluded value stays as `violation`; unknown key reported; `A.empty` ⇒ `blocked`; no-consumer key never resolves |
-| `packages/capabilities/src/cascade.spec.ts` (table) | the same fixtures as `apps/dashboard/src/domains/tree/policy.spec.ts` and `.../settings.spec.ts`, so the deleted browser resolver cannot have meant something else |
-| `apps/api/tier/project/src/modules/group/services/group-settings.service.spec.ts` | read model: `source`/`levelId` for project vs group vs own, `lockedBy`, `allowed.excludedBy`; `explain` returns the same steps as `read` |
-| `.../group-settings-write.spec.ts` | every row of §5.1: unknown key, no consumer, `not_settable`, `scope_env`, reserved, `enforced` set/unset, merge floor, `not_allowed`, `enforce_no_value`, `not_enforceable`, widening allow, empty allow, allow excluding an enforced value, idempotent allow clear |
-| `.../group-settings.repository.spec.ts` | diff apply inserts/updates/deletes exactly the changed rows, keeps ids and `created_at`, bumps `settings_version` once per touched group, rejects a service id in `settings[]`, rolls back entirely on a refused row |
-| `.../group-settings-impact.spec.ts` | subtree counts include nested groups; per-service severity from `diffWorkloads`; a service refused by the gate is `blocked`, not `noop`; `truncated` at the cap; `summary.affected` matches `items` |
-| `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.spec.ts` | `getCascadeSeed` returns the lineage root → service group; `resolveCascade` at `cascade_kind = production` applies a production-scoped group value the old `isNull` fold dropped; enforced merge floor survives a service row |
-| `apps/api/tier/project/src/modules/group/group-settings.contract.spec.ts` | zod: defaults (`environmentKind: null`, `scope: 'group'`, `dryRun: false`), `strict()` rejects an extra key, `jsonSchema` accepts every registry value fixture, `set`/`unset` overlap refused, error payloads carry `etag` and `issues` |
+| File                                                                                      | Asserts                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/capabilities/src/cascade.spec.ts`                                               | layer order with a project group nested under the root; one layer per group; `env_kind` replaces a value and intersects an allow; `override`/`default`/`merge`; scalar lock, merge floor; post-pass skip of an inherited excluded value; a node's own excluded value stays as `violation`; unknown key reported; `A.empty` ⇒ `blocked`; no-consumer key never resolves |
+| `packages/capabilities/src/cascade.spec.ts` (table)                                       | the same fixtures as `apps/dashboard/src/domains/tree/policy.spec.ts` and `.../settings.spec.ts`, so the deleted browser resolver cannot have meant something else                                                                                                                                                                                                     |
+| `apps/api/tier/project/src/modules/group/services/group-settings.service.spec.ts`         | read model: `source`/`levelId` for project vs group vs own, `lockedBy`, `allowed.excludedBy`; `explain` returns the same steps as `read`                                                                                                                                                                                                                               |
+| `.../group-settings-write.spec.ts`                                                        | every row of §5.1: unknown key, no consumer, `not_settable`, `scope_env`, reserved, `enforced` set/unset, merge floor, `not_allowed`, `enforce_no_value`, `not_enforceable`, widening allow, empty allow, allow excluding an enforced value, idempotent allow clear                                                                                                    |
+| `.../group-settings.repository.spec.ts`                                                   | diff apply inserts/updates/deletes exactly the changed rows, keeps ids and `created_at`, bumps `settings_version` once per touched group, rejects a service id in `settings[]`, rolls back entirely on a refused row                                                                                                                                                   |
+| `.../group-settings-impact.spec.ts`                                                       | subtree counts include nested groups; per-service severity from `diffWorkloads`; a service refused by the gate is `blocked`, not `noop`; `truncated` at the cap; `summary.affected` matches `items`                                                                                                                                                                    |
+| `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.spec.ts` | `getCascadeSeed` returns the lineage root → service group; `resolveCascade` at `cascade_kind = production` applies a production-scoped group value the old `isNull` fold dropped; enforced merge floor survives a service row                                                                                                                                          |
+| `apps/api/tier/project/src/modules/group/group-settings.contract.spec.ts`                 | zod: defaults (`environmentKind: null`, `scope: 'group'`, `dryRun: false`), `strict()` rejects an extra key, `jsonSchema` accepts every registry value fixture, `set`/`unset` overlap refused, error payloads carry `etag` and `issues`                                                                                                                                |
 
 Browser (Playwright harness, `qa/cases.mjs` DSL: `goto`, `click`, `fill`, `choose`, `assertText`,
 `assertPath`, `waitForText`, `capturePath`, `apiGet`). New `qa/cases/group-settings.mjs`,

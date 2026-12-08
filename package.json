@@ -342,7 +342,8 @@
         "lint:architecture": "bun lint --no-script --no-config-lookup --no-inline-config --threads=1 -c tooling/config-eslint/architecture.config.ts apps packages/nest",
         "check:self-contained": "check-product",
         "check:test-ratchet": "bun --bun scripts/check-test-ratchet.ts",
-        "check:test-ratchet:write": "bun --bun scripts/check-test-ratchet.ts --write"
+        "check:test-ratchet:write": "bun --bun scripts/check-test-ratchet.ts --write",
+        "docs:api:check": "bun run --cwd packages/sdk docs:api:check"
     },
     "devDependencies": {
         "@deployer/env": "*",

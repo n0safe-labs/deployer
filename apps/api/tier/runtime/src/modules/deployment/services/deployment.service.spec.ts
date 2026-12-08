@@ -152,6 +152,7 @@ describe('DeploymentService', () => {
     let workflow: DeploymentExecutionWorkflowShape
     let mockRepository: any
     let mockDeploymentEventService: any
+    let mockApprovalOutbox: { enqueue: ReturnType<typeof vi.fn> }
     let mockCoreEventSyncService: any
     let mockGitService: any
     let mockGithubCredentials: any
@@ -452,6 +453,9 @@ describe('DeploymentService', () => {
             // mock so a test that stubs `subscribe` keeps working unchanged.
             subscribe$: vi.fn(),
         }
+        mockApprovalOutbox = {
+            enqueue: vi.fn(() => Effect.void),
+        }
 
         mockCoreEventSyncService = {
             registerNamespaceAdapter: vi.fn(),
@@ -709,7 +713,8 @@ describe('DeploymentService', () => {
                     ),
             } as never,
             // Approval has its own spec; this suite's deploys are assumed approved.
-            { require: () => Effect.void }
+            { require: () => Effect.void },
+            mockApprovalOutbox as never
         )
         service = awaitable(built)
         vi.clearAllMocks()
@@ -5216,6 +5221,47 @@ describe('DeploymentService', () => {
     // PROJ-089 production approval gate
     // ========================================
 
+    describe('dry-run resolution', () => {
+        it('answers what a release would do without writing or starting anything', async () => {
+            mockDomainRoutingService.resolveServiceUrls = vi.fn(() =>
+                Effect.succeed([
+                    {
+                        mappingId: 'm-1',
+                        host: 'api.example.com',
+                        domain: 'example.com',
+                        subdomain: 'api',
+                        basePath: null,
+                        fullUrl: 'https://api.example.com',
+                        isPrimary: true,
+                        sslEnabled: true,
+                        sslProvider: 'letsencrypt',
+                    },
+                ])
+            )
+
+            const resolved = await service.dryRunDeployment(
+                { serviceId: 'service-1', environmentId: 'production' },
+                'user-1',
+                null
+            )
+
+            expect(resolved.writes).toBe(false)
+            expect(resolved.environment?.name).toBe('production')
+            expect(resolved.routes).toEqual([
+                {
+                    host: 'api.example.com',
+                    basePath: null,
+                    primary: true,
+                    ssl: true,
+                },
+            ])
+            expect(resolved.verdicts.approval.required).toBe(false)
+            expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(mockRepository.createApproval).not.toHaveBeenCalled()
+            expect(mockRepository.updateStatus).not.toHaveBeenCalled()
+        })
+    })
+
     describe('production approval gate (PROJ-089)', () => {
         const approvalFixture = {
             id: 'approval-1',
@@ -5294,6 +5340,40 @@ describe('DeploymentService', () => {
                 'approvalUpdated',
                 { deploymentId: 'deploy-1' },
                 expect.objectContaining({ status: 'pending' })
+            )
+        })
+
+        it('emits approval.requested through the notification outbox', async () => {
+            requireApprovalConfiguration()
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.createApproval.mockResolvedValue(approvalFixture)
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+
+            await service.triggerDeployment(
+                { serviceId: 'service-1', environment: 'production' },
+                'user-1'
+            )
+
+            expect(mockApprovalOutbox.enqueue).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    topic: 'approval.requested',
+                    payload: expect.objectContaining({
+                        aggregateType: 'approval',
+                        aggregateId: 'approval-1',
+                        payload: expect.objectContaining({
+                            approvalId: 'approval-1',
+                            deploymentId: 'deploy-1',
+                            serviceId: 'service-1',
+                            environment: 'production',
+                        }),
+                    }),
+                })
             )
         })
 

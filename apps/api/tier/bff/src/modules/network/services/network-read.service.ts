@@ -10,6 +10,8 @@ import type {
     NetworkDomainState,
     NetworkOverview,
     NetworkPublicIp,
+    NetworkReachability,
+    NetworkSwarmDataList,
     NetworkTunnelAccount,
     NetworkTunnels,
 } from '@deployer/bff-contracts'
@@ -18,6 +20,7 @@ import {
     dnsProviderAppContract,
     reachabilityContract,
 } from '@deployer/fleet-contracts'
+import { dockerContract } from '@deployer/runtime-contracts'
 
 import {
     optional,
@@ -34,6 +37,8 @@ import {
     unreadOverview,
 } from '../network-mappers'
 import { NetworkClientsPort } from '../network.ports'
+import { degradeReachability, toNetworkReachability } from '../reachability'
+import { toNetworkSwarmData } from '../swarm'
 
 type ZonesQuery = { providerId: string }
 type RecordsQuery = {
@@ -384,6 +389,134 @@ class NetworkReadServiceImpl {
             return answer === null
                 ? { ip: null, notChecked: ['publicIp' as const] }
                 : { ip: answer.ip, notChecked: [] }
+        })
+    }
+
+    /**
+     * The reachability console: configured address, live access point, peers.
+     *
+     * The access point read is a live probe with its own budget: the fleet checks
+     * the public URL during `getPublicAccessPoint`, and the screen's 2 s default
+     * is shorter than a real cross-internet check.
+     */
+    reachability(): Effect.Effect<
+        NetworkReachability,
+        never,
+        NetworkClientsPort
+    > {
+        return this.composeReachability(12_000)
+    }
+
+    /** Probe now: the same composition, with the live check given the same budget. */
+    probeReachability(): Effect.Effect<
+        NetworkReachability,
+        never,
+        NetworkClientsPort
+    > {
+        return this.composeReachability(12_000)
+    }
+
+    private composeReachability(
+        accessPointTimeoutMs: number
+    ): Effect.Effect<NetworkReachability, never, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+            const [config, accessPoint, ingress] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'reachabilityConfig',
+                        reachability.getNodeNetworkConfig({})
+                    ),
+                    optional(
+                        sections,
+                        'reachabilityAccessPoint',
+                        reachability.getPublicAccessPoint({}),
+                        { timeoutMs: accessPointTimeoutMs }
+                    ),
+                    // Shares the `ingress` breaker with the overview: it is the
+                    // same fleet dependency, so one timeout spares both screens.
+                    optional(sections, 'ingress', reachability.getIngress({})),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const view = toNetworkReachability(
+                { config, accessPoint, ingress },
+                new Date()
+            )
+            const failures: Partial<
+                Record<'config' | 'accessPoint' | 'ingress', string>
+            > = {}
+            for (const section of sections) {
+                if (section.ok) continue
+                const source =
+                    section.name === 'reachabilityConfig'
+                        ? 'config'
+                        : section.name === 'reachabilityAccessPoint'
+                          ? 'accessPoint'
+                          : section.name === 'ingress'
+                            ? 'ingress'
+                            : null
+                if (source === null) continue
+                failures[source] =
+                    section.reason ?? 'The source did not answer.'
+            }
+            return degradeReachability(view, failures)
+        })
+    }
+
+    /**
+     * Every secret and config the runtime holds, redacted.
+     *
+     * The two kinds are read independently: a runtime that cannot list secrets
+     * can still list configs, and the answer says which half is missing. The
+     * runtime's rows carry no value; the mapper drops any that ever would.
+     */
+    swarmData(): Effect.Effect<
+        NetworkSwarmDataList,
+        never,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const [secrets, configs] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'swarmSecrets',
+                        runtime.swarmData.list({ query: { kind: 'secret' } })
+                    ),
+                    optional(
+                        sections,
+                        'swarmConfigs',
+                        runtime.swarmData.list({ query: { kind: 'config' } })
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            return {
+                secrets: (secrets ?? []).map(toNetworkSwarmData),
+                configs: (configs ?? []).map(toNetworkSwarmData),
+                notChecked: sections.flatMap((section) =>
+                    section.ok
+                        ? []
+                        : [
+                              section.name === 'swarmSecrets'
+                                  ? ('secrets' as const)
+                                  : ('configs' as const),
+                          ]
+                ),
+                detail: firstFailure(sections),
+                generatedAt: new Date().toISOString(),
+            }
         })
     }
 

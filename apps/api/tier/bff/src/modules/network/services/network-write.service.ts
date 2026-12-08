@@ -10,12 +10,23 @@ import type {
     NetworkLaneCheck,
     NetworkLaneKey,
     NetworkOverview,
+    NetworkReachability,
+    NetworkSwarmData,
+    NetworkSwarmDataCreateInput,
+    NetworkSwarmDataMountInput,
+    NetworkSwarmDataMountOutput,
+    NetworkSwarmDataRemoveInput,
+    NetworkSwarmDataRemoveOutput,
+    NetworkSwarmDataRotateInput,
+    NetworkSwarmDataRotateOutput,
+    NetworkSwarmDataUnmountInput,
 } from '@deployer/bff-contracts'
 import {
     cloudflareProviderContract,
     dnsProviderAppContract,
     reachabilityContract,
 } from '@deployer/fleet-contracts'
+import { dockerContract } from '@deployer/runtime-contracts'
 
 import {
     optional,
@@ -38,6 +49,9 @@ import {
     NetworkTunnelUnverifiedError,
 } from '../network.errors'
 import { NetworkClientsPort } from '../network.ports'
+import { toNetworkSwarmData } from '../swarm'
+
+import { NetworkReadService } from './network-read.service'
 
 type RecordFields = {
     type: NetworkDnsRecordType
@@ -619,6 +633,100 @@ class NetworkWriteServiceImpl {
                 params: { providerId: input.providerId, id: input.id },
             })
             return { ok: removed.success }
+        })
+    }
+
+    // ─── Reachability config ──────────────────────────────────────────────
+
+    /**
+     * Set or clear the node's public address, then answer the fresh console
+     * state. The fleet verifies a new address points at this node; a refusal is
+     * the fleet's error and is propagated, not folded into an empty state.
+     */
+    setReachabilityConfig(input: {
+        publicAddress: string | null
+    }): Effect.Effect<
+        NetworkReachability,
+        unknown,
+        NetworkClientsPort | NetworkReadService
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            yield* reachability.updateNodeNetworkConfig({
+                publicAddress: input.publicAddress,
+            })
+            const reads = yield* NetworkReadService
+            return yield* reads.reachability()
+        })
+    }
+
+    // ─── Swarm data ───────────────────────────────────────────────────────
+
+    /** Create one secret/config. The value goes in; only the summary comes out. */
+    createSwarmData(
+        input: NetworkSwarmDataCreateInput
+    ): Effect.Effect<NetworkSwarmData, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const result = yield* runtime.swarmData.create(input)
+            return toNetworkSwarmData(result.body)
+        })
+    }
+
+    removeSwarmData(
+        input: NetworkSwarmDataRemoveInput
+    ): Effect.Effect<
+        NetworkSwarmDataRemoveOutput,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            yield* runtime.swarmData.remove(input)
+            return { ok: true as const }
+        })
+    }
+
+    rotateSwarmData(
+        input: NetworkSwarmDataRotateInput
+    ): Effect.Effect<
+        NetworkSwarmDataRotateOutput,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const result = yield* runtime.swarmData.rotate(input)
+            return result.body
+        })
+    }
+
+    mountSwarmData(
+        input: NetworkSwarmDataMountInput
+    ): Effect.Effect<NetworkSwarmDataMountOutput, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const result = yield* runtime.swarmData.mount(input)
+            return result.body
+        })
+    }
+
+    unmountSwarmData(
+        input: NetworkSwarmDataUnmountInput
+    ): Effect.Effect<NetworkSwarmDataMountOutput, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const result = yield* runtime.swarmData.unmount(input)
+            return result.body
         })
     }
 }

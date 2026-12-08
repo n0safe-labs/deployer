@@ -65,11 +65,23 @@ const analyticsDownloadReportOutputSchema = z.object({
     size: z.number(),
 })
 
+const analyticsReportDeliverySchema = z.object({
+    status: z.enum(['delivered', 'failed']),
+    at: z.coerce.date(),
+    periodStart: z.coerce.date(),
+    periodEnd: z.coerce.date(),
+    recipients: z.array(z.string()),
+    format: z.string(),
+    error: z.string().nullable(),
+})
+
 const analyticsReportConfigOutputSchema = z.object({
     id: z.string(),
     ...reportConfigurationSchema.shape,
     createdAt: z.date(),
     updatedAt: z.date(),
+    /** The newest scheduled attempt; absent when the schedule has never run. */
+    lastDelivery: analyticsReportDeliverySchema.nullable().optional(),
 })
 
 const analyticsListReportConfigsQuerySchema = z

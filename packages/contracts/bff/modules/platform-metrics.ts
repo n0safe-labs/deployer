@@ -34,6 +34,7 @@ export const platformMetricSourceSchema = z.enum([
     'backups',
     'certificates',
     'apiTokens',
+    'slo',
 ])
 export type PlatformMetricSource = z.output<typeof platformMetricSourceSchema>
 
@@ -53,6 +54,8 @@ export const platformAlertCodeSchema = z.enum([
     'api-token-expiring',
     'api-token-expired',
     'scanner-gate-blocked',
+    'slo-budget-exhausted',
+    'slo-burn-rate',
 ])
 export type PlatformAlertCode = z.output<typeof platformAlertCodeSchema>
 
@@ -204,6 +207,114 @@ export type PlatformApiTokenCounts = z.output<
     typeof platformApiTokenCountsSchema
 >
 
+// ─── SLOs and error budgets ───────────────────────────────────────────────
+
+/**
+ * The four objectives the platform can measure from evidence it already stores.
+ *
+ * `availability` and `latency` read the service-health probe history; the two
+ * deployment objectives read release rows. Nothing here asks a service for a new
+ * metric: an objective is a statement about samples that already exist.
+ */
+export const platformSloKindSchema = z.enum([
+    'availability',
+    'latency',
+    'deployment-success',
+    'deployment-latency',
+])
+export type PlatformSloKind = z.output<typeof platformSloKindSchema>
+
+/** A service objective is about one service; a deployment objective is about a project. */
+export const platformSloScopeSchema = z.enum(['service', 'project'])
+export type PlatformSloScope = z.output<typeof platformSloScopeSchema>
+
+/**
+ * `meeting`: the budget is intact and the burn rates are quiet.
+ * `at-risk`: a fast window is burning faster than the objective can refund.
+ * `exhausted`: the thirty-day budget is gone or a critical burn window tripped.
+ * `unknown`: too few samples to judge; never a silent healthy.
+ */
+export const platformSloStateSchema = z.enum([
+    'meeting',
+    'at-risk',
+    'exhausted',
+    'unknown',
+])
+export type PlatformSloState = z.output<typeof platformSloStateSchema>
+
+/** One measurement window, reduced to what a burn-rate decision reads. */
+export const platformSloWindowSchema = z.object({
+    seconds: z.number().int().positive(),
+    samples: z.number().int().nonnegative(),
+    good: z.number().int().nonnegative(),
+    /** p95 in the window; null when no sample carried a duration. */
+    p95Ms: z.number().nonnegative().nullable(),
+    /** Bad ratio ÷ allowed bad ratio. Null with no samples, never zero. */
+    burnRate: z.number().nonnegative().nullable(),
+})
+export type PlatformSloWindow = z.output<typeof platformSloWindowSchema>
+
+export const platformSloErrorBudgetSchema = z.object({
+    /** Bad samples the objective allows inside the thirty-day window. */
+    allowed: z.number().nonnegative(),
+    consumed: z.number().nonnegative(),
+    remaining: z.number().nonnegative(),
+    /** Remaining ÷ all samples; 1 means untouched, 0 means exhausted. */
+    remainingRatio: z.number().min(0).max(1),
+    exhausted: z.boolean(),
+})
+export type PlatformSloErrorBudget = z.output<
+    typeof platformSloErrorBudgetSchema
+>
+
+/** The multi-window burn rates a fast/slow alert policy reads. */
+export const platformSloBurnRateSchema = z.object({
+    oneHour: z.number().nonnegative().nullable(),
+    sixHours: z.number().nonnegative().nullable(),
+    day: z.number().nonnegative().nullable(),
+})
+export type PlatformSloBurnRate = z.output<typeof platformSloBurnRateSchema>
+
+export const platformSloObjectiveSchema = z.object({
+    /** Stable id: `service:<serviceId>:availability`, `project:<projectId>:deployment-success`. */
+    key: z.string().min(1),
+    kind: platformSloKindSchema,
+    scope: platformSloScopeSchema,
+    serviceId: z.uuid().nullable(),
+    projectId: z.uuid(),
+    /** The service or project name, as the row records it. */
+    subject: z.string(),
+    /** The share of good samples the objective promises (0 < target ≤ 1). */
+    target: z.number().gt(0).max(1),
+    /** The budget window: thirty days for every objective. */
+    windowSeconds: z.number().int().positive(),
+    /** The latency ceiling in milliseconds; null for success-rate objectives. */
+    thresholdMs: z.number().int().positive().nullable(),
+    /** Samples in the budget window; below the minimum the state is `unknown`. */
+    samples: z.number().int().nonnegative(),
+    good: z.number().int().nonnegative(),
+    /** Good ÷ samples; null with no samples. */
+    observedRatio: z.number().min(0).max(1).nullable(),
+    /** p95 over the budget window; null when the samples carried no duration. */
+    observedP95Ms: z.number().nonnegative().nullable(),
+    errorBudget: platformSloErrorBudgetSchema,
+    burnRate: platformSloBurnRateSchema,
+    state: platformSloStateSchema,
+})
+export type PlatformSloObjective = z.output<typeof platformSloObjectiveSchema>
+
+export const platformSloSummarySchema = z.object({
+    /** Every objective that could be computed, bounded by the composer. */
+    objectives: z.array(platformSloObjectiveSchema),
+    /** Objectives whose budget is exhausted; the blocking alert count. */
+    exhausted: z.number().int().nonnegative(),
+    /** Objectives burning too fast to stay inside the budget. */
+    atRisk: z.number().int().nonnegative(),
+    /** The whole read, so a caller can compare the two counters with the list. */
+    generatedAt: z.iso.datetime(),
+})
+export type PlatformSloSummary = z.output<typeof platformSloSummarySchema>
+
 export const platformOperationalSummarySchema = z.object({
     /** Null when the deployment counts could not be read. */
     deployments: platformDeploymentCountsSchema.nullable(),
@@ -213,6 +324,8 @@ export const platformOperationalSummarySchema = z.object({
     backups: platformBackupSummarySchema.nullable(),
     certificates: platformCertificateCountsSchema.nullable(),
     apiTokens: platformApiTokenCountsSchema.nullable(),
+    /** Null when the objectives or their samples could not be read. */
+    slo: platformSloSummarySchema.nullable(),
     alerts: z.array(platformAlertSchema),
     notChecked: z.array(platformMetricSourceSchema),
     denied: z.array(platformMetricSourceSchema),

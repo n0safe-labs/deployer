@@ -26,6 +26,7 @@ import {
     type InvitationRepositoryShape,
     type InvitationRow,
 } from './invitation.repository'
+import { EmailOutboxService } from './email/email-outbox.service'
 import {
     assertRoleInvitable,
     hashInvitationToken,
@@ -127,6 +128,7 @@ describe('InvitationService', () => {
             | RoleService
             | StepUpService
             | AuditService
+            | EmailOutboxService
         >,
         stepUp: 'ok' | 'missing' = 'ok'
     ): Effect.Effect<A, E> =>
@@ -139,7 +141,17 @@ describe('InvitationService', () => {
                     Layer.succeed(
                         InvitationService,
                         new InvitationService.live(
-                            repo as unknown as InvitationRepositoryShape
+                            repo as unknown as InvitationRepositoryShape,
+                            {
+                                queueInvitation: () =>
+                                    Effect.succeed({
+                                        outboxId: 'outbox-1',
+                                        delivered: true,
+                                        reason: null,
+                                    }),
+                                flush: () =>
+                                    Effect.succeed({ sent: 0, failed: 0 }),
+                            } as unknown as EmailOutboxService['Service']
                         )
                     ),
                     Layer.succeed(
@@ -152,6 +164,15 @@ describe('InvitationService', () => {
                     Layer.succeed(DatabasePort, {} as never),
                     Layer.succeed(RoleService, roles as never),
                     Layer.succeed(AuditService, audit as never),
+                    Layer.succeed(EmailOutboxService, {
+                        queueInvitation: () =>
+                            Effect.succeed({
+                                outboxId: 'outbox-1',
+                                delivered: true,
+                                reason: null,
+                            }),
+                        flush: () => Effect.succeed({ sent: 0, failed: 0 }),
+                    } as unknown as EmailOutboxService['Service']),
                     Layer.succeed(StepUpService, {
                         assertCritical: () =>
                             stepUp === 'ok'

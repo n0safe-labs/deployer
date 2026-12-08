@@ -123,6 +123,45 @@ export type ServiceObservabilityLogs = z.output<
     typeof serviceObservabilityLogsSchema
 >
 
+/**
+ * The persisted history query.
+ *
+ * The live read above tails what Docker still holds; this reads the runtime's log
+ * store, which keeps lines after their container is gone. Filters are applied by
+ * the store, so `search` is a literal case-insensitive substring, not a regex.
+ */
+export const serviceObservabilityLogsHistoryQuerySchema = z.object({
+    deploymentId: z.uuid().optional(),
+    environment: z.string().trim().min(1).max(100).optional(),
+    containers: z.array(z.string().min(1)).max(100).optional(),
+    levels: z
+        .array(z.enum(['info', 'warn', 'error']))
+        .min(1)
+        .max(3)
+        .optional(),
+    search: z.string().trim().min(1).max(512).optional(),
+    since: z.coerce.date().optional(),
+    until: z.coerce.date().optional(),
+    before: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(1_000).default(300),
+})
+
+export const serviceObservabilityLogsHistorySchema = z.object({
+    /** Newest last, same projection as the live read. */
+    lines: z.array(serviceObservabilityLogLineSchema),
+    /** The oldest timestamp when older lines may exist; null when the page is the end. */
+    nextCursor: z.string().nullable(),
+    truncated: z.boolean(),
+    /** When the store's retention window currently starts. */
+    retentionFrom: z.string(),
+    notChecked: z.array(z.string()),
+    denied: z.array(z.string()),
+    generatedAt: z.string(),
+})
+export type ServiceObservabilityLogsHistory = z.output<
+    typeof serviceObservabilityLogsHistorySchema
+>
+
 // ─── Metrics ────────────────────────────────────────────────────────────────
 
 /** One container with the newest sample the live feed supplied during this read. */
@@ -200,6 +239,24 @@ export const serviceObservabilityLogsStreamContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const serviceObservabilityLogsHistoryContract = standard
+    .zod(
+        serviceObservabilityLogsHistorySchema,
+        'serviceObservabilityLogsHistory'
+    )
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/logs/history`
+            )
+            .query(serviceObservabilityLogsHistoryQuerySchema)
+    )
+    .output(serviceObservabilityLogsHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const serviceObservabilityMetricsContract = standard
     .zod(serviceObservabilityMetricsSchema, 'serviceObservabilityMetrics')
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
@@ -235,6 +292,7 @@ export const serviceObservabilityMetricsStreamContract = standard
 
 export const serviceObservabilityContract = oc.router({
     logs: serviceObservabilityLogsContract,
+    logsHistory: serviceObservabilityLogsHistoryContract,
     logsStream: serviceObservabilityLogsStreamContract,
     metrics: serviceObservabilityMetricsContract,
     metricsStream: serviceObservabilityMetricsStreamContract,

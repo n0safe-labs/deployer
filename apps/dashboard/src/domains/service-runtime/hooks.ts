@@ -57,6 +57,13 @@ export function useServiceVariables(serviceId: string, environmentId: string) {
             references: variable.references,
             maskedResolved: variable.maskedResolved,
             hasResolvedValue: variable.hasResolvedValue,
+            secretVersion: variable.secretVersion,
+            previousVersion: variable.previousVersion,
+            hasPreviousValue: variable.hasPreviousValue,
+            rotationPending: variable.rotationPending,
+            rotatedAt: variable.rotatedAt,
+            scanFindings: variable.scanFindings,
+            valueRedacted: variable.valueRedacted,
         }))
     }, [query.data, serviceId, environmentId])
     return { ...query, data }
@@ -119,6 +126,41 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
                       body,
                   })
         },
+        invalidate: invalidateVariables(),
+    })
+}
+
+/**
+ * Store a new generation of a secret.
+ *
+ * Nothing auto-rotates: this is the operator's explicit action, and the
+ * previous generation stays valid until the service's next successful deploy.
+ */
+export function useRotateVariable(serviceId: string, environmentId: string) {
+    return useMutationToast({
+        label: 'Rotate secret',
+        success: (_data, input) =>
+            input.retirePrevious === true
+                ? 'Secret rotated; the older generation was discarded'
+                : 'Secret rotated; the previous value stays valid until the next successful deploy',
+        mutationFn: (input: {
+            variableId: string
+            value: string
+            retirePrevious?: boolean
+        }) =>
+            orpcClient.services.rotateVariable({
+                params: {
+                    serviceId,
+                    environmentId,
+                    variableId: input.variableId,
+                },
+                body: {
+                    value: input.value,
+                    ...(input.retirePrevious === true
+                        ? { retirePrevious: true }
+                        : {}),
+                },
+            }),
         invalidate: invalidateVariables(),
     })
 }

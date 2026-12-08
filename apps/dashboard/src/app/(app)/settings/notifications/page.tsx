@@ -7,7 +7,6 @@ import type {
 import {
     Button,
     EmptyState,
-    InlineAlert,
     KeyValueList,
     NotChecked,
     PageFrame,
@@ -21,6 +20,8 @@ import { PushPanel } from '@/domains/integrations/components/push-panel'
 import { useChannels } from '@/domains/integrations/hooks'
 import { CHANNEL_KIND_LABEL } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
+
+import { NotificationPreferencesPanel } from './_components/preferences-panel'
 
 const KINDS: readonly IntegrationChannelKind[] = [
     'slack',
@@ -71,13 +72,14 @@ function channelWord(count: number): string {
 }
 
 /**
- * Settings → Notifications: this person's own push devices, and a read-only view of the shared
- * channels the platform sends alerts through.
+ * Settings → Notifications: this person's own routing, push devices and a view of the
+ * shared channels the platform sends alerts through.
  *
- * The platform-channel manager (create/edit/delete/test and the delivery log) lives at
- * `/settings/integrations/notifications`; this page links there instead of keeping a second
- * copy. Per-person quiet hours, digests and event-by-event routing have no store yet, and the
- * page says so rather than drawing controls that do nothing.
+ * Per-person quiet hours, digests and event subscriptions are stored in
+ * `notification_preferences` and enforced by the dispatcher. The platform-channel
+ * manager (create/edit/delete/test and the delivery log) lives at
+ * `/settings/integrations/notifications`; this page links there instead of keeping a
+ * second copy.
  */
 export default function NotificationsPage() {
     const channelsQuery = useChannels()
@@ -93,17 +95,10 @@ export default function NotificationsPage() {
         <PageFrame>
             <PageHeader
                 title="Notifications"
-                description="Your own push devices, and the shared channels the platform sends alerts through."
+                description="Your own routing, your push devices, and the shared channels the platform sends alerts through."
             />
 
-            <InlineAlert
-                tone="info"
-                title="Per-person routing is not stored yet"
-            >
-                Quiet hours, digests and event-by-event routing have no
-                per-account store. The shared delivery channels below are real;
-                manage them under Integrations.
-            </InlineAlert>
+            <NotificationPreferencesPanel />
 
             <PushPanel />
 

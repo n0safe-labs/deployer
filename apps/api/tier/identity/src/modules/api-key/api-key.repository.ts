@@ -8,6 +8,16 @@ import { DatabasePort } from '@identity/core/database/database.port'
 import { ApiKeyRepositoryFailure } from './api-key.errors'
 import { credentialRoleOf, scopesOfStatement } from './api-key.utils'
 
+/** The scope an API key was minted for, in the same discriminant the read contract uses. */
+export type ApiKeyScopeRecord =
+    | { readonly type: 'platform' }
+    | { readonly type: 'project'; readonly projectId: string }
+    | {
+          readonly type: 'environment'
+          readonly projectId: string
+          readonly environmentId: string
+      }
+
 /** One key, as a read shows it. Never the secret: the table only holds its digest. */
 export type ApiKeyRow = {
     readonly id: string
@@ -16,22 +26,53 @@ export type ApiKeyRow = {
     /** The capability ceiling. `legacy` marks a row minted before ceilings existed (disabled by migration). */
     readonly role: string
     readonly permissions: string[]
+    readonly scope: ApiKeyScopeRecord
+    readonly rotatedFromId: string | null
+    readonly rotatedToId: string | null
+    readonly rotationEndsAt: Date | null
     readonly expiresAt: Date | null
     readonly createdAt: Date
     readonly lastUsedAt: Date | null
     readonly enabled: boolean
+    readonly revokedAt: Date | null
+}
+
+/** The columns rotation/rename/revocation may change. Absent = keep. */
+export type ApiKeyCredentialPatch = {
+    readonly name?: string
+    readonly scopeType?: 'platform' | 'project' | 'environment'
+    readonly scopeId?: string | null
+    readonly scopeProjectId?: string | null
+    readonly rotatedFromId?: string | null
+    readonly rotatedToId?: string | null
+    readonly rotationEndsAt?: Date | null
+    readonly expiresAt?: Date | null
+    readonly enabled?: boolean
+    readonly revokedAt?: Date | null
+}
+
+export type ApiKeyListFilter = {
+    readonly scopeType?: 'platform' | 'project' | 'environment'
+    readonly scopeId?: string
 }
 
 export type ApiKeyRepositoryShape = {
     readonly list: (
-        ownerId: string
+        ownerId: string,
+        filter?: ApiKeyListFilter
     ) => Effect.Effect<ApiKeyRow[], ApiKeyRepositoryFailure, DatabasePort>
-    /** Delete one of the owner's keys. `missing` covers another account's id, so a probe learns nothing. */
-    readonly remove: (
+    /** One of the owner's keys, or null. Another account's id answers null, so a probe learns nothing. */
+    readonly findById: (
         id: string,
         ownerId: string
+    ) => Effect.Effect<ApiKeyRow | null, ApiKeyRepositoryFailure, DatabasePort>
+    /** Change the credential's metadata columns. `missing` covers another account's id. */
+    readonly updateCredentials: (
+        id: string,
+        ownerId: string,
+        patch: ApiKeyCredentialPatch
     ) => Effect.Effect<
-        'deleted' | 'missing',
+        'updated' | 'missing',
         ApiKeyRepositoryFailure,
         DatabasePort
     >
@@ -54,6 +95,30 @@ function metadataOf(raw: string | null): unknown {
     }
 }
 
+function scopeOf(row: typeof apikey.$inferSelect): ApiKeyScopeRecord {
+    const type =
+        row.scopeType === 'project' || row.scopeType === 'environment'
+            ? row.scopeType
+            : 'platform'
+    if (type === 'project' && row.scopeId !== null && row.scopeId !== '') {
+        return { type, projectId: row.scopeId }
+    }
+    if (
+        type === 'environment' &&
+        row.scopeId !== null &&
+        row.scopeId !== '' &&
+        row.scopeProjectId !== null &&
+        row.scopeProjectId !== ''
+    ) {
+        return {
+            type,
+            projectId: row.scopeProjectId,
+            environmentId: row.scopeId,
+        }
+    }
+    return { type: 'platform' }
+}
+
 function toRow(row: typeof apikey.$inferSelect): ApiKeyRow {
     return {
         id: row.id,
@@ -63,10 +128,15 @@ function toRow(row: typeof apikey.$inferSelect): ApiKeyRow {
         permissions: scopesOfStatement(
             row.permissions === null ? null : metadataOf(row.permissions)
         ),
+        scope: scopeOf(row),
+        rotatedFromId: row.rotatedFromId ?? null,
+        rotatedToId: row.rotatedToId ?? null,
+        rotationEndsAt: row.rotationEndsAt ?? null,
         expiresAt: row.expiresAt,
         createdAt: row.createdAt,
         lastUsedAt: row.lastRequest,
         enabled: row.enabled ?? true,
+        revokedAt: row.revokedAt ?? null,
     }
 }
 
@@ -85,29 +155,99 @@ export class ApiKeyRepository extends Context.Service<
     ApiKeyRepositoryShape
 >()('identity/ApiKeyRepository') {
     static readonly live = class ApiKeyRepositoryImpl implements ApiKeyRepositoryShape {
-        list(ownerId: string): ReturnType<ApiKeyRepositoryShape['list']> {
+        list(
+            ownerId: string,
+            filter?: ApiKeyListFilter
+        ): ReturnType<ApiKeyRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
                     const rows = await db
                         .select()
                         .from(apikey)
-                        .where(eq(apikey.referenceId, ownerId))
+                        .where(
+                            and(
+                                eq(apikey.referenceId, ownerId),
+                                ...(filter?.scopeType === undefined
+                                    ? []
+                                    : [eq(apikey.scopeType, filter.scopeType)]),
+                                ...(filter?.scopeId === undefined
+                                    ? []
+                                    : [eq(apikey.scopeId, filter.scopeId)])
+                            )
+                        )
                         .orderBy(desc(apikey.createdAt))
                     return rows.map(toRow)
                 })
             })
         }
 
-        remove(
+        findById(
             id: string,
             ownerId: string
-        ): ReturnType<ApiKeyRepositoryShape['remove']> {
+        ): ReturnType<ApiKeyRepositoryShape['findById']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
-                    const removed = await db
-                        .delete(apikey)
+                    const rows = await db
+                        .select()
+                        .from(apikey)
+                        .where(
+                            and(
+                                eq(apikey.id, id),
+                                eq(apikey.referenceId, ownerId)
+                            )
+                        )
+                        .limit(1)
+                    const row = rows[0]
+                    return row === undefined ? null : toRow(row)
+                })
+            })
+        }
+
+        updateCredentials(
+            id: string,
+            ownerId: string,
+            patch: ApiKeyCredentialPatch
+        ): ReturnType<ApiKeyRepositoryShape['updateCredentials']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const updated = await db
+                        .update(apikey)
+                        .set({
+                            ...(patch.name === undefined
+                                ? {}
+                                : { name: patch.name }),
+                            ...(patch.scopeType === undefined
+                                ? {}
+                                : { scopeType: patch.scopeType }),
+                            ...(patch.scopeId === undefined
+                                ? {}
+                                : { scopeId: patch.scopeId }),
+                            ...(patch.scopeProjectId === undefined
+                                ? {}
+                                : { scopeProjectId: patch.scopeProjectId }),
+                            ...(patch.rotatedFromId === undefined
+                                ? {}
+                                : { rotatedFromId: patch.rotatedFromId }),
+                            ...(patch.rotatedToId === undefined
+                                ? {}
+                                : { rotatedToId: patch.rotatedToId }),
+                            ...(patch.rotationEndsAt === undefined
+                                ? {}
+                                : { rotationEndsAt: patch.rotationEndsAt }),
+                            ...(patch.expiresAt === undefined
+                                ? {}
+                                : { expiresAt: patch.expiresAt }),
+                            ...(patch.enabled === undefined
+                                ? {}
+                                : { enabled: patch.enabled }),
+                            ...(patch.revokedAt === undefined
+                                ? {}
+                                : { revokedAt: patch.revokedAt }),
+                            updatedAt: new Date(),
+                        })
                         .where(
                             and(
                                 eq(apikey.id, id),
@@ -115,8 +255,8 @@ export class ApiKeyRepository extends Context.Service<
                             )
                         )
                         .returning({ id: apikey.id })
-                    return removed.length > 0
-                        ? ('deleted' as const)
+                    return updated.length > 0
+                        ? ('updated' as const)
                         : ('missing' as const)
                 })
             })

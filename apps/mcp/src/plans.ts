@@ -7,7 +7,14 @@ export const DEFAULT_PLAN_TTL_MS = 5 * 60_000
 const MAX_STORED_PLANS = 128
 
 export type WriteToolName =
-    'deployments.trigger' | 'deployments.rollback' | 'deployments.scale'
+    | 'deployments.trigger'
+    | 'deployments.rollback'
+    | 'deployments.scale'
+    | 'deployments.cancel'
+    | 'deployments.retry'
+    | 'deployments.promote'
+    | 'releaseSets.create'
+    | 'releaseSets.rollback'
 
 /** The exact BFF write a plan would perform. */
 export type BffWrite = {

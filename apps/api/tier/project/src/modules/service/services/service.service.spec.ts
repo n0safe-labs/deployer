@@ -161,6 +161,7 @@ describe('ServiceService', () => {
     beforeEach(() => {
         store = {
             list: vi.fn(() => Effect.succeed({ data: [], meta: {} })),
+            catalogFacts: vi.fn(() => Effect.succeed(new Map())),
             findById: vi.fn(() => Effect.succeed(null)),
             getProjectSettings: vi.fn(() => Effect.succeed(null)),
             countByProject: vi.fn(() => Effect.succeed(0)),

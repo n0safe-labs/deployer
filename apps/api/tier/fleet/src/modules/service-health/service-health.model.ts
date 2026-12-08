@@ -5,11 +5,12 @@ import { isProbeableHost } from '@/modules/status-checks/status-check-targets.mo
  *
  * ── WHY THIS EXISTS ─────────────────────────────────────────────────────────
  * `services.health_check_*` describes a CONTAINER-LOCAL Docker healthcheck: a shell
- * command, or an HTTP request to a loopback/container address. Fleet is not inside the
- * container, so it cannot execute the declaration literally. What it can do is honour
- * the HTTP half — method, path, expected status, expected text — against the service's
- * reachable public target. A declared shell command has no public equivalent and is
- * skipped rather than guessed at.
+ * command, or an HTTP request to a loopback/container address. The probe now honours
+ * both halves: a public host/route is probed from fleet, and a private service is
+ * probed by the node-agent inside its container. A declared shell command has no
+ * public equivalent, so it runs in the container rather than being skipped. The
+ * status vocabulary stays `health_checks.status` (`healthy | unhealthy | unknown |
+ * starting`), never fleet's `up | down`.
  *
  * ── THE STATUS VOCABULARY ───────────────────────────────────────────────────
  * These are `health_checks.status` values (`healthy | unhealthy | unknown | starting`),
@@ -76,6 +77,39 @@ export type ServiceHealthStatus = (typeof SERVICE_HEALTH_STATUSES)[number]
 
 /** A probe only ever answers one of these. */
 export type ProbeHealthStatus = 'healthy' | 'unhealthy'
+
+/** The declared command is bounded so a stored row cannot become an unbounded script. */
+export const SERVICE_HEALTH_MAX_COMMAND_LENGTH = 4_096
+
+/**
+ * How a service is probed.
+ *
+ * `http` is the public lane: the URL monitor fleet has always run. `container`
+ * is the private lane: the node-agent runs the probe where the service runs,
+ * either reading Docker's own healthcheck, executing the declared command, or
+ * issuing a fixed curl/wget request to a container-local address. A target is
+ * never both.
+ */
+export type ServiceHealthProbeMode = 'http' | 'container'
+
+/** What the node-agent executes for a private service. */
+export type ServiceHealthContainerProbe = 'health' | 'http' | 'command'
+
+export type ServiceHealthProbeTarget =
+    | {
+          readonly mode: 'http'
+          readonly url: string
+          readonly source: 'declared' | 'published'
+      }
+    | {
+          readonly mode: 'container'
+          readonly probe: ServiceHealthContainerProbe
+          /** The operator's declared command; null for health and http probes. */
+          readonly command: string | null
+          /** The container-local URL; null for health and command probes. */
+          readonly url: string | null
+          readonly source: 'container'
+      }
 
 export type ServiceHealthProbeMethod = 'GET' | 'HEAD' | 'POST'
 
@@ -208,6 +242,112 @@ export function normalizeProbeMethod(
             return 'POST'
         default:
             return 'GET'
+    }
+}
+
+/** The declared fields target selection needs; the service row supplies them. */
+export type ServiceHealthTargetDeclaration = {
+    readonly healthCheckCommand: string | null
+    readonly healthCheckPath: string | null
+    readonly healthCheckMethod: string | null
+    readonly healthCheckScheme: string | null
+    readonly healthCheckHost: string | null
+    readonly healthCheckPort: number | null
+    /** The service's primary container port, used when no dedicated probe port is set. */
+    readonly port: number | null
+}
+
+/**
+ * A container-local URL for the private lane.
+ *
+ * The declared host is allowed here when it is not a public DNS name: loopback,
+ * a private address or a compose/Swarm service name all resolve INSIDE the
+ * workload. A public host is not reachable from inside most containers and is
+ * replaced by loopback, which is where the deploy-time probe points. No
+ * credentials, query or fragment can be expressed.
+ */
+export function buildContainerProbeUrl(
+    input: ServiceHealthTargetDeclaration
+): string | null {
+    const scheme = (input.healthCheckScheme ?? 'http').trim().toLowerCase()
+    if (scheme !== 'http' && scheme !== 'https') return null
+    const path = joinProbePath(null, input.healthCheckPath)
+    if (path === null) return null
+    const port = input.healthCheckPort ?? input.port
+    if (port === null || !Number.isInteger(port) || port < 1 || port > 65_535) {
+        return null
+    }
+    const declared = (input.healthCheckHost ?? '').trim().toLowerCase()
+    let host = '127.0.0.1'
+    if (declared !== '' && !isProbeableHost(declared)) {
+        if (!/^[A-Za-z0-9._:[\]-]+$/u.test(declared)) return null
+        host =
+            declared.includes(':') && !declared.startsWith('[')
+                ? `[${declared}]`
+                : declared
+    }
+    return `${scheme}://${host}:${String(port)}${path}`
+}
+
+/**
+ * The one target a service gets, in preference order.
+ *
+ * A declared command is a probe only the container can run, so it wins. Then
+ * the public lane (declared public host, else the verified route). A private
+ * service with a declared port falls back to a container-local HTTP probe;
+ * without one, Docker's own healthcheck is the only honest evidence. `null` is
+ * a declaration too large to execute safely; the sweep skips it.
+ */
+export function selectServiceHealthTarget(
+    declaration: ServiceHealthTargetDeclaration,
+    publishedUrl: string | null
+): ServiceHealthProbeTarget | null {
+    const command = (declaration.healthCheckCommand ?? '').trim()
+    if (command !== '') {
+        if (
+            command.length > SERVICE_HEALTH_MAX_COMMAND_LENGTH ||
+            command.includes('\u0000')
+        ) {
+            return null
+        }
+        return {
+            mode: 'container',
+            probe: 'command',
+            command,
+            url: null,
+            source: 'container',
+        }
+    }
+
+    const declared = buildDeclaredProbeUrl({
+        scheme: declaration.healthCheckScheme,
+        host: declaration.healthCheckHost,
+        port: declaration.healthCheckPort,
+        path: declaration.healthCheckPath,
+    })
+    if (declared !== null) {
+        return { mode: 'http', url: declared, source: 'declared' }
+    }
+    if (publishedUrl !== null && publishedUrl !== '') {
+        return { mode: 'http', url: publishedUrl, source: 'published' }
+    }
+
+    const containerUrl = buildContainerProbeUrl(declaration)
+    if (containerUrl !== null) {
+        return {
+            mode: 'container',
+            probe: 'http',
+            command: null,
+            url: containerUrl,
+            source: 'container',
+        }
+    }
+    return {
+        mode: 'container',
+        probe: 'health',
+        command: null,
+        url: null,
+        source: 'container',
     }
 }
 

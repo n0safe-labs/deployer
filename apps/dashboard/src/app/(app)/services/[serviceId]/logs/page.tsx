@@ -104,6 +104,14 @@ function LogsPanel({
             actions={
                 <div className="flex flex-wrap items-center gap-2">
                     <Button
+                        variant="quiet"
+                        disabled={!logs.hasOlder}
+                        loading={logs.loadingOlder}
+                        onClick={logs.loadOlder}
+                    >
+                        Load older
+                    </Button>
+                    <Button
                         iconStart={
                             logs.paused ? (
                                 <Play aria-hidden />
@@ -170,10 +178,17 @@ function LogsPanel({
                 />
             </div>
             <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
-                This is what the engine can tail now plus every line written
-                since the tab opened. Output before that is not stored.
+                The newest lines are tailed live from the containers; older
+                lines are read from the runtime&apos;s persisted log store, so a
+                line survives the replica that wrote it.
+                {logs.retentionFrom !== null
+                    ? ` History is kept from ${new Date(logs.retentionFrom).toLocaleString()}.`
+                    : ''}
                 {unavailable.length > 0
                     ? ` Not read: ${unavailable.join(', ')}.`
+                    : ''}
+                {logs.historyError !== null
+                    ? ` History error: ${logs.historyError}`
                     : ''}
                 {logs.error !== null ? ` Stream error: ${logs.error}` : ''}
             </p>

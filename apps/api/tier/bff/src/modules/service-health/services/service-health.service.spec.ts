@@ -103,6 +103,7 @@ function snapshot(
             lastFailureAt: '2026-12-08T10:00:00.000Z',
             lastRecoveryAt: '2026-12-08T11:00:00.000Z',
         },
+        environments: [],
         ...overrides,
     }
 }
@@ -121,6 +122,7 @@ function emptySnapshot(): ServiceHealthHistorySnapshot {
         },
         lastProbe: null,
         alerting: null,
+        environments: [],
     }
 }
 

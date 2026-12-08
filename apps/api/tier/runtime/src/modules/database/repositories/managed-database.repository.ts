@@ -4,7 +4,6 @@ import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
-    DatabaseBackupExecution,
     DatabaseBackupSchedule,
     DatabaseBackupScheduleCreateInput,
     ManagedDatabase,
@@ -16,7 +15,12 @@ import {
     databaseBackupSchedules,
     managedDatabases,
 } from '@deployer/nest-schema/global/runtime/managed-database'
-import type { DatabaseListInput } from '@deployer/runtime-contracts'
+import {
+    databaseBackupDrillResultSchema,
+    type DatabaseBackupDrillResult,
+    type DatabaseBackupExecutionDetail,
+    type DatabaseListInput,
+} from '@deployer/runtime-contracts'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
@@ -68,7 +72,10 @@ export function toBackupSchedule(row: ScheduleRow): DatabaseBackupSchedule {
     }
 }
 
-export function toBackupExecution(row: ExecutionRow): DatabaseBackupExecution {
+export function toBackupExecution(
+    row: ExecutionRow
+): DatabaseBackupExecutionDetail {
+    const parsedDrill = databaseBackupDrillResultSchema.safeParse(row.drill)
     return {
         id: row.id,
         databaseId: row.databaseId,
@@ -82,6 +89,7 @@ export function toBackupExecution(row: ExecutionRow): DatabaseBackupExecution {
         encryption: row.encryption,
         error: row.error ?? null,
         prunedCount: row.prunedCount,
+        lastDrill: parsedDrill.success ? parsedDrill.data : null,
     }
 }
 
@@ -204,6 +212,46 @@ export class ManagedDatabaseStoreImpl {
                         })
                         .from(managedDatabases)
                         .where(eq(managedDatabases.id, id))
+                        .limit(1)
+                    return row ?? null
+                })
+            })
+        )
+    }
+
+    /**
+     * The managed database attached to a service, if any. A deployment asks
+     * this before a pre-deploy snapshot: one service can own at most one
+     * managed database (`managed_databases_service_uidx`).
+     */
+    findByServiceId(serviceId: string) {
+        return wrap(
+            'Failed to read the managed database of the service',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select({
+                            id: managedDatabases.id,
+                            projectId: managedDatabases.projectId,
+                            serviceId: managedDatabases.serviceId,
+                            name: managedDatabases.name,
+                            engine: managedDatabases.engine,
+                            image: managedDatabases.image,
+                            port: managedDatabases.port,
+                            databaseName: managedDatabases.databaseName,
+                            username: managedDatabases.username,
+                            volumeName: managedDatabases.volumeName,
+                            status: managedDatabases.status,
+                            publicPort: managedDatabases.publicPort,
+                            publicPortExpiresAt:
+                                managedDatabases.publicPortExpiresAt,
+                            metadata: managedDatabases.metadata,
+                            createdAt: managedDatabases.createdAt,
+                            updatedAt: managedDatabases.updatedAt,
+                        })
+                        .from(managedDatabases)
+                        .where(eq(managedDatabases.serviceId, serviceId))
                         .limit(1)
                     return row ?? null
                 })
@@ -591,6 +639,112 @@ export class ManagedDatabaseStoreImpl {
                         .orderBy(desc(databaseBackupExecutions.startedAt))
                     return rows.map(toBackupExecution)
                 })
+            })
+        )
+    }
+
+    /** One execution row, or null; used by a drill and by the job read. */
+    findExecution(id: string) {
+        return wrap(
+            'Failed to read the backup execution',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(databaseBackupExecutions)
+                        .where(eq(databaseBackupExecutions.id, id))
+                        .limit(1)
+                    return row === undefined ? null : toBackupExecution(row)
+                })
+            })
+        )
+    }
+
+    /** The artifact a drill defaults to: newest successful backup of a database. */
+    latestSucceededExecution(databaseId: string) {
+        return wrap(
+            'Failed to read the latest backup artifact',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(databaseBackupExecutions)
+                        .where(
+                            and(
+                                eq(
+                                    databaseBackupExecutions.databaseId,
+                                    databaseId
+                                ),
+                                eq(databaseBackupExecutions.status, 'succeeded')
+                            )
+                        )
+                        .orderBy(desc(databaseBackupExecutions.startedAt))
+                        .limit(1)
+                    return row === undefined ? null : toBackupExecution(row)
+                })
+            })
+        )
+    }
+
+    /**
+     * The newest succeeded artifact per database, for the drill scheduler. One
+     * query, de-duplicated here: an execution count is small (retention caps
+     * it), so a window function would be more machinery than the sweep needs.
+     */
+    drillCandidates(limit = 500) {
+        return wrap(
+            'Failed to read backup drill candidates',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const rows = await db
+                        .select()
+                        .from(databaseBackupExecutions)
+                        .where(eq(databaseBackupExecutions.status, 'succeeded'))
+                        .orderBy(
+                            desc(databaseBackupExecutions.startedAt),
+                            desc(databaseBackupExecutions.createdAt)
+                        )
+                        .limit(limit)
+                    const newest = new Map<
+                        string,
+                        DatabaseBackupExecutionDetail
+                    >()
+                    for (const row of rows) {
+                        if (!newest.has(row.databaseId)) {
+                            newest.set(row.databaseId, toBackupExecution(row))
+                        }
+                    }
+                    return [...newest.values()]
+                })
+            })
+        )
+    }
+
+    /** Persist one drill result beside the artifact it verified. */
+    recordDrill(id: string, drill: DatabaseBackupDrillResult) {
+        return wrap(
+            'Failed to record the backup drill',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(databaseBackupExecutions)
+                        .set({ drill })
+                        .where(eq(databaseBackupExecutions.id, id))
+                        .returning()
+                    return updated ?? null
+                })
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Backup execution "${id}" was not found`,
+                        })
+                    )
+                }
+                return toBackupExecution(row)
             })
         )
     }

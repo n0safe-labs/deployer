@@ -7,6 +7,7 @@ import { StatusCheckTargets } from '@/modules/status-checks/services/status-chec
 
 import { ServiceHealthRepository } from './repositories/service-health.repository'
 import { ServiceHealthEventPort } from './service-health.ports'
+import { ServiceHealthNodeProbe } from './services/service-health-node-probe.service'
 import { ServiceHealthProbe } from './services/service-health-probe.service'
 import { ServiceHealthScheduler } from './services/service-health-scheduler'
 import { ServiceHealthTargets } from './services/service-health-targets.service'
@@ -24,16 +25,18 @@ import { ServiceHealthService } from './services/service-health.service'
  *
  * ── PROBE SEMANTICS (decided) ───────────────────────────────────────────────
  * The declared `services.health_check_*` fields describe a CONTAINER-LOCAL Docker
- * healthcheck. The control plane is not inside the container, so it cannot execute the
- * declaration literally. This runner probes the declared HTTP method/path/expected
- * status/expected text over the service's reachable public target:
- *   (a) a public DNS `healthCheckHost` when configured, otherwise
- *   (b) the verified public custom-domain route already resolved by
- *       `StatusCheckTargets` (the declared path is appended to the route's base path).
- * It never probes loopback/private addresses (the SSRF guard refuses them), never
- * executes a shell command, and never stores a response body. A service with
- * `healthCheckCommand` set, a disabled config row, or no reachable public target is
- * skipped for that sweep and gets no fabricated row.
+ * healthcheck. The probe now runs in the lane the declaration can actually use:
+ *   (a) a public DNS `healthCheckHost` or the verified public custom-domain route
+ *       already resolved by `StatusCheckTargets` gets the existing HTTP probe;
+ *   (b) a private service (the `127.0.0.1` default, a private address or a compose
+ *       name) is probed by the node-agent where the service runs: Docker's own
+ *       healthcheck, the declared `healthCheckCommand`, or a container-local HTTP
+ *       request to the declared port/path;
+ *   (c) a service with no container and no public target is skipped and gets no
+ *       fabricated row.
+ * The public lane still never probes loopback/private addresses through the SSRF
+ * guard and never stores a response body. The private lane never returns command
+ * output: the agent answers a verdict, a latency and an exit status.
  *
  * ── THE JOB ROW (decided) ───────────────────────────────────────────────────
  * `health_check_jobs` is a durable sweep ledger, not a cron engine. One row named
@@ -83,6 +86,10 @@ export class ServiceHealthModule extends createModuleContext({
         {
             provide: ServiceHealthProbe,
             useClass: ServiceHealthProbe.live,
+        },
+        {
+            provide: ServiceHealthNodeProbe,
+            useClass: ServiceHealthNodeProbe.live,
         },
         {
             provide: ServiceHealthService,

@@ -97,6 +97,29 @@ export class DatabaseImportController {
     }
 
     /**
+     * One ledger row, for a screen that reloaded after accepting a job: the
+     * stream follows a running import, this read is the durable answer.
+     */
+    @Implement(databaseContract.importExecutionGet)
+    importExecutionGet() {
+        return procedure(databaseContract.importExecutionGet)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const imports = yield* DatabaseImportService
+                return yield* imports.getExecution(
+                    input.params.id,
+                    input.params.executionId
+                )
+            })
+    }
+
+    /**
      * The accepted job's row as it changes. Authorization is checked when the
      * stream opens, exactly like the history read; the service also verifies
      * the execution belongs to this database.

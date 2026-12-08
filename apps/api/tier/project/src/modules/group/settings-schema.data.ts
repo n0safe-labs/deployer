@@ -120,6 +120,8 @@ export const SETTINGS_PAGES: SettingsPageView[] = [
             'releases.rollout',
             'releases.approvals',
             'releases.approvers',
+            'releases.environmentApprovers',
+            'releases.approvalDelegations',
             'releases.freezeWindows',
         ],
     },
@@ -670,6 +672,38 @@ const BASE_SETTINGS_SCHEMA: SettingsSchemaView = {
                     type: 'text',
                     format: 'text',
                     maxLength: 20000,
+                },
+                narrowable: false,
+                sensitive: true,
+            }
+        ),
+        spec(
+            'releases.environmentApprovers',
+            'releases',
+            'Approvers per environment',
+            'Optional JSON object keyed by environment name. Each value may be an allow-list array or an object with approvers, count, allowList and users. A value here narrows who may approve that environment; it never lowers the N-of-M count.',
+            'default',
+            {
+                control: {
+                    type: 'text',
+                    format: 'text',
+                    maxLength: 10000,
+                },
+                narrowable: false,
+                sensitive: true,
+            }
+        ),
+        spec(
+            'releases.approvalDelegations',
+            'releases',
+            'Approval delegations',
+            'Optional JSON object mapping a delegate to the approver or approvers they stand in for. Delegation only lets a named person vote; it never removes the N-of-M requirement.',
+            'default',
+            {
+                control: {
+                    type: 'text',
+                    format: 'text',
+                    maxLength: 10000,
                 },
                 narrowable: false,
                 sensitive: true,

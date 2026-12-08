@@ -40,6 +40,7 @@ import {
     type AnalyticsRepositoryShape,
     type DeploymentRow,
     type ReportConfigRow,
+    type ReportDeliveryRow,
     type ReportRow,
     type ReportSchedule,
     type ReportStatus,
@@ -120,6 +121,7 @@ export type CreateReportConfigInput = {
     readonly metrics: readonly string[]
     readonly schedule: ReportSchedule
     readonly recipients?: readonly string[] | undefined
+    readonly format?: 'csv' | 'pdf' | 'json' | undefined
 }
 
 /**
@@ -361,7 +363,9 @@ type ReportPage = { readonly data: ReportRow[]; readonly total: number }
 
 /** A page of stored report configurations. */
 type ReportConfigPage = {
-    readonly data: ReportConfigRow[]
+    readonly data: (ReportConfigRow & {
+        readonly lastDelivery: ReportDeliveryRow | null
+    })[]
     readonly total: number
 }
 
@@ -447,7 +451,7 @@ export type AnalyticsServiceShape = {
         breakdown: string
     }) => Effect.Effect<StorageUsageOutput>
     readonly generateReport: (
-        input: GenerateReportInput
+        input: GenerateReportInput & { readonly configId?: string | null }
     ) => Effect.Effect<
         ReportRow | (ReportRow & { readonly summary: DeploymentUsageSummary }),
         RepositoryFailure,
@@ -506,6 +510,7 @@ export type AnalyticsServiceShape = {
             metrics?: readonly string[] | undefined
             schedule?: ReportSchedule | undefined
             recipients?: readonly string[] | undefined
+            format?: 'csv' | 'pdf' | 'json' | undefined
         }
     ) => Effect.Effect<
         ReportConfigRow,
@@ -1388,7 +1393,7 @@ export class AnalyticsService extends Context.Service<
          * reason would be gone.
          */
         generateReport(
-            input: GenerateReportInput
+            input: GenerateReportInput & { readonly configId?: string | null }
         ): ReturnType<AnalyticsServiceShape['generateReport']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* AnalyticsRepository
@@ -1461,6 +1466,7 @@ export class AnalyticsService extends Context.Service<
                     const report = yield* repository.insertReport({
                         name: reportName,
                         format: input.format,
+                        configId: input.configId ?? null,
                         periodStart: input.period.start,
                         periodEnd: input.period.end,
                         sections,
@@ -1485,6 +1491,7 @@ export class AnalyticsService extends Context.Service<
                             return yield* repository.insertReport({
                                 name: reportName,
                                 format: input.format,
+                                configId: input.configId ?? null,
                                 periodStart: input.period.start,
                                 periodEnd: input.period.end,
                                 sections,
@@ -1592,6 +1599,7 @@ export class AnalyticsService extends Context.Service<
                         input.recipients === undefined
                             ? []
                             : [...input.recipients],
+                    format: input.format ?? 'csv',
                 })
             })
         }
@@ -1602,7 +1610,17 @@ export class AnalyticsService extends Context.Service<
         ): ReturnType<AnalyticsServiceShape['listReportConfigs']> {
             return Effect.gen(function* () {
                 const repository = yield* AnalyticsRepository
-                return yield* repository.listReportConfigs(limit, offset)
+                const page = yield* repository.listReportConfigs(limit, offset)
+                const deliveries = yield* repository.latestDeliveries(
+                    page.data.map((config) => config.id)
+                )
+                return {
+                    total: page.total,
+                    data: page.data.map((config) => ({
+                        ...config,
+                        lastDelivery: deliveries.get(config.id) ?? null,
+                    })),
+                }
             })
         }
 
@@ -1614,6 +1632,7 @@ export class AnalyticsService extends Context.Service<
                 metrics?: readonly string[] | undefined
                 schedule?: ReportSchedule | undefined
                 recipients?: readonly string[] | undefined
+                format?: 'csv' | 'pdf' | 'json' | undefined
             }
         ): ReturnType<AnalyticsServiceShape['updateReportConfig']> {
             return Effect.gen(function* () {
@@ -1634,6 +1653,9 @@ export class AnalyticsService extends Context.Service<
                     ...(updates.recipients === undefined
                         ? {}
                         : { recipients: [...updates.recipients] }),
+                    ...(updates.format === undefined
+                        ? {}
+                        : { format: updates.format }),
                 })
                 if (updated === null)
                     return yield* new AnalyticsReportNotFound({

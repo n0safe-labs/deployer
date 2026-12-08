@@ -26,11 +26,16 @@ import { HaStore } from './repositories/ha.repository'
 import { ManagedDatabaseStore } from './repositories/managed-database.repository'
 import { PitrStore } from './repositories/pitr.repository'
 import {
+    DatabaseBackupDrillScheduler,
+    DatabaseBackupDrillService,
+} from './services/database-backup-drill.service'
+import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
 import { DatabaseImportJobs } from './services/database-import-jobs.service'
 import { DatabaseImportService } from './services/database-import.service'
+import { DatabasePreDeploySnapshotService } from './services/database-pre-deploy-snapshot.service'
 import { HaReconciler } from './services/ha-reconciler.service'
 import { HaService } from './services/ha.service'
 import { ManagedDatabaseService } from './services/managed-database.service'
@@ -110,6 +115,12 @@ export class DatabaseDomainModule extends createModuleContext({
             provide: DatabaseImportService,
             useClass: DatabaseImportService.live,
         },
+        // The deployment workflow yields this through the app-wide Effect
+        // context for a pre-deploy snapshot; the database module owns it.
+        {
+            provide: DatabasePreDeploySnapshotService,
+            useClass: DatabasePreDeploySnapshotService.live,
+        },
         {
             provide: PitrScheduler,
             useClass: PitrScheduler.live,
@@ -124,6 +135,15 @@ export class DatabaseDomainModule extends createModuleContext({
             useValue: DatabaseBackupScheduler.live,
         },
         serviceLifecycle(DatabaseBackupScheduler),
+        {
+            provide: DatabaseBackupDrillService,
+            useClass: DatabaseBackupDrillService.live,
+        },
+        {
+            provide: DatabaseBackupDrillScheduler,
+            useValue: DatabaseBackupDrillScheduler.live,
+        },
+        serviceLifecycle(DatabaseBackupDrillScheduler),
         // The platform's own database: the connection resolver reads
         // MANAGED_GLOBAL_DB_* and the node config, the service owns the dump,
         // the sidecar volume and retention, and the scheduler is opt-in.

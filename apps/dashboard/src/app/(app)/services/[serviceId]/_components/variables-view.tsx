@@ -22,6 +22,7 @@ import {
     FormSheet,
     IconButton,
     InlineAlert,
+    KeyValueList,
     Panel,
     PLACEHOLDER,
     ReadError,
@@ -42,6 +43,7 @@ import {
     useApplyEnvironmentChanges,
     useDeleteVariable,
     useImportVariables,
+    useRotateVariable,
     useSaveVariable,
     useServiceVariables,
 } from '@/domains/service-runtime/hooks'
@@ -542,6 +544,107 @@ function PasteEnvSheet({
     )
 }
 
+// ── rotate a secret ──────────────────────────────────────────────────────────
+
+/**
+ * Store a new generation of an app secret.
+ *
+ * Rotation is explicit: the previous value stays valid until the next
+ * successful deploy, so a pipeline using the old credential does not break the
+ * moment this is saved. Rotating again before that deploy replaces the pending
+ * previous generation only when the operator asks for it.
+ */
+function RotateSecretSheet({
+    serviceId,
+    environmentId,
+    target,
+    open,
+    onOpenChange,
+}: {
+    serviceId: string
+    environmentId: string
+    target: ServiceVariable
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const [value, setValue] = useState('')
+    const [retirePrevious, setRetirePrevious] = useState(false)
+    const rotate = useRotateVariable(serviceId, environmentId)
+
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={onOpenChange}
+            title={`Rotate ${target.key}`}
+            description="Stores a new generation. The current value keeps working until the service redeploys successfully; nothing rolls out automatically."
+            submitLabel="Rotate secret"
+            pending={rotate.pending}
+            submitDisabled={value === ''}
+            error={rotate.error ? errorMessage(rotate.error) : undefined}
+            onSubmit={(event) => {
+                event.preventDefault()
+                if (value === '') return
+                rotate.mutate(
+                    {
+                        variableId: target.id,
+                        value,
+                        ...(retirePrevious ? { retirePrevious: true } : {}),
+                    },
+                    {
+                        onSuccess: () => {
+                            setValue('')
+                            onOpenChange(false)
+                        },
+                    }
+                )
+            }}
+        >
+            <div className="space-y-4">
+                <KeyValueList
+                    items={[
+                        {
+                            label: 'Active generation',
+                            value: `v${String(target.secretVersion)}`,
+                        },
+                        {
+                            label: 'Previous generation',
+                            value: target.hasPreviousValue
+                                ? `v${String(target.previousVersion ?? '?')} (still valid)`
+                                : 'None',
+                        },
+                    ]}
+                />
+                <Field
+                    label="New value"
+                    required
+                    hint="Paste the new credential. It is encrypted at rest and never shown again after saving."
+                >
+                    <TextInput
+                        type="password"
+                        autoComplete="new-password"
+                        value={value}
+                        onChange={(event) => {
+                            setValue(event.target.value)
+                        }}
+                    />
+                </Field>
+                {target.hasPreviousValue ? (
+                    <Field
+                        label="Replace the pending previous generation"
+                        group
+                        hint="Only choose this when the overlap never reached a deployment; the older value is then unreachable."
+                    >
+                        <Switch
+                            checked={retirePrevious}
+                            onCheckedChange={setRetirePrevious}
+                        />
+                    </Field>
+                ) : null}
+            </div>
+        </FormSheet>
+    )
+}
+
 // ── the page body ────────────────────────────────────────────────────────────
 
 export function VariablesView({ serviceId }: { serviceId: string }) {
@@ -574,6 +677,7 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
     } | null>(null)
     const [pasting, setPasting] = useState(false)
     const [deleting, setDeleting] = useState<ServiceVariable | null>(null)
+    const [rotating, setRotating] = useState<ServiceVariable | null>(null)
     const [applying, setApplying] = useState(false)
 
     const rows = useMemo(() => query.data ?? [], [query.data])
@@ -606,6 +710,24 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                 <span className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm">{row.key}</span>
                     {row.secret ? <Badge>Secret</Badge> : null}
+                    {row.secret ? (
+                        <Badge className="bg-muted">
+                            {`v${String(row.secretVersion)}`}
+                        </Badge>
+                    ) : null}
+                    {row.rotationPending ? (
+                        <Badge
+                            className="bg-muted"
+                            title="The previous generation keeps working until the next successful deploy"
+                        >
+                            {`Previous v${String(row.previousVersion ?? '?')} valid`}
+                        </Badge>
+                    ) : null}
+                    {row.valueRedacted ? (
+                        <Badge className="border-fault/40 text-fault">
+                            Looks like a credential
+                        </Badge>
+                    ) : null}
                     {row.source === 'environment' ? (
                         <Badge>Environment</Badge>
                     ) : null}
@@ -622,6 +744,21 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
             id: 'value',
             header: 'Value',
             cell: (row) => {
+                // A legacy non-secret value that matched a provider credential
+                // shape is withheld by the read model; offering a reveal or copy
+                // here would just render the mask and pretend it was the value.
+                if (row.valueRedacted) {
+                    const label =
+                        row.scanFindings[0]?.label ?? 'a provider credential'
+                    return (
+                        <span
+                            className="text-fault block max-w-[16rem] truncate text-sm sm:max-w-xs"
+                            title={`The stored value looks like ${label} and is withheld. Rotate it, then mark the row secret.`}
+                        >
+                            Withheld — looks like {label}
+                        </span>
+                    )
+                }
                 if (row.dynamic) {
                     // Nothing here can be revealed: the resolved value is server-side
                     // material, so the row shows the outcome instead of pretending to
@@ -894,9 +1031,19 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                                           setSheet({ target: row })
                                       },
                                   },
+                                  ...(row.secret && !row.dynamic
+                                      ? [
+                                            {
+                                                label: 'Rotate secret',
+                                                onSelect: () => {
+                                                    setRotating(row)
+                                                },
+                                            },
+                                        ]
+                                      : []),
                                   {
                                       label: 'Delete variable',
-                                      tone: 'danger',
+                                      tone: 'danger' as const,
                                       separatorBefore: true,
                                       onSelect: () => {
                                           setDeleting(row)
@@ -920,6 +1067,17 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     open
                     onOpenChange={(open) => {
                         if (!open) setSheet(null)
+                    }}
+                />
+            ) : null}
+            {rotating !== null ? (
+                <RotateSecretSheet
+                    serviceId={serviceId}
+                    environmentId={environmentId}
+                    target={rotating}
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setRotating(null)
                     }}
                 />
             ) : null}

@@ -7,11 +7,15 @@ import {
     services,
     serviceDependencies,
 } from '@deployer/nest-schema/global/project/deployment'
-import { environmentVariables } from '@deployer/nest-schema/global/project/environment'
+import {
+    environmentVariables,
+    secretScanFindings,
+} from '@deployer/nest-schema/global/project/environment'
 import {
     readServiceDependencyTargetConfig,
     type ServiceDependencyTargetConfig,
 } from '@deployer/project-contracts/modules/service/dependencies/shared'
+import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 
 import { ProjectDb } from '@project/core/database/project-db'
 
@@ -42,6 +46,13 @@ export type EnvironmentVariableRecord = {
     resolvedValue: string | null
     /** The dependency list, in first-appearance order. */
     references: DynamicVariableReference[]
+    /** The active secret generation. */
+    secretVersion: number
+    /** The retained generation, decrypted by the codec; `null` when none overlaps. */
+    previousValue: string | null
+    previousVersion: number | null
+    /** When the active generation replaced the previous one. */
+    rotatedAt: Date | null
 }
 
 export type EnvironmentVariableWrite = {
@@ -93,6 +104,10 @@ function toRecord(
         lastResolved: row.lastResolved,
         resolvedValue: row.resolvedValue,
         references: row.references ?? [],
+        secretVersion: row.secretVersion,
+        previousValue: row.previousValue,
+        previousVersion: row.previousVersion,
+        rotatedAt: row.rotatedAt,
     }
 }
 
@@ -325,6 +340,136 @@ export class EnvironmentVariableStoreImpl {
                     .returning()
             )
             return row ? toRecord(row) : null
+        })
+    }
+
+    /**
+     * Move the active value into the previous generation and store `value` as
+     * the new one. `keepPrevious: false` replaces a still-pending overlap.
+     */
+    rotate(
+        environmentId: string,
+        variableId: string,
+        input: {
+            value: string
+            keepPrevious: boolean
+            rotatedAt: Date
+        }
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const [current] = yield* database.use((db) =>
+                db
+                    .select()
+                    .from(environmentVariables)
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .limit(1)
+            )
+            if (!current) return null
+
+            const version = current.secretVersion
+            const [row] = yield* database.use((db) =>
+                db
+                    .update(environmentVariables)
+                    .set({
+                        value: input.value,
+                        previousValue: input.keepPrevious
+                            ? current.value
+                            : null,
+                        previousVersion: input.keepPrevious ? version : null,
+                        secretVersion: version + 1,
+                        rotatedAt: input.rotatedAt,
+                        updatedAt: input.rotatedAt,
+                    })
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .returning()
+            )
+            return row ? toRecord(row) : null
+        })
+    }
+
+    /**
+     * Retire a pending previous generation after a successful deployment of the
+     * row's scope. The active value is untouched.
+     */
+    clearPreviousGeneration(environmentId: string, variableId: string) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const [row] = yield* database.use((db) =>
+                db
+                    .update(environmentVariables)
+                    .set({
+                        previousValue: null,
+                        previousVersion: null,
+                        updatedAt: new Date(),
+                    })
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .returning()
+            )
+            return row ? toRecord(row) : null
+        })
+    }
+
+    /**
+     * Record what the scanner found. The matched text never reaches this table:
+     * only the provider, confidence, preview and fingerprint do.
+     */
+    recordScanFindings(
+        environmentId: string,
+        variable: {
+            id: string | null
+            key: string
+            serviceId: string | null
+        },
+        findings: readonly SecretFinding[],
+        policy: 'blocked' | 'redacted' | 'recorded',
+        source: 'env-write' | 'env-rotate'
+    ) {
+        return Effect.gen(function* () {
+            if (findings.length === 0) return
+            const database = yield* ProjectDb
+            yield* database.use((db) =>
+                db.insert(secretScanFindings).values(
+                    findings.map((finding) => ({
+                        id: randomUUID(),
+                        environmentId,
+                        serviceId: variable.serviceId,
+                        variableId: variable.id,
+                        key: variable.key,
+                        provider: finding.provider,
+                        confidence: finding.confidence,
+                        preview: finding.preview,
+                        fingerprint: finding.fingerprint,
+                        policy,
+                        source,
+                        detectedAt: new Date(),
+                    }))
+                )
+            )
         })
     }
 

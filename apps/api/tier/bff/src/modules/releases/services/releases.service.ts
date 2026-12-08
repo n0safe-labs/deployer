@@ -3,6 +3,8 @@ import { Context, Effect, Result, Stream } from 'effect'
 
 import type {
     ReleaseApprovals,
+    ReleaseCanary,
+    ReleaseCanaryResult,
     ReleaseDecisionResult,
     ReleaseDetail,
     ReleaseDiagnosis,
@@ -59,6 +61,53 @@ import {
 import { ReleasesClientsPort } from '../releases.ports'
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
+
+/** The runtime's canary window, shaped for the release page. */
+function readCanary(run: {
+    id: string
+    status: string
+    metadata: Record<string, unknown> | null
+}): ReleaseCanary | null {
+    const raw = run.metadata?.canary
+    if (typeof raw !== 'object' || raw === null) return null
+    const window = raw as Record<string, unknown>
+    if (
+        typeof window.oldContainerName !== 'string' ||
+        typeof window.newContainerName !== 'string' ||
+        typeof window.oldWeight !== 'number' ||
+        typeof window.newWeight !== 'number' ||
+        typeof window.until !== 'string'
+    ) {
+        return null
+    }
+    const active =
+        run.status === 'deploying' &&
+        window.state !== 'aborted' &&
+        Date.parse(window.until) > Date.now()
+    const state =
+        window.state === 'promoted' || window.state === 'aborted'
+            ? window.state
+            : active
+              ? ('ramping' as const)
+              : ('promoted' as const)
+    return {
+        state,
+        step: typeof window.step === 'number' ? window.step : 0,
+        totalSteps:
+            typeof window.totalSteps === 'number' ? window.totalSteps : 1,
+        weight: window.newWeight,
+        oldWeight: window.oldWeight,
+        oldContainerName: window.oldContainerName,
+        newContainerName: window.newContainerName,
+        startedAt:
+            typeof window.startedAt === 'string' ? window.startedAt : null,
+        updatedAt:
+            typeof window.updatedAt === 'string' ? window.updatedAt : null,
+        until: window.until,
+        canPromote: active && window.newWeight < 100,
+        canAbort: active,
+    }
+}
 
 /** How many earlier successes a rollback may restore: the recent ones, not the whole history. */
 const ROLLBACK_TARGETS = 5
@@ -487,6 +536,7 @@ class ReleasesServiceImpl {
                               expiresAt: iso(approval.expiresAt),
                               createdAt: iso(approval.createdAt),
                           },
+                canary: readCanary(run),
                 rollbackTargets: (successes?.data ?? [])
                     .filter(
                         (candidate) =>
@@ -801,6 +851,75 @@ class ReleasesServiceImpl {
                 releaseId: started.deploymentId,
                 status: started.status,
                 message: started.message,
+            }
+            return result
+        })
+    }
+
+    /**
+     * Resolve a release without starting it. The runtime is the resolver; the
+     * BFF only forwards the chosen service/environment/ref and shapes nothing.
+     */
+    dryRun(input: {
+        serviceId: string
+        environmentId?: string
+        branch?: string
+        commitSha?: string
+        tag?: string
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const resolved = yield* deployments.dryRun({
+                serviceId: input.serviceId,
+                ...(input.environmentId === undefined
+                    ? {}
+                    : { environmentId: input.environmentId }),
+                ...(input.branch === undefined ? {} : { branch: input.branch }),
+                ...(input.commitSha === undefined
+                    ? {}
+                    : { commitSha: input.commitSha }),
+                ...(input.tag === undefined ? {} : { tag: input.tag }),
+            })
+            return resolved
+        })
+    }
+
+    canary(
+        id: string,
+        action: 'promote' | 'abort',
+        reason: string | undefined
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const done =
+                action === 'promote'
+                    ? yield* deployments.canaryPromote({
+                          params: { id },
+                          body: reason === undefined ? {} : { reason },
+                      })
+                    : yield* deployments.canaryAbort({
+                          params: { id },
+                          body: reason === undefined ? {} : { reason },
+                      })
+            const result: ReleaseCanaryResult = {
+                id,
+                action,
+                canary: {
+                    state: done.state.state,
+                    step: done.state.step,
+                    totalSteps: done.state.totalSteps,
+                    weight: done.state.weight,
+                    oldWeight: done.state.oldWeight,
+                    oldContainerName: done.state.oldContainerName,
+                    newContainerName: done.state.newContainerName,
+                    startedAt: done.state.startedAt,
+                    updatedAt: done.state.updatedAt,
+                    until: done.state.until,
+                    canPromote: done.state.canPromote,
+                    canAbort: done.state.canAbort,
+                },
             }
             return result
         })

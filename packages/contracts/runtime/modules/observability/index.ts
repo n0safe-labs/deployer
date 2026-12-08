@@ -46,12 +46,78 @@ export const observabilityScrapeContract = ops
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Persisted container logs ───────────────────────────────────────────────
+
+export const runtimeLogStreamSchema = z.enum(['stdout', 'stderr'])
+export type RuntimeLogStream = z.output<typeof runtimeLogStreamSchema>
+
+export const runtimeLogLevelSchema = z.enum(['info', 'warn', 'error'])
+export type RuntimeLogLevel = z.output<typeof runtimeLogLevelSchema>
+
+/** One persisted line, labelled with the service, deployment and environment it came from. */
+export const runtimeLogLineSchema = z.object({
+    id: z.uuid(),
+    containerId: z.string(),
+    containerName: z.string(),
+    serviceId: z.uuid().nullable(),
+    deploymentId: z.uuid().nullable(),
+    projectId: z.uuid().nullable(),
+    environment: z.string().nullable(),
+    occurredAt: z.string(),
+    stream: runtimeLogStreamSchema,
+    level: runtimeLogLevelSchema,
+    message: z.string(),
+})
+export type RuntimeLogLine = z.output<typeof runtimeLogLineSchema>
+
+export const runtimeLogsQuerySchema = z.object({
+    serviceId: z.uuid(),
+    /** Absent means every replica of the service. */
+    deploymentId: z.uuid().optional(),
+    environment: z.string().trim().min(1).max(100).optional(),
+    /** Container names or ids; absent means every selected replica. */
+    containers: z.array(z.string().min(1)).max(100).optional(),
+    levels: z.array(runtimeLogLevelSchema).min(1).max(3).optional(),
+    /** Literal, case-insensitive substring. */
+    search: z.string().trim().min(1).max(512).optional(),
+    since: z.coerce.date().optional(),
+    until: z.coerce.date().optional(),
+    /** Older-than cursor for paging backwards; the newest page leaves it absent. */
+    before: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(1_000).default(300),
+})
+export type RuntimeLogsQuery = z.output<typeof runtimeLogsQuerySchema>
+
+export const runtimeLogsPageSchema = z.object({
+    lines: z.array(runtimeLogLineSchema),
+    /** The oldest line's timestamp when a full page has older lines, else null. */
+    nextCursor: z.string().nullable(),
+    /** True when the page was full; older lines may exist. */
+    truncated: z.boolean(),
+    /** When the retention window currently starts. */
+    retentionFrom: z.string(),
+    generatedAt: z.string(),
+})
+export type RuntimeLogsPage = z.output<typeof runtimeLogsPageSchema>
+
+const logsOps = standard.zod(runtimeLogsPageSchema, 'observabilityLogs')
+
+export const observabilityLogsContract = logsOps
+    .list()
+    .path('/observability/logs')
+    .summary('Read persisted container logs of a service')
+    .input((b) => b.query(runtimeLogsQuerySchema))
+    .output(runtimeLogsPageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const observabilityContract = oc
     // No `prefix`: the procedure path is already absolute, and a prefix would make the
     // contract-surface walker concatenate it twice.
     .meta(openapi({ tags: ['Observability'] }))
     .router({
         scrape: observabilityScrapeContract,
+        logs: observabilityLogsContract,
     })
 
 export type ObservabilityContract = typeof observabilityContract

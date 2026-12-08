@@ -7,6 +7,14 @@ import {
     manifestChangeSchema,
     manifestIssueSchema,
     manifestPlanSummarySchema,
+    serviceCatalogEntrySchema,
+    serviceCatalogQuerySchema,
+    serviceDependenciesListOutputSchema,
+    serviceDependencyAddBodySchema,
+    serviceDependencyAddOutputSchema,
+    serviceDependencyGraphOutputSchema,
+    serviceDependencyUpdateBodySchema,
+    serviceDependencyUpdateOutputSchema,
     serviceListConfigSchemas,
     serviceSettingsExplainSchema,
     serviceSettingsImpactSchema,
@@ -25,6 +33,7 @@ import {
     projectServiceUpdateInputSchema,
     projectServiceViewSchema,
     projectVariableCreateInputSchema,
+    projectVariableRotateInputSchema,
     projectVariableUpdateInputSchema,
     projectVariablesViewSchema,
 } from './service-schemas'
@@ -190,6 +199,25 @@ export const serviceVariableRemoveContract = serviceVariableWriteOps
             (p) =>
                 p`/services/${p('serviceId', serviceIdSchema)}/environments/${p('environmentId', z.uuid())}/variables/${p('variableId', z.uuid())}`
         )
+    )
+    .output(projectAckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Store a new generation of a service secret. Nothing auto-rotates and no
+ * deploy is triggered: the previous generation remains valid until the
+ * service's next successful redeploy.
+ */
+export const serviceVariableRotateContract = serviceVariableWriteOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/environments/${p('environmentId', z.uuid())}/variables/${p('variableId', z.uuid())}/rotate`
+            )
+            .body(projectVariableRotateInputSchema)
     )
     .output(projectAckSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -848,17 +876,159 @@ export const serviceDeployHookRevokeContract = serviceDeployHookRevokeOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── catalog ──────────────────────────────────────────────────────────────────
+
+/**
+ * The catalog adds the one fact the project tier must not read: probe health.
+ *
+ * `health` is the newest stored probe (`health_checks`), not a live container
+ * status; a screen that needs the running container reads the Health tab. Null
+ * means no probe was ever stored for the service, never "healthy".
+ */
+export const serviceCatalogHealthSchema = z
+    .object({
+        status: z.enum(['healthy', 'unhealthy', 'unknown', 'starting']),
+        checkedAt: z.iso.datetime(),
+    })
+    .nullable()
+
+export const serviceCatalogRowSchema = serviceCatalogEntrySchema.extend({
+    health: serviceCatalogHealthSchema,
+    /**
+     * False when the probe store could not be read. `health: null` then means
+     * "unknown", not "never probed"; the screen says which.
+     */
+    healthChecked: z.boolean(),
+})
+export type ServiceCatalogRow = z.output<typeof serviceCatalogRowSchema>
+
+export const serviceCatalogSchema = z.object({
+    items: z.array(serviceCatalogRowSchema),
+    total: z.number().int().nonnegative(),
+})
+export type ServiceCatalog = z.output<typeof serviceCatalogSchema>
+
+const serviceCatalogOps = standard.zod(
+    serviceCatalogRowSchema,
+    'servicesCatalog'
+)
+export const bffServiceCatalogContract = serviceCatalogOps
+    .list()
+    .path('/services/catalog')
+    .summary('Service catalog rows: owner, health and declared dependencies')
+    .input((b) => b.query(serviceCatalogQuerySchema))
+    .output(serviceCatalogSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ── declared dependencies ────────────────────────────────────────────────────
+
+const serviceDependenciesOps = standard.zod(
+    serviceDependenciesListOutputSchema,
+    'servicesDependencies'
+)
+export const bffServiceDependenciesContract = serviceDependenciesOps
+    .list()
+    .summary('Declared service dependencies (namespace-aware)')
+    .input((b) =>
+        b.params(
+            (p) => p`/services/${p('serviceId', serviceIdSchema)}/dependencies`
+        )
+    )
+    .output(serviceDependenciesListOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDependencyGraphOps = standard.zod(
+    serviceDependencyGraphOutputSchema,
+    'servicesDependencyGraph'
+)
+export const bffServiceDependencyGraphContract = serviceDependencyGraphOps
+    .list()
+    .summary('Resolved dependency graph (order, waves, gating)')
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/dependencies/graph`
+        )
+    )
+    .output(serviceDependencyGraphOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDependencyAddOps = standard.zod(
+    serviceDependencyAddOutputSchema,
+    'servicesDependencyAdd'
+)
+export const bffServiceDependencyAddContract = serviceDependencyAddOps
+    .create()
+    .summary('Add a declared service dependency')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/dependencies`
+            )
+            .body(serviceDependencyAddBodySchema)
+    )
+    .output(serviceDependencyAddOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDependencyUpdateOps = standard.zod(
+    serviceDependencyUpdateOutputSchema,
+    'servicesDependencyUpdate'
+)
+export const bffServiceDependencyUpdateContract = serviceDependencyUpdateOps
+    .patch({ idFieldName: 'dependencyId', idSchema: z.uuid() })
+    .summary('Update a declared service dependency')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/dependencies/${p('dependencyId', z.uuid())}`
+            )
+            .body(serviceDependencyUpdateBodySchema)
+    )
+    .output(serviceDependencyUpdateOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDependencyRemoveOps = standard.zod(
+    z.object({ success: z.boolean() }),
+    'servicesDependencyRemove'
+)
+export const bffServiceDependencyRemoveContract = serviceDependencyRemoveOps
+    .delete({ idFieldName: 'dependencyId', idSchema: z.uuid() })
+    .summary('Remove a declared service dependency')
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/dependencies/${p('dependencyId', z.uuid())}`
+        )
+    )
+    .output(z.object({ success: z.boolean() }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const servicesContract = oc.router({
     list: bffServiceListContract,
+    catalog: bffServiceCatalogContract,
     get: serviceGetContract,
     create: bffServiceCreateContract,
     update: bffServiceUpdateContract,
     remove: serviceRemoveContract,
     environments: serviceEnvironmentsContract,
+    dependencies: bffServiceDependenciesContract,
+    dependencyGraph: bffServiceDependencyGraphContract,
+    addDependency: bffServiceDependencyAddContract,
+    updateDependency: bffServiceDependencyUpdateContract,
+    removeDependency: bffServiceDependencyRemoveContract,
     variables: serviceVariablesContract,
     createVariable: serviceVariableCreateContract,
     updateVariable: serviceVariableUpdateContract,
     removeVariable: serviceVariableRemoveContract,
+    rotateVariable: serviceVariableRotateContract,
     attachDomain: serviceAttachDomainContract,
     detachDomain: serviceDetachDomainContract,
     settings: bffServiceSettingsContract,

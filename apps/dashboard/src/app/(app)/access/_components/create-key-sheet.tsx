@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+
 import type { AccessApiKey, AccessRoleOption } from '@deployer/bff-contracts'
 import {
     errorMessage,
@@ -13,8 +15,21 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { useMintKey, useRoleCatalogue } from '@/domains/access/hooks'
+import {
+    useMintKey,
+    useKeyScopeEnvironments,
+    useKeyScopeProjects,
+    useRoleCatalogue,
+} from '@/domains/access/hooks'
 import { expiryPresets } from '@/domains/access-extras/model'
+
+const SCOPE_OPTIONS = [
+    { value: 'platform', label: 'Whole account' },
+    { value: 'project', label: 'One project' },
+    { value: 'environment', label: 'One environment' },
+] as const
+
+type ScopeType = (typeof SCOPE_OPTIONS)[number]['value']
 
 /** `Tue 23 Dec 2026`: the day a key stops working, in the reader's own calendar. */
 function expiryDay(days: number): string {
@@ -45,6 +60,21 @@ export function CreateKeySheet({
     onMinted: (key: string, apiKey: AccessApiKey) => void
 }) {
     const catalogue = useRoleCatalogue()
+    const projects = useKeyScopeProjects()
+    const [scopeType, setScopeType] = useState<ScopeType>('platform')
+    const [scopeProjectId, setScopeProjectId] = useState('')
+    const [scopeEnvironmentId, setScopeEnvironmentId] = useState('')
+    const environments = useKeyScopeEnvironments(scopeProjectId)
+    const projectItems = projects.data?.items ?? []
+    const environmentItems = environments.data?.environments ?? []
+    const scopeProblem =
+        scopeType === 'platform'
+            ? undefined
+            : scopeProjectId === ''
+              ? 'Choose the project this key is for'
+              : scopeType === 'environment' && scopeEnvironmentId === ''
+                ? 'Choose the environment this key is for'
+                : undefined
     const presets = expiryPresets(maxExpiryDays)
     // Least privilege first: the lowest-ranked role unless the person picks another.
     const defaultRole =
@@ -95,6 +125,7 @@ export function CreateKeySheet({
             description="For a script or a CI job. The key is shown once, so copy it as soon as it is created."
             submitLabel="Create API key"
             onSubmit={form.submit((values) => {
+                if (scopeProblem !== undefined) return
                 const preset = presets.find(
                     (entry) => entry.value === values.expiry
                 )
@@ -102,10 +133,26 @@ export function CreateKeySheet({
                     name: values.name.trim(),
                     role: values.role || defaultRole,
                     expiresInDays: preset?.days ?? maxExpiryDays,
+                    ...(scopeType === 'platform'
+                        ? { scope: { type: 'platform' as const } }
+                        : scopeType === 'project'
+                          ? {
+                                scope: {
+                                    type: 'project' as const,
+                                    projectId: scopeProjectId,
+                                },
+                            }
+                          : {
+                                scope: {
+                                    type: 'environment' as const,
+                                    projectId: scopeProjectId,
+                                    environmentId: scopeEnvironmentId,
+                                },
+                            }),
                 })
             })}
             pending={mint.pending}
-            submitDisabled={roles.length === 0}
+            submitDisabled={roles.length === 0 || scopeProblem !== undefined}
             error={mint.error ? errorMessage(mint.error) : undefined}
         >
             <div className="space-y-4">
@@ -147,6 +194,78 @@ export function CreateKeySheet({
                             ? 'This role grants no capabilities, so the key can sign in but do nothing.'
                             : `This role grants ${String(capabilities.length)} ${capabilities.length === 1 ? 'capability' : 'capabilities'}: ${capabilities.slice(0, 4).join(', ')}${capabilities.length > 4 ? ` and ${String(capabilities.length - 4)} more` : ''}.`}
                     </p>
+                ) : null}
+                <Field
+                    label="Scope"
+                    group
+                    hint="A label for where this credential belongs. The role still limits what it can do; scope never widens it."
+                >
+                    <SegmentedControl
+                        aria-label="Key scope"
+                        value={scopeType}
+                        onValueChange={(value) => {
+                            const next = SCOPE_OPTIONS.find(
+                                (option) => option.value === value
+                            )
+                            if (next !== undefined) {
+                                setScopeType(next.value)
+                                setScopeEnvironmentId('')
+                            }
+                        }}
+                        options={SCOPE_OPTIONS.map((option) => ({
+                            value: option.value,
+                            label: option.label,
+                        }))}
+                    />
+                </Field>
+                {scopeType !== 'platform' ? (
+                    <Field
+                        label="Project"
+                        required
+                        error={
+                            scopeProjectId === ''
+                                ? 'Choose the project this key is for'
+                                : undefined
+                        }
+                    >
+                        <Select
+                            value={scopeProjectId}
+                            onValueChange={(value) => {
+                                setScopeProjectId(value)
+                                setScopeEnvironmentId('')
+                            }}
+                            placeholder="Choose a project"
+                            options={projectItems.map((project) => ({
+                                value: project.id,
+                                label: project.name,
+                            }))}
+                        />
+                    </Field>
+                ) : null}
+                {scopeType === 'environment' ? (
+                    <Field
+                        label="Environment"
+                        required
+                        error={
+                            scopeEnvironmentId === ''
+                                ? 'Choose the environment this key is for'
+                                : undefined
+                        }
+                    >
+                        <Select
+                            value={scopeEnvironmentId}
+                            onValueChange={setScopeEnvironmentId}
+                            placeholder={
+                                environments.isPending
+                                    ? 'Loading environments'
+                                    : 'Choose an environment'
+                            }
+                            options={environmentItems.map((environment) => ({
+                                value: environment.id,
+                                label: environment.name,
+                            }))}
+                        />
+                    </Field>
                 ) : null}
                 <Field
                     label="Expires"

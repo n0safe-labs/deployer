@@ -208,6 +208,8 @@ class ServiceHealthServiceImpl {
                 historyStored: history !== null,
                 history: history?.history ?? null,
                 uptime: history?.uptime ?? null,
+                environments:
+                    history === null ? null : [...history.environments],
                 lastProbe: history?.lastProbe ?? null,
                 alerting: history?.alerting ?? null,
                 notChecked: [...outcomes.notChecked].sort(),

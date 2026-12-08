@@ -28,6 +28,8 @@ export const AUTH_AUDIT_ACTIONS = [
     'two-factor-enabled',
     'passkey-added',
     'api-key-created',
+    'api-key-renamed',
+    'api-key-rotated',
     'api-key-revoked',
     'invite-created',
     'invite-revoked',
@@ -39,6 +41,13 @@ export const AUTH_AUDIT_ACTIONS = [
     'approval-requested',
     'approval-decided',
     'approval-consumed',
+    'sso-provider-created',
+    'sso-provider-updated',
+    'sso-provider-removed',
+    'scim-token-created',
+    'scim-token-revoked',
+    'scim-user-provisioned',
+    'scim-group-synced',
 ] as const
 
 export type AuthAuditAction = (typeof AUTH_AUDIT_ACTIONS)[number]

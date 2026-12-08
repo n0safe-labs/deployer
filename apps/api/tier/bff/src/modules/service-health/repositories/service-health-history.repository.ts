@@ -1,10 +1,11 @@
-import { and, asc, count, desc, eq, gt, gte } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, gte, isNotNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
     healthChecks,
     serviceHealthConfigs,
 } from '@deployer/nest-schema/global/health/health'
+import { environments } from '@deployer/nest-schema/global/project/environment'
 import {
     DatabasePort,
     storage,
@@ -14,10 +15,14 @@ import {
 import {
     SERVICE_HEALTH_HISTORY_LIMIT,
     toServiceHealthAlerting,
+    toServiceHealthEnvironments,
     toServiceHealthHistory,
     toServiceHealthLastProbe,
     toServiceHealthUptime,
+    type ServiceHealthEnvironmentInput,
     type ServiceHealthHistorySnapshot,
+    type ServiceHealthProbeRow,
+    type ServiceHealthStatusCount,
 } from '../service-health-history.model'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -53,6 +58,65 @@ export type ServiceHealthHistoryReads = {
     >
 }
 
+type EnvironmentCountRow = {
+    readonly environmentId: string | null
+    readonly environmentName: string | null
+    readonly status: ServiceHealthStatusCount['status']
+    readonly day: number | string
+    readonly week: number | string
+    readonly month: number | string
+}
+
+type EnvironmentLatestRow = ServiceHealthProbeRow & {
+    readonly environmentId: string | null
+    readonly environmentName: string | null
+}
+
+/**
+ * Fold the per-environment aggregate rows into one input per environment.
+ *
+ * The query returns one row per (environment, status); the screen wants one row
+ * per environment with three status buckets. A null `environmentId` cannot be
+ * an environment (the relation says so), so it is dropped here rather than
+ * rendered as an unnamed row.
+ */
+function environmentInputsOf(
+    counts: readonly EnvironmentCountRow[],
+    latest: readonly EnvironmentLatestRow[]
+): ServiceHealthEnvironmentInput[] {
+    const buckets = new Map<string, ServiceHealthEnvironmentInput>()
+    const bucketOf = (row: EnvironmentCountRow) => {
+        const id = row.environmentId
+        if (id === null) return null
+        const existing = buckets.get(id)
+        if (existing !== undefined) return existing
+        const created: ServiceHealthEnvironmentInput = {
+            environmentId: id,
+            environment: row.environmentName,
+            day: [],
+            week: [],
+            month: [],
+            lastProbe: null,
+        }
+        buckets.set(id, created)
+        return created
+    }
+    for (const row of counts) {
+        const bucket = bucketOf(row)
+        if (bucket === null) continue
+        bucket.day.push({ status: row.status, count: Number(row.day) })
+        bucket.week.push({ status: row.status, count: Number(row.week) })
+        bucket.month.push({ status: row.status, count: Number(row.month) })
+    }
+    for (const row of latest) {
+        if (row.environmentId === null) continue
+        const bucket = buckets.get(row.environmentId)
+        if (bucket === undefined) continue
+        buckets.set(row.environmentId, { ...bucket, lastProbe: row })
+    }
+    return [...buckets.values()]
+}
+
 class ServiceHealthHistoryRepositoryImpl implements ServiceHealthHistoryReads {
     read(
         serviceId: string,
@@ -86,6 +150,7 @@ class ServiceHealthHistoryRepositoryImpl implements ServiceHealthHistoryReads {
                     message: healthChecks.message,
                     details: healthChecks.details,
                     responseTime: healthChecks.responseTime,
+                    environmentId: healthChecks.environmentId,
                 } as const
 
                 const [
@@ -96,6 +161,8 @@ class ServiceHealthHistoryRepositoryImpl implements ServiceHealthHistoryReads {
                     latestRows,
                     configRows,
                     lastFailureRows,
+                    environmentCountRows,
+                    environmentLatestRows,
                 ] = await Promise.all([
                     db
                         .select(probeColumns)
@@ -142,6 +209,63 @@ class ServiceHealthHistoryRepositoryImpl implements ServiceHealthHistoryReads {
                         )
                         .orderBy(desc(healthChecks.checkedAt))
                         .limit(1),
+                    // Per-environment aggregates: one row per environment and status, with
+                    // the three windows as FILTER counts so the read is one group-by.
+                    db
+                        .select({
+                            environmentId: healthChecks.environmentId,
+                            environmentName: environments.name,
+                            status: healthChecks.status,
+                            day: sql<number>`count(*) filter (where ${healthChecks.checkedAt} >= ${dayStart})`,
+                            week: sql<number>`count(*) filter (where ${healthChecks.checkedAt} >= ${weekStart})`,
+                            month: sql<number>`count(*) filter (where ${healthChecks.checkedAt} >= ${monthStart})`,
+                        })
+                        .from(healthChecks)
+                        .leftJoin(
+                            environments,
+                            eq(environments.id, healthChecks.environmentId)
+                        )
+                        .where(
+                            and(
+                                eq(healthChecks.serviceId, serviceId),
+                                gte(healthChecks.checkedAt, monthStart),
+                                isNotNull(healthChecks.environmentId)
+                            )
+                        )
+                        .groupBy(
+                            healthChecks.environmentId,
+                            environments.name,
+                            healthChecks.status
+                        ),
+                    // The newest probe of each environment, so a per-env row can say when
+                    // it was last observed. Attributed probes only: a null env is the
+                    // service-wide series above, not an environment.
+                    db
+                        .selectDistinctOn([healthChecks.environmentId], {
+                            environmentId: healthChecks.environmentId,
+                            environmentName: environments.name,
+                            checkedAt: healthChecks.checkedAt,
+                            status: healthChecks.status,
+                            message: healthChecks.message,
+                            details: healthChecks.details,
+                            responseTime: healthChecks.responseTime,
+                        })
+                        .from(healthChecks)
+                        .leftJoin(
+                            environments,
+                            eq(environments.id, healthChecks.environmentId)
+                        )
+                        .where(
+                            and(
+                                eq(healthChecks.serviceId, serviceId),
+                                isNotNull(healthChecks.environmentId)
+                            )
+                        )
+                        .orderBy(
+                            healthChecks.environmentId,
+                            desc(healthChecks.checkedAt)
+                        )
+                        .limit(SERVICE_HEALTH_HISTORY_LIMIT),
                 ])
 
                 const lastFailure = lastFailureRows[0]
@@ -167,6 +291,10 @@ class ServiceHealthHistoryRepositoryImpl implements ServiceHealthHistoryReads {
                 }
 
                 const latest = latestRows[0]
+                const environmentInputs = environmentInputsOf(
+                    environmentCountRows,
+                    environmentLatestRows
+                )
                 return {
                     history: toServiceHealthHistory(historyRows),
                     uptime: toServiceHealthUptime(
@@ -183,6 +311,8 @@ class ServiceHealthHistoryRepositoryImpl implements ServiceHealthHistoryReads {
                         lastFailure?.checkedAt ?? null,
                         lastRecovery?.checkedAt ?? null
                     ),
+                    environments:
+                        toServiceHealthEnvironments(environmentInputs),
                 }
             })
         })

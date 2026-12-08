@@ -36,7 +36,10 @@ import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/cons
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/index'
-import { LocalEventOutboxRepository } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
+import {
+    LocalEventOutboxRepository,
+    type LocalEventOutboxRepositoryShape,
+} from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
@@ -427,7 +430,8 @@ export class DeploymentDomainModule extends createModuleContext({
                 >,
                 ingressRefresher: TraefikConfigRefresherShape,
                 host: EffectHostShape,
-                approvalGuard: Context.Service.Shape<typeof ApprovalGuard>
+                approvalGuard: Context.Service.Shape<typeof ApprovalGuard>,
+                approvalOutbox: LocalEventOutboxRepositoryShape
             ) =>
                 new DeploymentService.live(
                     deploymentRepository,
@@ -447,7 +451,8 @@ export class DeploymentDomainModule extends createModuleContext({
                     previewEnvOverlay,
                     ingressRefresher,
                     host,
-                    approvalGuard
+                    approvalGuard,
+                    approvalOutbox
                 ),
             inject: [
                 DeploymentRepositoryPort,
@@ -468,6 +473,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 TraefikConfigRefresher,
                 EffectHost,
                 ApprovalGuard,
+                LocalEventOutboxRepository,
             ],
         },
         serviceLifecycle(DeploymentService),

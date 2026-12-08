@@ -1,8 +1,12 @@
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
+import {
+    projectCollaborators,
+    projects,
+} from '@deployer/nest-schema/global/project/deployment'
 import {
     groupGrants,
     groups,
@@ -59,6 +63,39 @@ export type GroupAccessRepositoryShape = {
     readonly chain: (
         groupId: string
     ) => Effect.Effect<GroupChainEntry[], unknown, DatabasePort>
+    /**
+     * Keep the legacy `project_collaborators` row in step with a USER grant held on
+     * a project's top-level group. A grant on a sub-group is not project membership,
+     * so it is ignored. The project role is the ladder's nearest rank.
+     */
+    readonly mirrorGrantToCollaborator: (
+        actorId: string,
+        groupId: string,
+        userId: string,
+        role: GroupGrantRow['role']
+    ) => Effect.Effect<void, unknown, DatabasePort>
+    /** Remove the legacy row when the grant that mirrored it is removed. */
+    readonly removeMirroredCollaborator: (
+        groupId: string,
+        userId: string
+    ) => Effect.Effect<void, unknown, DatabasePort>
+}
+
+/** The project role that carries the same authority as a group role. */
+function projectRoleOfGroupRole(
+    role: GroupGrantRow['role']
+): 'maintainer' | 'deployer' | 'viewer' | null {
+    switch (role) {
+        case 'maintainer':
+            return 'maintainer'
+        case 'developer':
+            return 'deployer'
+        case 'viewer':
+            return 'viewer'
+        case 'owner':
+            // Project ownership is the project row; a grant never rewrites it.
+            return null
+    }
 }
 
 /** The driver error under Drizzle's query wrapper; unique-violation fields live there. */
@@ -180,6 +217,92 @@ export class GroupAccessRepository extends Context.Service<
                         .returning()
                 )
                 return row
+            })
+        }
+
+        mirrorGrantToCollaborator(
+            actorId: string,
+            groupId: string,
+            userId: string,
+            role: GroupGrantRow['role']
+        ): ReturnType<GroupAccessRepositoryShape['mirrorGrantToCollaborator']> {
+            return Effect.gen(function* () {
+                const projectRole = projectRoleOfGroupRole(role)
+                if (projectRole === null) return
+                const { db } = yield* DatabasePort
+                const [group] = yield* Effect.promise(() =>
+                    db
+                        .select({ projectId: groups.projectId })
+                        .from(groups)
+                        .where(eq(groups.id, groupId))
+                        .limit(1)
+                )
+                const projectId = group?.projectId
+                if (projectId === null || projectId === undefined) {
+                    // A grant on a sub-group is not project-wide membership.
+                    return
+                }
+                const [project] = yield* Effect.promise(() =>
+                    db
+                        .select({ ownerId: projects.ownerId })
+                        .from(projects)
+                        .where(eq(projects.id, projectId))
+                        .limit(1)
+                )
+                if (project?.ownerId === userId) {
+                    // Ownership is the project row; never write a contradictory
+                    // collaborator membership for the owner.
+                    return
+                }
+                yield* Effect.promise(() =>
+                    db
+                        .insert(projectCollaborators)
+                        .values({
+                            projectId,
+                            userId,
+                            role: projectRole,
+                            invitedBy: actorId,
+                        })
+                        .onConflictDoUpdate({
+                            target: [
+                                projectCollaborators.projectId,
+                                projectCollaborators.userId,
+                            ],
+                            set: { role: projectRole, updatedAt: new Date() },
+                        })
+                )
+            })
+        }
+
+        removeMirroredCollaborator(
+            groupId: string,
+            userId: string
+        ): ReturnType<
+            GroupAccessRepositoryShape['removeMirroredCollaborator']
+        > {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const [group] = yield* Effect.promise(() =>
+                    db
+                        .select({ projectId: groups.projectId })
+                        .from(groups)
+                        .where(eq(groups.id, groupId))
+                        .limit(1)
+                )
+                const projectId = group?.projectId
+                if (projectId === null || projectId === undefined) {
+                    return
+                }
+                yield* Effect.promise(() =>
+                    db
+                        .delete(projectCollaborators)
+                        .where(
+                            and(
+                                eq(projectCollaborators.projectId, projectId),
+                                eq(projectCollaborators.userId, userId)
+                            )
+                        )
+                )
             })
         }
 

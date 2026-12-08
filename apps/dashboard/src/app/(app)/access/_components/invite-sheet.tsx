@@ -18,8 +18,9 @@ import { useInvitations, useInvite } from '@/domains/access/hooks'
 import { SecretDialog } from './secret-dialog'
 
 /**
- * Invite one person. There is no mail transport, so the answer is a link shown once; the ledger
- * never carries the token.
+ * Invite one person. If the deployment has SMTP, the invitation is mailed; the answer always carries a link that is
+ * shown once, so a missing or failing transport falls back to copy-link instead of failing the request. The ledger never
+ * carries the token.
  */
 export function InviteSheet({
     open,
@@ -79,7 +80,7 @@ export function InviteSheet({
                     }
                 }}
                 title="Invite a person"
-                description={`Creates a link that works once and expires in ${String(ttlHours ?? 72)} hours. The account exists once the person opens it and chooses a password.`}
+                description={`Creates a link that works once and expires in ${String(ttlHours ?? 72)} hours. If email is configured the person receives it; otherwise send them the link shown after you create the invitation.`}
                 submitLabel="Create invitation"
                 onSubmit={form.submit((values) => {
                     mutation.mutate({
@@ -149,7 +150,7 @@ export function InviteSheet({
                     setIssued(null)
                 }}
                 title="Invitation created"
-                description={`Send this link to ${issued?.email ?? 'the person'}. It works once.`}
+                description={`If email is configured, it was sent to ${issued?.email ?? 'the person'}. You can also send this link yourself; it works once.`}
                 label="Invitation link"
                 value={issued?.url ?? ''}
             />

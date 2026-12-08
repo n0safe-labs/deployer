@@ -344,6 +344,20 @@ export type AccessInvitationAccepted = z.output<
 
 // ── API keys ─────────────────────────────────────────────────────────────────
 
+/** The project/environment a key was minted for; `platform` is the whole account. */
+export const accessApiKeyScopeSchema = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('platform') }),
+    z.object({
+        type: z.literal('project'),
+        projectId: z.string().min(1),
+    }),
+    z.object({
+        type: z.literal('environment'),
+        projectId: z.string().min(1),
+        environmentId: z.string().min(1),
+    }),
+])
+
 export const accessApiKeySchema = z.object({
     id: z.string(),
     name: z.string(),
@@ -352,10 +366,23 @@ export const accessApiKeySchema = z.object({
     role: z.string(),
     roleLabel: z.string(),
     permissions: z.array(z.string()),
+    /** `platform`, or the project/environment the credential is for. */
+    scope: z.object({
+        type: z.enum(['platform', 'project', 'environment']),
+        projectId: z.string().nullable(),
+        environmentId: z.string().nullable(),
+    }),
+    /** Rotation lineage: the key this one replaced, and its replacement. */
+    rotatedFromId: z.string().nullable(),
+    rotatedToId: z.string().nullable(),
+    /** End of the overlap; the old key refuses authentication after it. */
+    rotationEndsAt: z.string().nullable(),
     state: z.enum(['active', 'expired', 'disabled']),
     expiresAt: z.string().nullable(),
     createdAt: z.string(),
     lastUsedAt: z.string().nullable(),
+    /** Set by a soft revoke; shown as `disabled` and kept for the audit trail. */
+    revokedAt: z.string().nullable(),
 })
 export type AccessApiKey = z.output<typeof accessApiKeySchema>
 
@@ -735,7 +762,58 @@ export const accessKeysCreateContract = keyOps
                 role: z.string().min(2).max(32),
                 // The identity service caps the lifetime at one year.
                 expiresInDays: z.coerce.number().int().min(1).max(365),
+                /**
+                 * The resource the key is for. The identity service records it and
+                 * the dashboard shows it; the role remains the capability ceiling.
+                 */
+                scope: accessApiKeyScopeSchema.optional(),
             })
+        )
+    )
+    .output(accessApiKeyMintedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Rename one key. The secret, ceiling and lifetime are untouched. */
+export const accessKeysRenameContract = keyOps
+    .update({ idFieldName: 'id', idSchema: z.string().min(1) })
+    .path('/access/keys/{id}')
+    .input((b) =>
+        b
+            .params(idParams)
+            .body(z.object({ name: z.string().trim().min(1).max(80) }))
+    )
+    .output(accessApiKeySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Replace a key with a new one (`AUTH-021`).
+ *
+ * Both keys authenticate until the overlap ends, so a CI secret can be swapped
+ * without a failed pipeline. The answer carries the new key once.
+ */
+export const accessKeysRotateContract = keyOps
+    .create()
+    .path('/access/keys/{id}/rotate')
+    .input((b) =>
+        b.params(idParams).body(
+            z
+                .object({
+                    expiresInDays: z.coerce
+                        .number()
+                        .int()
+                        .min(1)
+                        .max(365)
+                        .optional(),
+                    overlapHours: z.coerce
+                        .number()
+                        .int()
+                        .min(1)
+                        .max(72)
+                        .optional(),
+                })
+                .optional()
         )
     )
     .output(accessApiKeyMintedSchema)
@@ -812,6 +890,8 @@ export const accessContract = oc.router({
     keys: oc.router({
         list: accessKeysListContract,
         create: accessKeysCreateContract,
+        rename: accessKeysRenameContract,
+        rotate: accessKeysRotateContract,
         revoke: accessKeysRevokeContract,
     }),
     audit: oc.router({

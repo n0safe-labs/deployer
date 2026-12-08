@@ -4,10 +4,12 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     requestsAppliedFiltersSchema,
+    requestsDetailSchema,
     requestsEventSchema,
     requestsQuerySchema as runtimeRequestsQuerySchema,
     requestsRangeSchema,
     requestsSourceSchema,
+    requestsStreamQuerySchema,
     requestsSummarySchema,
 } from '@deployer/runtime-contracts/modules/requests'
 
@@ -64,9 +66,43 @@ export const bffRequestsGetContract = requestsOps
     .errors((error) => [...standardDomainErrorContracts(error)])
     .build()
 
+/**
+ * The live tail. Same filters as the table; `since` is the reconnect cursor and
+ * the event id is the SSE event id. The BFF forwards the runtime stream without
+ * buffering, because a request event is already final when it is stored.
+ */
+const bffRequestsStreamOps = standard.zod(requestsEventSchema, 'requestsStream')
+
+export const bffRequestsStreamContract = bffRequestsStreamOps
+    .list()
+    .path('/requests/stream')
+    .input((builder) => builder.query(requestsStreamQuerySchema))
+    .output((builder) => builder.observable(requestsEventSchema))
+    .errors((error) => [...standardDomainErrorContracts(error)])
+    .build()
+
+const bffRequestsDetailOps = standard.zod(
+    requestsDetailSchema,
+    'requestsDetail'
+)
+
+/** One event plus its redacted, bounded capture. The list never carries bodies. */
+export const bffRequestsDetailContract = bffRequestsDetailOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((builder) =>
+        builder.params((p) => p`/requests/${p('id', z.uuid())}`)
+    )
+    .output(requestsDetailSchema)
+    .errors((error) => [...standardDomainErrorContracts(error)])
+    .build()
+
 export const bffRequestsContract = oc.router({
     get: bffRequestsGetContract,
+    stream: bffRequestsStreamContract,
+    detail: bffRequestsDetailContract,
 })
+
+export { requestsDetailSchema, requestsStreamQuerySchema }
 
 export {
     requestsEventSchema,
@@ -76,11 +112,14 @@ export {
 }
 export type {
     RequestsAppliedFilters,
+    RequestsCapture,
     RequestsCount,
+    RequestsDetail,
     RequestsEvent,
     RequestsMethod,
     RequestsRange,
     RequestsSource,
     RequestsStatusClass,
+    RequestsStreamQuery,
     RequestsSummary,
 } from '@deployer/runtime-contracts/modules/requests'

@@ -11,6 +11,7 @@ import {
     DataTable,
     DeploymentStatusMark,
     EmptyState,
+    HealthStatusMark,
     InlineAlert,
     NotChecked,
     PageFrame,
@@ -30,6 +31,7 @@ import {
     useBulkPause,
     useBulkRedeploy,
     useBulkResume,
+    useCatalogFacts,
     useServiceFacts,
 } from '@/domains/services-index/hooks'
 import { useAllServices } from '@/domains/services-index/hooks'
@@ -256,6 +258,11 @@ export default function ServicesPage() {
             serviceId: entry.id,
         }))
     )
+    const {
+        facts: catalog,
+        pending: catalogPending,
+        unread: catalogUnread,
+    } = useCatalogFacts(page.map((entry) => ({ serviceId: entry.id })))
 
     const groupOptions = useMemo(
         () =>
@@ -393,6 +400,100 @@ export default function ServicesPage() {
                 ) : (
                     <StatusMark tone="idle" word="Paused" />
                 ),
+        },
+        {
+            id: 'owner',
+            header: 'Owner',
+            hideBelow: 'lg',
+            cell: (entry) => {
+                const fact = catalog.get(entry.id)
+                if (!fact)
+                    return (
+                        <span className="text-muted-foreground">
+                            {catalogUnread
+                                ? 'Not checked'
+                                : catalogPending
+                                  ? '…'
+                                  : '—'}
+                        </span>
+                    )
+                return fact.owner === null ? (
+                    <span className="text-muted-foreground">Unowned</span>
+                ) : (
+                    <span className="truncate">{fact.owner}</span>
+                )
+            },
+        },
+        {
+            id: 'health',
+            header: 'Health',
+            hideBelow: 'md',
+            cell: (entry) => {
+                const fact = catalog.get(entry.id)
+                if (!fact)
+                    return (
+                        <span className="text-muted-foreground">
+                            {catalogUnread
+                                ? 'Not checked'
+                                : catalogPending
+                                  ? '…'
+                                  : '—'}
+                        </span>
+                    )
+                if (fact.health === null) {
+                    return fact.healthChecked ? (
+                        <span className="text-muted-foreground">
+                            Never probed
+                        </span>
+                    ) : (
+                        <span className="text-muted-foreground">
+                            Not checked
+                        </span>
+                    )
+                }
+                return (
+                    <span
+                        title={`Last probe ${fact.health.checkedAt}`}
+                        className="inline-flex"
+                    >
+                        <HealthStatusMark status={fact.health.status} />
+                    </span>
+                )
+            },
+        },
+        {
+            id: 'dependencies',
+            header: 'Depends on',
+            align: 'end',
+            hideBelow: 'lg',
+            cell: (entry) => {
+                const fact = catalog.get(entry.id)
+                if (!fact) {
+                    return (
+                        <span className="text-muted-foreground">
+                            {catalogUnread
+                                ? 'Not checked'
+                                : catalogPending
+                                  ? '…'
+                                  : '—'}
+                        </span>
+                    )
+                }
+                if (fact.dependencies === null) {
+                    return <span className="text-muted-foreground">—</span>
+                }
+                return (
+                    <span className="text-sm whitespace-nowrap">
+                        {String(fact.dependencies.declared)}
+                        {fact.dependencies.required > 0 ? (
+                            <span className="text-muted-foreground">
+                                {' '}
+                                ({String(fact.dependencies.required)} required)
+                            </span>
+                        ) : null}
+                    </span>
+                )
+            },
         },
         {
             id: 'source',

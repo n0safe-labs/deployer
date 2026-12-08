@@ -9,6 +9,8 @@ import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 import { ScreenReadService } from '../shared/services/screen-read.service'
 
+import { ServiceCatalogRepository } from './repositories/service-catalog.repository'
+import { ServiceCatalogService } from './services/service-catalog.service'
 import { ServiceHistoryService } from './services/service-history.service'
 import { ServicePortsService } from './services/service-ports.service'
 import { ServicesController } from './services.controller'
@@ -26,6 +28,14 @@ export class ServicesModule extends createModuleContext(
                 useClass: ServiceHistoryService.live,
             },
             {
+                provide: ServiceCatalogService,
+                useClass: ServiceCatalogService.live,
+            },
+            {
+                provide: ServiceCatalogRepository,
+                useClass: ServiceCatalogRepository.live,
+            },
+            {
                 provide: ServicePortsService,
                 useClass: ServicePortsService.live,
             },
@@ -35,6 +45,8 @@ export class ServicesModule extends createModuleContext(
     ProjectsReadService,
     ProjectsWriteService,
     ServiceHistoryService,
+    ServiceCatalogService,
+    ServiceCatalogRepository,
     ServicePortsService,
     DatabasePort,
     PlatformAuditRepository,

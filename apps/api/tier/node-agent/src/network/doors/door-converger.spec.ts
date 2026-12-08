@@ -54,6 +54,8 @@ function memoryEngine() {
                     /* empty */
                 })()
             ),
+        execInContainer: () =>
+            Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
         swarmNodeId: () => Effect.succeed(null),
         createContainer: (name, spec) =>
             Effect.sync(() => {
@@ -69,6 +71,9 @@ function memoryEngine() {
                         ),
                     ],
                     publishedPorts: ['80/tcp'],
+                    health: 'none',
+                    healthcheckCommand: null,
+                    healthLog: null,
                 })
                 return name
             }),
@@ -215,6 +220,9 @@ describe('DoorConverger', () => {
             labels: {},
             networks: [],
             publishedPorts: [],
+            health: 'none',
+            healthcheckCommand: null,
+            healthLog: null,
         })
 
         const [local] = await converge(fake.engine, setting, null, null)

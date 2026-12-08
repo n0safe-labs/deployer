@@ -30,4 +30,28 @@ export class RequestsController {
                 return yield* requests.screen(input.query)
             })
     }
+
+    @Implement(bffRequestsContract.stream)
+    stream() {
+        return procedure(bffRequestsContract.stream)
+            .use(requireAuth())
+            .use(requirePlatformRole([...REQUESTS_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const requests = yield* RequestsService
+                return yield* requests.stream(input.query ?? {})
+            })
+    }
+
+    @Implement(bffRequestsContract.detail)
+    detail() {
+        return procedure(bffRequestsContract.detail)
+            .use(requireAuth())
+            .use(requirePlatformRole([...REQUESTS_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const requests = yield* RequestsService
+                return yield* requests.detail(input.params.id)
+            })
+    }
 }

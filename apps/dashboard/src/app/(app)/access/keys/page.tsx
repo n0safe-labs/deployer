@@ -10,6 +10,9 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    errorMessage,
+    Field,
+    FormSheet,
     KeyValueList,
     NotChecked,
     ReadError,
@@ -17,13 +20,16 @@ import {
     SheetClose,
     SheetContent,
     StatusMark,
+    TextInput,
     Time,
 } from '@deployer/ui/dashboard'
 
 import {
     useAccessCapabilities,
     useApiKeys,
+    useRenameKey,
     useRevokeKey,
+    useRotateKey,
 } from '@/domains/access/hooks'
 import { ActorLabel } from '@/domains/access-extras/actor-label'
 import {
@@ -51,6 +57,63 @@ function expiryWords(days: number | null): string {
     return days === 1 ? 'Expires tomorrow' : `Expires in ${String(days)} days`
 }
 
+/** Where the credential belongs, as a short table label. */
+function scopeWords(key: AccessApiKey): string {
+    if (key.scope.type === 'platform') return 'Whole account'
+    const id =
+        key.scope.type === 'project'
+            ? key.scope.projectId
+            : key.scope.environmentId
+    return `${key.scope.type === 'project' ? 'Project' : 'Environment'} ${id?.slice(0, 8) ?? ''}`
+}
+
+/** Rename one key. The secret, role and lifetime are untouched. */
+function RenameKeySheet({
+    target,
+    onClose,
+}: {
+    target: AccessApiKey
+    onClose: () => void
+}) {
+    const [name, setName] = useState(target.name)
+    const rename = useRenameKey(() => {
+        onClose()
+    })
+    return (
+        <FormSheet
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            title={`Rename ${target.name}`}
+            description="A name for people reading the key list and the audit log. It does not change what the key can do."
+            submitLabel="Rename key"
+            pending={rename.pending}
+            submitDisabled={name.trim() === ''}
+            error={rename.error ? errorMessage(rename.error) : undefined}
+            onSubmit={(event) => {
+                event.preventDefault()
+                if (name.trim() === '') return
+                rename.mutate({
+                    params: { id: target.id },
+                    body: { name: name.trim() },
+                })
+            }}
+        >
+            <Field label="Name" required>
+                <TextInput
+                    value={name}
+                    maxLength={80}
+                    autoComplete="off"
+                    onChange={(event) => {
+                        setName(event.target.value)
+                    }}
+                />
+            </Field>
+        </FormSheet>
+    )
+}
+
 export default function ApiKeysPage() {
     const query = useApiKeys()
     const caps = useAccessCapabilities()
@@ -62,9 +125,17 @@ export default function ApiKeysPage() {
     } | null>(null)
     const [target, setTarget] = useState<AccessApiKey | null>(null)
     const [details, setDetails] = useState<AccessApiKey | null>(null)
+    const [renaming, setRenaming] = useState<AccessApiKey | null>(null)
+    const [rotating, setRotating] = useState<AccessApiKey | null>(null)
+    const [secretRotated, setSecretRotated] = useState(false)
 
     const revoke = useRevokeKey(() => {
         setTarget(null)
+    })
+    const rotate = useRotateKey((key, apiKey) => {
+        setRotating(null)
+        setSecretRotated(true)
+        setSecret({ key, name: apiKey.name })
     })
 
     const now = new Date()
@@ -155,6 +226,12 @@ export default function ApiKeysPage() {
                         cell: (row) => row.roleLabel,
                     },
                     {
+                        id: 'scope',
+                        header: 'Scope',
+                        hideBelow: 'lg',
+                        cell: (row) => scopeWords(row),
+                    },
+                    {
                         id: 'capabilities',
                         header: 'Capabilities',
                         hideBelow: 'md',
@@ -238,9 +315,26 @@ export default function ApiKeysPage() {
                             setDetails(row)
                         },
                     },
+                    ...(row.state === 'disabled'
+                        ? []
+                        : [
+                              {
+                                  label: 'Rename API key',
+                                  onSelect: () => {
+                                      setRenaming(row)
+                                  },
+                              },
+                              {
+                                  label: 'Rotate API key',
+                                  onSelect: () => {
+                                      setRotating(row)
+                                  },
+                              },
+                          ]),
                     {
                         label: 'Revoke API key',
-                        tone: 'danger',
+                        tone: 'danger' as const,
+                        separatorBefore: true,
                         onSelect: () => {
                             setTarget(row)
                         },
@@ -277,6 +371,25 @@ export default function ApiKeysPage() {
                             <SheetClose asChild>
                                 <Button>Close</Button>
                             </SheetClose>
+                            {details !== null &&
+                            details.state !== 'disabled' ? (
+                                <>
+                                    <Button
+                                        onClick={() => {
+                                            setRenaming(details)
+                                        }}
+                                    >
+                                        Rename
+                                    </Button>
+                                    <Button
+                                        onClick={() => {
+                                            setRotating(details)
+                                        }}
+                                    >
+                                        Rotate
+                                    </Button>
+                                </>
+                            ) : null}
                             {details !== null && details.state === 'active' ? (
                                 <Button
                                     variant="danger"
@@ -303,6 +416,31 @@ export default function ApiKeysPage() {
                                     {
                                         label: 'Role ceiling',
                                         value: details.roleLabel,
+                                    },
+                                    {
+                                        label: 'Scope',
+                                        value: scopeWords(details),
+                                    },
+                                    {
+                                        label: 'Replaced',
+                                        value:
+                                            details.rotatedFromId === null
+                                                ? 'Not rotated'
+                                                : `Replaced ${details.rotatedFromId.slice(0, 8)}`,
+                                    },
+                                    {
+                                        label: 'Old key valid until',
+                                        value:
+                                            details.rotationEndsAt === null ? (
+                                                '—'
+                                            ) : (
+                                                <Time
+                                                    value={
+                                                        details.rotationEndsAt
+                                                    }
+                                                    mode="absolute"
+                                                />
+                                            ),
                                     },
                                     {
                                         label: 'State',
@@ -411,11 +549,38 @@ export default function ApiKeysPage() {
                 open={secret !== null}
                 onClose={() => {
                     setSecret(null)
+                    setSecretRotated(false)
                 }}
-                title="API key created"
+                title={secretRotated ? 'API key rotated' : 'API key created'}
                 description={`The key ${secret?.name ?? ''} is ready to use.`}
                 label="API key"
                 value={secret?.key ?? ''}
+            />
+            {renaming !== null ? (
+                <RenameKeySheet
+                    target={renaming}
+                    onClose={() => {
+                        setRenaming(null)
+                    }}
+                />
+            ) : null}
+            <ConfirmDialog
+                open={rotating !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRotating(null)
+                }}
+                title={`Rotate the API key ${rotating?.name ?? ''}?`}
+                consequence="A replacement key is created and shown once. The old key keeps working for 24 hours so a pipeline can be updated; after that it stops."
+                confirmLabel="Rotate API key"
+                pending={rotate.pending}
+                onConfirm={() =>
+                    rotating === null
+                        ? undefined
+                        : rotate.mutateAsync({
+                              params: { id: rotating.id },
+                              body: { overlapHours: 24 },
+                          })
+                }
             />
             <ConfirmDialog
                 open={target !== null}

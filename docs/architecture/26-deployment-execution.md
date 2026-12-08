@@ -1275,3 +1275,30 @@ Wrong or missing keys fail the GCM authentication and are reported as a refusal.
 Do not treat an unverified upload as a disaster-recovery copy; download it
 through the console (or restore/drill it once) and keep another copy outside the
 node when the data matters.
+
+## Data-safety policies around the release phase
+
+Two optional service settings extend DEPLOY-054; both are resolved into
+`lifecycleCommands` at trigger time and therefore sealed with the plan:
+
+- `preDeploySnapshot` takes one managed-database backup of the service's own
+  database (the `managed_databases.service_id` row) before the pre-deploy
+  command runs. A service with no managed database, or a backup that fails, aborts
+  the attempt before routes are synced; the previous version keeps serving.
+- `requirePreDeployMigration` refuses an attempt that configures no pre-deploy
+  command. It is decided before the snapshot and before routing, so an
+  unmigrated release cannot reach traffic.
+
+The deployment metadata records `preDeploySnapshot` (database id, execution id,
+checksum and the `databases.backupDrill` restore pointer) and, before routing, a
+`rollbackPlan` whose `restoreStrategy` is
+`restore-pre-deploy-snapshot-then-redeploy` when a migration ran, otherwise
+`redeploy-previous-image`. A failed snapshot is recorded too — the pointer says
+what the attempt produced, while the abort reason names why it failed.
+
+The runtime drills managed-database artifacts on demand
+(`databases.backupDrill`) and on a six-hourly sweep that re-drills each
+database's newest artifact once a day. The drill verifies the recorded SHA-256,
+decrypts, restores into a generated scratch database on the same task, probes
+table/row counts and drops the scratch database. Results are stored on the
+execution row and surfaced by the `/databases` backups tab.

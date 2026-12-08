@@ -4,10 +4,14 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@/core/modules/auth/orpc/middlewares'
 
 import { NetworkReadService } from '../services/network-read.service'
 import { NetworkWriteService } from '../services/network-write.service'
+import { recordSwarmAudit, type SwarmAuditActor } from '../swarm'
 
 /**
  * Access is delegated for every procedure here: the fleet service owns reachability, DNS
@@ -16,6 +20,31 @@ import { NetworkWriteService } from '../services/network-write.service'
  */
 const DELEGATED =
     'the fleet service decides what the caller may read or change; the BFF forwards the credentials'
+
+/** The runtime gates cluster data at these roles; the edge re-checks before forwarding. */
+const SWARM_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator'] as const
+
+const SWARM_DATA_DELEGATED =
+    'the runtime owns the cluster secrets and configs and decides what this caller may list or change; the BFF forwards the credentials and records what changed'
+
+/** The actor an audit row names, resolved from the same session the procedure required. */
+function swarmActor(
+    context: {
+        auth: {
+            requireAuth: () => {
+                user: { id: string; name: string; email: string }
+            }
+        }
+    },
+    path: string
+): SwarmAuditActor {
+    const { user } = context.auth.requireAuth()
+    return {
+        actorUserId: user.id,
+        actorLabel: user.name.trim() || user.email || user.id,
+        path,
+    }
+}
 
 /**
  * The Network section's procedures. The contract carries every path, so each decorator names
@@ -237,6 +266,164 @@ export class NetworkController {
             .effect(function* () {
                 const writes = yield* NetworkWriteService
                 return yield* writes.refreshCertificates()
+            })
+    }
+
+    // ─── Reachability console ─────────────────────────────────────────────
+
+    @Implement(bffContract.network.reachability)
+    reachability() {
+        return procedure(bffContract.network.reachability)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.reachability()
+            })
+    }
+
+    /** A probe, not a change: any operator who may see the state may ask for a fresh one. */
+    @Implement(bffContract.network.probeReachability)
+    probeReachability() {
+        return procedure(bffContract.network.probeReachability)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.probeReachability()
+            })
+    }
+
+    @Implement(bffContract.network.setReachabilityConfig)
+    setReachabilityConfig() {
+        return procedure(bffContract.network.setReachabilityConfig)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* (_, input) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.setReachabilityConfig(input)
+            })
+    }
+
+    // ─── Swarm data ───────────────────────────────────────────────────────
+
+    @Implement(bffContract.network.swarmData)
+    swarmData() {
+        return procedure(bffContract.network.swarmData)
+            .use(requireAuth())
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.swarmData()
+            })
+    }
+
+    @Implement(bffContract.network.createSwarmData)
+    createSwarmData() {
+        return procedure(bffContract.network.createSwarmData)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const created = yield* writes.createSwarmData(input)
+                yield* recordSwarmAudit(
+                    {
+                        kind: created.kind,
+                        action: 'create',
+                        name: created.name,
+                    },
+                    swarmActor(context, '/network/swarm/data/create')
+                )
+                return created
+            })
+    }
+
+    @Implement(bffContract.network.removeSwarmData)
+    removeSwarmData() {
+        return procedure(bffContract.network.removeSwarmData)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const removed = yield* writes.removeSwarmData(input)
+                yield* recordSwarmAudit(
+                    {
+                        kind: input.kind,
+                        action: 'remove',
+                        name: input.name,
+                    },
+                    swarmActor(context, '/network/swarm/data/remove')
+                )
+                return removed
+            })
+    }
+
+    @Implement(bffContract.network.rotateSwarmData)
+    rotateSwarmData() {
+        return procedure(bffContract.network.rotateSwarmData)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const rotated = yield* writes.rotateSwarmData(input)
+                yield* recordSwarmAudit(
+                    {
+                        kind: input.kind,
+                        action: 'rotate',
+                        name: input.name,
+                        updatedServices: rotated.updatedServices,
+                        removedOld: rotated.removedOld,
+                    },
+                    swarmActor(context, '/network/swarm/data/rotate')
+                )
+                return rotated
+            })
+    }
+
+    @Implement(bffContract.network.mountSwarmData)
+    mountSwarmData() {
+        return procedure(bffContract.network.mountSwarmData)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const mounted = yield* writes.mountSwarmData(input)
+                yield* recordSwarmAudit(
+                    {
+                        kind: input.kind,
+                        action: 'mount',
+                        name: input.name,
+                        serviceName: input.serviceName,
+                    },
+                    swarmActor(context, '/network/swarm/data/mount')
+                )
+                return mounted
+            })
+    }
+
+    @Implement(bffContract.network.unmountSwarmData)
+    unmountSwarmData() {
+        return procedure(bffContract.network.unmountSwarmData)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const unmounted = yield* writes.unmountSwarmData(input)
+                yield* recordSwarmAudit(
+                    {
+                        kind: input.kind,
+                        action: 'unmount',
+                        name: input.name,
+                        serviceName: input.serviceName,
+                    },
+                    swarmActor(context, '/network/swarm/data/unmount')
+                )
+                return unmounted
             })
     }
 

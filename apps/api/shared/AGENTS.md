@@ -188,6 +188,40 @@ an adapter + a `CHANNEL_SPECS` entry, never a second notification system.
   time through `integrations.channelUpdate`. There is no polling: the ledger is
   read when the screen opens.
 
+### Email is a materialized destination, not a promise
+
+`service_health_configs.alert_email` and the project settings'
+`emailRecipients` are projected by `syncAlertRules` into managed `email`
+channels named `project-settings-email` and `service-health-email:<serviceId>`.
+They reuse the SMTP adapter, the delivery ledger and the incident/cooldown
+memo; nobody has to create a channel by hand for an address list. A managed row
+is disabled (never deleted) when the setting switches email off, so a channel
+that used to deliver stops on the next matching event.
+
+### Per-person preferences, quiet hours and digests
+
+`notification_preferences` is the person's routing row: event subscriptions,
+minimum severity, quiet hours in an IANA zone, and digest cadence. The
+dispatcher materializes one managed `email` channel per opted-in user
+(`user-email:<userId>`, a reserved namespace excluded from every shared channel
+read) so the ledger/cooldown still apply. `preference-rules.ts` is the one pure
+planner: it decides immediate / quiet hold / digest with the zone's own DST
+rules, and `NotificationDigest` flushes due rows through the same dispatcher.
+The BFF module (`modules/notifications`) composes the self-scoped preferences
+screen; it builds the control repository over the global DB and does not import
+`NotificationsModule` (which would start the outbox consumer a second time).
+
+### Maintenance windows
+
+`maintenance_windows` holds one-off absolute or recurring local-time windows.
+`maintenance-rules.ts` answers both questions the row carries: whether alerts
+are suppressed, and whether a deployment is allowed, queued or blocked. The
+dispatcher records a `suppressed` delivery for each channel instead of sending;
+`evaluateMaintenanceDeployment` is the release-side interface, and
+`mergeReleaseGuards` merges it with the release-calendar freeze decision (block
+beats queue, latest close wins). A window never turns a deploy into an allow
+from another source: the strongest hold wins.
+
 ## Boot model: apps start behind setup, and onboarding belongs to `apps/setup`
 
 | Phase                                                           | Owner                             |

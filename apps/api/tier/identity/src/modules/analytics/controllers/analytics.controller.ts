@@ -17,6 +17,7 @@ import { DatabasePort } from '@identity/core/database/database.port'
 import { Analytics } from '../access/analytics.resource'
 import { csvOfReportContent } from '../domain/analytics.csv'
 import { AnalyticsFieldRequired } from '../domain/analytics.errors'
+import { pdfOfReportContent } from '../domain/analytics.report-render'
 import { AnalyticsRepository } from '../repositories/analytics.repository'
 import {
     AnalyticsService,
@@ -597,20 +598,30 @@ export class AnalyticsController {
                 const report = yield* analytics.downloadReport(
                     input.params.reportId
                 )
-                // The stored format decides the bytes. `pdf` is legacy: generation no longer
-                // accepts it, and an old row is served as JSON rather than pretending to be one.
-                const csv = report.format === 'csv'
-                const text = csv
-                    ? csvOfReportContent(report.content)
-                    : JSON.stringify(report.content ?? {}, null, 2)
+                // The stored format decides the bytes. A scheduled PDF is rendered by
+                // the same declaration the delivery used; an old JSON row stays JSON.
+                const format =
+                    report.format === 'csv'
+                        ? 'csv'
+                        : report.format === 'pdf'
+                          ? 'pdf'
+                          : 'json'
+                const text =
+                    format === 'csv'
+                        ? csvOfReportContent(report.content)
+                        : format === 'pdf'
+                          ? pdfOfReportContent(report.content, report.name)
+                          : JSON.stringify(report.content ?? {}, null, 2)
+                const mediaType =
+                    format === 'csv'
+                        ? 'text/csv; charset=utf-8'
+                        : format === 'pdf'
+                          ? 'application/pdf'
+                          : 'application/json; charset=utf-8'
                 return new File(
                     [text],
-                    `report-${input.params.reportId}.${csv ? 'csv' : 'json'}`,
-                    {
-                        type: csv
-                            ? 'text/csv; charset=utf-8'
-                            : 'application/json; charset=utf-8',
-                    }
+                    `report-${input.params.reportId}.${format}`,
+                    { type: mediaType }
                 )
             })
     }
@@ -642,6 +653,7 @@ export class AnalyticsController {
                         metrics,
                         schedule: input.schedule,
                         recipients: input.recipients,
+                        format: input.format,
                     })
                 })
                 return toConfigOutput(config)
@@ -693,6 +705,9 @@ export class AnalyticsController {
                         ...(body.recipients === undefined
                             ? {}
                             : { recipients: body.recipients }),
+                        ...(body.format === undefined
+                            ? {}
+                            : { format: body.format }),
                     }
                 )
                 return toConfigOutput(updated)
@@ -845,9 +860,20 @@ function toConfigOutput(row: {
     description: string | null
     metrics: string[]
     schedule: string
+    format?: string
     recipients: string[]
     createdAt: Date
     updatedAt: Date
+    lastDelivery?: {
+        status: 'claimed' | 'delivered' | 'failed'
+        periodStart: Date
+        periodEnd: Date
+        recipients: string[]
+        format: string
+        errorMessage: string | null
+        deliveredAt: Date | null
+        createdAt: Date
+    } | null
 }) {
     return {
         id: row.id,
@@ -855,7 +881,28 @@ function toConfigOutput(row: {
         ...(row.description === null ? {} : { description: row.description }),
         metrics: row.metrics,
         schedule: row.schedule as 'none' | 'daily' | 'weekly' | 'monthly',
+        format: row.format === 'pdf' ? ('pdf' as const) : ('csv' as const),
         recipients: row.recipients,
+        lastDelivery:
+            row.lastDelivery === undefined || row.lastDelivery === null
+                ? null
+                : {
+                      status:
+                          row.lastDelivery.status === 'delivered'
+                              ? ('delivered' as const)
+                              : ('failed' as const),
+                      at:
+                          row.lastDelivery.deliveredAt ??
+                          row.lastDelivery.createdAt,
+                      periodStart: row.lastDelivery.periodStart,
+                      periodEnd: row.lastDelivery.periodEnd,
+                      recipients: row.lastDelivery.recipients,
+                      format: row.lastDelivery.format,
+                      error:
+                          row.lastDelivery.status === 'claimed'
+                              ? 'The scheduler is still working on this period.'
+                              : row.lastDelivery.errorMessage,
+                  },
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     }

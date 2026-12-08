@@ -42,8 +42,10 @@ import { WireguardDriver } from '../../network/wireguard.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
 import { NodeAgentObservabilityModule } from '../../observability/observability.module'
 import { NodeDoorController } from '../node/node-door.controller'
+import { ProbeController } from '../node/probe.controller'
 import { ImageBlobStore } from '../node/services/image-blob-store.service'
 import { ImageDistribution } from '../node/services/image-distribution.service'
+import { NodeProbe } from '../node/services/node-probe.service'
 import { NodeStatus } from '../node/services/node-status.service'
 import { SealedSecrets } from '../node/services/sealed-secrets.service'
 
@@ -114,6 +116,7 @@ export class MeshDomainModule extends createModuleContext({
         RelayController,
         RosterController,
         NodeDoorController,
+        ProbeController,
     ],
     providers: [
         {
@@ -166,6 +169,7 @@ export class MeshDomainModule extends createModuleContext({
         { provide: CredentialRotation, useClass: CredentialRotation.live },
         { provide: AccessChecks, useClass: AccessChecks.live },
         { provide: NodeStatus, useClass: NodeStatus.live },
+        { provide: NodeProbe, useClass: NodeProbe.live },
         { provide: SealedSecrets, useClass: SealedSecrets.live },
         {
             // The digest-addressed blobs live on the node's data volume, beside its store and socket.

@@ -141,7 +141,7 @@ export class BffClient {
         const headers: Record<string, string> = {
             accept: 'application/json',
             authorization: `Bearer ${this.token}`,
-            'user-agent': 'deployer-mcp/0.2.0',
+            'user-agent': 'deployer-mcp/0.3.0',
         }
         // Better Auth's api-key plugin reads `x-api-key`; a `dk_` token also
         // works as a bearer, so both spellings reach the same verifier.

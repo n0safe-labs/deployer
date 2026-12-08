@@ -71,6 +71,24 @@ export function swarmServiceName(input: {
 }
 
 /**
+ * The side service a swarm canary creates beside the stable one.
+ *
+ * A weighted Traefik route addresses both by SERVICE name, so the candidate is
+ * a second service with the same spec under a deployment-scoped name. It is
+ * removed when the ramp is promoted or aborted; the stable name never changes.
+ */
+export function swarmCanaryServiceName(
+    serviceName: string,
+    deploymentId: string
+): string {
+    const suffix = deploymentId
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '')
+        .slice(0, 8)
+    return `${serviceName}-canary-${suffix || 'run'}`
+}
+
+/**
  * Services of the SAME deployment service that this deploy has superseded: the
  * pre-stable-naming services (labelled with the service id) and any earlier
  * name for it. Reaping them is what keeps one workload per service.

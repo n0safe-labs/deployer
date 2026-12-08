@@ -12,6 +12,7 @@ export * from './modules/invitation'
 export * from './modules/role'
 export * from './modules/step-up'
 export * from './modules/push'
+export * from './modules/sso'
 export * from './modules/user'
 
 // Convenience input/output aliases derived from the user contracts.
@@ -26,6 +27,7 @@ import { auditContract } from './modules/audit'
 import { invitationContract } from './modules/invitation'
 import { pushContract } from './modules/push'
 import { roleContract } from './modules/role'
+import { ssoContract } from './modules/sso'
 import { stepUpContract } from './modules/step-up'
 import { userContract } from './modules/user'
 
@@ -48,6 +50,7 @@ export const identityContract = oc.router({
     audit: auditContract,
     invitation: invitationContract,
     role: roleContract,
+    sso: ssoContract,
     stepUp: stepUpContract,
     push: pushContract,
     user: userContract,

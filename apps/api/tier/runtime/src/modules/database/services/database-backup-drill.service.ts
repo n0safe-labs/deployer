@@ -1,0 +1,440 @@
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { Context, Effect, Result } from 'effect'
+
+import type { ManagedDatabase } from '@deployer/contracts-entities'
+import { DockerEngine } from '@deployer/docker'
+import type {
+    DatabaseBackupDrillOutcome,
+    DatabaseBackupDrillResult,
+    DatabaseBackupExecutionDetail,
+} from '@deployer/runtime-contracts'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
+import { backupChecksum, openBackup } from '../backup.rules'
+import {
+    managedDatabaseDrillDatabase,
+    parseManagedDatabaseDrillProbe,
+    planManagedDatabaseDrill,
+    safeManagedDatabaseDrillError,
+    supportsManagedDatabaseDrill,
+    type ManagedDatabaseDrillEngine,
+} from '../managed-database-drill.rules'
+import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+
+import { databaseBackupRoot } from './database-backup.service'
+import { ManagedDatabaseService } from './managed-database.service'
+
+export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl
+
+/** A schedule that re-drills the newest artifact once a day; the sweep runs every six hours. */
+const DRILL_INTERVAL_MS = 24 * 60 * 60 * 1000
+
+export type DatabaseBackupDrillServiceOptions = {
+    /** Overridable in a spec; defaults to `DATABASE_BACKUP_DIR` or `storage/backups`. */
+    readonly root?: string
+    readonly now?: () => Date
+    readonly generateToken?: () => string
+}
+
+function reasonOf(cause: unknown): string {
+    if (
+        typeof cause === 'object' &&
+        cause !== null &&
+        'reason' in cause &&
+        typeof cause.reason === 'string'
+    ) {
+        return cause.reason
+    }
+    return cause instanceof Error ? cause.message : String(cause)
+}
+
+function artifactPath(root: string, storageKey: string): string {
+    return join(root, storageKey)
+}
+
+/**
+ * Verified restore drills for managed-database backups (FEAT-012).
+ *
+ * The backup service records a SHA-256 of the sealed artifact and nothing ever
+ * read it back. A drill is that read: the artifact is loaded from disk, its
+ * checksum is compared with the row, it is decrypted with the node's platform
+ * secret, restored into a generated scratch database on the SAME managed
+ * database task, probed for tables and rows, and dropped again. The live
+ * database is never opened.
+ *
+ * Every outcome is recorded on the execution row before the caller sees it, so
+ * the history shows a failed drill (a corrupt artifact, a missing key, a failed
+ * restore) instead of only a failed request.
+ */
+export class DatabaseBackupDrillServiceImpl {
+    private readonly root: string
+    private readonly now: () => Date
+    private readonly generateToken: () => string
+    /** One drill per database at a time; a schedule and a person can race. */
+    private readonly inFlight = new Set<string>()
+
+    constructor(options: DatabaseBackupDrillServiceOptions = {}) {
+        this.root = options.root ?? databaseBackupRoot()
+        this.now = options.now ?? (() => new Date())
+        this.generateToken =
+            options.generateToken ??
+            (() => randomUUID().replaceAll('-', '').slice(0, 16))
+    }
+
+    /**
+     * Drill one artifact, or the newest successful one when `executionId` is
+     * omitted. The execution row is updated with the result; a failed drill
+     * fails the call with the same sentence the row carries.
+     */
+    drillBackup(input: {
+        readonly databaseId: string
+        readonly executionId?: string | undefined
+    }) {
+        // Claimed before the first yield, so a person and a scheduled sweep
+        // cannot both start a drill for the same database in the same tick.
+        if (this.inFlight.has(input.databaseId)) {
+            return Effect.fail(
+                new RuntimeConflict({
+                    reason: `A restore drill for database "${input.databaseId}" is already running`,
+                })
+            )
+        }
+        this.inFlight.add(input.databaseId)
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* ManagedDatabaseStore
+            const database = yield* store.findById(input.databaseId)
+            if (database === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Managed database "${input.databaseId}" was not found`,
+                    })
+                )
+            }
+            if (!supportsManagedDatabaseDrill(database.engine)) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Managed database "${database.name}" is Redis: an RDB snapshot has no logical scratch-database restore path, so a restore drill is not supported for this engine.`,
+                    })
+                )
+            }
+
+            return yield* Effect.gen({ self: this }, function* () {
+                const execution =
+                    input.executionId === undefined
+                        ? yield* store.latestSucceededExecution(database.id)
+                        : yield* store.findExecution(input.executionId)
+                if (execution === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason:
+                                input.executionId === undefined
+                                    ? `Managed database "${database.name}" has no successful backup to drill`
+                                    : `Backup execution "${input.executionId}" was not found`,
+                        })
+                    )
+                }
+                if (execution.databaseId !== database.id) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Backup execution "${execution.id}" does not belong to database "${database.name}"`,
+                        })
+                    )
+                }
+                if (execution.status !== 'succeeded') {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `Backup execution "${execution.id}" is ${execution.status}; only a succeeded artifact can be drilled`,
+                        })
+                    )
+                }
+
+                const drill = yield* this.runDrill(database, execution)
+                const updated = yield* store.recordDrill(execution.id, drill)
+                if (drill.status === 'failed') {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({ reason: drill.message })
+                    )
+                }
+                return {
+                    execution: updated,
+                    drill,
+                    message: drill.message,
+                } satisfies DatabaseBackupDrillOutcome
+            })
+        }).pipe(
+            Effect.ensuring(
+                Effect.sync(() => {
+                    this.inFlight.delete(input.databaseId)
+                })
+            )
+        )
+    }
+
+    /**
+     * The scheduler's sweep: drill the newest artifact of each database whose
+     * last drill is missing or older than the interval. One broken database
+     * never stalls the others.
+     */
+    runDueDrills() {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* ManagedDatabaseStore
+            const candidates = yield* store.drillCandidates()
+            const cutoff = this.now().getTime() - DRILL_INTERVAL_MS
+            let drilled = 0
+            for (const candidate of candidates) {
+                if (!this.isDue(candidate, cutoff)) continue
+                // A stopped database cannot restore into a scratch schema.
+                // Leave the artifact undrilled rather than recording a failure
+                // that says the backup is bad when the server is simply down.
+                const database = yield* store.findById(candidate.databaseId)
+                if (database === null || database.status !== 'running') {
+                    continue
+                }
+                const result = yield* this.drillBackup({
+                    databaseId: candidate.databaseId,
+                    executionId: candidate.id,
+                }).pipe(Effect.result)
+                if (Result.isSuccess(result)) {
+                    drilled += 1
+                } else {
+                    yield* Effect.logWarning(
+                        `backup drill for database ${candidate.databaseId} failed: ${reasonOf(result.failure)}`
+                    )
+                }
+            }
+            return drilled
+        })
+    }
+
+    private isDue(
+        execution: DatabaseBackupExecutionDetail,
+        cutoff: number
+    ): boolean {
+        if (execution.lastDrill === null) return true
+        const finished = Date.parse(execution.lastDrill.finishedAt)
+        return Number.isNaN(finished) || finished <= cutoff
+    }
+
+    /** Run the drill and return its result; NEVER throws for a failed drill. */
+    private runDrill(
+        database: ManagedDatabase,
+        execution: DatabaseBackupExecutionDetail
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const startedAt = this.now()
+            const startedMs = startedAt.getTime()
+            const scratch = managedDatabaseDrillDatabase(this.generateToken())
+
+            const outcome = yield* this.attemptDrill({
+                database,
+                execution,
+                scratch,
+            }).pipe(Effect.result)
+
+            const finishedAt = this.now()
+            const probe = Result.isSuccess(outcome) ? outcome.success : null
+            const failure = Result.isFailure(outcome)
+                ? reasonOf(outcome.failure)
+                : null
+            const drill: DatabaseBackupDrillResult = {
+                status: failure === null ? 'passed' : 'failed',
+                kind: 'database',
+                startedAt: startedAt.toISOString(),
+                finishedAt: finishedAt.toISOString(),
+                durationMs: Math.max(0, finishedAt.getTime() - startedMs),
+                scratchName: scratch,
+                tableCount: probe?.tableCount ?? null,
+                rowCount: probe?.rowCount ?? null,
+                message:
+                    failure === null
+                        ? `Restore drill passed: artifact ${execution.id} was restored into scratch database '${scratch}' (${String(probe?.tableCount ?? 0)} tables, ${String(probe?.rowCount ?? 0)} rows) and dropped again. The live database was not touched.`
+                        : `Restore drill failed for artifact ${execution.id}: ${failure}`,
+            }
+            return drill
+        })
+    }
+
+    private attemptDrill(input: {
+        readonly database: ManagedDatabase
+        readonly execution: DatabaseBackupExecutionDetail
+        readonly scratch: string
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const storageKey = input.execution.storageKey
+            if (storageKey === null) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: 'The execution row has no artifact path',
+                    })
+                )
+            }
+            const recorded = input.execution.checksum
+            if (recorded === null) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: 'The execution row has no recorded checksum; the artifact cannot be verified',
+                    })
+                )
+            }
+
+            const sealed = yield* Effect.tryPromise({
+                try: () => readFile(artifactPath(this.root, storageKey)),
+                catch: (cause) =>
+                    new RuntimeConflict({
+                        reason: `The encrypted artifact could not be read: ${reasonOf(cause)}`,
+                    }),
+            })
+            const actual = backupChecksum(sealed)
+            if (actual !== recorded) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `The artifact checksum does not match the recorded SHA-256 (recorded ${recorded}, found ${actual}); refusing to drill a corrupt archive`,
+                    })
+                )
+            }
+
+            const secretService = yield* PlatformSecret
+            const secret = yield* secretService.get().pipe(
+                Effect.mapError(
+                    (cause) =>
+                        new RuntimeConflict({
+                            reason: `The platform secret is unavailable: ${reasonOf(cause)}`,
+                        })
+                )
+            )
+            if (secret === null || secret.length === 0) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: 'The platform secret is unavailable; the artifact cannot be decrypted for a drill',
+                    })
+                )
+            }
+            const plaintext = yield* Effect.try({
+                try: () => openBackup(sealed, secret),
+                catch: (cause) =>
+                    new RuntimeConflict({
+                        reason: `The artifact could not be decrypted: ${reasonOf(cause)}`,
+                    }),
+            })
+
+            const plan = planManagedDatabaseDrill({
+                engine: input.database.engine,
+                scratch: input.scratch,
+                databaseName: input.database.databaseName,
+                dumpBase64: plaintext.toString('base64'),
+            })
+            if (!plan.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: plan.reason })
+                )
+            }
+
+            const engine = input.database.engine as ManagedDatabaseDrillEngine
+            const docker = yield* DockerEngine
+            const databases = yield* ManagedDatabaseService
+            const { containerId } = yield* databases.findRunningContainer(
+                input.database.id
+            )
+
+            const store = yield* ManagedDatabaseStore
+            const credentials = yield* store.findCredentials(input.database.id)
+            const password = credentials?.password ?? ''
+
+            const runOnly = (
+                steps: readonly {
+                    readonly id: string
+                    readonly cmd: readonly string[]
+                    readonly input?: string
+                }[]
+            ) =>
+                Effect.gen(function* () {
+                    let probe: { tableCount: number; rowCount: number } | null =
+                        null
+                    for (const step of steps) {
+                        const result = yield* docker.exec
+                            .run(containerId, [...step.cmd], step.input)
+                            .pipe(
+                                Effect.mapError(
+                                    (cause) =>
+                                        new RuntimeConflict({
+                                            reason: `The ${step.id} step failed: ${safeManagedDatabaseDrillError(reasonOf(cause), password)}`,
+                                        })
+                                )
+                            )
+                        if (step.id !== 'probe') continue
+                        probe = parseManagedDatabaseDrillProbe(
+                            engine,
+                            result.output
+                        )
+                        if (probe === null) {
+                            return yield* Effect.fail(
+                                new RuntimeConflict({
+                                    reason: `The probe returned an unexpected result: ${safeManagedDatabaseDrillError(result.output, password)}`,
+                                })
+                            )
+                        }
+                    }
+                    return probe
+                })
+
+            const drop = plan.steps.find((step) => step.id === 'drop')
+            const body = plan.steps.filter((step) => step.id !== 'drop')
+            const attempt = runOnly(body).pipe(
+                Effect.ensuring(
+                    drop === undefined
+                        ? Effect.void
+                        : docker.exec
+                              .run(containerId, [...drop.cmd])
+                              .pipe(Effect.ignore)
+                )
+            )
+            const probe = yield* attempt
+            if (probe === null) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: 'The probe returned no row counts',
+                    })
+                )
+            }
+            return probe
+        })
+    }
+}
+
+export class DatabaseBackupDrillService extends Context.Service<
+    DatabaseBackupDrillService,
+    DatabaseBackupDrillServiceShape
+>()('runtime/DatabaseBackupDrillService') {
+    static readonly live = DatabaseBackupDrillServiceImpl
+}
+
+/** The interval sweeper; a failed sweep is logged and retried, never fatal. */
+export class DatabaseBackupDrillScheduler extends Context.Service<
+    DatabaseBackupDrillScheduler,
+    { readonly run: () => Effect.Effect<void> }
+>()('runtime/DatabaseBackupDrillScheduler') {
+    static readonly live = {
+        run: () =>
+            Effect.gen(function* () {
+                const drills = yield* DatabaseBackupDrillService
+                yield* Effect.sleep('6 hours')
+                yield* drills.runDueDrills()
+            }).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `backup drill sweep failed: ${String(cause)}`
+                    )
+                ),
+                Effect.forever,
+                Effect.asVoid
+            ),
+    }
+}

@@ -1,3 +1,5 @@
+import type { DeployerClient } from '@deployer/sdk'
+
 import type { BffClient } from '../bff-client'
 import type { McpConfig } from '../config'
 import type { PlanStore } from '../plans'
@@ -23,6 +25,11 @@ export type ToolArguments = Readonly<Record<string, unknown>>
 export type ToolContext = {
     readonly config: McpConfig
     readonly bff: BffClient
+    /**
+     * The shared typed client (`@deployer/sdk`) for the expanded tool surface.
+     * It uses the same scoped `DEPLOYER_API_TOKEN`; no tool ever sees the token.
+     */
+    readonly sdk: DeployerClient
     /** Single-use, in-memory write plans for this server process. */
     readonly plans: PlanStore
 }

@@ -110,6 +110,11 @@
             "import": "./dist/esm/global/identity/permissions.mjs",
             "require": "./dist/cjs/global/identity/permissions.js"
         },
+        "./global/identity/report-delivery": {
+            "types": "./dist/types/global/identity/report-delivery.d.ts",
+            "import": "./dist/esm/global/identity/report-delivery.mjs",
+            "require": "./dist/cjs/global/identity/report-delivery.js"
+        },
         "./global/platform/app-config": {
             "types": "./dist/types/global/platform/app-config.d.ts",
             "import": "./dist/esm/global/platform/app-config.mjs",
@@ -224,6 +229,11 @@
             "types": "./dist/types/global/runtime/index.d.ts",
             "import": "./dist/esm/global/runtime/index.mjs",
             "require": "./dist/cjs/global/runtime/index.js"
+        },
+        "./global/runtime/logs": {
+            "types": "./dist/types/global/runtime/logs.d.ts",
+            "import": "./dist/esm/global/runtime/logs.mjs",
+            "require": "./dist/cjs/global/runtime/logs.js"
         },
         "./global/runtime/metering": {
             "types": "./dist/types/global/runtime/metering.d.ts",

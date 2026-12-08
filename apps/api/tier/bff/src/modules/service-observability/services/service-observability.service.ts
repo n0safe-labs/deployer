@@ -3,11 +3,15 @@ import { Context, Duration, Effect, Result, Stream } from 'effect'
 
 import type {
     ServiceObservabilityLogs,
+    ServiceObservabilityLogsHistory,
     ServiceObservabilityMetrics,
     ServiceObservabilitySample,
 } from '@deployer/bff-contracts'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/utils/observable/contract'
-import { dockerContract } from '@deployer/runtime-contracts'
+import {
+    dockerContract,
+    observabilityContract,
+} from '@deployer/runtime-contracts'
 
 import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
@@ -195,6 +199,90 @@ class ServiceObservabilityServiceImpl {
                 notChecked: unique(notChecked),
                 denied: unique(denied),
                 generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    /**
+     * The persisted history of one service.
+     *
+     * The runtime store keeps lines after their container is gone; this read composes
+     * that page with the same line shape the live tail uses. A failed or refused read
+     * leaves `lines` empty and says which source it was, never a healthy empty page.
+     */
+    logsHistory(input: {
+        serviceId: string
+        deploymentId?: string | undefined
+        environment?: string | undefined
+        containers?: readonly string[] | undefined
+        levels?: readonly ('info' | 'warn' | 'error')[] | undefined
+        search?: string | undefined
+        since?: Date | undefined
+        until?: Date | undefined
+        before?: Date | undefined
+        limit: number
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceObservabilityClientsPort
+            const screenRead = yield* ScreenReadService
+            // The history read must pass the same tenancy gate as the live tabs:
+            // resolving the service asserts the caller's project role.
+            yield* screenRead.findService(input.serviceId)
+            const runtime = clients.effectFor('runtime', observabilityContract)
+            const notChecked: string[] = []
+            const denied: string[] = []
+            const page = yield* readBlock(
+                notChecked,
+                denied,
+                'logs',
+                runtime.logs({
+                    query: {
+                        serviceId: input.serviceId,
+                        ...(input.deploymentId === undefined
+                            ? {}
+                            : { deploymentId: input.deploymentId }),
+                        ...(input.environment === undefined
+                            ? {}
+                            : { environment: input.environment }),
+                        ...(input.containers === undefined
+                            ? {}
+                            : { containers: [...input.containers] }),
+                        ...(input.levels === undefined
+                            ? {}
+                            : { levels: [...input.levels] }),
+                        ...(input.search === undefined
+                            ? {}
+                            : { search: input.search }),
+                        ...(input.since === undefined
+                            ? {}
+                            : { since: input.since }),
+                        ...(input.until === undefined
+                            ? {}
+                            : { until: input.until }),
+                        ...(input.before === undefined
+                            ? {}
+                            : { before: input.before }),
+                        limit: input.limit,
+                    },
+                })
+            )
+            const result: ServiceObservabilityLogsHistory = {
+                lines: (page?.lines ?? []).map((line) => ({
+                    id: `${line.containerId}:${line.id}`,
+                    containerId: line.containerId,
+                    containerName: line.containerName,
+                    at: line.occurredAt,
+                    stream: line.stream,
+                    level: line.level,
+                    text: line.message,
+                })),
+                nextCursor: page?.nextCursor ?? null,
+                truncated: page?.truncated ?? false,
+                retentionFrom: page?.retentionFrom ?? now(),
+                notChecked: unique(notChecked),
+                denied: unique(denied),
+                generatedAt: page?.generatedAt ?? now(),
             }
             return result
         })

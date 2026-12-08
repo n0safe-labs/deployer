@@ -11,6 +11,7 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
@@ -108,7 +109,15 @@ describe('SwarmRuntimeRunner', () => {
     let swarmSecrets: { list: ReturnType<typeof vi.fn> }
     let swarmConfigs: { list: ReturnType<typeof vi.fn> }
     let networks: { ensureOverlay: ReturnType<typeof vi.fn> }
-    let containers: { isHealthy: ReturnType<typeof vi.fn> }
+    let containers: {
+        isHealthy: ReturnType<typeof vi.fn>
+        health: ReturnType<typeof vi.fn>
+    }
+    let repository: {
+        findById: ReturnType<typeof vi.fn>
+        mergeMetadata: ReturnType<typeof vi.fn>
+        removeMetadataKey: ReturnType<typeof vi.fn>
+    }
     let clusterService: {
         assertClusterReady: ReturnType<typeof vi.fn>
     }
@@ -145,7 +154,26 @@ describe('SwarmRuntimeRunner', () => {
         swarmSecrets = { list: vi.fn(() => Effect.succeed([])) }
         swarmConfigs = { list: vi.fn(() => Effect.succeed([])) }
         networks = { ensureOverlay: vi.fn(() => Effect.void) }
-        containers = { isHealthy: vi.fn(() => Effect.succeed(true)) }
+        containers = {
+            isHealthy: vi.fn(() => Effect.succeed(true)),
+            health: vi.fn(() =>
+                Effect.succeed({
+                    isHealthy: true,
+                    status: 'running',
+                    uptime: 1,
+                    restartCount: 0,
+                    lastStarted: null,
+                    resources: {},
+                })
+            ),
+        }
+        repository = {
+            findById: vi.fn(() =>
+                Promise.resolve({ id: 'deployment-1', metadata: null })
+            ),
+            mergeMetadata: vi.fn(() => Promise.resolve(null)),
+            removeMetadataKey: vi.fn(() => Promise.resolve(null)),
+        }
         clusterService = {
             assertClusterReady: vi.fn(() => Effect.void),
         }
@@ -159,6 +187,10 @@ describe('SwarmRuntimeRunner', () => {
                     swarmConfigs,
                 } as never),
                 Effect.provideService(SwarmCluster, clusterService as never),
+                Effect.provideService(
+                    DeploymentRepositoryPort,
+                    repository as never
+                ),
                 // The runner resolves the PLATFORM OVERLAY name through `EnvService`; only `DEPLOYER_PREFIX` is
                 // read, and "" is the default unprefixed install.
                 Effect.provideService(RunnerEnvPort, {
@@ -895,6 +927,128 @@ describe('SwarmRuntimeRunner', () => {
             )
             await expect(run(service.rollbackService('x'))).rejects.toThrow(
                 'swarm inactive'
+            )
+        })
+    })
+
+    describe('canary ramp', () => {
+        const canaryInput: RuntimeExecutionInput = {
+            ...baseInput,
+            deployment: {
+                ...baseInput.deployment,
+                deploymentStrategy: {
+                    mode: 'canary',
+                    canaryPauseSeconds: 0,
+                    progressDeadlineSeconds: 60,
+                },
+            },
+        }
+
+        beforeEach(() => {
+            swarmServices.inspect.mockImplementation((name: string) =>
+                name.includes('-canary-')
+                    ? Effect.fail(
+                          new DockerNotFound({ resource: `service ${name}` })
+                      )
+                    : Effect.succeed(serviceSummary)
+            )
+            swarmServices.listTasks.mockReturnValue(
+                Effect.succeed([
+                    {
+                        ...runningTask,
+                        Status: {
+                            State: 'running',
+                            ContainerStatus: {
+                                ContainerID: 'task-container-1',
+                            },
+                        },
+                    },
+                ])
+            )
+        })
+
+        it('creates a candidate, ramps 10/25/50/100 and promotes the stable service', async () => {
+            const result = await run(service.executeRuntime(canaryInput))
+
+            const createdNames = swarmServices.create.mock.calls.map(
+                (call) => (call[0] as { Name: string }).Name
+            )
+            expect(createdNames.some((name) => name.includes('-canary-'))).toBe(
+                true
+            )
+            const weights = repository.mergeMetadata.mock.calls.map(
+                (call) =>
+                    (call[1] as { canary: { newWeight: number } }).canary
+                        .newWeight
+            )
+            expect(weights).toEqual([10, 25, 50, 100])
+            expect(swarmServices.update).toHaveBeenCalledWith(
+                'deployer-service-1-default',
+                expect.any(Number),
+                expect.objectContaining({
+                    Name: 'deployer-service-1-default',
+                }),
+                false,
+                undefined
+            )
+            expect(swarmServices.remove).toHaveBeenCalledWith(
+                expect.stringContaining('-canary-')
+            )
+            expect(repository.removeMetadataKey).toHaveBeenCalledWith(
+                'deployment-1',
+                'canary'
+            )
+            expect(result.containerName).toBe('deployer-service-1-default')
+        })
+
+        it('aborts on the operator control and leaves the stable service untouched', async () => {
+            repository.findById.mockResolvedValue({
+                id: 'deployment-1',
+                metadata: {
+                    canaryControl: {
+                        action: 'abort',
+                        requestedAt: new Date().toISOString(),
+                    },
+                },
+            })
+
+            await expect(
+                run(service.executeRuntime(canaryInput))
+            ).rejects.toThrow(/aborted/i)
+
+            expect(swarmServices.update).not.toHaveBeenCalled()
+            expect(swarmServices.remove).toHaveBeenCalledWith(
+                expect.stringContaining('-canary-')
+            )
+            expect(repository.removeMetadataKey).toHaveBeenCalledWith(
+                'deployment-1',
+                'canary'
+            )
+        })
+
+        it('rolls the candidate back when its health fails', async () => {
+            containers.health.mockReturnValue(
+                Effect.succeed({
+                    isHealthy: false,
+                    status: 'unhealthy',
+                    uptime: 1,
+                    restartCount: 0,
+                    lastStarted: null,
+                    resources: {},
+                })
+            )
+
+            await expect(
+                run(service.executeRuntime(canaryInput))
+            ).rejects.toThrow(/reported 'unhealthy'/)
+
+            expect(swarmServices.update).not.toHaveBeenCalled()
+            expect(swarmServices.remove).toHaveBeenCalledWith(
+                expect.stringContaining('-canary-')
+            )
+            expect(repository.removeMetadataKey).toHaveBeenCalledWith(
+                'deployment-1',
+                'canary'
             )
         })
     })

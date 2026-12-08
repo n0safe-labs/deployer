@@ -20,6 +20,14 @@ import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
 import {
+    canaryControlAction,
+    canaryObservationProblem,
+    canaryWindowForStep,
+    nextCanaryControlPollMs,
+    resolveCanarySteps,
+    type CanaryObservation,
+} from '../base/release-canary'
+import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
 } from '../base/service-healthcheck'
@@ -565,6 +573,128 @@ export class DockerRuntimeRunner extends Context.Service<
             })
         }
 
+        /** One health/metric sample of a container the canary is exposing. */
+        private observeCanaryContainer(
+            docker: DockerEngineShape,
+            containerId: string
+        ): Effect.Effect<CanaryObservation> {
+            return docker.containers.health(containerId).pipe(
+                Effect.map((health) => ({
+                    healthy: health.isHealthy,
+                    status: health.status,
+                    restartCount: health.restartCount,
+                    ...(health.resources.memoryUsage === undefined
+                        ? {}
+                        : { memoryUsageBytes: health.resources.memoryUsage }),
+                    ...(health.resources.memoryLimit === undefined
+                        ? {}
+                        : { memoryLimitBytes: health.resources.memoryLimit }),
+                })),
+                Effect.catch(() =>
+                    Effect.succeed({
+                        healthy: false,
+                        status: 'unreachable',
+                        restartCount: 0,
+                    })
+                )
+            )
+        }
+
+        /**
+         * Run the weighted ramp: publish each step's window, poll health and the
+         * operator's control between steps, and stop on the first failed sample.
+         * The caller owns cleanup (containers, window) so a failed step cannot
+         * leave a route pointing at a version that is about to be removed.
+         */
+        private runCanaryRamp(input: {
+            deploymentId: string
+            oldContainerName: string
+            newContainerName: string
+            steps: ReturnType<typeof resolveCanarySteps>
+            observe: Effect.Effect<CanaryObservation>
+        }): Effect.Effect<
+            {
+                outcome: 'promoted' | 'aborted' | 'failed'
+                reason: string | null
+            },
+            never,
+            DockerRuntimeRunnerRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* DeploymentRepositoryPort
+                const startedAt = new Date().toISOString()
+                const baseline = yield* input.observe
+                for (let index = 0; index < input.steps.length; index++) {
+                    const step = input.steps[index]
+                    if (step === undefined) continue
+                    const window = canaryWindowForStep({
+                        oldContainerName: input.oldContainerName,
+                        newContainerName: input.newContainerName,
+                        stepIndex: index,
+                        steps: input.steps,
+                        startedAt,
+                    })
+                    yield* Effect.tryPromise(() =>
+                        repository.mergeMetadata(input.deploymentId, {
+                            canary: window,
+                        })
+                    ).pipe(Effect.ignore)
+                    yield* Effect.logInfo(
+                        `Canary step ${String(index + 1)}/${String(input.steps.length)}: sending ${String(step.weight)}% to ${input.newContainerName}`
+                    )
+                    const stepStarted = Date.now()
+                    for (;;) {
+                        const record = yield* Effect.tryPromise(() =>
+                            repository.findById(input.deploymentId)
+                        ).pipe(
+                            Effect.catch(() =>
+                                Effect.succeed(
+                                    null as {
+                                        metadata?: Record<
+                                            string,
+                                            unknown
+                                        > | null
+                                    } | null
+                                )
+                            )
+                        )
+                        const control = canaryControlAction(record?.metadata)
+                        if (control !== null) {
+                            yield* Effect.tryPromise(() =>
+                                repository.mergeMetadata(input.deploymentId, {
+                                    canaryControl: null,
+                                })
+                            ).pipe(Effect.ignore)
+                            if (control === 'abort') {
+                                return {
+                                    outcome: 'aborted' as const,
+                                    reason: 'Canary aborted by an operator',
+                                }
+                            }
+                            break
+                        }
+                        const observation = yield* input.observe
+                        const problem = canaryObservationProblem(
+                            observation,
+                            baseline
+                        )
+                        if (problem !== null) {
+                            return {
+                                outcome: 'failed' as const,
+                                reason: problem,
+                            }
+                        }
+                        const elapsed = Date.now() - stepStarted
+                        if (elapsed >= step.pauseMs) break
+                        yield* Effect.sleep(
+                            nextCanaryControlPollMs(step.pauseMs, elapsed)
+                        )
+                    }
+                }
+                return { outcome: 'promoted' as const, reason: null }
+            })
+        }
+
         executeRuntime(
             input: RuntimeExecutionInput
         ): ReturnType<
@@ -1101,77 +1231,65 @@ export class DockerRuntimeRunner extends Context.Service<
                             !createdContainerIds.includes(container.Id)
                     )
 
-                    // Blue-green/canary: keep BOTH versions serving for the
-                    // observation window after the new one is healthy. A weighted
-                    // split publishes the window so the ingress sends part of the
-                    // traffic to the new container; a 100% weight is the instant
-                    // cutover the route already performs.
-                    if (observationMs > 0) {
-                        const configuredWeight =
-                            strategy.mode === 'canary'
-                                ? (strategy.canaryWeight ?? 10)
-                                : strategy.mode === 'blue-green'
-                                  ? (strategy.canaryWeight ?? 100)
-                                  : 100
-                        const weight =
-                            configuredWeight > 0 && configuredWeight < 100
-                                ? configuredWeight
-                                : 0
-                        // A weighted split needs exactly one old and one new web
-                        // container; aliases/multi-replica routes have no single
-                        // backend to weight.
-                        const canaryOld =
-                            weight > 0 &&
-                            webContainers.length === 1 &&
-                            oldContainers.length === 1
-                                ? oldContainers[0]
-                                : undefined
-                        const oldContainerName =
-                            canaryOld === undefined
-                                ? null
-                                : (canaryOld.Names[0] ?? '').replace(/^\//, '')
-                        const canaryActive =
-                            oldContainerName !== null &&
-                            oldContainerName !== '' &&
-                            primaryContainerName !== ''
-                        if (canaryActive) {
-                            const repository = yield* DeploymentRepositoryPort
-                            const until = new Date(
-                                Date.now() + observationMs + 30_000
-                            ).toISOString()
-                            yield* Effect.tryPromise(() =>
-                                repository.mergeMetadata(
-                                    deployment.deploymentId,
-                                    {
-                                        canary: {
-                                            oldContainerName,
-                                            newContainerName:
-                                                primaryContainerName,
-                                            oldWeight: 100 - weight,
-                                            newWeight: weight,
-                                            until,
-                                        },
-                                    }
-                                )
-                            ).pipe(Effect.ignore)
-                            yield* Effect.logInfo(
-                                `Strategy '${strategy.mode}': splitting traffic ${String(100 - weight)}/${String(weight)} to ${oldContainerName} and ${primaryContainerName} for ${String(Math.trunc(observationMs / 1000))}s`
+                    // Blue-green/canary: keep BOTH versions serving while the new
+                    // one is observed. A weighted split publishes each ramp step
+                    // through the ingress; the 100% step cuts over explicitly.
+                    // Manual promote/abort and failed health/metrics stop the
+                    // ramp before the old version is retired.
+                    const canarySteps =
+                        strategy.mode === 'canary' ||
+                        strategy.mode === 'blue-green'
+                            ? resolveCanarySteps(strategy)
+                            : []
+                    const canaryOld =
+                        canarySteps.length > 0 &&
+                        webContainers.length === 1 &&
+                        oldContainers.length === 1
+                            ? oldContainers[0]
+                            : undefined
+                    const oldContainerName =
+                        canaryOld === undefined
+                            ? null
+                            : (canaryOld.Names[0] ?? '').replace(/^\//, '')
+                    const canaryActive =
+                        oldContainerName !== null &&
+                        oldContainerName !== '' &&
+                        primaryContainerName !== ''
+                    if (canarySteps.length > 0 && canaryActive) {
+                        const repository = yield* DeploymentRepositoryPort
+                        const ramp = yield* this.runCanaryRamp({
+                            deploymentId: deployment.deploymentId,
+                            oldContainerName,
+                            newContainerName: primaryContainerName,
+                            steps: canarySteps,
+                            observe: this.observeCanaryContainer(
+                                docker,
+                                containerId
+                            ),
+                        })
+                        yield* Effect.tryPromise(() =>
+                            repository.removeMetadataKey(
+                                deployment.deploymentId,
+                                'canary'
                             )
-                        } else {
-                            yield* Effect.logInfo(
-                                `Strategy '${strategy.mode}': holding the previous version for ${String(Math.trunc(observationMs / 1000))}s while the new version serves`
+                        ).pipe(Effect.ignore)
+                        if (ramp.outcome !== 'promoted') {
+                            return yield* Effect.fail(
+                                new RuntimeInvalid({
+                                    reason:
+                                        ramp.reason ??
+                                        'The canary ramp did not complete',
+                                })
                             )
                         }
+                    } else if (observationMs > 0) {
+                        // No single old/new pair to weight (an alias route or a
+                        // multi-replica release): verify the new version is up,
+                        // hold the old one for the window, then retire it.
+                        yield* Effect.logInfo(
+                            `Strategy '${strategy.mode}': holding the previous version for ${String(Math.trunc(observationMs / 1000))}s while the new version serves`
+                        )
                         yield* Effect.sleep(Duration.millis(observationMs))
-                        if (canaryActive) {
-                            const repository = yield* DeploymentRepositoryPort
-                            yield* Effect.tryPromise(() =>
-                                repository.removeMetadataKey(
-                                    deployment.deploymentId,
-                                    'canary'
-                                )
-                            ).pipe(Effect.ignore)
-                        }
                     }
 
                     for (const previous of previousContainers) {

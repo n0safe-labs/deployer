@@ -7,6 +7,7 @@ import {
     securityScanStatusSchema,
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { deploymentDryRunResultSchema } from '@deployer/runtime-contracts/modules/deployment/dry-run'
 
 import { releaseStatusSchema } from './board'
 
@@ -185,6 +186,41 @@ export const releaseApprovalSchema = z.object({
 })
 export type ReleaseApproval = z.output<typeof releaseApprovalSchema>
 
+/**
+ * The weighted ramp a canary/blue-green release is running.
+ *
+ * It is the runtime's window, shaped for the screen: which step and weight is
+ * live, and which controls the runtime would accept. The BFF never infers a
+ * control from the status; `canPromote`/`canAbort` are the runtime's answer.
+ */
+export const releaseCanarySchema = z.object({
+    state: z.enum(['ramping', 'promoted', 'aborted']),
+    step: z.number().int().min(0),
+    totalSteps: z.number().int().min(1),
+    /** The new version's share of traffic at this step. */
+    weight: z.number().int().min(0).max(100),
+    oldWeight: z.number().int().min(0).max(100),
+    oldContainerName: z.string(),
+    newContainerName: z.string(),
+    startedAt: z.string().nullable(),
+    updatedAt: z.string().nullable(),
+    until: z.string(),
+    canPromote: z.boolean(),
+    canAbort: z.boolean(),
+})
+export type ReleaseCanary = z.output<typeof releaseCanarySchema>
+
+export const releaseCanaryResultSchema = z.object({
+    id: z.string(),
+    action: z.enum(['promote', 'abort']),
+    canary: releaseCanarySchema,
+})
+export type ReleaseCanaryResult = z.output<typeof releaseCanaryResultSchema>
+
+/** The server-side dry-run answer, screen-shaped. It is the runtime's resolver. */
+export const releaseDryRunSchema = deploymentDryRunResultSchema
+export type ReleaseDryRun = z.output<typeof releaseDryRunSchema>
+
 export const releaseRollbackTargetSchema = z.object({
     id: z.string(),
     name: z.string(),
@@ -307,6 +343,8 @@ export const releaseDetailSchema = releaseRowSchema.extend({
     containerId: z.string().nullable(),
     phases: z.array(releasePhaseSchema),
     approval: releaseApprovalSchema.nullable(),
+    /** The live canary/blue-green ramp, when the release is running one. */
+    canary: releaseCanarySchema.nullable(),
     /** Older successes of the same service and environment, newest first. */
     rollbackTargets: z.array(releaseRollbackTargetSchema),
     rollbacks: z.array(releaseRollbackEntrySchema),
@@ -538,6 +576,33 @@ export const releaseDiagnoseContract = releaseDiagnoseOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Dry-run ─────────────────────────────────────────────────────────────────
+
+const releaseDryRunOps = standard.zod(releaseDryRunSchema, 'releaseDryRun')
+
+/**
+ * Resolve what a release WOULD do: source ref, image digest, masked environment,
+ * ports, routes, approval/freeze/scan verdicts and the config diff against the
+ * live release. Read-only — the runtime writes nothing.
+ */
+export const releaseDryRunContract = releaseDryRunOps
+    .create()
+    .path('/releases/dry-run')
+    .input((b) =>
+        b.body(
+            z.object({
+                serviceId: z.uuid(),
+                environmentId: z.uuid().optional(),
+                branch: z.string().trim().min(1).max(255).optional(),
+                commitSha: z.string().trim().min(4).max(64).optional(),
+                tag: z.string().trim().min(1).max(255).optional(),
+            })
+        )
+    )
+    .output(releaseDryRunSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ── Start ───────────────────────────────────────────────────────────────────
 
 export const releaseTriggerInputSchema = z.object({
@@ -747,6 +812,28 @@ export const releaseProbeContract = releaseProbeOps
             .body(z.object({}).optional())
     )
     .output(releaseVerificationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseCanaryControlOps = standard.zod(
+    releaseCanaryResultSchema,
+    'releaseCanary'
+)
+
+/** Advance the live canary step, or abort it and leave the previous version serving. */
+export const releaseCanaryControlContract = releaseCanaryControlOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/releases/run/${p('id', z.uuid())}/canary`)
+            .body(
+                z.object({
+                    action: z.enum(['promote', 'abort']),
+                    reason: z.string().max(500).optional(),
+                })
+            )
+    )
+    .output(releaseCanaryResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -1441,6 +1528,7 @@ export const releasesContract = oc.router({
     logsDownload: releaseLogsDownloadContract,
     diagnose: releaseDiagnoseContract,
     trigger: releaseTriggerContract,
+    dryRun: releaseDryRunContract,
     cancel: releaseCancelContract,
     retry: releaseRetryContract,
     rollback: releaseRollbackContract,
@@ -1449,6 +1537,7 @@ export const releasesContract = oc.router({
     reject: releaseRejectContract,
     breakGlass: releaseBreakGlassContract,
     probe: releaseProbeContract,
+    canary: releaseCanaryControlContract,
     approvals: releaseApprovalsContract,
     previews: releasePreviewListContract,
     previewExtend: releasePreviewExtendContract,

@@ -37,9 +37,10 @@ import {
 import { ServiceHealthEventPort } from '../service-health.ports'
 
 import {
-    ServiceHealthProbe,
-    type ServiceHealthProbeShape,
-} from './service-health-probe.service'
+    ServiceHealthNodeProbe,
+    type ServiceHealthContainerProbeResult,
+} from './service-health-node-probe.service'
+import { ServiceHealthProbe } from './service-health-probe.service'
 import {
     ServiceHealthTargets,
     type ServiceHealthTarget,
@@ -57,10 +58,18 @@ import {
  * rather than a scatter.
  *
  * ── WHY SOME SERVICES GET NO ROW ────────────────────────────────────────────
- * A service whose declared probe is a shell command, whose config row is disabled, or
- * which has no public target (no declared public host and no verified custom-domain
- * route) is skipped. Writing `unknown` would fabricate evidence: the honest statement
- * is "not probed", and the absence of a row is that statement.
+ * A service whose config row is disabled, or whose private service has no container
+ * on any node the agent asked, is skipped. Writing `unknown` would fabricate
+ * evidence: the honest statement is "not probed", and the absence of a row is that
+ * statement. A container that declares no healthcheck and has no usable probe
+ * declaration is stored as `unknown`, which says exactly that.
+ *
+ * ── WHERE A PROBE RUNS ──────────────────────────────────────────────────────
+ * The public lane (declared public host or verified route) is the HTTP probe. A
+ * private service is probed through the node-agent on the node that owns its
+ * container: Docker's healthcheck, the declared command, or a fixed container-local
+ * HTTP request. Every check records the environment of the service's newest
+ * successful deployment, so history and uptime can be read per environment.
  *
  * ── THE TRANSITION ALERT ────────────────────────────────────────────────────
  * Only a change is announced: the first unhealthy observation is `service.down`, a
@@ -84,6 +93,7 @@ export type ServiceHealthServiceShape = {
         | ServiceHealthRepository
         | ServiceHealthTargets
         | ServiceHealthProbe
+        | ServiceHealthNodeProbe
         | ServiceHealthEventPort
         | DatabasePort
         | PlatformRoutesSource
@@ -93,9 +103,6 @@ export type ServiceHealthServiceShape = {
 
 const clamp = (value: number, min: number, max: number): number =>
     Math.min(max, Math.max(min, value))
-
-const hasCommandProbe = (service: ServiceHealthServiceRow): boolean =>
-    (service.healthCheckCommand ?? '').trim() !== ''
 
 /** The config a service would have after `ensureConfig` created its row. */
 function configFor(
@@ -126,7 +133,6 @@ function configFor(
 
 type ProbeOneInput = {
     readonly repository: Pick<ServiceHealthRepositoryShape, 'insertCheck'>
-    readonly probe: ServiceHealthProbeShape
     readonly events: {
         readonly enqueue: (input: {
             readonly topic: string
@@ -137,6 +143,10 @@ type ProbeOneInput = {
     readonly config: ServiceHealthConfigRecord
     readonly target: ServiceHealthTarget
     readonly previousStatus: ServiceHealthStatus | null
+    readonly environment: {
+        readonly id: string | null
+        readonly name: string | null
+    }
     readonly now: Date
 }
 
@@ -174,7 +184,6 @@ export class ServiceHealthService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* ServiceHealthRepository
                 const targets = yield* ServiceHealthTargets
-                const probe = yield* ServiceHealthProbe
                 const events = yield* ServiceHealthEventPort
                 const now = this.now()
 
@@ -198,22 +207,17 @@ export class ServiceHealthService extends Context.Service<
 
                 const active = yield* repository.listActiveServices()
                 const serviceIds = active.map((service) => service.id)
-                const [configs, latest] = yield* Effect.all(
+                const [configs, latest, environmentMap] = yield* Effect.all(
                     [
                         repository.listConfigs(serviceIds),
                         repository.latestChecks(serviceIds),
+                        repository.latestEnvironments(serviceIds),
                     ] as const,
                     { concurrency: 'unbounded' }
                 )
 
                 const candidates: ServiceHealthServiceRow[] = []
                 for (const service of active) {
-                    if (hasCommandProbe(service)) {
-                        yield* Effect.logDebug(
-                            `Service health skipped ${service.id}: the declared probe is a shell command the control plane cannot execute.`
-                        )
-                        continue
-                    }
                     const config = configs.get(service.id)
                     if (config !== undefined && !config.enabled) {
                         yield* Effect.logDebug(
@@ -260,13 +264,16 @@ export class ServiceHealthService extends Context.Service<
                     ({ service, target }) =>
                         this.probeOne({
                             repository,
-                            probe,
                             events,
                             service,
                             config: configFor(configs, service),
                             target,
                             previousStatus:
                                 latest.get(service.id)?.status ?? null,
+                            environment: environmentMap.get(service.id) ?? {
+                                id: null,
+                                name: null,
+                            },
                             now,
                         }),
                     { concurrency, discard: true }
@@ -304,10 +311,20 @@ export class ServiceHealthService extends Context.Service<
          * Every failure — probe, insert, enqueue — is caught here so one broken service
          * cannot abort the sweep for the rest. The event carries identifiers and
          * categories only; the response body never leaves the probe.
+         *
+         * The target decides the lane. A public URL runs the HTTP probe fleet has
+         * always run; a container target goes through the node-agent, which either
+         * reads Docker's healthcheck or executes the declared probe inside the
+         * workload. A container the agent cannot find writes no row: "not on any
+         * node I asked" is not "unhealthy".
          */
         private probeOne(
             input: ProbeOneInput
-        ): Effect.Effect<void, never, DatabasePort> {
+        ): Effect.Effect<
+            void,
+            never,
+            DatabasePort | ServiceHealthProbe | ServiceHealthNodeProbe
+        > {
             return Effect.gen(function* () {
                 const timeoutMs =
                     clamp(
@@ -319,48 +336,43 @@ export class ServiceHealthService extends Context.Service<
                 const method = normalizeProbeMethod(
                     input.service.healthCheckMethod
                 )
-                const result = yield* input.probe.probe({
-                    url: input.target.url,
-                    method,
-                    timeoutMs,
-                    expectedStatus:
-                        input.service.healthCheckExpectedStatus ?? null,
-                    expectedText: input.service.healthCheckExpectedText ?? null,
-                })
-                const status = probeStatus(result)
+
+                const outcome =
+                    input.target.mode === 'http'
+                        ? yield* probeHttp(input, method, timeoutMs)
+                        : yield* probeContainer(input, method, timeoutMs)
+                if (outcome === null) {
+                    yield* Effect.logDebug(
+                        `Service health skipped ${input.service.id}: no node reported a container for it.`
+                    )
+                    return
+                }
 
                 yield* input.repository.insertCheck({
                     serviceId: input.service.id,
-                    // The column exists; the runner is service-scoped today.
-                    environmentId: null,
-                    status,
-                    message: result.message,
-                    details: {
-                        httpStatus: result.statusCode,
-                        target: input.target.source,
-                    },
-                    responseTime: result.latencyMs,
-                    checkType: 'http',
-                    checkConfig: probeConfigSnapshot({
-                        path: input.service.healthCheckPath,
-                        method: input.service.healthCheckMethod,
-                        scheme: input.service.healthCheckScheme,
-                        host: input.service.healthCheckHost,
-                        port: input.service.healthCheckPort,
-                        expectedStatus: input.service.healthCheckExpectedStatus,
-                        expectedText: input.service.healthCheckExpectedText,
-                    }),
+                    environmentId: input.environment.id,
+                    status: outcome.status,
+                    message: outcome.message,
+                    details: outcome.details,
+                    responseTime: outcome.latencyMs,
+                    checkType: outcome.checkType,
+                    checkConfig: outcome.checkConfig,
                     checkedAt: input.now,
                 })
 
-                const eventType = isFailureTransition(
-                    input.previousStatus,
-                    status
-                )
-                    ? 'service.down'
-                    : isRecoveryTransition(input.previousStatus, status)
-                      ? 'service.up'
-                      : null
+                const verdict =
+                    outcome.status === 'healthy' ||
+                    outcome.status === 'unhealthy'
+                        ? outcome.status
+                        : null
+                const eventType =
+                    verdict === null
+                        ? null
+                        : isFailureTransition(input.previousStatus, verdict)
+                          ? 'service.down'
+                          : isRecoveryTransition(input.previousStatus, verdict)
+                            ? 'service.up'
+                            : null
                 if (eventType === null || !input.config.alertOnFailure) return
 
                 yield* input.events.enqueue({
@@ -376,10 +388,11 @@ export class ServiceHealthService extends Context.Service<
                             serviceId: input.service.id,
                             projectId: input.service.projectId,
                             service: input.service.name,
-                            status,
+                            status: outcome.status,
                             checkedAt: input.now.toISOString(),
-                            httpStatus: result.statusCode,
-                            latencyMs: result.latencyMs,
+                            httpStatus: outcome.httpStatus,
+                            latencyMs: outcome.latencyMs,
+                            environmentId: input.environment.id,
                         },
                     },
                 })
@@ -392,4 +405,120 @@ export class ServiceHealthService extends Context.Service<
             )
         }
     }
+}
+
+type ProbeOutcome = {
+    readonly status: ServiceHealthStatus
+    readonly message: string
+    readonly latencyMs: number | null
+    readonly httpStatus: number | null
+    readonly checkType: 'http' | 'docker' | 'command'
+    readonly checkConfig: Record<string, unknown>
+    readonly details: Record<string, unknown>
+}
+
+/** The public lane: the existing HTTP probe against the reachable URL. */
+function probeHttp(
+    input: ProbeOneInput,
+    method: 'GET' | 'HEAD' | 'POST',
+    timeoutMs: number
+): Effect.Effect<ProbeOutcome, never, ServiceHealthProbe> {
+    if (input.target.mode !== 'http') {
+        return Effect.die(new Error('probeHttp called for a container target'))
+    }
+    const target = input.target
+    return Effect.gen(function* () {
+        const probe = yield* ServiceHealthProbe
+        const result = yield* probe.probe({
+            url: target.url,
+            method,
+            timeoutMs,
+            expectedStatus: input.service.healthCheckExpectedStatus ?? null,
+            expectedText: input.service.healthCheckExpectedText ?? null,
+        })
+        return {
+            status: probeStatus(result),
+            message: result.message,
+            latencyMs: result.latencyMs,
+            httpStatus: result.statusCode,
+            checkType: 'http',
+            checkConfig: probeConfigSnapshot({
+                path: input.service.healthCheckPath,
+                method: input.service.healthCheckMethod,
+                scheme: input.service.healthCheckScheme,
+                host: input.service.healthCheckHost,
+                port: input.service.healthCheckPort,
+                expectedStatus: input.service.healthCheckExpectedStatus,
+                expectedText: input.service.healthCheckExpectedText,
+            }),
+            details: { httpStatus: result.statusCode, target: target.source },
+        }
+    })
+}
+
+/**
+ * The private lane: the node-agent's in-container probe.
+ *
+ * `found: false` is not a verdict. It means the agent asked (or had no agent)
+ * and no container for the service answered, so the sweep writes nothing.
+ * A `starting` or `unknown` status is stored as itself: the dashboard can say
+ * "the container declares no healthcheck" instead of inventing a failure.
+ */
+function probeContainer(
+    input: ProbeOneInput,
+    method: 'GET' | 'HEAD' | 'POST',
+    timeoutMs: number
+): Effect.Effect<ProbeOutcome | null, never, ServiceHealthNodeProbe> {
+    if (input.target.mode !== 'container') {
+        return Effect.die(new Error('probeContainer called for an http target'))
+    }
+    const target = input.target
+    return Effect.gen(function* () {
+        const nodeProbe = yield* ServiceHealthNodeProbe
+        const result: ServiceHealthContainerProbeResult =
+            yield* nodeProbe.probe({
+                serviceId: input.service.id,
+                environment: input.environment.name,
+                probe: target.probe,
+                url: target.url,
+                command: target.command,
+                method,
+                expectedStatus: input.service.healthCheckExpectedStatus ?? null,
+                expectedText: input.service.healthCheckExpectedText ?? null,
+                timeoutMs,
+            })
+        if (!result.found) return null
+        return {
+            status: result.status,
+            message: result.message,
+            latencyMs: result.latencyMs,
+            httpStatus: result.httpStatus,
+            checkType:
+                target.probe === 'command'
+                    ? 'command'
+                    : target.probe === 'health'
+                      ? 'docker'
+                      : 'http',
+            checkConfig: {
+                kind:
+                    target.probe === 'command'
+                        ? 'command'
+                        : target.probe === 'health'
+                          ? 'docker'
+                          : 'http',
+                lane: 'container',
+                ...(target.command === null ? {} : { hasCommand: true }),
+                path: input.service.healthCheckPath ?? '/',
+                port: input.service.healthCheckPort ?? input.service.port,
+            },
+            details: {
+                httpStatus: result.httpStatus,
+                target: 'container',
+                probe: target.probe,
+                nodeId: result.nodeId,
+                container: result.container,
+                exitCode: result.exitCode,
+            },
+        } satisfies ProbeOutcome
+    })
 }

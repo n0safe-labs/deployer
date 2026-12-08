@@ -149,6 +149,17 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.importExecutionGet)
+    importExecutionGet() {
+        return procedure(contract.importExecutionGet)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.importExecutionGet(input)
+            })
+    }
+
     @Implement(contract.importExecutionStream)
     importExecutionStream() {
         return procedure(contract.importExecutionStream)
@@ -201,6 +212,17 @@ export class DatabasesController {
             .effect(function* ({ input }) {
                 const databases = yield* DatabasesService
                 return yield* databases.backupExecutionList(input)
+            })
+    }
+
+    @Implement(contract.backupDrill)
+    backupDrill() {
+        return procedure(contract.backupDrill)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupDrill(input)
             })
     }
 

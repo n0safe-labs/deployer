@@ -26,6 +26,9 @@ const PUBLIC_ALLOWLIST = new Set<string>([
     'invitationAcceptContract',
     // Invitation preview: same credential as accept, and it only answers what the accept page needs to greet the person.
     'invitationPreviewContract',
+    // SSO provider picker: the sign-in screen runs before a session exists. The answer is
+    // name/domains only — never a client id, endpoint or secret (`SEC-080`).
+    'ssoContract.publicProviders',
 ])
 
 function controllerFiles(directory: string): string[] {

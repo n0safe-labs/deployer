@@ -109,6 +109,43 @@ const apiKeys: RawApiKey[] = [
     },
 ]
 
+const sloWindows = {
+    oneHour: { samples: 60, good: 60, latencyGood: 60, p95Ms: 40 },
+    sixHours: { samples: 360, good: 360, latencyGood: 360, p95Ms: 45 },
+    day: { samples: 1_440, good: 1_440, latencyGood: 1_440, p95Ms: 50 },
+    month: { samples: 43_200, good: 43_200, latencyGood: 43_200, p95Ms: 55 },
+}
+const serviceSlo = [
+    {
+        serviceId: 'svc-1',
+        projectId: 'proj-1',
+        serviceName: 'api',
+        windows: sloWindows,
+    },
+]
+const projectSlo = [
+    {
+        projectId: 'proj-1',
+        projectName: 'platform',
+        windows: {
+            oneHour: { samples: 20, good: 20, latencyGood: 20, p95Ms: 20_000 },
+            sixHours: {
+                samples: 120,
+                good: 120,
+                latencyGood: 120,
+                p95Ms: 22_000,
+            },
+            day: { samples: 480, good: 480, latencyGood: 480, p95Ms: 24_000 },
+            month: {
+                samples: 14_400,
+                good: 14_400,
+                latencyGood: 14_400,
+                p95Ms: 25_000,
+            },
+        },
+    },
+]
+
 const backupList = {
     backups: [
         {
@@ -196,6 +233,8 @@ function repository(
         recentDeployments: () => Effect.succeed(recent),
         queueCounts: () => Effect.succeed(queue),
         inventoryCounts: () => Effect.succeed(inventory),
+        serviceProbeSlo: () => Effect.succeed(serviceSlo),
+        projectDeploymentSlo: () => Effect.succeed(projectSlo),
         ...overrides,
     }
 }
@@ -298,6 +337,8 @@ describe('the platform metrics composer', () => {
         )
         expect(result.notChecked).toEqual([])
         expect(result.denied).toEqual([])
+        expect(result.slo?.objectives).toHaveLength(4)
+        expect(result.slo?.exhausted).toBe(0)
     })
 
     it('leaves a failed family null and names it, never zero', async () => {
@@ -308,6 +349,8 @@ describe('the platform metrics composer', () => {
                 recentDeployments: () => Effect.fail(failure),
                 queueCounts: () => Effect.fail(failure),
                 inventoryCounts: () => Effect.fail(failure),
+                serviceProbeSlo: () => Effect.fail(failure),
+                projectDeploymentSlo: () => Effect.fail(failure),
             }),
             clients({
                 servers: failure,
@@ -325,6 +368,7 @@ describe('the platform metrics composer', () => {
         expect(result.backups).toBeNull()
         expect(result.certificates).toBeNull()
         expect(result.apiTokens).toBeNull()
+        expect(result.slo).toBeNull()
         expect(result.alerts).toEqual([])
         expect(result.notChecked).toEqual(
             expect.arrayContaining([

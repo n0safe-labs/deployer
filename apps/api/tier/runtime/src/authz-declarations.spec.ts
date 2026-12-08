@@ -52,10 +52,10 @@ describe('runtime authz declarations', () => {
         expect(
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['database', 14],
-            // 71 is the DeploymentController's current surface; the extra route is the
-            // concurrent queue-concurrency procedure, already pinned in its own spec.
-            ['deployment', 71],
+            ['database', 15],
+            // 74 is the DeploymentController's current surface: dry-run and the two
+            // canary controls were added to the 71 counted before them.
+            ['deployment', 74],
             ['deploymentReleaseSet', 3],
             ['volumeBackup', 8],
             ['docker', 42],

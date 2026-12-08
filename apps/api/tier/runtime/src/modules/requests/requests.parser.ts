@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
+import { captureOfAccessLogRecord } from './requests.capture'
 import { statusClassOf } from './requests.types'
 
 import type { ParsedRequestEvent } from './requests.types'
@@ -245,6 +246,7 @@ export function parseTraefikAccessLogLine(
         })(),
         requestId:
             requestId === null ? null : truncate(requestId, MAX_REQUEST_ID),
+        capture: captureOfAccessLogRecord(parsed),
     }
 
     return { ...event, fingerprint: fingerprintOf(event) }

@@ -367,6 +367,51 @@ describe('PlatformRoutesSource', () => {
         })
     })
 
+    it('routes the 100% canary step straight at the new container', async () => {
+        const until = new Date(Date.now() + 60_000).toISOString()
+        const db = fakeDb([
+            [],
+            [
+                {
+                    deployment: {
+                        containerName: null,
+                        status: 'deploying',
+                        environment: 'production',
+                        createdAt: new Date(),
+                        metadata: {
+                            canary: {
+                                oldContainerName: 'myapp-web-old',
+                                newContainerName: 'myapp-web-new',
+                                oldWeight: 0,
+                                newWeight: 100,
+                                step: 3,
+                                totalSteps: 4,
+                                until,
+                            },
+                        },
+                    },
+                    service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'private' },
+                    },
+                },
+            ],
+            [],
+            [],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+        expect(routes).toHaveLength(1)
+        expect(routes[0]?.target).toEqual({
+            kind: 'container',
+            name: 'myapp-web-new',
+            port: 3000,
+        })
+    })
+
     it('ignores an expired canary window', async () => {
         const db = fakeDb([
             [],

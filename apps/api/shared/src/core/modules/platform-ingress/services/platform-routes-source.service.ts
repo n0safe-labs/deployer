@@ -153,8 +153,15 @@ function isPreviewSleeping(
 const canaryWindowSchema = z.object({
     oldContainerName: z.string().min(1),
     newContainerName: z.string().min(1),
-    oldWeight: z.number().int().min(1).max(99),
-    newWeight: z.number().int().min(1).max(99),
+    oldWeight: z.number().int().min(0).max(100),
+    newWeight: z.number().int().min(0).max(100),
+    /** The step of a multi-step ramp; ignored by older windows. */
+    step: z.number().int().min(0).optional(),
+    totalSteps: z.number().int().min(1).optional(),
+    requestedWeight: z.number().int().min(1).max(100).optional(),
+    state: z.enum(['ramping', 'promoted', 'aborted']).optional(),
+    startedAt: z.string().optional(),
+    updatedAt: z.string().optional(),
     until: z.string(),
 })
 type CanaryWindow = z.output<typeof canaryWindowSchema>
@@ -165,6 +172,7 @@ function activeCanaryWindow(
 ): CanaryWindow | null {
     const parsed = canaryWindowSchema.safeParse(metadata?.canary)
     if (!parsed.success) return null
+    if (parsed.data.state === 'aborted') return null
     const until = Date.parse(parsed.data.until)
     return Number.isFinite(until) && until > now ? parsed.data : null
 }
@@ -414,22 +422,59 @@ export class PlatformRoutesSource extends Context.Service<
                         if (canary === null || port === null || port < 1) {
                             continue
                         }
+                        // A 100% step is a cutover, not a weighted split: the
+                        // ingress can address the new container/service
+                        // directly while the row is still `deploying`.
+                        if (canary.newWeight >= 100) {
+                            routes.push({
+                                ...base,
+                                target: {
+                                    kind: 'container',
+                                    name: canary.newContainerName,
+                                    port,
+                                },
+                            })
+                            continue
+                        }
+                        const weighted = [
+                            ...(canary.oldWeight > 0
+                                ? [
+                                      {
+                                          name: canary.oldContainerName,
+                                          port,
+                                          weight: canary.oldWeight,
+                                      },
+                                  ]
+                                : []),
+                            ...(canary.newWeight > 0
+                                ? [
+                                      {
+                                          name: canary.newContainerName,
+                                          port,
+                                          weight: canary.newWeight,
+                                      },
+                                  ]
+                                : []),
+                        ]
+                        if (weighted.length === 1) {
+                            const only = weighted[0]
+                            if (only === undefined) continue
+                            routes.push({
+                                ...base,
+                                target: {
+                                    kind: 'container',
+                                    name: only.name,
+                                    port,
+                                },
+                            })
+                            continue
+                        }
+                        if (weighted.length < 2) continue
                         routes.push({
                             ...base,
                             target: {
                                 kind: 'weighted',
-                                servers: [
-                                    {
-                                        name: canary.oldContainerName,
-                                        port,
-                                        weight: canary.oldWeight,
-                                    },
-                                    {
-                                        name: canary.newContainerName,
-                                        port,
-                                        weight: canary.newWeight,
-                                    },
-                                ],
+                                servers: weighted,
                             },
                         })
                         continue

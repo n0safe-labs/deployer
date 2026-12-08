@@ -58,6 +58,9 @@ describe('SocketDockerEngine', () => {
             labels: { 'deployer.role': 'door' },
             networks: ['bridge', 'deployer_mesh'],
             publishedPorts: ['80/tcp'],
+            health: 'none',
+            healthcheckCommand: null,
+            healthLog: null,
         })
         expect(docker.client.getContainer).toHaveBeenCalledWith('door')
     })

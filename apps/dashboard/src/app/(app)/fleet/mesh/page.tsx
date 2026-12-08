@@ -30,6 +30,7 @@ import { FleetTabs } from '../_components/fleet-tabs'
 import { LookupPanel } from './_components/lookup-panel'
 import { MeshTopologyPanel } from './_components/mesh-topology'
 import { PeerTable } from './_components/peer-table'
+import { ReachabilityPanel } from './_components/reachability-panel'
 
 type MeshSlice = NonNullable<MeshLocal['mesh']>
 
@@ -158,6 +159,8 @@ export default function FleetMeshPage() {
                 }
             />
             <FleetTabs />
+
+            <ReachabilityPanel />
 
             <PeerTable
                 data={peers.data}

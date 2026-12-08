@@ -42,6 +42,7 @@ import {
     type ServiceActionKind,
     type ServiceActionTarget,
 } from '@/domains/swarm/components/service-actions'
+import { SwarmDataPanel } from '@/domains/swarm/components/swarm-data-panel'
 import {
     replicaPercent,
     replicaTone,
@@ -55,7 +56,7 @@ import { useUrlState } from '@/lib/use-url-state'
 import { FleetTabs } from '../../_components/fleet-tabs'
 import { formatLogTime } from '../../_utils/log-time'
 
-const TABS = ['tasks', 'configuration', 'logs', 'history'] as const
+const TABS = ['tasks', 'configuration', 'data', 'logs', 'history'] as const
 const VIEW = {
     tab: param.oneOf(TABS, 'tasks'),
     past: param.bool(false),
@@ -648,6 +649,7 @@ export default function FleetServiceDetailPage() {
                         label: `Tasks (${String(currentCount)})`,
                     },
                     { value: 'configuration', label: 'Configuration' },
+                    { value: 'data', label: 'Secrets & configs' },
                     { value: 'logs', label: 'Logs' },
                     { value: 'history', label: 'History' },
                 ]}
@@ -664,6 +666,8 @@ export default function FleetServiceDetailPage() {
                 />
             ) : state.tab === 'configuration' ? (
                 <ConfigurationTab service={service} />
+            ) : state.tab === 'data' ? (
+                <SwarmDataPanel serviceName={service.name} />
             ) : state.tab === 'logs' ? (
                 <LogsTab
                     serviceName={service.name}

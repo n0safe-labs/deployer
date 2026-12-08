@@ -1,16 +1,17 @@
 # 34 — Platform operational metrics
 
 > **Status:** implemented in `apps/api/tier/bff/src/modules/platform-metrics` and the
-> dashboard's `/metrics` route. **Answers:** what is this deployment doing, and which
-> threshold has an operator crossed? **Not:** a time-series database, an alert router or an
-> inventory of every entity in the product.
+> dashboard's `/metrics` route, with the `/platform-health` verdict screen over the public
+> platform roll-up. **Answers:** what is this deployment doing, which SLO budget is burning,
+> and which threshold has an operator crossed? **Not:** a time-series database, an alert router
+> or an inventory of every entity in the product.
 
 ## 34.1 Two surfaces, one snapshot
 
-| Surface | Method and path | Format | Auth |
-| --- | --- | --- | --- |
-| Console summary | `GET /platform/metrics/summary` | JSON (`PlatformOperationalSummary`) | session or API key with `analytics:read` |
-| Prometheus scrape | `GET /metrics` (BFF origin, outside the oRPC prefix) | Prometheus text `0.0.4` | session or API key with `analytics:read` |
+| Surface           | Method and path                                      | Format                              | Auth                                     |
+| ----------------- | ---------------------------------------------------- | ----------------------------------- | ---------------------------------------- |
+| Console summary   | `GET /platform/metrics/summary`                      | JSON (`PlatformOperationalSummary`) | session or API key with `analytics:read` |
+| Prometheus scrape | `GET /metrics` (BFF origin, outside the oRPC prefix) | Prometheus text `0.0.4`             | session or API key with `analytics:read` |
 
 Both read the same `PlatformMetricsService.snapshot()`. The text endpoint is a plain Nest
 controller because Prometheus does not speak the JSON contract; the JSON endpoint is an
@@ -46,27 +47,28 @@ Example scrape configuration (the credential file contains the API key):
 
 ```yaml
 scrape_configs:
-  - job_name: deployer-platform
-    metrics_path: /metrics
-    authorization:
-      credentials_file: /etc/prometheus/deployer-api-key
-    static_configs:
-      - targets: ['deployer-api:3007']
+    - job_name: deployer-platform
+      metrics_path: /metrics
+      authorization:
+          credentials_file: /etc/prometheus/deployer-api-key
+      static_configs:
+          - targets: ['deployer-api:3007']
 ```
 
 ## 34.2 What is read, and from where
 
-| Block | Source | Shape |
-| --- | --- | --- |
-| deployments | global `deployments` table | one `GROUP BY status` count |
-| deployment alerts | global `deployments` table + `services` names | one bounded recent window (`200`) for the failure streak and scanner verdict |
-| queue | global `deployment_queue_jobs` + `deployment_dead_letter_jobs` | one status count + one dead-letter count |
-| inventory | global `groups`, `projects`, `services` tables | three `count(*)` queries |
-| fleet registry | `fleet` service `nodes.listServers` | the registry rows |
-| fleet engine | `fleet` service `cluster.listNodes({ includeDown: true })` | the engine inventory |
-| backups | `runtime` service `platformDbBackup.list` | destination, newest attempt, newest completed, last drill |
-| certificates | `fleet` service `reachability.listCertificates` | the fleet's last probe per verified domain |
-| API keys | `identity` service `apiKey.list` | **the caller's own keys only** (see §34.6) |
+| Block             | Source                                                         | Shape                                                                          |
+| ----------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| deployments       | global `deployments` table                                     | one `GROUP BY status` count                                                    |
+| deployment alerts | global `deployments` table + `services` names                  | one bounded recent window (`200`) for the failure streak and scanner verdict   |
+| queue             | global `deployment_queue_jobs` + `deployment_dead_letter_jobs` | one status count + one dead-letter count                                       |
+| inventory         | global `groups`, `projects`, `services` tables                 | three `count(*)` queries                                                       |
+| fleet registry    | `fleet` service `nodes.listServers`                            | the registry rows                                                              |
+| fleet engine      | `fleet` service `cluster.listNodes({ includeDown: true })`     | the engine inventory                                                           |
+| backups           | `runtime` service `platformDbBackup.list`                      | destination, newest attempt, newest completed, last drill                      |
+| certificates      | `fleet` service `reachability.listCertificates`                | the fleet's last probe per verified domain                                     |
+| API keys          | `identity` service `apiKey.list`                               | **the caller's own keys only** (see §34.6)                                     |
+| SLOs              | global `health_checks` + `deployments` tables                  | one filtered aggregate per service and per project, over 1h/6h/24h/30d windows |
 
 The counts are platform-wide, read-only queries over the global tables; the project/runtime
 service lists are scoped to the caller's membership and would report `0` for a populated
@@ -77,7 +79,7 @@ Fleet, backup and certificate facts come from the services that own them. This m
 re-derive "is a node up?", "is a backup valid?" or "is a certificate expiring?" from raw rows; it
 uses the state the owner reports and only applies the alert threshold.
 
-Every family is bounded: one query per family where the database can answer it, at most nine
+Every family is bounded: one query per family where the database can answer it, at most ten
 parallel reads per snapshot. There is no per-service or per-node read.
 
 ## 34.3 Prometheus series
@@ -86,26 +88,28 @@ Cardinality is fixed. No label is a node, service, host, token or release id —
 in the JSON summary, where the console can link to it. A changing fleet must not fill a scraper
 with dead series.
 
-| Series | Type | Meaning |
-| --- | --- | --- |
-| `deployer_platform_summary_generated_timestamp_seconds` | gauge | when the snapshot was composed |
-| `deployer_platform_source_checked{source}` | gauge | `1` read, `0` not checked or denied |
-| `deployer_platform_deployments{status}` | gauge | release attempts by status |
-| `deployer_platform_deployments_total` | gauge | every release attempt |
-| `deployer_platform_queue_jobs{state="ready\|running\|dead"}` | gauge | durable deployment jobs |
-| `deployer_platform_inventory{kind="groups\|projects\|services"}` | gauge | stored platform entities |
-| `deployer_platform_fleet_registry_nodes{state}` | gauge | registry rows by status |
-| `deployer_platform_fleet_engine_nodes{state}` | gauge | engine inventory by state |
-| `deployer_platform_fleet_engine_roles{role}` | gauge | engine inventory by swarm role |
-| `deployer_platform_backup_destination_configured` | gauge | off-host destination configured |
-| `deployer_platform_backup_destination_healthy` | gauge | destination probe passed; omitted when unprobed |
-| `deployer_platform_backup_last_success_timestamp_seconds` | gauge | newest completed archive |
-| `deployer_platform_backup_last_drill_timestamp_seconds` | gauge | most recent restore drill |
-| `deployer_platform_certificates{status}` | gauge | probed certificates by fleet status |
-| `deployer_platform_certificates_expiring_soon` | gauge | parsed `notAfter` within 14 days |
-| `deployer_platform_api_tokens{scope="caller",state}` | gauge | the caller's own API keys |
-| `deployer_platform_alerts_complete` | gauge | `1` only when every alert source was checked |
-| `deployer_platform_active_alerts{code,severity}` | gauge | active alert signals |
+| Series                                                           | Type  | Meaning                                                 |
+| ---------------------------------------------------------------- | ----- | ------------------------------------------------------- |
+| `deployer_platform_summary_generated_timestamp_seconds`          | gauge | when the snapshot was composed                          |
+| `deployer_platform_source_checked{source}`                       | gauge | `1` read, `0` not checked or denied                     |
+| `deployer_platform_deployments{status}`                          | gauge | release attempts by status                              |
+| `deployer_platform_deployments_total`                            | gauge | every release attempt                                   |
+| `deployer_platform_queue_jobs{state="ready\|running\|dead"}`     | gauge | durable deployment jobs                                 |
+| `deployer_platform_inventory{kind="groups\|projects\|services"}` | gauge | stored platform entities                                |
+| `deployer_platform_fleet_registry_nodes{state}`                  | gauge | registry rows by status                                 |
+| `deployer_platform_fleet_engine_nodes{state}`                    | gauge | engine inventory by state                               |
+| `deployer_platform_fleet_engine_roles{role}`                     | gauge | engine inventory by swarm role                          |
+| `deployer_platform_backup_destination_configured`                | gauge | off-host destination configured                         |
+| `deployer_platform_backup_destination_healthy`                   | gauge | destination probe passed; omitted when unprobed         |
+| `deployer_platform_backup_last_success_timestamp_seconds`        | gauge | newest completed archive                                |
+| `deployer_platform_backup_last_drill_timestamp_seconds`          | gauge | most recent restore drill                               |
+| `deployer_platform_certificates{status}`                         | gauge | probed certificates by fleet status                     |
+| `deployer_platform_certificates_expiring_soon`                   | gauge | parsed `notAfter` within 14 days                        |
+| `deployer_platform_api_tokens{scope="caller",state}`             | gauge | the caller's own API keys                               |
+| `deployer_platform_slo_objectives{state}`                        | gauge | objectives by `meeting\|at-risk\|exhausted\|unknown`    |
+| `deployer_platform_slo_worst_burn_rate`                          | gauge | the highest burn rate across every objective and window |
+| `deployer_platform_alerts_complete`                              | gauge | `1` only when every alert source was checked            |
+| `deployer_platform_active_alerts{code,severity}`                 | gauge | active alert signals                                    |
 
 `deployer_platform_source_checked` is the honesty contract: a family is emitted only when its
 source was checked, and a missing family is not a zero. `deploymentAlerts` is a separate source
@@ -124,17 +128,19 @@ Every alert is `{ code, severity, subject, message, since }`. `since` is the ins
 proves the condition began; `null` means the transition time is not recorded, never "it began
 now".
 
-| Code | Severity | Trigger | `since` |
-| --- | --- | --- | --- |
-| `node-down` | blocking | a `cluster.listNodes` row reports `state: down` | `null` (the engine reports current state) |
-| `deployment-failure-streak` | blocking | **3** consecutive `failed` releases at the head of the recent window, per service | the oldest failure in the streak |
-| `backup-failed` | blocking | the newest archive has `status: failed` | the archive's `createdAt` |
-| `backup-overdue` | action | no completed archive, or the newest completed one is **more than 7 days** old | seven days after the last completed archive (`null` when none exists) |
-| `certificate-expiring` | action | a parsed `notAfter` is **within 14 days** | the later of `notBefore` and the 14-day window start |
-| `certificate-expired` | blocking | a parsed `notAfter` is in the past, or fleet reports `expired` without a time | `notAfter`, or `null` when not recorded |
-| `api-token-expiring` | action | an **enabled** API key expires **within 14 days** | the later of the key's `createdAt` and the 14-day window start |
-| `api-token-expired` | blocking | an enabled API key is past its expiry | the key's `expiresAt` |
-| `scanner-gate-blocked` | action | the newest release of a service recorded `metadata.securityScan.status = "blocked"` | the release's `createdAt` |
+| Code                        | Severity | Trigger                                                                             | `since`                                                               |
+| --------------------------- | -------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `node-down`                 | blocking | a `cluster.listNodes` row reports `state: down`                                     | `null` (the engine reports current state)                             |
+| `deployment-failure-streak` | blocking | **3** consecutive `failed` releases at the head of the recent window, per service   | the oldest failure in the streak                                      |
+| `backup-failed`             | blocking | the newest archive has `status: failed`                                             | the archive's `createdAt`                                             |
+| `backup-overdue`            | action   | no completed archive, or the newest completed one is **more than 7 days** old       | seven days after the last completed archive (`null` when none exists) |
+| `certificate-expiring`      | action   | a parsed `notAfter` is **within 14 days**                                           | the later of `notBefore` and the 14-day window start                  |
+| `certificate-expired`       | blocking | a parsed `notAfter` is in the past, or fleet reports `expired` without a time       | `notAfter`, or `null` when not recorded                               |
+| `api-token-expiring`        | action   | an **enabled** API key expires **within 14 days**                                   | the later of the key's `createdAt` and the 14-day window start        |
+| `api-token-expired`         | blocking | an enabled API key is past its expiry                                               | the key's `expiresAt`                                                 |
+| `scanner-gate-blocked`      | action   | the newest release of a service recorded `metadata.securityScan.status = "blocked"` | the release's `createdAt`                                             |
+| `slo-budget-exhausted`      | blocking | an objective's thirty-day error budget is spent, or a critical burn window tripped  | `null` (the budget is derived; no crossing time is stored)            |
+| `slo-burn-rate`             | action   | an objective is burning at 6× over 1h, 2× over 6h or 1× over 24h                    | `null`                                                                |
 
 The thresholds are exported constants in `platform-metrics.model.ts`, so the docs, the tests and
 the console copy cannot silently drift.
@@ -185,11 +191,18 @@ is an outage. This is the same rule the settings and network screens use.
   `/backups`, `/network/certificates`, `/access/keys`);
 - the summary panels show releases, queue, inventory, fleet, backups, certificates and the
   caller's API keys;
+- the SLO panel shows each objective's target, observed value, remaining budget and the
+  1h/6h/24h burn rates;
 - the page refetches at most every **30 seconds** and has a manual Refresh; there is no tighter
   polling and no SSE for this surface.
 
 The page is client-rendered like the other operational screens and reads the oRPC summary, not
 the Prometheus body.
+
+`/platform-health` renders the existing public `platform.health` roll-up as the default ops
+verdict: the three-state answer, one row per service, the ingress, the engine and the release
+artifacts. It is the place "is this deployment fine?" is answered before an operator looks at
+any metric.
 
 ## 34.8 Tests
 
@@ -199,10 +212,15 @@ the Prometheus body.
   family;
 - summary aggregation for fleet, backups, certificates and API keys;
 - every alert threshold (node down, streak of 3, backup failed/overdue, certificate 14-day and
-  expired, API key 14-day and expired, scanner block);
+  expired, API key 14-day and expired, scanner block, SLO exhaustion/burn);
+- the SLO arithmetic: burn rate, fractional error budgets, the sample floor and the state
+  machine;
 - missing-data honesty (failed sources become `null` and `notChecked`; a 403 becomes `denied`);
 - `/metrics` behaviour for anonymous (`401`), forbidden (`403`) and authorised (`200`,
   `text/plain; version=0.0.4; charset=utf-8`) callers.
+
+The dashboard's `domains/platform-metrics/platform-health.model.spec.ts` covers the verdict
+screen: degraded vs unreachable, unknown for an unreported subsystem, and the state counts.
 
 No test starts a live stack; the repository, service clients and session/policy are fakes.
 
@@ -216,8 +234,70 @@ No test starts a live stack; the repository, service clients and session/policy 
 - **No per-service or per-node series.** CPU, memory, container and mesh counters belong to
   service observability, the node agent and the runtime's own feeds. This endpoint reports
   platform aggregates and alert signals only.
-- **No new schema, migration or writer.** The counts are read-only queries; the alert list is
-  derived on read and disappears when the evidence does.
+- **No new metrics table, writer or scheduler.** The counts and SLOs are read-only queries; the
+  alert list is derived on read and disappears when the evidence does. Migration
+  `0110_slo` adds two indexes for the per-environment history and SLO windows, not a table.
 - **No automatic remediation.** Nothing here restarts a node, retries a backup or renews a
   certificate. The console links to the page where a person acts.
 - **No public scrape.** A token-only or anonymous scrape is not supported; see §34.1 for why.
+
+## 34.10 SLOs, error budgets and burn rate
+
+The platform states four objectives from evidence it already stores:
+
+| Scope   | Objective           | Target                              | Evidence                        |
+| ------- | ------------------- | ----------------------------------- | ------------------------------- |
+| service | availability        | 99.9% healthy probes                | `health_checks.status`          |
+| service | probe latency       | 95% of probes ≤ 1 s                 | `health_checks.response_time`   |
+| project | deployment success  | 95% successful finished releases    | `deployments.status`            |
+| project | deployment duration | 90% of successful rollouts ≤ 15 min | `createdAt → deployCompletedAt` |
+
+Every objective is measured over a **30-day** budget window. Burn rate is the observed bad
+ratio divided by the budget's allowed bad ratio (`(1 - good/samples) / (1 - target)`), so `1×`
+spends the budget exactly at the end of the window. The summary reports the 1h, 6h and 24h burn
+rates plus the thirty-day error budget.
+
+The state is derived, not written:
+
+- `unknown` — fewer than 10 samples; a perfect short window is not a measurement;
+- `exhausted` — the budget is spent, **or** 1h burn ≥ 14.4×, **or** 6h burn ≥ 6×;
+- `at-risk` — 1h burn ≥ 6×, 6h burn ≥ 2×, or 24h burn ≥ 1×;
+- `meeting` — everything else.
+
+Exhaustion becomes the blocking `slo-budget-exhausted` alert; a fast burn becomes the action
+`slo-burn-rate` alert. These are signals in the same summary the console and Prometheus read.
+Delivery and acknowledgement remain the notifications/inbox path; this module does not write an
+incident or send a message.
+
+## 34.11 Platform health verdict
+
+`platform.health` is public by design (the CLI, compose healthchecks and setup read it): a
+readiness probe that answers 401 fails exactly when it is needed. Its three states are
+`healthy | degraded | unreachable`; `degraded` means the edge answered but a service is not
+ready, `unreachable` means no service answered. `/platform-health` renders that answer as:
+
+- one verdict panel with the state and the operator's next step;
+- one row per service with its latency and reason;
+- the visible ingress lanes, the Docker/swarm engine and the resolved artifacts;
+- counts by state, so the header and the rows cannot disagree.
+
+A subsystem the roll-up did not report is `Unknown`, never a silent healthy. The screen does
+not fan out to the services again.
+
+## 34.12 Private container probes
+
+A service with no public route used to be unmonitorable. The fleet sweep now selects a probe
+lane from the declaration:
+
+| Declaration                                       | Lane                                                                                                                   |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `healthCheckCommand` set                          | node-agent re-runs it inside the container, and only when the container's Docker healthcheck declares the same command |
+| public DNS `healthCheckHost`, or a verified route | fleet's public HTTP probe (unchanged, SSRF-guarded)                                                                    |
+| loopback/private host with a port                 | node-agent runs a fixed curl/wget probe inside the container                                                           |
+| no port and no command                            | node-agent reads Docker's own healthcheck verdict                                                                      |
+
+The node-agent selects the container by the `deployer.service_id` (and `deployer.environment`)
+labels, checks its own engine first, then forwards to the peers it knows; a positive node is
+cached for a minute. `health_checks.environment_id` is written from the service's newest
+successful deployment, and the BFF exposes per-environment uptime and latest probe next to the
+service-wide history. Command output, response bodies and credentials never leave the agent.

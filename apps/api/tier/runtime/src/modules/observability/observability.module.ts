@@ -1,4 +1,10 @@
-import { createModuleContext } from '@deployer/nest-effect'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    GlobalDatabaseService,
+    type GlobalDatabaseServiceShape,
+} from '@deployer/shared/core/modules/database/services/global-database.service'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { DeploymentDomainModule } from '../deployment/deployment.module'
@@ -6,7 +12,11 @@ import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 
 import { ObservabilityController } from './controllers/observability.controller'
+import { RuntimeLogsRepositoryPort } from './logs.ports'
+import { RuntimeLogsRepository } from './repositories/runtime-logs.repository'
 import { ObservabilityScrapeService } from './services/observability-scrape.service'
+import { RuntimeLogsCollector } from './services/runtime-logs-collector.service'
+import { RuntimeLogsReadService } from './services/runtime-logs-read.service'
 
 /**
  * The per-service scrape descriptor a Prometheus/VM job reads.
@@ -16,7 +26,12 @@ import { ObservabilityScrapeService } from './services/observability-scrape.serv
  * the configuration a deployment would run.
  */
 export class ObservabilityModule extends createModuleContext({
-    imports: [ProjectCoreModule, DeploymentDomainModule],
+    imports: [
+        DatabaseModule,
+        CoreDockerModule,
+        ProjectCoreModule,
+        DeploymentDomainModule,
+    ],
     controllers: [ObservabilityController],
     providers: [
         {
@@ -26,6 +41,25 @@ export class ObservabilityModule extends createModuleContext({
         {
             provide: ObservabilityScrapeService,
             useClass: ObservabilityScrapeService.live,
+        },
+        {
+            provide: RuntimeLogsRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new RuntimeLogsRepository(database),
+            inject: [GlobalDatabaseService],
+        },
+        {
+            provide: RuntimeLogsRepositoryPort,
+            useExisting: RuntimeLogsRepository,
+        },
+        {
+            provide: RuntimeLogsCollector,
+            useClass: RuntimeLogsCollector.live,
+        },
+        serviceLifecycle(RuntimeLogsCollector),
+        {
+            provide: RuntimeLogsReadService,
+            useClass: RuntimeLogsReadService.live,
         },
     ],
 }) {}

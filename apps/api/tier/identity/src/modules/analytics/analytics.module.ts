@@ -1,10 +1,13 @@
-import { createModuleContext } from '@deployer/nest-effect'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
+import { EnvModule } from '@deployer/shared/config/env/env.module'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { AnalyticsController } from './controllers/analytics.controller'
 import { AnalyticsRepository } from './repositories/analytics.repository'
 import { AnalyticsService } from './services/analytics.service'
+import { ReportDeliveryPort } from './services/report-delivery.service'
+import { ReportScheduler } from './services/report-scheduler.service'
 
 /**
  * The analytics domain: usage metrics and reporting.
@@ -17,12 +20,22 @@ import { AnalyticsService } from './services/analytics.service'
 export class AnalyticsDomainModule extends createModuleContext(
     {
         controllers: [AnalyticsController],
+        imports: [EnvModule],
         providers: [
             { provide: AnalyticsService, useClass: AnalyticsService.live },
             {
                 provide: AnalyticsRepository,
                 useClass: AnalyticsRepository.live,
             },
+            {
+                provide: ReportDeliveryPort,
+                useClass: ReportDeliveryPort.live,
+            },
+            {
+                provide: ReportScheduler,
+                useClass: ReportScheduler.live,
+            },
+            serviceLifecycle(ReportScheduler),
         ],
     },
     DatabasePort

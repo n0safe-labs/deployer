@@ -72,6 +72,8 @@ const engine = (options: {
         options.logCalls?.push({ id, options: logOptions ?? {} })
         return Effect.succeed(options.frames ?? framesOf())
     },
+    execInContainer: () =>
+        Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
     swarmNodeId: () => Effect.succeed(null),
     createContainer: () => Effect.succeed(''),
     startContainer: () => Effect.void,

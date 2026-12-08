@@ -6,7 +6,9 @@ import {
     eq,
     gte,
     inArray,
+    lt,
     lte,
+    ne,
     type SQL,
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
@@ -14,6 +16,7 @@ import { Context, Effect } from 'effect'
 import { healthChecks } from '@deployer/nest-schema/global/health/health'
 import { analyticsReports } from '@deployer/nest-schema/global/identity/analytics'
 import { analyticsReportConfigs } from '@deployer/nest-schema/global/identity/analytics'
+import { analyticsReportDeliveries } from '@deployer/nest-schema/global/identity/report-delivery'
 import {
     projects,
     services,
@@ -92,6 +95,7 @@ export type ReportRow = {
     readonly content: unknown
     readonly sections: string[]
     readonly errorMessage: string | null
+    readonly configId: string | null
 }
 
 /** A stored report definition. */
@@ -101,9 +105,27 @@ export type ReportConfigRow = {
     readonly description: string | null
     readonly metrics: string[]
     readonly schedule: string
+    readonly format: string
     readonly recipients: string[]
     readonly createdAt: Date
     readonly updatedAt: Date
+}
+
+/** One scheduled delivery, as the ledger records it. */
+export type ReportDeliveryRow = {
+    readonly id: string
+    readonly configId: string
+    readonly reportId: string | null
+    readonly status: 'claimed' | 'delivered' | 'failed'
+    readonly periodStart: Date
+    readonly periodEnd: Date
+    readonly recipients: string[]
+    readonly format: string
+    readonly sizeBytes: number
+    readonly attempts: number
+    readonly errorMessage: string | null
+    readonly deliveredAt: Date | null
+    readonly createdAt: Date
 }
 
 /**
@@ -387,12 +409,15 @@ class AnalyticsQueries {
         sizeBytes: number
         status: ReportStatus
         errorMessage?: string | null
+        /** Set when a schedule produced the report, so the ledger can link it. */
+        configId?: string | null
     }): Promise<ReportRow> {
         const rows = await this.database.db
             .insert(analyticsReports)
             .values({
                 name: input.name,
                 format: input.format,
+                configId: input.configId ?? null,
                 periodStart: input.periodStart,
                 periodEnd: input.periodEnd,
                 sections: input.sections,
@@ -476,6 +501,7 @@ class AnalyticsQueries {
         metrics: string[]
         schedule: ReportSchedule
         recipients: string[]
+        format?: 'csv' | 'pdf' | 'json'
     }): Promise<ReportConfigRow> {
         const rows = await this.database.db
             .insert(analyticsReportConfigs)
@@ -485,6 +511,7 @@ class AnalyticsQueries {
                 metrics: input.metrics,
                 schedule: input.schedule,
                 recipients: input.recipients,
+                format: input.format ?? 'csv',
             })
             .returning()
 
@@ -514,6 +541,149 @@ class AnalyticsQueries {
         return { data: rows.map(toReportConfig), total: totals[0]?.value ?? 0 }
     }
 
+    /** Every configuration whose schedule is not paused; the worker decides due-ness. */
+    async listScheduledReportConfigs(): Promise<ReportConfigRow[]> {
+        const rows = await this.database.db
+            .select()
+            .from(analyticsReportConfigs)
+            .where(ne(analyticsReportConfigs.schedule, 'none'))
+            .orderBy(asc(analyticsReportConfigs.createdAt))
+        return rows.map(toReportConfig)
+    }
+
+    /** The newest delivery per configuration, for the schedule list and the worker's due check. */
+    async latestDeliveries(
+        configIds: readonly string[]
+    ): Promise<ReadonlyMap<string, ReportDeliveryRow>> {
+        if (configIds.length === 0) return new Map()
+        const rows = await this.database.db
+            .select()
+            .from(analyticsReportDeliveries)
+            .where(inArray(analyticsReportDeliveries.configId, [...configIds]))
+            .orderBy(desc(analyticsReportDeliveries.createdAt))
+        const latest = new Map<string, ReportDeliveryRow>()
+        for (const row of rows) {
+            if (!latest.has(row.configId))
+                latest.set(row.configId, toDelivery(row))
+        }
+        return latest
+    }
+
+    /** The newest delivery of one configuration, or null when it never ran. */
+    async latestDelivery(configId: string): Promise<ReportDeliveryRow | null> {
+        const rows = await this.database.db
+            .select()
+            .from(analyticsReportDeliveries)
+            .where(eq(analyticsReportDeliveries.configId, configId))
+            .orderBy(desc(analyticsReportDeliveries.createdAt))
+            .limit(1)
+        const row = rows[0]
+        return row === undefined ? null : toDelivery(row)
+    }
+
+    /**
+     * Record one delivery attempt.
+     *
+     * The unique `(config_id, period_start)` index makes this the idempotency gate:
+     * a second worker tick for the same period inserts nothing and gets `null`, so
+     * the caller knows not to send the mail twice.
+     */
+    async insertDelivery(input: {
+        configId: string
+        reportId: string | null
+        status: 'claimed' | 'delivered' | 'failed'
+        periodStart: Date
+        periodEnd: Date
+        recipients: string[]
+        format: string
+        sizeBytes: number
+        attempts?: number
+        errorMessage?: string | null
+    }): Promise<ReportDeliveryRow | null> {
+        const rows = await this.database.db
+            .insert(analyticsReportDeliveries)
+            .values({
+                configId: input.configId,
+                reportId: input.reportId,
+                status: input.status,
+                periodStart: input.periodStart,
+                periodEnd: input.periodEnd,
+                recipients: input.recipients,
+                format: input.format,
+                sizeBytes: input.sizeBytes,
+                attempts: input.attempts ?? 1,
+                errorMessage: input.errorMessage ?? null,
+                deliveredAt: input.status === 'delivered' ? new Date() : null,
+            })
+            .onConflictDoNothing({
+                target: [
+                    analyticsReportDeliveries.configId,
+                    analyticsReportDeliveries.periodStart,
+                ],
+            })
+            .returning()
+        const row = rows[0]
+        return row === undefined ? null : toDelivery(row)
+    }
+
+    /** Close a claimed delivery with its outcome. A missing id means nothing to update. */
+    async completeDelivery(
+        id: string,
+        result: {
+            status: 'delivered' | 'failed'
+            reportId: string | null
+            sizeBytes: number
+            attempts: number
+            errorMessage: string | null
+        }
+    ): Promise<ReportDeliveryRow | null> {
+        const rows = await this.database.db
+            .update(analyticsReportDeliveries)
+            .set({
+                status: result.status,
+                reportId: result.reportId,
+                sizeBytes: result.sizeBytes,
+                attempts: result.attempts,
+                errorMessage: result.errorMessage,
+                deliveredAt: result.status === 'delivered' ? new Date() : null,
+            })
+            .where(eq(analyticsReportDeliveries.id, id))
+            .returning()
+        const row = rows[0]
+        return row === undefined ? null : toDelivery(row)
+    }
+
+    /**
+     * Drop claims a crashed worker never closed, so the period is not blocked forever.
+     *
+     * The unique index is the idempotency gate; deleting a stale claim is the one way
+     * to make a period retryable again, and it is bounded by the age check.
+     */
+    async deleteStaleClaims(before: Date): Promise<number> {
+        const rows = await this.database.db
+            .delete(analyticsReportDeliveries)
+            .where(
+                and(
+                    eq(analyticsReportDeliveries.status, 'claimed'),
+                    lt(analyticsReportDeliveries.createdAt, before)
+                )
+            )
+            .returning({ id: analyticsReportDeliveries.id })
+        return rows.length
+    }
+
+    /** Stamp the rendered format/size on a generated report row. */
+    async updateReportRendering(
+        id: string,
+        format: 'json' | 'csv' | 'pdf',
+        sizeBytes: number
+    ): Promise<void> {
+        await this.database.db
+            .update(analyticsReports)
+            .set({ format, sizeBytes })
+            .where(eq(analyticsReports.id, id))
+    }
+
     /**
      * Update a stored config.
      *
@@ -529,6 +699,7 @@ class AnalyticsQueries {
             metrics?: string[]
             schedule?: ReportSchedule
             recipients?: string[]
+            format?: 'csv' | 'pdf' | 'json'
         }
     ): Promise<ReportConfigRow | null> {
         const rows = await this.database.db
@@ -547,6 +718,9 @@ class AnalyticsQueries {
                 ...(updates.recipients === undefined
                     ? {}
                     : { recipients: updates.recipients }),
+                ...(updates.format === undefined
+                    ? {}
+                    : { format: updates.format }),
                 updatedAt: new Date(),
             })
             .where(eq(analyticsReportConfigs.id, id))
@@ -804,6 +978,90 @@ export class AnalyticsRepository extends Context.Service<
                 )
             })
         }
+
+        listScheduledReportConfigs(): ReturnType<
+            AnalyticsRepositoryShape['listScheduledReportConfigs']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).listScheduledReportConfigs()
+                )
+            })
+        }
+
+        latestDeliveries(
+            configIds: readonly string[]
+        ): ReturnType<AnalyticsRepositoryShape['latestDeliveries']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).latestDeliveries(configIds)
+                )
+            })
+        }
+
+        latestDelivery(
+            configId: string
+        ): ReturnType<AnalyticsRepositoryShape['latestDelivery']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).latestDelivery(configId)
+                )
+            })
+        }
+
+        insertDelivery(
+            input: Parameters<AnalyticsRepositoryShape['insertDelivery']>[0]
+        ): ReturnType<AnalyticsRepositoryShape['insertDelivery']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).insertDelivery(input)
+                )
+            })
+        }
+
+        completeDelivery(
+            id: string,
+            result: Parameters<AnalyticsRepositoryShape['completeDelivery']>[1]
+        ): ReturnType<AnalyticsRepositoryShape['completeDelivery']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).completeDelivery(id, result)
+                )
+            })
+        }
+
+        deleteStaleClaims(
+            before: Date
+        ): ReturnType<AnalyticsRepositoryShape['deleteStaleClaims']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).deleteStaleClaims(before)
+                )
+            })
+        }
+
+        updateReportRendering(
+            id: string,
+            format: 'json' | 'csv' | 'pdf',
+            sizeBytes: number
+        ): ReturnType<AnalyticsRepositoryShape['updateReportRendering']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(() =>
+                    new AnalyticsQueries(database).updateReportRendering(
+                        id,
+                        format,
+                        sizeBytes
+                    )
+                )
+            })
+        }
     }
 }
 
@@ -857,6 +1115,7 @@ function toReport(row: typeof analyticsReports.$inferSelect): ReportRow {
         content: row.content,
         sections: row.sections ?? [],
         errorMessage: row.errorMessage,
+        configId: row.configId ?? null,
     }
 }
 
@@ -869,8 +1128,29 @@ function toReportConfig(
         description: row.description,
         metrics: row.metrics,
         schedule: row.schedule,
+        format: row.format,
         recipients: row.recipients ?? [],
         createdAt: toDate(row.createdAt),
         updatedAt: toDate(row.updatedAt),
+    }
+}
+
+function toDelivery(
+    row: typeof analyticsReportDeliveries.$inferSelect
+): ReportDeliveryRow {
+    return {
+        id: row.id,
+        configId: row.configId,
+        reportId: row.reportId,
+        status: row.status,
+        periodStart: toDate(row.periodStart),
+        periodEnd: toDate(row.periodEnd),
+        recipients: row.recipients,
+        format: row.format,
+        sizeBytes: row.sizeBytes,
+        attempts: row.attempts,
+        errorMessage: row.errorMessage,
+        deliveredAt: row.deliveredAt == null ? null : toDate(row.deliveredAt),
+        createdAt: toDate(row.createdAt),
     }
 }

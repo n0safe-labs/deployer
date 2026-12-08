@@ -63,6 +63,28 @@ export class ServiceController {
             })
     }
 
+    @Implement(serviceContract.catalog)
+    catalog() {
+        return procedure(serviceContract.catalog)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    "the catalog is narrowed to the caller's projects in SQL; every returned service's project is read-checked"
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                const page = yield* services.catalogServices(
+                    input.query,
+                    actorFromContext(context)
+                )
+                yield* requireProjectReads(
+                    page.items.map((service) => service.projectId)
+                )
+                return page
+            })
+    }
+
     @Implement(serviceContract.crud.findById)
     findById() {
         return procedure(serviceContract.crud.findById)

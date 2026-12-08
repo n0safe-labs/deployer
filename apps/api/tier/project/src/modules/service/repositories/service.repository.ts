@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto'
 
-import { and, eq, ilike, asc, count, inArray } from 'drizzle-orm'
+import { and, eq, ilike, asc, count, inArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -27,6 +27,10 @@ import {
     servicePatches,
     projects,
 } from '@deployer/nest-schema/global/project/deployment'
+import {
+    groupSettings,
+    groups,
+} from '@deployer/nest-schema/global/project/group'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
@@ -585,6 +589,29 @@ async function rebuildSubtreePaths(
 }
 
 /** Drizzle implementation of the services aggregate. No constructor DI: every method yields `DatabasePort`. */
+/**
+ * The nearest `ownership.owner` on a service's group chain.
+ *
+ * The catalog reports the value the operator wrote on the closest group above the
+ * service; a missing value inherits from the next ancestor, and no value means null
+ * (never the group owner's account id, which is a different fact).
+ */
+export function resolveCatalogOwner(
+    groupId: string | null,
+    parents: ReadonlyMap<string, string | null>,
+    ownerValues: ReadonlyMap<string, string>
+): string | null {
+    const seen = new Set<string>()
+    let current = groupId
+    while (current !== null && !seen.has(current)) {
+        seen.add(current)
+        const owner = ownerValues.get(current)
+        if (owner !== undefined) return owner
+        current = parents.get(current) ?? null
+    }
+    return null
+}
+
 export class ServiceStoreImpl {
     list(input: ServiceListInput = {} as ServiceListInput) {
         return Effect.gen(function* () {
@@ -600,6 +627,7 @@ export class ServiceStoreImpl {
                 // for parentId), so no per-field switch can drift from it.
                 const result = await listBuilder(input.filter)
                     .filter({
+                        id: services.id,
                         projectId: services.projectId,
                         name: services.name,
                         type: services.type,
@@ -630,6 +658,133 @@ export class ServiceStoreImpl {
                     ),
                     meta: result.meta,
                 }
+            })
+        })
+    }
+
+    /**
+     * The facts a catalog row adds to the service identity: the nearest
+     * `ownership.owner` on its group chain, and its declared dependency counts.
+     *
+     * One read per concern for the WHOLE page, never per row: a catalog page is
+     * bounded to 100 services and the group chain is capped at the store's depth.
+     */
+    catalogFacts(serviceIds: readonly string[]) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                if (serviceIds.length === 0) {
+                    return new Map<
+                        string,
+                        {
+                            owner: string | null
+                            declared: number
+                            required: number
+                        }
+                    >()
+                }
+
+                const serviceRows = await db
+                    .select({ id: services.id, groupId: services.groupId })
+                    .from(services)
+                    .where(inArray(services.id, [...serviceIds]))
+
+                // The chain is `groups.parentId`, capped like the group store.
+                const parents = new Map<string, string | null>()
+                const known = new Set<string>()
+                let frontier = [
+                    ...new Set(
+                        serviceRows
+                            .map((row) => row.groupId)
+                            .filter((id): id is string => id !== null)
+                    ),
+                ]
+                for (const id of frontier) known.add(id)
+                for (let depth = 0; depth < 8; depth += 1) {
+                    if (frontier.length === 0) break
+                    const rows = await db
+                        .select({ id: groups.id, parentId: groups.parentId })
+                        .from(groups)
+                        .where(inArray(groups.id, frontier))
+                    const next: string[] = []
+                    for (const row of rows) {
+                        parents.set(row.id, row.parentId)
+                        if (row.parentId !== null && !known.has(row.parentId)) {
+                            known.add(row.parentId)
+                            next.push(row.parentId)
+                        }
+                    }
+                    frontier = next
+                }
+
+                const ownerValues = new Map<string, string>()
+                if (known.size > 0) {
+                    const settings = await db
+                        .select({
+                            groupId: groupSettings.groupId,
+                            value: groupSettings.value,
+                        })
+                        .from(groupSettings)
+                        .where(
+                            and(
+                                inArray(groupSettings.groupId, [...known]),
+                                eq(groupSettings.key, 'ownership.owner')
+                            )
+                        )
+                    for (const setting of settings) {
+                        if (
+                            typeof setting.value === 'string' &&
+                            setting.value.trim() !== '' &&
+                            !ownerValues.has(setting.groupId)
+                        ) {
+                            ownerValues.set(setting.groupId, setting.value)
+                        }
+                    }
+                }
+
+                const dependencyRows = await db
+                    .select({
+                        serviceId: serviceDependencies.serviceId,
+                        declared: count().mapWith(Number),
+                        required:
+                            sql<number>`count(*) filter (where ${serviceDependencies.isRequired})`.mapWith(
+                                Number
+                            ),
+                    })
+                    .from(serviceDependencies)
+                    .where(
+                        inArray(serviceDependencies.serviceId, [...serviceIds])
+                    )
+                    .groupBy(serviceDependencies.serviceId)
+                const dependencies = new Map(
+                    dependencyRows.map((row) => [
+                        row.serviceId,
+                        {
+                            declared: row.declared,
+                            required: row.required,
+                        },
+                    ])
+                )
+
+                return new Map(
+                    serviceRows.map((row) => {
+                        const dependency = dependencies.get(row.id) ?? {
+                            declared: 0,
+                            required: 0,
+                        }
+                        return [
+                            row.id,
+                            {
+                                owner: resolveCatalogOwner(
+                                    row.groupId,
+                                    parents,
+                                    ownerValues
+                                ),
+                                ...dependency,
+                            },
+                        ]
+                    })
+                )
             })
         })
     }

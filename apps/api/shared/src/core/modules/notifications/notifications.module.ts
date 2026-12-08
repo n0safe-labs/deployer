@@ -13,6 +13,11 @@ import { builtInChannelAdapters } from './channels/adapters'
 import { createEmailChannelAdapter } from './channels/email-adapter'
 import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationChannelsService } from './channels-service'
+import { NotificationControlRepository } from './control.repository'
+import {
+    NotificationDigest,
+    notificationDigestLifecycle,
+} from './digest.service'
 import { NotificationDispatcher } from './dispatcher'
 import {
     NotificationEscalation,
@@ -21,6 +26,7 @@ import {
 import { OnCallRepository } from './on-call/on-call.repository'
 import { NotificationRepository } from './repository'
 
+import type { NotificationControlRepositoryShape } from './control.repository'
 import type { NotificationRepositoryShape } from './repository'
 import type { Context } from 'effect'
 
@@ -54,6 +60,13 @@ export const NotificationsModule = createGlobalModule({
             inject: [DatabasePort],
         },
         {
+            provide: NotificationControlRepository,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => new NotificationControlRepository.live(database),
+            inject: [DatabasePort],
+        },
+        {
             provide: ChannelAdapterRegistry,
             useFactory: (env: EnvService) => {
                 const registry = new ChannelAdapterRegistry.live()
@@ -77,9 +90,22 @@ export const NotificationsModule = createGlobalModule({
             provide: NotificationDispatcher,
             useFactory: (
                 repository: NotificationRepositoryShape,
-                adapters: Context.Service.Shape<typeof ChannelAdapterRegistry>
-            ) => new NotificationDispatcher.live(repository, adapters),
-            inject: [NotificationRepository, ChannelAdapterRegistry],
+                adapters: Context.Service.Shape<typeof ChannelAdapterRegistry>,
+                control: NotificationControlRepositoryShape
+            ) =>
+                new NotificationDispatcher.live(
+                    repository,
+                    adapters,
+                    undefined,
+                    undefined,
+                    undefined,
+                    control
+                ),
+            inject: [
+                NotificationRepository,
+                ChannelAdapterRegistry,
+                NotificationControlRepository,
+            ],
         },
         {
             provide: NotificationChannelsService,
@@ -121,6 +147,18 @@ export const NotificationsModule = createGlobalModule({
         },
         notificationEscalationLifecycle(),
         {
+            // Digests are a second lease on the same adapters/ledger. The worker runs
+            // beside the outbox consumer so every install that can deliver an alert can
+            // also deliver the email a person asked for.
+            provide: NotificationDigest,
+            useFactory: (
+                control: NotificationControlRepositoryShape,
+                dispatcher: Context.Service.Shape<typeof NotificationDispatcher>
+            ) => new NotificationDigest.live(control, dispatcher),
+            inject: [NotificationControlRepository, NotificationDispatcher],
+        },
+        notificationDigestLifecycle(),
+        {
             // Binds the dispatcher to the outbox: every dispatched envelope reaches it. A
             // delivery failure rethrows, so the outbox row retries with its own backoff.
             provide: notifyingConsumer,
@@ -143,8 +181,10 @@ export const NotificationsModule = createGlobalModule({
     ],
     exports: [
         NotificationRepository,
+        NotificationControlRepository,
         ChannelAdapterRegistry,
         NotificationDispatcher,
+        NotificationDigest,
         NotificationChannelsService,
         OnCallRepository,
         NotificationEscalation,

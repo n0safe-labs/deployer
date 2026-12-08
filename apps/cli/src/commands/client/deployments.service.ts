@@ -1,9 +1,17 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    ReleaseApprovals,
+    ReleaseCancelResult,
+    ReleaseDecisionResult,
     ReleaseList,
     ReleaseLogs,
+    ReleasePreviewList,
+    ReleasePreviewResult,
     ReleaseRow,
+    ReleaseSet,
+    ReleaseSetList,
+    ReleaseSetRollbackResult,
     ReleaseStarted,
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
@@ -51,6 +59,61 @@ export type DeploymentRollbackOptions = {
     readonly reason?: string
 }
 
+export type DeploymentCancelOptions = {
+    readonly releaseId: string
+    readonly reason?: string
+}
+
+export type DeploymentRetryOptions = {
+    readonly releaseId: string
+}
+
+export type DeploymentPromoteOptions = {
+    readonly releaseId: string
+    readonly environment: string
+    readonly note?: string
+}
+
+export type DeploymentDecisionOptions = {
+    readonly releaseId: string
+    readonly comment?: string
+    readonly reason?: string
+}
+
+export type ReleaseSetListOptions = {
+    readonly environment?: string
+    readonly serviceId?: string
+    readonly limit: number
+    readonly offset: number
+}
+
+export type ReleaseSetCreateOptions = {
+    readonly serviceIds?: readonly string[]
+    readonly groupId?: string
+    readonly environment: string
+    readonly environmentId?: string
+    readonly idempotencyKey?: string
+}
+
+export type ReleaseSetRollbackOptions = {
+    readonly releaseSetId: string
+    readonly reason?: string
+}
+
+export type PreviewListOptions = {
+    readonly projectId?: string
+}
+
+export type PreviewExtendOptions = {
+    readonly previewId: string
+    readonly hours: number
+}
+
+export type PreviewDestroyOptions = {
+    readonly previewId: string
+    readonly reason?: string
+}
+
 export type DeploymentsCommandServiceShape = {
     readonly list: (
         options: DeploymentListOptions
@@ -78,6 +141,95 @@ export type DeploymentsCommandServiceShape = {
         options: DeploymentRollbackOptions
     ) => Effect.Effect<
         CommandResult<ReleaseStarted>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly cancel: (
+        options: DeploymentCancelOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseCancelResult>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly retry: (
+        options: DeploymentRetryOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseStarted>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly promote: (
+        options: DeploymentPromoteOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseStarted>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly approve: (
+        options: DeploymentDecisionOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseDecisionResult>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly reject: (
+        options: DeploymentDecisionOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseDecisionResult>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly approvals: () => Effect.Effect<
+        CommandResult<ReleaseApprovals>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly listSets: (
+        options: ReleaseSetListOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseSetList>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly getSet: (
+        releaseSetId: string
+    ) => Effect.Effect<
+        CommandResult<ReleaseSet>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly createSet: (
+        options: ReleaseSetCreateOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseSet>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly rollbackSet: (
+        options: ReleaseSetRollbackOptions
+    ) => Effect.Effect<
+        CommandResult<ReleaseSetRollbackResult>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly listPreviews: (
+        options: PreviewListOptions
+    ) => Effect.Effect<
+        CommandResult<ReleasePreviewList>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly extendPreview: (
+        options: PreviewExtendOptions
+    ) => Effect.Effect<
+        CommandResult<ReleasePreviewResult>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly destroyPreview: (
+        options: PreviewDestroyOptions
+    ) => Effect.Effect<
+        CommandResult<ReleasePreviewResult>,
         CommandError,
         BffClient | CredentialStore
     >
@@ -248,6 +400,336 @@ class DeploymentsCommandServiceImpl implements DeploymentsCommandServiceShape {
             }
         }).pipe(Effect.withSpan('cli.deployments.rollback'))
     }
+
+    cancel(
+        options: DeploymentCancelOptions
+    ): ReturnType<DeploymentsCommandServiceShape['cancel']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const result = yield* client.releases.cancel({
+                params: { id: options.releaseId },
+                ...(options.reason === undefined
+                    ? {}
+                    : { body: { reason: options.reason } }),
+            })
+            return {
+                data: result,
+                human: `${result.id}  ${result.message}`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.cancel'))
+    }
+
+    retry(
+        options: DeploymentRetryOptions
+    ): ReturnType<DeploymentsCommandServiceShape['retry']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const started = yield* client.releases.retry({
+                params: { id: options.releaseId },
+            })
+            return {
+                data: started,
+                human: `${started.id}  ${started.message}`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.retry'))
+    }
+
+    promote(
+        options: DeploymentPromoteOptions
+    ): ReturnType<DeploymentsCommandServiceShape['promote']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const detail = yield* client.releases.get({
+                params: { id: options.releaseId },
+            })
+            const environmentId = yield* resolveEnvironmentId(
+                client,
+                detail.serviceId,
+                options.environment
+            )
+            const started = yield* client.releases.promote({
+                params: { id: options.releaseId },
+                body: {
+                    environmentId,
+                    ...(options.note === undefined
+                        ? {}
+                        : { note: options.note }),
+                },
+            })
+            return {
+                data: started,
+                human: `${started.id}  ${started.message}`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.promote'))
+    }
+
+    approve(
+        options: DeploymentDecisionOptions
+    ): ReturnType<DeploymentsCommandServiceShape['approve']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const result = yield* client.releases.approve({
+                params: { id: options.releaseId },
+                ...(options.comment === undefined
+                    ? {}
+                    : { body: { comment: options.comment } }),
+            })
+            return {
+                data: result,
+                human: renderDecision(result),
+            }
+        }).pipe(Effect.withSpan('cli.deployments.approve'))
+    }
+
+    reject(
+        options: DeploymentDecisionOptions
+    ): ReturnType<DeploymentsCommandServiceShape['reject']> {
+        return Effect.gen(function* () {
+            if (options.reason === undefined) {
+                return yield* new CliError({
+                    code: 'REJECT_REASON_REQUIRED',
+                    exitCode: 2,
+                    reason: 'a rejection must record a reason',
+                    hint: 'Pass --reason "<why>".',
+                })
+            }
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const result = yield* client.releases.reject({
+                params: { id: options.releaseId },
+                body: { reason: options.reason },
+            })
+            return {
+                data: result,
+                human: renderDecision(result),
+            }
+        }).pipe(Effect.withSpan('cli.deployments.reject'))
+    }
+
+    approvals(): ReturnType<DeploymentsCommandServiceShape['approvals']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const pending = yield* client.releases.approvals({})
+            return {
+                data: pending,
+                human: renderApprovals(pending),
+            }
+        }).pipe(Effect.withSpan('cli.deployments.approvals'))
+    }
+
+    listSets(
+        options: ReleaseSetListOptions
+    ): ReturnType<DeploymentsCommandServiceShape['listSets']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const page = yield* client.releases.listSets({
+                query: {
+                    limit: options.limit,
+                    offset: options.offset,
+                    ...(options.environment === undefined
+                        ? {}
+                        : { environment: options.environment }),
+                    ...(options.serviceId === undefined
+                        ? {}
+                        : { serviceId: options.serviceId }),
+                },
+            })
+            return {
+                data: page,
+                human: renderReleaseSetList(page),
+            }
+        }).pipe(Effect.withSpan('cli.deployments.sets.list'))
+    }
+
+    getSet(
+        releaseSetId: string
+    ): ReturnType<DeploymentsCommandServiceShape['getSet']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const set = yield* client.releases.getSet({
+                params: { releaseSetId },
+            })
+            return {
+                data: set,
+                human: renderReleaseSet(set),
+            }
+        }).pipe(Effect.withSpan('cli.deployments.sets.get'))
+    }
+
+    createSet(
+        options: ReleaseSetCreateOptions
+    ): ReturnType<DeploymentsCommandServiceShape['createSet']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const set = yield* client.releases.createSet({
+                ...(options.serviceIds === undefined
+                    ? {}
+                    : { serviceIds: [...options.serviceIds] }),
+                ...(options.groupId === undefined
+                    ? {}
+                    : { groupId: options.groupId }),
+                environment: options.environment,
+                ...(options.environmentId === undefined
+                    ? {}
+                    : { environmentId: options.environmentId }),
+                ...(options.idempotencyKey === undefined
+                    ? {}
+                    : { idempotencyKey: options.idempotencyKey }),
+            })
+            return {
+                data: set,
+                human: `${set.id}  ${set.status}  ${String(set.progress.total)} service(s)\n${renderReleaseSet(set)}`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.sets.create'))
+    }
+
+    rollbackSet(
+        options: ReleaseSetRollbackOptions
+    ): ReturnType<DeploymentsCommandServiceShape['rollbackSet']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const result = yield* client.releases.rollbackSet({
+                params: { releaseSetId: options.releaseSetId },
+                ...(options.reason === undefined
+                    ? {}
+                    : { body: { reason: options.reason } }),
+            })
+            const restored = result.rolledBack.length
+            const failed = result.failed.length
+            return {
+                data: result,
+                human: `${result.releaseSetId}  ${result.status}  ${String(restored)} restored, ${String(failed)} failed\n${result.message}`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.sets.rollback'))
+    }
+
+    listPreviews(
+        options: PreviewListOptions
+    ): ReturnType<DeploymentsCommandServiceShape['listPreviews']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const previews = yield* client.releases.previews({
+                ...(options.projectId === undefined
+                    ? {}
+                    : { query: { projectId: options.projectId } }),
+            })
+            return {
+                data: previews,
+                human: renderPreviews(previews),
+            }
+        }).pipe(Effect.withSpan('cli.deployments.previews.list'))
+    }
+
+    extendPreview(
+        options: PreviewExtendOptions
+    ): ReturnType<DeploymentsCommandServiceShape['extendPreview']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const result = yield* client.releases.previewExtend({
+                params: { id: options.previewId },
+                body: { hours: options.hours },
+            })
+            return {
+                data: result,
+                human: `${result.id}  extended${result.expiresAt === null ? '' : ` to ${result.expiresAt}`}`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.previews.extend'))
+    }
+
+    destroyPreview(
+        options: PreviewDestroyOptions
+    ): ReturnType<DeploymentsCommandServiceShape['destroyPreview']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const result = yield* client.releases.previewDestroy({
+                params: { id: options.previewId },
+                ...(options.reason === undefined
+                    ? {}
+                    : { body: { reason: options.reason } }),
+            })
+            return {
+                data: result,
+                human: result.alreadyGone
+                    ? `${result.id}  already gone`
+                    : `${result.id}  destroyed`,
+            }
+        }).pipe(Effect.withSpan('cli.deployments.previews.destroy'))
+    }
+}
+
+function renderDecision(result: ReleaseDecisionResult): string {
+    return `${result.id}  approval=${result.approvalStatus}  release=${result.releaseStatus}`
+}
+
+function renderApprovals(page: ReleaseApprovals): string {
+    if (page.items.length === 0) {
+        return page.notChecked.length === 0
+            ? 'No approvals waiting.'
+            : `No approvals read (not checked: ${page.notChecked.join(', ')}).`
+    }
+    const lines = page.items.map(
+        (approval) =>
+            `${approval.releaseId}  ${approval.serviceName ?? '(unknown service)'}  ${approval.environment}  ${String(approval.approvals)}/${String(approval.requiredApprovals)}  ${approval.requestedByYou ? 'requested by you' : `requested by ${approval.requestedByName ?? 'unknown'}`}  expires ${approval.expiresAt}`
+    )
+    if (page.notChecked.length > 0) {
+        lines.push(`Not checked: ${page.notChecked.join(', ')}`)
+    }
+    return lines.join('\n')
+}
+
+function renderReleaseSetList(page: ReleaseSetList): string {
+    if (page.items.length === 0) return 'No release sets.'
+    const lines = page.items.map(
+        (set) =>
+            `${set.id}  ${set.status}  ${set.environment}  ${String(set.serviceCount)} service(s)  ${set.createdAt}`
+    )
+    if (page.notChecked.length > 0) {
+        lines.push(`Not checked: ${page.notChecked.join(', ')}`)
+    }
+    return lines.join('\n')
+}
+
+function renderReleaseSet(set: ReleaseSet): string {
+    const lines = [
+        `${set.id}  ${set.status}  ${set.environment}`,
+        `Progress: ${String(set.progress.succeeded)}/${String(set.progress.total)} succeeded, ${String(set.progress.running)} running, ${String(set.progress.failed)} failed, ${String(set.progress.pending)} pending`,
+    ]
+    for (const wave of set.waves) {
+        lines.push(`Wave ${String(wave.index)}:`)
+        for (const member of wave.members) {
+            lines.push(
+                `  ${member.serviceName ?? member.serviceId}  ${member.status}${member.error === null ? '' : `  ${member.error}`}`
+            )
+        }
+    }
+    if (set.notChecked.length > 0) {
+        lines.push(`Not checked: ${set.notChecked.join(', ')}`)
+    }
+    return lines.join('\n')
+}
+
+function renderPreviews(page: ReleasePreviewList): string {
+    if (page.items.length === 0) return 'No previews.'
+    const lines = page.items.map(
+        (preview) =>
+            `${preview.id}  ${preview.host}  ${preview.provisioning}  ${preview.serviceName}  ${preview.branch ?? '(no branch)'}  expires ${preview.expiresAt ?? 'never'}`
+    )
+    if (page.notChecked.length > 0) {
+        lines.push(`Not checked: ${page.notChecked.join(', ')}`)
+    }
+    return lines.join('\n')
 }
 
 export function renderDeploymentList(page: ReleaseList): string {

@@ -379,6 +379,59 @@ export class DeploymentController {
     }
 
     /**
+     * Resolve what a release WOULD do without writing anything. Declared before
+     * `trigger`, whose `POST /deployments/:serviceId` would otherwise capture it.
+     */
+    @Implement(deploymentContract.dryRun)
+    dryRun() {
+        return procedure(deploymentContract.dryRun)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.dryRunDeployment(
+                    input,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    @Implement(deploymentContract.canaryPromote)
+    canaryPromote() {
+        return procedure(deploymentContract.canaryPromote)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.setDeploymentCanary(
+                    input.params.id,
+                    'promote',
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context),
+                    input.body?.reason
+                )
+            })
+    }
+
+    @Implement(deploymentContract.canaryAbort)
+    canaryAbort() {
+        return procedure(deploymentContract.canaryAbort)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.setDeploymentCanary(
+                    input.params.id,
+                    'abort',
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context),
+                    input.body?.reason
+                )
+            })
+    }
+
+    /**
      * PROJ-030: does the saved config/env still match the deployment in force?
      * A read of the service and its latest successful run, so it takes the read
      * scope: whoever can see the service may see the badge.

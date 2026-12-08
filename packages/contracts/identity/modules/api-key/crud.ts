@@ -2,20 +2,37 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
-import { apiKeySchema } from './schema'
+import { apiKeySchema, apiKeyScopeSchema } from './schema'
 
 const apiKeyOps = standard.zod(apiKeySchema, 'apiKey')
 
 /** Longest a key may live. Short enough that a forgotten CI key stops working on its own. */
 export const API_KEY_MAX_EXPIRY_DAYS = 365
 
-const createBody = z.object({
-    name: z.string().min(1).max(80),
-    /** The capability ceiling: a platform role ranked strictly below the caller's own. */
-    role: z.string().min(2).max(32),
-    /** Operator-chosen lifetime, in days. */
-    expiresInDays: z.coerce.number().int().min(1).max(API_KEY_MAX_EXPIRY_DAYS),
-})
+/** Longest dual-key overlap a rotation may ask for. */
+export const API_KEY_MAX_OVERLAP_HOURS = 72
+
+/** The overlap a rotation uses when the caller does not choose one. */
+export const API_KEY_DEFAULT_OVERLAP_HOURS = 24
+
+const createBody = z
+    .object({
+        name: z.string().min(1).max(80),
+        /** The capability ceiling: a platform role ranked strictly below the caller's own. */
+        role: z.string().min(2).max(32),
+        /** Operator-chosen lifetime, in days. */
+        expiresInDays: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(API_KEY_MAX_EXPIRY_DAYS),
+        /**
+         * The project/environment the key is for. Absent = the whole account.
+         * Scope only LABELS the credential; the role is still the ceiling.
+         */
+        scope: apiKeyScopeSchema.optional(),
+    })
+    .strict()
 
 /**
  * Mint a key (`AUTH-021`).
@@ -42,13 +59,85 @@ export const apiKeyCreateContract = apiKeyOps
 export const apiKeyListContract = apiKeyOps
     .list()
     .path('/api-keys')
-    .input(z.object({}))
+    .input(
+        z.object({
+            /** Narrow the list to one labelled scope. Absent = every scope. */
+            scopeType: z
+                .enum(['platform', 'project', 'environment'])
+                .optional(),
+            scopeId: z.string().min(1).optional(),
+        })
+    )
     .output(z.object({ data: z.array(apiKeySchema) }))
     .tags('API keys')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Revoke one of the caller's keys. The row is deleted, so the key stops authenticating immediately. */
+/** Rename one of the caller's keys without touching its secret, ceiling or lifetime. */
+export const apiKeyRenameContract = apiKeyOps
+    .update({ idFieldName: 'id', idSchema: z.string().min(1) })
+    .path('/api-keys/{id}')
+    .input((b) =>
+        b.params(z.object({ id: z.string().min(1) })).body(
+            z
+                .object({
+                    name: z.string().trim().min(1).max(80),
+                })
+                .strict()
+        )
+    )
+    .output(apiKeySchema)
+    .tags('API keys')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Rotate a key: mint its replacement with the same role and scope, and keep the
+ * old key authenticating until the overlap window closes.
+ *
+ * The old key's expiry is capped at `now + overlapHours`, so the window is
+ * enforced by the same expiry check every request already goes through.
+ */
+export const apiKeyRotateContract = apiKeyOps
+    .create()
+    .path('/api-keys/{id}/rotate')
+    .input((b) =>
+        b.params(z.object({ id: z.string().min(1) })).body(
+            z
+                .object({
+                    /** The replacement's lifetime; defaults to the old key's remaining lifetime. */
+                    expiresInDays: z.coerce
+                        .number()
+                        .int()
+                        .min(1)
+                        .max(API_KEY_MAX_EXPIRY_DAYS)
+                        .optional(),
+                    /** How long both keys authenticate. Default 24h; max 72h. */
+                    overlapHours: z.coerce
+                        .number()
+                        .int()
+                        .min(1)
+                        .max(API_KEY_MAX_OVERLAP_HOURS)
+                        .optional(),
+                })
+                .strict()
+                .optional()
+        )
+    )
+    .output(
+        z.object({
+            apiKey: apiKeySchema,
+            /** The replacement's raw key, shown once. */
+            key: z.string(),
+            /** The old key, as it now reads (its expiry capped to the overlap end). */
+            rotated: apiKeySchema,
+        })
+    )
+    .tags('API keys')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Revoke one of the caller's keys. The row is soft-disabled, so it stops authenticating immediately. */
 export const apiKeyRevokeContract = apiKeyOps
     .delete()
     .path('/api-keys/{id}')

@@ -8,7 +8,7 @@ import {
     type ServiceDependencyTargetConfig,
 } from './shared'
 
-const serviceDependencyAddBodySchema = z.object({
+export const serviceDependencyAddBodySchema = z.object({
     dependsOnServiceId: z.uuid(),
     isRequired: z.boolean().default(true),
     /** PROJ-164 target policy; omitted → pre-164 behaviour (`mode: 'shared'`). */
@@ -17,7 +17,7 @@ const serviceDependencyAddBodySchema = z.object({
     ),
 })
 
-const serviceDependencyAddOutputSchema = z.object({
+export const serviceDependencyAddOutputSchema = z.object({
     id: z.uuid(),
     serviceId: z.uuid(),
     dependsOnServiceId: z.uuid(),

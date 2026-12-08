@@ -3,6 +3,8 @@ import type {
     RequestsStatusClass,
 } from '@deployer/runtime-contracts/modules/requests'
 
+import type { RequestCapture } from './requests.capture'
+
 export type { RequestsRange, RequestsStatusClass }
 
 /** A rolling window, not an archive: older rows are deleted by the collector. */
@@ -87,11 +89,26 @@ export type ParsedRequestEvent = {
     service: string | null
     entryPoint: string | null
     requestId: string | null
+    /** Redacted and bounded; null when the access log emitted no capture fields. */
+    capture: RequestCapture | null
 }
 
 /** What the repository returns; `occurredAt` is a real Date, not an ISO string. */
 export type RequestEventRecord = Omit<ParsedRequestEvent, 'fingerprint'> & {
     id: string
+    /** True when a capture row exists; the list only needs this flag. */
+    captured: boolean
+}
+
+/** A stored capture, as the detail drawer reads it. */
+export type RequestCaptureRecord = {
+    eventId: string
+    requestHeaders: Record<string, string> | null
+    responseHeaders: Record<string, string> | null
+    requestBody: string | null
+    responseBody: string | null
+    truncated: boolean
+    capturedAt: Date
 }
 
 export type RequestEventFilters = {
@@ -104,4 +121,9 @@ export type RequestEventFilters = {
     statusClass?: RequestsStatusClass
     service?: string
     router?: string
+}
+
+/** The live tail's cursor: every matching event at or after this instant. */
+export type RequestStreamCursor = {
+    readonly since: Date
 }

@@ -91,9 +91,9 @@ describe('project authz declarations', () => {
             ['group', 21],
             ['groupAccess', 5],
             ['manifest', 4],
-            ['project', 58],
+            ['project', 59],
             ['projectTransfer', 6],
-            ['service', 26],
+            ['service', 27],
         ])
     })
 
@@ -123,6 +123,7 @@ describe('project authz declarations', () => {
             'project.list',
             'project.streamQuery',
             'service.list',
+            'service.catalog',
             'service.streamQuery',
         ])
     })

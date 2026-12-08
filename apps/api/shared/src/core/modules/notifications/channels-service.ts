@@ -5,6 +5,7 @@ import {
     CHANNEL_SPECS,
     channelReadiness,
     eventRulesFor,
+    isUserManagedChannelName,
     parseChannelSecrets,
     transportConfigOf,
     type ChannelEventRuleView,
@@ -497,6 +498,10 @@ export class NotificationChannelsService extends Context.Service<
                 )
                 if (input.name.trim().length === 0)
                     return yield* fail('channel name is required')
+                if (isUserManagedChannelName(input.name.trim()))
+                    return yield* fail(
+                        'the user-email: name prefix is reserved for personal notification preferences'
+                    )
 
                 const url =
                     input.url === undefined
@@ -572,7 +577,13 @@ export class NotificationChannelsService extends Context.Service<
 
                 const patch: ChannelPatch = {}
                 if (input.kind !== undefined) patch.kind = input.kind
-                if (input.name !== undefined) patch.name = input.name
+                if (input.name !== undefined) {
+                    if (isUserManagedChannelName(input.name.trim()))
+                        return yield* fail(
+                            'the user-email: name prefix is reserved for personal notification preferences'
+                        )
+                    patch.name = input.name
+                }
                 if (input.enabled !== undefined) patch.enabled = input.enabled
                 if (input.eventTypes !== undefined)
                     patch.eventTypes = yield* assertEventTypes(input.eventTypes)

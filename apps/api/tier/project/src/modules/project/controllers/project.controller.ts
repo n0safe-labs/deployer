@@ -436,6 +436,27 @@ export class ProjectController {
             })
     }
 
+    @Implement(projectContract.rotateEnvironmentVariable)
+    rotateEnvironmentVariable() {
+        return procedure(projectContract.rotateEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.rotate(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.params.variableId,
+                    input.body
+                )
+            })
+    }
+
     @Implement(projectContract.deleteEnvironmentVariable)
     deleteEnvironmentVariable() {
         return procedure(projectContract.deleteEnvironmentVariable)

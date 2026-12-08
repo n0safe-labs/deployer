@@ -1,6 +1,6 @@
 'use client'
 
-import { Fingerprint } from 'lucide-react'
+import { Fingerprint, KeyRound } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useState, type SyntheticEvent } from 'react'
 
@@ -14,6 +14,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { PasswordInput } from '@/components/password-input'
+import { usePublicSsoProviders } from '@/domains/identity-sso/hooks'
 import { authClient } from '@/lib/auth'
 
 /** Where to go once signed in: a path inside this app, never another site. */
@@ -151,6 +152,56 @@ function CodeForm({
     )
 }
 
+/**
+ * The identity providers an administrator configured (`SEC-080`).
+ *
+ * The list is public on purpose: the sign-in screen has no session yet, and it must render the right buttons without
+ * learning a client id, an endpoint or a secret. A provider is only a `signIn.social` key; Better Auth owns the state,
+ * PKCE and callback.
+ */
+function SsoButtons({ destination }: { destination: string }) {
+    const providers = usePublicSsoProviders()
+    const [pending, setPending] = useState<string | null>(null)
+
+    if (providers.data === undefined || providers.data.items.length === 0) {
+        return null
+    }
+
+    return (
+        <div className="space-y-3">
+            <div className="flex items-center gap-3">
+                <span className="bg-border h-px flex-1" />
+                <span className="text-muted-foreground text-xs uppercase">
+                    or
+                </span>
+                <span className="bg-border h-px flex-1" />
+            </div>
+            {providers.data.items.map((provider) => (
+                <Button
+                    key={provider.providerId}
+                    size="lg"
+                    className="w-full"
+                    iconStart={<KeyRound aria-hidden className="size-4" />}
+                    loading={pending === provider.providerId}
+                    onClick={() => {
+                        setPending(provider.providerId)
+                        void authClient.signIn
+                            .social({
+                                provider: provider.providerId,
+                                callbackURL: destination,
+                            })
+                            .finally(() => {
+                                setPending(null)
+                            })
+                    }}
+                >
+                    Continue with {provider.name}
+                </Button>
+            ))}
+        </div>
+    )
+}
+
 function SignInForm() {
     const router = useRouter()
     const destination = useDestination()
@@ -270,6 +321,7 @@ function SignInForm() {
             >
                 Sign in with a passkey
             </Button>
+            <SsoButtons destination={destination} />
         </div>
     )
 }

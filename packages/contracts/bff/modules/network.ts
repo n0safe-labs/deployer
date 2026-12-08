@@ -3,6 +3,8 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import { networkSwarmContracts } from './swarm'
+
 /**
  * NETWORK — how the stack is reached: the three ingress lanes, the tunnels an edge runs on,
  * the DNS accounts that write names, and the checks that prove any of it works.
@@ -473,6 +475,115 @@ export const networkCertificatesSchema = z.object({
 })
 export type NetworkCertificates = z.output<typeof networkCertificatesSchema>
 
+// ─── Reachability console ─────────────────────────────────────────────────
+
+/**
+ * The public address THIS node is configured to answer on, as stored in
+ * `node_network_config`. It is the configuration behind the live access point,
+ * not a second opinion: the access point below is where it is actually probed.
+ */
+export const networkReachabilityConfigSchema = z.object({
+    nodeId: z.string(),
+    publicAddress: z.string().nullable(),
+    addressKind: z.enum(['ip', 'hostname']).nullable(),
+    updatedAt: z.string(),
+})
+export type NetworkReachabilityConfig = z.output<
+    typeof networkReachabilityConfigSchema
+>
+
+/**
+ * How this node reaches one mesh member. `self` is the answering node; the other
+ * paths are the agent's own classification and are never re-derived here.
+ */
+export const networkReachabilityLinkSchema = z.object({
+    path: z.enum(['self', 'direct', 'trying', 'relay', 'passive']),
+    endpoint: z.string().nullable(),
+    latestHandshakeAt: z.string().nullable(),
+})
+export type NetworkReachabilityLink = z.output<
+    typeof networkReachabilityLinkSchema
+>
+
+/** One mesh peer, with the facts that make its state mean something. */
+export const networkReachabilityPeerSchema = z.object({
+    memberId: z.string(),
+    name: z.string(),
+    kind: z.enum(['node', 'operator']),
+    address: z.string(),
+    state: z.enum(['active', 'left']),
+    /** True for the node answering this request. */
+    self: z.boolean(),
+    /**
+     * The roster has not heard from it within its window: listed, but not proof
+     * of life. Null on an older fleet that does not publish staleness, which is
+     * not the same as "fresh".
+     */
+    stale: z.boolean().nullable(),
+    /** Null when the roster names it but this agent never completed an exchange. */
+    lastSeenAt: z.string().nullable(),
+    endpoints: z.array(z.object({ kind: z.string(), address: z.string() })),
+    link: networkReachabilityLinkSchema,
+})
+export type NetworkReachabilityPeer = z.output<
+    typeof networkReachabilityPeerSchema
+>
+
+/**
+ * The node's public access point, live. `reachable` is null only before a probe;
+ * a configured access point that failed carries `reachable: false` and the reason.
+ */
+export const networkPublicAccessPointSchema = z.object({
+    configured: z.boolean(),
+    kind: z.enum(['ip', 'hostname', 'tunnel']).nullable(),
+    address: z.string().nullable(),
+    publicUrl: z.string().nullable(),
+    providerId: z.string().nullable(),
+    tunnelEnabled: z.boolean(),
+    reachable: z.boolean().nullable(),
+    lastCheckedAt: z.string().nullable(),
+    latencyMs: z.number().nullable(),
+    statusCode: z.number().nullable(),
+    error: z.string().nullable(),
+})
+export type NetworkPublicAccessPoint = z.output<
+    typeof networkPublicAccessPointSchema
+>
+
+export const networkReachabilityMeshSchema = z.object({
+    available: z.boolean(),
+    health: z.enum(['healthy', 'degraded', 'unavailable']).nullable(),
+    clusterId: z.string().nullable(),
+    cidr: z.string().nullable(),
+    address: z.string().nullable(),
+    interfaceUp: z.boolean(),
+    lastGossipAt: z.string().nullable(),
+    lastError: z.string().nullable(),
+})
+export type NetworkReachabilityMesh = z.output<
+    typeof networkReachabilityMeshSchema
+>
+
+/**
+ * The reachability console in one round trip: the configured address, the live
+ * access point, and every mesh peer's own state.
+ *
+ * `notChecked` names each source that did not answer; its block is null/empty
+ * rather than healthy-looking, and `detail` carries the first reason. A peer
+ * list is empty only when the ingress named no peers or could not be read, and
+ * the second case always comes with `'ingress'` in `notChecked`.
+ */
+export const networkReachabilitySchema = z.object({
+    config: networkReachabilityConfigSchema.nullable(),
+    accessPoint: networkPublicAccessPointSchema.nullable(),
+    peers: z.array(networkReachabilityPeerSchema),
+    mesh: networkReachabilityMeshSchema.nullable(),
+    notChecked: z.array(z.enum(['config', 'accessPoint', 'ingress'])),
+    detail: z.string().nullable(),
+    generatedAt: z.string(),
+})
+export type NetworkReachability = z.output<typeof networkReachabilitySchema>
+
 // ─── Inputs ───────────────────────────────────────────────────────────────
 
 const networkEmptyInputSchema = z.object({}).optional()
@@ -529,6 +640,11 @@ export const networkCheckLaneInputSchema = z.object({
 export const networkCheckHostnameInputSchema = z.object({
     domain: z.string().min(1),
     expectedIp: z.string().min(1).optional(),
+})
+
+/** Set or clear this node's configured public address. `null` clears it. */
+export const networkSetReachabilityConfigInputSchema = z.object({
+    publicAddress: z.string().trim().min(1).max(500).nullable(),
 })
 
 export const networkCreateDnsProviderInputSchema = z.object({
@@ -649,6 +765,10 @@ const publicIpOps = standard.zod(networkPublicIpSchema, 'networkPublicIp')
 const certificatesOps = standard.zod(
     networkCertificatesSchema,
     'networkCertificates'
+)
+const reachabilityOps = standard.zod(
+    networkReachabilitySchema,
+    'networkReachability'
 )
 const laneCheckOps = standard.zod(networkLaneCheckSchema, 'networkLaneCheck')
 const hostnameCheckOps = standard.zod(
@@ -844,6 +964,50 @@ export const networkRefreshCertificatesContract = certificatesOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Reachability console ─────────────────────────────────────────────────
+
+/**
+ * The reachability console: the node's configured public address, its live
+ * public access point, and every mesh peer.
+ *
+ * The access point read re-checks (the fleet treats a request as the moment to
+ * prove the node is reachable), so opening the screen is an honest probe, not a
+ * cached claim. A source that cannot be read is named in `notChecked`.
+ */
+export const networkReachabilityContract = reachabilityOps
+    .list()
+    .path('/network/reachability')
+    .input((b) => b.query(z.object({}).optional()))
+    .output(networkReachabilitySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Probe now: the same answer, with the access point re-checked and emitted onto
+ * the fleet's global relay. POST because the probe reaches the public URL.
+ */
+export const networkProbeReachabilityContract = reachabilityOps
+    .create()
+    .path('/network/reachability/probe')
+    .input((b) => b.body(networkEmptyInputSchema))
+    .output(networkReachabilitySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Set or clear the node's configured public address. The fleet verifies a new
+ * address points at this node before storing it; a rejected address changes
+ * nothing and fails with the fleet's reason. A successful save answers the
+ * fresh console state (the access point is re-checked).
+ */
+export const networkSetReachabilityConfigContract = reachabilityOps
+    .create()
+    .path('/network/reachability/config')
+    .input((b) => b.body(networkSetReachabilityConfigInputSchema))
+    .output(networkReachabilitySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── DNS accounts ─────────────────────────────────────────────────────────
 
 /** The token is verified with the provider before it is stored. */
@@ -948,6 +1112,10 @@ export const networkContract = oc.router({
     publicIp: networkPublicIpContract,
     certificates: networkCertificatesContract,
     refreshCertificates: networkRefreshCertificatesContract,
+    reachability: networkReachabilityContract,
+    probeReachability: networkProbeReachabilityContract,
+    setReachabilityConfig: networkSetReachabilityConfigContract,
+    ...networkSwarmContracts,
     tunnels: networkTunnelsContract,
     createTunnel: networkCreateTunnelContract,
     removeTunnel: networkRemoveTunnelContract,
@@ -966,3 +1134,10 @@ export const networkContract = oc.router({
     updateDnsRecord: networkUpdateDnsRecordContract,
     removeDnsRecord: networkRemoveDnsRecordContract,
 })
+
+/**
+ * The swarm procedure *types* are re-exported through the Network module, so the
+ * package barrel keeps one `network` namespace. The values above are the same
+ * procedures; this only makes the schemas importable from `@deployer/bff-contracts`.
+ */
+export * from './swarm'

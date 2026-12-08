@@ -27,6 +27,22 @@ export interface ServiceSource {
     port: number | null
     updatedAt: string
     latestRelease: ServiceReleaseRef | null
+    /** The nearest `ownership.owner` on its group chain, when the catalog read it. */
+    owner?: string | null
+    /** The newest stored probe, when the catalog read it. Null = never probed. */
+    health?: ServiceHealthRef | null
+    /** Declared `service_dependencies` edges, when the catalog read them. */
+    dependencies?: ServiceDependencyCount | null
+}
+
+export interface ServiceHealthRef {
+    status: 'healthy' | 'unhealthy' | 'unknown' | 'starting'
+    checkedAt: string
+}
+
+export interface ServiceDependencyCount {
+    declared: number
+    required: number
 }
 
 export interface ServiceEntry {
@@ -44,6 +60,9 @@ export interface ServiceEntry {
     port: number | null
     updatedAt: string
     latestRelease: ServiceReleaseRef | null
+    owner: string | null
+    health: ServiceHealthRef | null
+    dependencies: ServiceDependencyCount | null
 }
 
 export function serviceKey(projectId: string, serviceId: string): string {
@@ -85,6 +104,9 @@ export function flattenServices(
                 port: service.port,
                 updatedAt: service.updatedAt,
                 latestRelease: service.latestRelease,
+                owner: service.owner ?? null,
+                health: service.health ?? null,
+                dependencies: service.dependencies ?? null,
             })
         }
     }

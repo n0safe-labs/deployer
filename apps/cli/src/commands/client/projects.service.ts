@@ -23,6 +23,17 @@ export type ProjectListOptions = {
     readonly search?: string
 }
 
+export type ProjectCreateOptions = {
+    readonly name: string
+    readonly description?: string
+    readonly baseDomain?: string
+}
+
+export type ProjectCreated = {
+    readonly id: string
+    readonly name: string
+}
+
 export type ProjectLogsOptions = {
     readonly projectId: string
     readonly serviceId?: string
@@ -44,6 +55,13 @@ export type ProjectsCommandServiceShape = {
         projectId: string
     ) => Effect.Effect<
         CommandResult<ProjectDetailView>,
+        CommandError,
+        BffClient | CredentialStore
+    >
+    readonly create: (
+        options: ProjectCreateOptions
+    ) => Effect.Effect<
+        CommandResult<ProjectCreated>,
         CommandError,
         BffClient | CredentialStore
     >
@@ -92,6 +110,28 @@ class ProjectsCommandServiceImpl implements ProjectsCommandServiceShape {
                 human: renderProjectDetail(detail),
             }
         }).pipe(Effect.withSpan('cli.projects.show'))
+    }
+
+    create(
+        options: ProjectCreateOptions
+    ): ReturnType<ProjectsCommandServiceShape['create']> {
+        return Effect.gen(function* () {
+            const bff = yield* BffClient
+            const { client } = yield* bff.connect()
+            const created = yield* client.projects.create({
+                name: options.name,
+                ...(options.description === undefined
+                    ? {}
+                    : { description: options.description }),
+                ...(options.baseDomain === undefined
+                    ? {}
+                    : { baseDomain: options.baseDomain }),
+            })
+            return {
+                data: created,
+                human: `Created project ${created.name} (${created.id}).`,
+            }
+        }).pipe(Effect.withSpan('cli.projects.create'))
     }
 
     logs(

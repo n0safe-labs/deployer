@@ -304,6 +304,14 @@ export class GroupAccessService extends Context.Service<
                         reason: 'A grant cannot be higher than your own role on the group.',
                     })
                 const row = yield* repository.create(actor.userId, input)
+                if (row.subjectType === 'user') {
+                    yield* repository.mirrorGrantToCollaborator(
+                        actor.userId,
+                        row.groupId,
+                        row.subjectId,
+                        row.role
+                    )
+                }
                 // After the write: a failed insert emits nothing.
                 const events = yield* ProjectEventService
                 yield* events.emitEffect(
@@ -360,6 +368,14 @@ export class GroupAccessService extends Context.Service<
                             reason: 'A grant cannot be higher than your own role on the group.',
                         })
                     yield* repository.update(grantId, patch.role)
+                    if (grant.subjectType === 'user') {
+                        yield* repository.mirrorGrantToCollaborator(
+                            actor.userId,
+                            grant.groupId,
+                            grant.subjectId,
+                            patch.role
+                        )
+                    }
                     // The event names the NEW role; the subject still comes from the stored grant.
                     const events = yield* ProjectEventService
                     yield* events.emitEffect(
@@ -411,6 +427,12 @@ export class GroupAccessService extends Context.Service<
                         reason: 'Only a group owner or maintainer may revoke access.',
                     })
                 yield* repository.remove(grantId)
+                if (grant.subjectType === 'user') {
+                    yield* repository.removeMirroredCollaborator(
+                        grant.groupId,
+                        grant.subjectId
+                    )
+                }
                 // `grant` is the row just deleted; the event records what was taken away.
                 const events = yield* ProjectEventService
                 yield* events.emitEffect(

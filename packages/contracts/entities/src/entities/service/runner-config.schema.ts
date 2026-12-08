@@ -209,6 +209,19 @@ const executionShape = {
      * non-zero exit aborts the attempt and the previous version keeps serving.
      */
     preDeployCommand: releaseCommandSchema,
+    /**
+     * Data-safety policy: take a durable backup of the service's managed
+     * database before the pre-deploy command runs. A failed snapshot aborts the
+     * attempt before routing. Off by default; a service without a managed
+     * database cannot turn it on usefully and fails loudly.
+     */
+    preDeploySnapshot: z.boolean().optional(),
+    /**
+     * Mandatory-migration policy: refuse to route a release when the service
+     * configures no pre-deploy command. Off by default so an ordinary web
+     * service still deploys without a migration step.
+     */
+    requirePreDeployMigration: z.boolean().optional(),
     /** DEPLOY-054: runs in a one-shot container after the new version passed its health gate; a failure fails the deployment. */
     postDeployCommand: releaseCommandSchema,
     /** DEPLOY-054: wall-clock budget for each pre/post-deploy command. Defaults to 600s. */

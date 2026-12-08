@@ -46,6 +46,20 @@ export const CHANNEL_SECRET_FIELDS = [
 
 export type ChannelSecretField = (typeof CHANNEL_SECRET_FIELDS)[number]
 
+/**
+ * The name prefix of the personal email channel the dispatcher materializes for an
+ * opted-in user (`user-email:<userId>`).
+ *
+ * It is a reserved managed namespace, not a channel an operator creates by hand: the
+ * dispatcher owns the row's recipients from `notification_preferences`, and the regular
+ * channel list excludes it so one person's address never appears as a shared channel.
+ */
+export const USER_EMAIL_CHANNEL_PREFIX = 'user-email:'
+
+export function isUserManagedChannelName(name: string): boolean {
+    return name.startsWith(USER_EMAIL_CHANNEL_PREFIX)
+}
+
 export type ChannelSpec = {
     readonly kind: ChannelKind
     readonly label: string

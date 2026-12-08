@@ -135,6 +135,12 @@ export const databaseBackupExecutions = pgTable(
         error: text('error'),
         /** Artifacts this run pruned by the retention policy. */
         prunedCount: integer('pruned_count').notNull().default(0),
+        /**
+         * The newest restore drill for this artifact: status, scratch database,
+         * table/row probes and a safe sentence. The result is written even when
+         * the drill fails, so the history can surface the failure.
+         */
+        drill: jsonb('drill').$type<Record<string, unknown> | null>(),
         createdAt: timestamp('created_at').defaultNow().notNull(),
     },
     (table) => [

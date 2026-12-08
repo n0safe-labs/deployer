@@ -27,6 +27,7 @@ const UNKNOWN_WINDOW = {
 function emptyQuery() {
     const query = {
         from: () => query,
+        leftJoin: () => query,
         where: () => query,
         orderBy: () => query,
         limit: () => Promise.resolve([]),
@@ -42,11 +43,12 @@ function provide(db: unknown) {
 describe('ServiceHealthHistoryRepository', () => {
     it('maps an empty store to an empty series and a null alert block', async () => {
         const select = vi.fn(() => emptyQuery())
+        const selectDistinctOn = vi.fn(() => emptyQuery())
 
         const snapshot = await Effect.runPromise(
             new ServiceHealthHistoryRepository.live()
                 .read(SERVICE_ID, NOW)
-                .pipe(provide({ select }))
+                .pipe(provide({ select, selectDistinctOn }))
         )
 
         expect(select).toHaveBeenCalled()
@@ -63,6 +65,7 @@ describe('ServiceHealthHistoryRepository', () => {
             },
             lastProbe: null,
             alerting: null,
+            environments: [],
         })
     })
 

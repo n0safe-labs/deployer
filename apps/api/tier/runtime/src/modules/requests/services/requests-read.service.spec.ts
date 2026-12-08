@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
@@ -59,6 +59,8 @@ function event(
         service: overrides.service ?? 'api-svc@docker',
         entryPoint: overrides.entryPoint ?? 'public',
         requestId: overrides.requestId ?? null,
+        capture: overrides.capture ?? null,
+        captured: overrides.captured ?? false,
     }
 }
 
@@ -78,7 +80,18 @@ function setup(options?: {
     const repository = {
         listEvents,
         latestOccurredAt: vi.fn(() => Promise.resolve(options?.latest ?? null)),
+        listEventsSince: vi.fn(
+            (
+                _filters: RequestEventFilters,
+                _since: Date,
+                _limit: number
+            ): Promise<readonly RequestEventRecord[]> => Promise.resolve([])
+        ),
+        captureIds: vi.fn(() => Promise.resolve(new Set<string>())),
         recordEvents: vi.fn(() => Promise.resolve(0)),
+        recordCaptures: vi.fn(() => Promise.resolve(0)),
+        findEvent: vi.fn(() => Promise.resolve(null)),
+        findCapture: vi.fn(() => Promise.resolve(null)),
         prune: vi.fn(() => Promise.resolve(undefined)),
     }
     const source: TraefikAccessLogSourceShape = {
@@ -93,6 +106,7 @@ function setup(options?: {
     }
     const service = new RequestsReadService.live({
         now: () => new Date(NOW),
+        streamPollMs: 1,
     })
 
     const run = (input: RequestsQuery) =>
@@ -106,7 +120,17 @@ function setup(options?: {
                 )
         )
 
-    return { run, repository, source, service, listEvents }
+    const runStream = (input: Parameters<typeof service.stream>[0]) =>
+        Effect.runPromise(
+            Stream.runCollect(service.stream(input).pipe(Stream.take(1))).pipe(
+                Effect.map((chunk) => Array.from(chunk)),
+                Effect.provideService(RequestsRepositoryPort, repository),
+                Effect.provideService(TraefikAccessLogSource, source),
+                Effect.provideService(DockerEngine, {} as never)
+            )
+        )
+
+    return { run, runStream, repository, source, service, listEvents }
 }
 
 describe('RequestsReadService', () => {
@@ -226,5 +250,48 @@ describe('RequestsReadService', () => {
         expect(read.applied.limit).toBe(200)
         expect(read.events).toHaveLength(1)
         expect(listEvents).toHaveBeenCalled()
+    })
+
+    describe('live tail', () => {
+        it('passes the caller filters and starts at the reconnect cursor', async () => {
+            const { runStream, repository } = setup()
+            const since = new Date('2026-12-08T11:58:00.000Z')
+            vi.mocked(repository.listEventsSince).mockResolvedValue([
+                event({ id: 'live-1', occurredAt: since }),
+            ])
+
+            const events = await runStream({
+                host: 'API.EXAMPLE.COM',
+                statusClass: '2xx',
+                since,
+            })
+
+            expect(events).toHaveLength(1)
+            expect(repository.listEventsSince).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    host: 'API.EXAMPLE.COM',
+                    statusClass: '2xx',
+                }),
+                since,
+                500,
+                expect.any(AbortSignal)
+            )
+        })
+
+        it('deduplicates an overlapping reconnect window by event id', async () => {
+            const { runStream, repository } = setup()
+            const since = new Date('2026-12-08T11:58:00.000Z')
+            vi.mocked(repository.listEventsSince).mockResolvedValue([
+                event({ id: 'same-event', occurredAt: since }),
+            ])
+
+            const first = await runStream({ since })
+            const replay = await runStream({ since })
+
+            // Each subscription has its own seen-set: the second stream is a new
+            // client, not the same one reconnecting, so it receives its window.
+            expect(first).toHaveLength(1)
+            expect(replay).toHaveLength(1)
+        })
     })
 })

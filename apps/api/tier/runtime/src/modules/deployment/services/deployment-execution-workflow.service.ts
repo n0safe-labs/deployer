@@ -1,4 +1,4 @@
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -20,6 +20,8 @@ import type {
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 
+import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
+import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import type { RuntimeRunnerRegistryShape } from '@/modules/runners/runtime-runner-registry.service'
 import type {
     BuildArtifactResult,
@@ -75,6 +77,10 @@ type ResolvedDeploymentLifecycleCommands = {
     preDeployCommand: string | null
     postDeployCommand: string | null
     timeoutSeconds: number
+    /** Take a managed-database snapshot before the pre-deploy command runs. */
+    preDeploySnapshot: boolean
+    /** Refuse the attempt when no pre-deploy command (migration) is configured. */
+    requirePreDeployMigration: boolean
 }
 
 /**
@@ -1798,9 +1804,82 @@ export class DeploymentExecutionWorkflowImpl {
                 observability,
             }
 
-            // DEPLOY-054: the release phase. A pre-deploy command (migrations) runs in a one-shot
-            // container from the image being released, BEFORE any route is touched or any new
-            // container exists. A refusal here aborts the attempt with the previous version still
+            // DEPLOY-054: the release phase. A mandatory-migration policy is
+            // decided BEFORE the snapshot and before any route is touched: an
+            // attempt that cannot run its migration must not reach routing.
+            if (
+                lifecycleCommands?.requirePreDeployMigration &&
+                !lifecycleCommands.preDeployCommand
+            ) {
+                throw new RuntimeInvalid({
+                    reason: `Deployment '${deploymentId}' requires a pre-deploy migration but the service configures no pre-deploy command; refusing to route an unmigrated release. Set the pre-deploy command or turn the requirement off.`,
+                })
+            }
+
+            // The optional data-safety step: a durable backup of the managed
+            // database attached to this service, before the migration runs. A
+            // missing database or a failed backup aborts while the previous
+            // version is still serving.
+            let preDeploySnapshot: PreDeployDatabaseSnapshot | null = null
+            if (lifecycleCommands?.preDeploySnapshot) {
+                preDeploySnapshot = await this.host.run(
+                    Effect.gen(function* () {
+                        const snapshots =
+                            yield* DatabasePreDeploySnapshotService
+                        return yield* snapshots.snapshotBeforeDeploy(
+                            deployment.serviceId
+                        )
+                    })
+                )
+                if (preDeploySnapshot === null) {
+                    throw new RuntimeInvalid({
+                        reason: `Deployment '${deploymentId}' requested a pre-deploy database snapshot, but service '${deployment.serviceId}' owns no managed database. Attach a database or turn the snapshot off.`,
+                    })
+                }
+                await this.appendLog(deploymentId, {
+                    level:
+                        preDeploySnapshot.status === 'succeeded'
+                            ? 'info'
+                            : 'error',
+                    message:
+                        preDeploySnapshot.status === 'succeeded'
+                            ? `Pre-deploy database snapshot ${preDeploySnapshot.executionId} taken`
+                            : `Pre-deploy database snapshot ${preDeploySnapshot.executionId} failed: ${preDeploySnapshot.error ?? 'no reason recorded'}`,
+                    phase:
+                        preDeploySnapshot.status === 'succeeded'
+                            ? 'deploying'
+                            : 'failed',
+                    step: 'pre_deploy_snapshot',
+                    stage: 'release_phase',
+                    correlationId: observability?.correlationId ?? deploymentId,
+                    metadata: {
+                        databaseId: preDeploySnapshot.databaseId,
+                        executionId: preDeploySnapshot.executionId,
+                        status: preDeploySnapshot.status,
+                        sizeBytes: preDeploySnapshot.sizeBytes,
+                        structured: true,
+                    },
+                })
+                // The pointer is recorded even for the failure: it says which
+                // artifact the attempt produced, and the abort below names the
+                // reason. It is what an operator would restore if the shell of
+                // a failed attempt had already moved data.
+                await this.deploymentRepository.updateMetadata(
+                    deploymentId,
+                    this.mergeMetadata(deployment.metadata, {
+                        preDeploySnapshot,
+                    })
+                )
+                if (preDeploySnapshot.status === 'failed') {
+                    throw new RuntimeInvalid({
+                        reason: `Pre-deploy database snapshot failed: ${preDeploySnapshot.error ?? 'the runtime recorded no reason'}. Refusing to run the migration and route the release.`,
+                    })
+                }
+            }
+
+            // The migration runs in a one-shot container from the image being
+            // released, BEFORE any route is touched or any new container exists.
+            // A refusal here aborts the attempt with the previous version still
             // serving — that is the whole point of running it before the flip.
             if (lifecycleCommands?.preDeployCommand) {
                 await this.runLifecycleCommand({
@@ -1812,6 +1891,57 @@ export class DeploymentExecutionWorkflowImpl {
                     environmentVariables: runtimeEnvironmentVariables,
                     timeoutSeconds: lifecycleCommands.timeoutSeconds,
                     observability,
+                })
+            }
+
+            // The rollback plan is written before routing: a code rollback
+            // replays the previous image, and a schema that moved must restore
+            // the pre-deploy snapshot first. Recording it here means a failed
+            // rollout can read the plan from the row it failed on.
+            if (lifecycleCommands !== null) {
+                const schemaMigrated =
+                    lifecycleCommands.preDeployCommand !== null
+                await this.deploymentRepository.updateMetadata(
+                    deploymentId,
+                    this.mergeMetadata(deployment.metadata, {
+                        rollbackPlan: {
+                            preparedAt: new Date().toISOString(),
+                            schemaMigrated,
+                            restoreStrategy: schemaMigrated
+                                ? 'restore-pre-deploy-snapshot-then-redeploy'
+                                : 'redeploy-previous-image',
+                            databaseSnapshot:
+                                preDeploySnapshot === null
+                                    ? null
+                                    : {
+                                          databaseId:
+                                              preDeploySnapshot.databaseId,
+                                          executionId:
+                                              preDeploySnapshot.executionId,
+                                          checksum: preDeploySnapshot.checksum,
+                                          restore: preDeploySnapshot.restore,
+                                      },
+                        },
+                        ...(preDeploySnapshot === null
+                            ? {}
+                            : { preDeploySnapshot }),
+                    })
+                )
+                await this.appendLog(deploymentId, {
+                    level: 'info',
+                    message: schemaMigrated
+                        ? 'Rollback plan recorded: restore the database snapshot before replaying the previous image'
+                        : 'Rollback plan recorded: redeploy the previous image',
+                    phase: 'deploying',
+                    step: 'rollback_plan',
+                    stage: 'release_phase',
+                    correlationId: observability?.correlationId ?? deploymentId,
+                    metadata: {
+                        schemaMigrated,
+                        databaseSnapshot:
+                            preDeploySnapshot?.executionId ?? null,
+                        structured: true,
+                    },
                 })
             }
 
@@ -2554,7 +2684,17 @@ export class DeploymentExecutionWorkflowImpl {
             : null
         const preDeployCommand = this.getResultString(raw, 'preDeployCommand')
         const postDeployCommand = this.getResultString(raw, 'postDeployCommand')
-        if (!preDeployCommand && !postDeployCommand) {
+        // A policy with no command is still a release phase: it decides whether
+        // the attempt may continue and whether a snapshot has to be taken.
+        const preDeploySnapshot = raw?.preDeploySnapshot === true
+        const requirePreDeployMigration =
+            raw?.requirePreDeployMigration === true
+        if (
+            !preDeployCommand &&
+            !postDeployCommand &&
+            !preDeploySnapshot &&
+            !requirePreDeployMigration
+        ) {
             return null
         }
         const timeoutSeconds = this.getResultNumber(raw, 'timeoutSeconds')
@@ -2568,6 +2708,8 @@ export class DeploymentExecutionWorkflowImpl {
                 timeoutSeconds > 0
                     ? timeoutSeconds
                     : DEFAULT_LIFECYCLE_COMMAND_TIMEOUT_SECONDS,
+            preDeploySnapshot,
+            requirePreDeployMigration,
         }
     }
 

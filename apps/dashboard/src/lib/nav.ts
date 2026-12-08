@@ -155,6 +155,13 @@ export const ADMIN: readonly NavItem[] = [
         description: 'Operational counts and alert signals',
     },
     {
+        href: '/platform-health',
+        label: 'Platform health',
+        icon: Gauge,
+        description:
+            'The overall verdict: services, ingress, engine and artifacts',
+    },
+    {
         href: '/backups',
         label: 'Backups',
         icon: Archive,
@@ -476,6 +483,19 @@ export const DEEP_LINKS: readonly DeepLink[] = [
         label: 'Platform secrets',
         icon: KeyRound,
         keywords: ['rotate'],
+    },
+    {
+        group: 'Settings',
+        href: '/settings/authentication',
+        label: 'Authentication',
+        icon: ShieldCheck,
+        keywords: [
+            'sso',
+            'oidc',
+            'scim',
+            'identity provider',
+            'single sign-on',
+        ],
     },
     {
         group: 'Settings',

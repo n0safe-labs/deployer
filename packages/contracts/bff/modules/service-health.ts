@@ -143,6 +143,12 @@ export const serviceHealthHistoryPointSchema = z.object({
     status: serviceHealthProbeStatusSchema,
     latencyMs: z.number().int().nonnegative().nullable(),
     httpStatus: z.number().int().nullable(),
+    /**
+     * The environment the probe observed, when the runner could resolve one.
+     * Optional so a payload from an older server still parses; null means the
+     * check is service-scoped.
+     */
+    environmentId: z.uuid().nullable().optional(),
 })
 export type ServiceHealthHistoryPoint = z.output<
     typeof serviceHealthHistoryPointSchema
@@ -192,6 +198,26 @@ export type ServiceHealthLastProbe = z.output<
 >
 
 /**
+ * One environment's share of the probe history.
+ *
+ * A service can run in several environments over time (a preview, then
+ * production). The service-wide uptime answers "is the service healthy"; this
+ * answers "did the probe observe THIS environment". The environment name is the
+ * deployment's free-form name; `environmentId` is null on a service-scoped
+ * check that predates environment attribution.
+ */
+export const serviceHealthEnvironmentHistorySchema = z.object({
+    environmentId: z.uuid().nullable(),
+    environment: z.string().nullable(),
+    uptime: serviceHealthUptimeSchema,
+    /** Newest probe of this environment; null when the window has none. */
+    lastProbe: serviceHealthLastProbeSchema.nullable(),
+})
+export type ServiceHealthEnvironmentHistory = z.output<
+    typeof serviceHealthEnvironmentHistorySchema
+>
+
+/**
  * The service's alert settings. The webhook URL and email address are never returned,
  * only whether each one is configured.
  */
@@ -212,7 +238,7 @@ export const serviceHealthViewSchema = z.object({
     deployments: z.array(serviceHealthDeploymentSchema),
     /**
      * True when the history store was read. False means the per-check read failed or the
-     * store is not available, so the four history blocks below are null and `notChecked`
+     * store is not available, so the history blocks below are null and `notChecked`
      * names `history`. True with empty points/zero samples means the store answered and
      * has no samples — the honest empty answer, never a fabricated probe.
      */
@@ -221,6 +247,12 @@ export const serviceHealthViewSchema = z.object({
     history: serviceHealthHistorySchema.nullable(),
     /** Null only when `historyStored` is false. Windows with 0 samples are `unknown`. */
     uptime: serviceHealthUptimeSchema.nullable(),
+    /**
+     * Per-environment uptime and latest probe, newest environment first. Empty
+     * when the store answered but no probe carried an environment id; null only
+     * when the history read failed.
+     */
+    environments: z.array(serviceHealthEnvironmentHistorySchema).nullable(),
     /** Null when `historyStored` is false or the service has never been probed. */
     lastProbe: serviceHealthLastProbeSchema.nullable(),
     /** Null when `historyStored` is false or the service stores no alert configuration. */

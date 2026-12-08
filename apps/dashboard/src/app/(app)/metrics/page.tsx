@@ -2,7 +2,10 @@
 
 import { Activity, RefreshCw } from 'lucide-react'
 
-import type { PlatformAlert } from '@deployer/bff-contracts'
+import type {
+    PlatformAlert,
+    PlatformSloObjective,
+} from '@deployer/bff-contracts'
 import {
     Button,
     EmptyState,
@@ -26,6 +29,13 @@ import {
     alertLabel,
     countLabel,
     isAlertSource,
+    sloBudgetLabel,
+    sloBurnLabel,
+    sloKindLabel,
+    sloObjectiveLabel,
+    sloObservedLabel,
+    sloStateLabel,
+    sloStateTone,
     sourceLabel,
 } from '@/domains/platform-metrics/model'
 import { AppLink } from '@/lib/app-link'
@@ -65,6 +75,48 @@ function AlertRow({ alert }: { alert: PlatformAlert }) {
     )
 }
 
+function SloRow({ objective }: { objective: PlatformSloObjective }) {
+    return (
+        <li className="flex flex-wrap items-start justify-between gap-3 py-3">
+            <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                    <StatusMark
+                        tone={sloStateTone(objective.state)}
+                        word={sloStateLabel(objective.state)}
+                    />
+                    <span className="font-medium">{objective.subject}</span>
+                    <span className="text-muted-foreground text-sm">
+                        {sloKindLabel(objective.kind)}
+                    </span>
+                </div>
+                <p className="text-muted-foreground text-sm">
+                    Objective {sloObjectiveLabel(objective)} · observed{' '}
+                    {sloObservedLabel(objective)} ·{' '}
+                    {objective.samples === 0
+                        ? 'no samples in the window'
+                        : `${String(objective.samples)} samples`}
+                </p>
+            </div>
+            <dl className="text-sm">
+                <div className="flex items-baseline justify-end gap-2">
+                    <dt className="text-muted-foreground">Budget left</dt>
+                    <dd className="font-medium tabular-nums">
+                        {sloBudgetLabel(objective)}
+                    </dd>
+                </div>
+                <div className="text-muted-foreground flex items-baseline justify-end gap-2 text-xs">
+                    <dt>Burn 1h / 6h / 24h</dt>
+                    <dd className="tabular-nums">
+                        {sloBurnLabel(objective.burnRate.oneHour)} /{' '}
+                        {sloBurnLabel(objective.burnRate.sixHours)} /{' '}
+                        {sloBurnLabel(objective.burnRate.day)}
+                    </dd>
+                </div>
+            </dl>
+        </li>
+    )
+}
+
 export default function MetricsPage() {
     const query = usePlatformMetrics()
     const refresh = () => {
@@ -88,14 +140,21 @@ export default function MetricsPage() {
                     )
                 }
                 actions={
-                    <Button
-                        variant="secondary"
-                        onClick={refresh}
-                        loading={query.isFetching}
-                    >
-                        <RefreshCw aria-hidden />
-                        Refresh
-                    </Button>
+                    <>
+                        <Button asChild variant="quiet">
+                            <AppLink href="/platform-health">
+                                Platform health
+                            </AppLink>
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={refresh}
+                            loading={query.isFetching}
+                        >
+                            <RefreshCw aria-hidden />
+                            Refresh
+                        </Button>
+                    </>
                 }
             />
 
@@ -157,6 +216,35 @@ export default function MetricsPage() {
                                     <AlertRow
                                         key={`${alert.code}:${alert.subject}:${alert.since ?? ''}:${String(index)}`}
                                         alert={alert}
+                                    />
+                                ))}
+                            </ul>
+                        )}
+                    </Panel>
+
+                    <Panel
+                        title="SLOs and error budgets"
+                        meta={
+                            data.slo === null
+                                ? 'Not checked'
+                                : `${String(data.slo.exhausted)} exhausted · ${String(data.slo.atRisk)} at risk`
+                        }
+                        description="Thirty-day objectives computed from stored probe and release samples. Burn rate is the observed bad ratio divided by the budget's allowed bad ratio; a fast window above 14.4× is on course to spend the budget in two days."
+                    >
+                        {data.slo === null ? (
+                            <p className="text-muted-foreground">Not checked</p>
+                        ) : data.slo.objectives.length === 0 ? (
+                            <EmptyState
+                                icon={Activity}
+                                title="No objectives to evaluate"
+                                hint="An objective needs at least one stored probe or finished release in its window."
+                            />
+                        ) : (
+                            <ul className="divide-border divide-y px-4">
+                                {data.slo.objectives.map((objective) => (
+                                    <SloRow
+                                        key={objective.key}
+                                        objective={objective}
                                     />
                                 ))}
                             </ul>

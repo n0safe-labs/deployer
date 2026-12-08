@@ -27,6 +27,7 @@ import { AuditDomainModule } from './modules/audit/audit.module'
 import { PushDomainModule } from './modules/push/push.module'
 import { RoleSeedModule } from './modules/role/role-seed.module'
 import { RoleDomainModule } from './modules/role/role.module'
+import { SsoDomainModule } from './modules/sso/sso.module'
 import { StepUpDomainModule } from './modules/step-up/step-up.module'
 import { UserDomainModule } from './modules/user/user.module'
 
@@ -100,6 +101,7 @@ export class IdentityServiceModule extends createModuleContext({
         AuditDomainModule,
         RoleDomainModule,
         RoleSeedModule,
+        SsoDomainModule,
         StepUpDomainModule,
     ],
 }) {}

@@ -19,6 +19,7 @@ import {
     toDeploymentCounts,
     toFleetCounts,
     toInventoryCounts,
+    toPlatformSloSummary,
     toQueueCounts,
     type RawApiKey,
     type RawCertificate,
@@ -87,6 +88,7 @@ class PlatformMetricsServiceImpl {
                 backups,
                 certificates,
                 apiKeys,
+                slo,
             ] = yield* Effect.all(
                 [
                     attemptSource(
@@ -118,6 +120,27 @@ class PlatformMetricsServiceImpl {
                         reachability.listCertificates({})
                     ),
                     attemptSource(outcomes, 'apiTokens', identity.list({})),
+                    attemptSource(
+                        outcomes,
+                        'slo',
+                        Effect.all(
+                            [
+                                repository.serviceProbeSlo(new Date(nowMs)),
+                                repository.projectDeploymentSlo(
+                                    new Date(nowMs)
+                                ),
+                            ] as const,
+                            { concurrency: 2 }
+                        ).pipe(
+                            Effect.map(([serviceRows, projectRows]) =>
+                                toPlatformSloSummary({
+                                    services: serviceRows,
+                                    projects: projectRows,
+                                    now: new Date(nowMs),
+                                })
+                            )
+                        )
+                    ),
                 ] as const,
                 { concurrency: 6 }
             )
@@ -156,6 +179,7 @@ class PlatformMetricsServiceImpl {
                     apiKeyRows === null
                         ? null
                         : toApiTokenCounts(apiKeyRows, now),
+                slo,
                 alerts: derivePlatformAlerts({
                     nowMs: now,
                     engine: engineRows,
@@ -163,6 +187,7 @@ class PlatformMetricsServiceImpl {
                     backups: backupSummary,
                     certificates: certificateRows,
                     apiTokens: apiKeyRows,
+                    slo,
                 }),
                 notChecked: [...new Set(outcomes.notChecked)],
                 denied: [...new Set(outcomes.denied)],

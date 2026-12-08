@@ -9,6 +9,10 @@ import {
     deploymentRejectContract,
 } from './approval'
 import {
+    deploymentCanaryAbortContract,
+    deploymentCanaryPromoteContract,
+} from './canary'
+import {
     deploymentReleaseSetCreateContract,
     deploymentReleaseSetGetContract,
     deploymentReleaseSetListContract,
@@ -37,6 +41,7 @@ import {
     deploymentScaleContract,
 } from './crud'
 import { deploymentDeployHookContract } from './deploy-hook'
+import { deploymentDryRunContract } from './dry-run'
 import {
     deploymentCancelExecutionContract,
     deploymentGetExecutionCheckpointByRunContract,
@@ -132,6 +137,9 @@ export const deploymentContract = oc
         reconcileOrphans: deploymentReconcileOrphansContract,
         scale: deploymentScaleContract,
         deployHook: deploymentDeployHookContract,
+        // `/dry-run` is a literal peer of `POST /deployments/:serviceId`;
+        // declared here so the param route cannot capture it.
+        dryRun: deploymentDryRunContract,
         checkImageAutoUpdate: deploymentCheckImageAutoUpdateContract,
         trigger: deploymentTriggerContract,
         triggerFromEvent: deploymentTriggerFromEventContract,
@@ -139,6 +147,8 @@ export const deploymentContract = oc
         cancel: deploymentCancelContract,
         rollback: deploymentRollbackContract,
         promote: deploymentPromoteContract,
+        canaryPromote: deploymentCanaryPromoteContract,
+        canaryAbort: deploymentCanaryAbortContract,
         getLogs: deploymentGetLogsContract,
         downloadLogs: deploymentDownloadLogsContract,
         delete: deploymentDeleteContract,
@@ -204,7 +214,9 @@ export * from './list'
 export * from './redeploy'
 export * from './image-auto-update'
 export * from './approval'
+export * from './canary'
 export * from './crud'
+export * from './dry-run'
 export * from './settings-impact'
 export * from './previews'
 export * from './preview-lifecycle'

@@ -67,6 +67,12 @@ const FORMAT_OPTIONS = [
     { value: 'json', label: 'JSON' },
 ]
 
+/** A scheduled report can be sent as CSV or the rendered PDF. */
+const SCHEDULE_FORMAT_OPTIONS = [
+    { value: 'csv', label: 'CSV (spreadsheet)' },
+    { value: 'pdf', label: 'PDF (rendered)' },
+]
+
 const WORDS: Record<UsageSource, string> = {
     deployments: 'the deployment figures',
     reports: 'the reports',
@@ -216,6 +222,7 @@ function ScheduleSheet({
 }) {
     const [kind, setKind] = useState<UsageReportKind>('usage')
     const [cadence, setCadence] = useState<'weekly' | 'monthly'>('monthly')
+    const [format, setFormat] = useState<'csv' | 'pdf'>('csv')
     const form = useFormState({
         initial: { recipient: '' },
         rules: {
@@ -245,6 +252,7 @@ function ScheduleSheet({
                         kind,
                         cadence,
                         recipient: values.recipient.trim(),
+                        format,
                     },
                     {
                         onSuccess: () => {
@@ -278,6 +286,16 @@ function ScheduleSheet({
                         { value: 'weekly', label: 'Every Monday' },
                         { value: 'monthly', label: 'First of the month' },
                     ]}
+                />
+            </Field>
+            <Field label="File format" group>
+                <SegmentedControl
+                    aria-label="File format"
+                    value={format}
+                    onValueChange={(value) => {
+                        setFormat(value as 'csv' | 'pdf')
+                    }}
+                    options={SCHEDULE_FORMAT_OPTIONS}
                 />
             </Field>
             <Field label="Send to" error={form.error('recipient')} required>
@@ -862,6 +880,26 @@ export default function UsagePage() {
                                             {schedule.recipients.length > 0
                                                 ? `, sent to ${schedule.recipients.join(', ')}`
                                                 : ''}
+                                            {schedule.format === null
+                                                ? ''
+                                                : ` · ${schedule.format.toUpperCase()}`}
+                                        </p>
+                                        <p className="text-muted-foreground text-xs">
+                                            {schedule.lastDelivery === null
+                                                ? 'No run recorded yet.'
+                                                : schedule.lastDelivery
+                                                        .status === 'delivered'
+                                                  ? `Delivered ${new Date(
+                                                        schedule.lastDelivery.at
+                                                    ).toLocaleString()} for ${schedule.lastDelivery.periodStart.slice(0, 10)} → ${schedule.lastDelivery.periodEnd.slice(0, 10)}.`
+                                                  : `Last run failed ${new Date(
+                                                        schedule.lastDelivery.at
+                                                    ).toLocaleString()}${
+                                                        schedule.lastDelivery
+                                                            .error === null
+                                                            ? '.'
+                                                            : `: ${schedule.lastDelivery.error}`
+                                                    }`}
                                         </p>
                                     </div>
                                     <Switch

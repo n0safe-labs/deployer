@@ -121,6 +121,10 @@ export type DeployLifecycleCommands = {
     readonly postDeployCommand: string | null
     /** `null` = the executor's default; never `0`, which would mean "no time at all". */
     readonly timeoutSeconds: number | null
+    /** Take a managed-database snapshot before the migration (opt-in). */
+    readonly preDeploySnapshot: boolean
+    /** Refuse to route when no pre-deploy command is configured (opt-in). */
+    readonly requirePreDeployMigration: boolean
 }
 
 export type ResolvedDeploymentSettings = {
@@ -831,6 +835,25 @@ function resolveDeploymentStrategy(
     const drainSeconds = numberField(options, 'drainSeconds')
     const canaryPauseSeconds = numberField(options, 'canaryPauseSeconds')
     const canaryWeight = numberField(options, 'canaryWeight')
+    const rawSteps = options?.canarySteps
+    const canarySteps = Array.isArray(rawSteps)
+        ? rawSteps
+              .flatMap((entry) => {
+                  if (!isRecord(entry)) return []
+                  const weight = numberField(entry, 'weight')
+                  if (weight === null || weight < 1 || weight > 100) return []
+                  const pauseSeconds = numberField(entry, 'pauseSeconds')
+                  return [
+                      {
+                          weight: Math.trunc(weight),
+                          ...(pauseSeconds !== null && pauseSeconds >= 0
+                              ? { pauseSeconds: Math.trunc(pauseSeconds) }
+                              : {}),
+                      },
+                  ]
+              })
+              .slice(0, 10)
+        : []
     const maxUnavailable = numberField(options, 'maxUnavailable')
     const maxSurge = numberField(options, 'maxSurge')
     return {
@@ -847,6 +870,7 @@ function resolveDeploymentStrategy(
         ...(canaryWeight !== null && canaryWeight >= 1 && canaryWeight <= 99
             ? { canaryWeight: Math.trunc(canaryWeight) }
             : {}),
+        ...(canarySteps.length > 0 ? { canarySteps } : {}),
         ...(maxUnavailable !== null && maxUnavailable >= 0
             ? { maxUnavailable: Math.trunc(maxUnavailable) }
             : {}),
@@ -1186,7 +1210,16 @@ function resolveLifecycleCommands(
 ): DeployLifecycleCommands | null {
     const preDeployCommand = stringField(builderConfig, 'preDeployCommand')
     const postDeployCommand = stringField(builderConfig, 'postDeployCommand')
-    if (!preDeployCommand && !postDeployCommand) {
+    const preDeploySnapshot =
+        booleanField(builderConfig, 'preDeploySnapshot') === true
+    const requirePreDeployMigration =
+        booleanField(builderConfig, 'requirePreDeployMigration') === true
+    if (
+        !preDeployCommand &&
+        !postDeployCommand &&
+        !preDeploySnapshot &&
+        !requirePreDeployMigration
+    ) {
         return null
     }
     const timeoutSeconds = numberField(
@@ -1203,6 +1236,8 @@ function resolveLifecycleCommands(
             timeoutSeconds > 0
                 ? timeoutSeconds
                 : null,
+        preDeploySnapshot,
+        requirePreDeployMigration,
     }
 }
 
