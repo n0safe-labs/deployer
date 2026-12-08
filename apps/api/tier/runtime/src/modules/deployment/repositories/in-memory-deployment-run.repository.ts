@@ -125,4 +125,25 @@ export class InMemoryDeploymentRunRepository implements DeploymentRunRepositoryS
             this.runs.set(runId, updated)
             return updated
         })
+
+    readonly listReleaseSetRuns: DeploymentRunRepositoryShape['listReleaseSetRuns'] =
+        (input) =>
+            Effect.sync(() =>
+                [...this.runs.values()]
+                    .filter(
+                        (run) =>
+                            run.kind === 'cascade' &&
+                            run.plan.releaseSet === true &&
+                            (input.environment === undefined ||
+                                run.environment === input.environment)
+                    )
+                    .sort((left, right) =>
+                        left.createdAt < right.createdAt
+                            ? 1
+                            : left.createdAt > right.createdAt
+                              ? -1
+                              : 0
+                    )
+                    .slice(input.offset, input.offset + input.limit)
+            )
 }

@@ -4,6 +4,7 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import {
     planDeploymentCascade,
+    planDeploymentReleaseSet,
     servicesBlockedBy,
     type CascadeDependencyEdge,
 } from './deployment-cascade.policy'
@@ -137,5 +138,106 @@ describe('servicesBlockedBy (DEPLOY-080 partial failure)', () => {
         expect(servicesBlockedBy({ edges, failedServiceIds: ['web'] })).toEqual(
             []
         )
+    })
+})
+
+describe('planDeploymentReleaseSet (multi-service release sets)', () => {
+    it('orders the closure dependency-first and keeps the requested flags', () => {
+        const plan = planDeploymentReleaseSet({
+            serviceIds: ['web'],
+            edges: [edge('web', 'api'), edge('api', 'db')],
+        })
+
+        expect(plan.waves.map((wave) => wave.map((n) => n.serviceId))).toEqual([
+            ['db'],
+            ['api'],
+            ['web'],
+        ])
+        expect(
+            plan.waves.flat().find((node) => node.serviceId === 'web')
+                ?.requested
+        ).toBe(true)
+        expect(
+            plan.waves.flat().find((node) => node.serviceId === 'api')
+                ?.requested
+        ).toBe(false)
+        expect(
+            plan.waves.flat().find((node) => node.serviceId === 'web')
+                ?.isRequired
+        ).toBe(false)
+        expect(
+            plan.waves.flat().find((node) => node.serviceId === 'api')
+                ?.isRequired
+        ).toBe(true)
+    })
+
+    it('puts independent roots after a shared dependency, once each', () => {
+        const plan = planDeploymentReleaseSet({
+            serviceIds: ['web', 'admin'],
+            edges: [
+                edge('web', 'api'),
+                edge('admin', 'api'),
+                edge('api', 'db'),
+            ],
+        })
+
+        expect(plan.waves.map((wave) => wave.map((n) => n.serviceId))).toEqual([
+            ['db'],
+            ['api'],
+            ['admin', 'web'],
+        ])
+        expect(
+            plan.waves.flat().filter((node) => node.serviceId === 'api')
+        ).toHaveLength(1)
+        expect(
+            plan.waves
+                .flat()
+                .filter((node) => node.requested)
+                .map((node) => node.serviceId)
+        ).toEqual(['admin', 'web'])
+    })
+
+    it('sorts inside a wave so one graph always plans the same list', () => {
+        const plan = planDeploymentReleaseSet({
+            serviceIds: ['zulu', 'alpha'],
+            edges: [],
+        })
+
+        expect(plan.waves.map((wave) => wave.map((n) => n.serviceId))).toEqual([
+            ['alpha', 'zulu'],
+        ])
+    })
+
+    it('never orders a reused or linked target (PROJ-164 per-edge policy)', () => {
+        const plan = planDeploymentReleaseSet({
+            serviceIds: ['web'],
+            edges: [
+                edge('web', 'api'),
+                { ...edge('api', 'db'), deployable: false },
+            ],
+        })
+
+        expect(plan.waves.map((wave) => wave.map((n) => n.serviceId))).toEqual([
+            ['api'],
+            ['web'],
+        ])
+    })
+
+    it('fails loudly on a cycle instead of picking an order', () => {
+        expect(() =>
+            planDeploymentReleaseSet({
+                serviceIds: ['web'],
+                edges: [edge('web', 'api'), edge('api', 'web')],
+            })
+        ).toThrow(RuntimeInvalid)
+    })
+
+    it('treats a self-edge as a cycle', () => {
+        expect(() =>
+            planDeploymentReleaseSet({
+                serviceIds: ['web'],
+                edges: [edge('web', 'web')],
+            })
+        ).toThrow(/depends on itself/)
     })
 })

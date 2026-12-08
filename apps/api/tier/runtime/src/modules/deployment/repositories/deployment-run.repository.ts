@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
@@ -143,6 +143,19 @@ export type DeploymentRunRepositoryShape = {
         DbError,
         DeploymentRunRepositoryRequirements
     >
+    /**
+     * The release-set wrapper rows, newest first: `kind = 'cascade'` runs whose plan carries
+     * `releaseSet: true`. The other cascade runs (a single-service cascade) are not sets.
+     */
+    readonly listReleaseSetRuns: (input: {
+        readonly environment?: string
+        readonly limit: number
+        readonly offset: number
+    }) => Effect.Effect<
+        DeploymentRun[],
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
 }
 
 export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape {
@@ -264,6 +277,35 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
                 .where(eq(deploymentRuns.id, runId))
                 .returning()
             return row === undefined ? null : toRun(row)
+        })
+    }
+
+    listReleaseSetRuns(
+        input: Parameters<DeploymentRunRepositoryShape['listReleaseSetRuns']>[0]
+    ): ReturnType<DeploymentRunRepositoryShape['listReleaseSetRuns']> {
+        return this.use(async (db) => {
+            const releaseSet = sql`${deploymentRuns.plan}->>'releaseSet' = 'true'`
+            const rows = await db
+                .select()
+                .from(deploymentRuns)
+                .where(
+                    and(
+                        eq(deploymentRuns.kind, 'cascade'),
+                        releaseSet,
+                        ...(input.environment === undefined
+                            ? []
+                            : [
+                                  eq(
+                                      deploymentRuns.environment,
+                                      input.environment
+                                  ),
+                              ])
+                    )
+                )
+                .orderBy(desc(deploymentRuns.createdAt))
+                .limit(input.limit)
+                .offset(input.offset)
+            return rows.map(toRun)
         })
     }
 }

@@ -8,6 +8,11 @@ import {
     deploymentRejectContract,
 } from './approval'
 import {
+    deploymentReleaseSetCreateContract,
+    deploymentReleaseSetGetContract,
+    deploymentReleaseSetListContract,
+} from './cascade'
+import {
     deploymentCompilePlanContract,
     deploymentCompilePlanPreviewContract,
     deploymentCompileRollbackEdgesContract,
@@ -186,6 +191,9 @@ export const deploymentContract = oc
         listPhaseTransitions: deploymentListPhaseTransitionsContract,
         validatePhaseTransition: deploymentValidatePhaseTransitionContract,
         applyPhaseTransition: deploymentApplyPhaseTransitionContract,
+        createReleaseSet: deploymentReleaseSetCreateContract,
+        getReleaseSet: deploymentReleaseSetGetContract,
+        listReleaseSets: deploymentReleaseSetListContract,
     })
 
 export type DeploymentContract = typeof deploymentContract
@@ -209,3 +217,4 @@ export * from './lifecycle-events'
 export * from './state-machine'
 export * from './deploy-hook'
 export * from './volume-backups'
+export * from './cascade'

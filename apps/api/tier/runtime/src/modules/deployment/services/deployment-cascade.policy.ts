@@ -172,3 +172,141 @@ export function servicesBlockedBy(input: {
     }
     return [...blocked].sort()
 }
+
+// ─── release sets (multi-service, multi-root) ────────────────────────────────
+
+/** One service in a release-set wave. */
+export type DeploymentReleaseSetPlanNode = {
+    readonly serviceId: string
+    /**
+     * True when the service is a prerequisite of a REQUIRED edge (the same rule the single-root
+     * cascade uses). The explicitly requested services are always `requested`; they are not
+     * forced to required because a caller may name a service nobody depends on.
+     */
+    readonly isRequired: boolean
+    /** True for a service the caller named, false for a service reached through the graph. */
+    readonly requested: boolean
+}
+
+export type DeploymentReleaseSetPlan = {
+    /**
+     * Dependency-first layers. Unlike `planDeploymentCascade`, the explicitly requested services are
+     * members of the waves (a release set reports every service it deploys), so the last wave is the
+     * set of leaves that nothing else depends on.
+     */
+    readonly waves: readonly (readonly DeploymentReleaseSetPlanNode[])[]
+}
+
+/**
+ * Plan the dependency-first waves for a whole release set.
+ *
+ * The member set is the CLOSURE of `serviceIds` over the persisted edges: the requested services
+ * plus everything they transitively depend on. Edges whose target is reused/linked
+ * (`deployable: false`) are linked, never ordered, exactly as in `planDeploymentCascade`. A cycle
+ * (a self-edge included) is refused instead of picking an order; inside one wave the order is
+ * lexicographic so the plan of the same graph is always the same list.
+ */
+export function planDeploymentReleaseSet(input: {
+    readonly serviceIds: readonly string[]
+    readonly edges: readonly CascadeDependencyEdge[]
+}): DeploymentReleaseSetPlan {
+    const requested = [...new Set(input.serviceIds)].filter(
+        (serviceId) => serviceId.trim().length > 0
+    )
+    if (requested.length === 0) return { waves: [] }
+
+    const selfEdges = input.edges.filter(
+        (edge) => edge.serviceId === edge.dependsOnServiceId
+    )
+    if (selfEdges.length > 0) {
+        const selfServiceId =
+            selfEdges[0]?.serviceId ?? requested[0] ?? 'unknown service'
+        throw new RuntimeInvalid({
+            reason: `Service '${selfServiceId}' cannot be deployed in a release set: it depends on itself`,
+        })
+    }
+
+    // Same filter as `planDeploymentCascade`: a reused/linked target is never a wave member, an
+    // empty endpoint is noise, and a duplicate persisted edge must not look like two dependencies.
+    const seenEdges = new Set<string>()
+    const edges = input.edges.filter((edge) => {
+        if (edge.deployable === false) return false
+        if (
+            edge.serviceId.trim().length === 0 ||
+            edge.dependsOnServiceId.trim().length === 0
+        ) {
+            return false
+        }
+        if (edge.serviceId === edge.dependsOnServiceId) return false
+        const key = `${edge.serviceId}\u0000${edge.dependsOnServiceId}`
+        if (seenEdges.has(key)) return false
+        seenEdges.add(key)
+        return true
+    })
+
+    const dependsOn = new Map<string, string[]>()
+    for (const edge of edges) {
+        const list = dependsOn.get(edge.serviceId) ?? []
+        list.push(edge.dependsOnServiceId)
+        dependsOn.set(edge.serviceId, list)
+    }
+
+    // The closure of the requested services: everything this set can deploy, each service once.
+    const nodes = new Set<string>(requested)
+    const pending = [...requested]
+    while (pending.length > 0) {
+        const current = pending.pop()
+        if (current === undefined) continue
+        for (const dependency of dependsOn.get(current) ?? []) {
+            if (nodes.has(dependency)) continue
+            nodes.add(dependency)
+            pending.push(dependency)
+        }
+    }
+
+    const requestedSet = new Set(requested)
+    const required = new Set<string>()
+    for (const edge of edges) {
+        if (edge.isRequired) required.add(edge.dependsOnServiceId)
+    }
+
+    const inDegree = new Map<string, number>()
+    for (const node of nodes) {
+        inDegree.set(node, (dependsOn.get(node) ?? []).length)
+    }
+
+    const waves: DeploymentReleaseSetPlanNode[][] = []
+    let remaining = nodes.size
+    for (;;) {
+        const layer = [...nodes]
+            .filter((node) => inDegree.get(node) === 0)
+            .sort((a, b) => a.localeCompare(b))
+        if (layer.length === 0) break
+        for (const node of layer) inDegree.delete(node)
+        for (const node of layer) {
+            for (const edge of edges) {
+                if (edge.dependsOnServiceId !== node) continue
+                const degree = inDegree.get(edge.serviceId)
+                if (degree !== undefined) {
+                    inDegree.set(edge.serviceId, degree - 1)
+                }
+            }
+            remaining--
+        }
+        waves.push(
+            layer.map((serviceId) => ({
+                serviceId,
+                isRequired: required.has(serviceId),
+                requested: requestedSet.has(serviceId),
+            }))
+        )
+    }
+
+    if (remaining > 0) {
+        throw new RuntimeInvalid({
+            reason: `Release-set dependency graph has a cycle (${[...inDegree.keys()].sort().join(', ')}); it has no deploy order`,
+        })
+    }
+
+    return { waves }
+}

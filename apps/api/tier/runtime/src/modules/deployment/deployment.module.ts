@@ -82,6 +82,7 @@ import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-buil
 import { PublishedBuilderStrategy } from './builders/strategies/published-builder.strategy'
 import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder.strategy'
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
+import { DeploymentReleaseSetController } from './controllers/deployment-release-set.controller'
 import { DeploymentController } from './controllers/deployment.controller'
 import { LogDrainController } from './controllers/log-drain.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
@@ -123,6 +124,7 @@ import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-upda
 import { DeploymentPreviewService } from './services/deployment-preview.service'
 import { DeploymentProbeService } from './services/deployment-probe.service'
 import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
+import { DeploymentReleaseSetService } from './services/deployment-release-set.service'
 import {
     DEPLOYMENT_RETENTION,
     DeploymentRetentionService,
@@ -211,6 +213,10 @@ export class DeploymentDomainModule extends createModuleContext({
         // lifecycle's `jobQueued` Stream. No Redis/queue IO to configure.
     ],
     controllers: [
+        // ROUTE ORDER: `/release-sets` is a literal sibling of `GET /deployments/:id`
+        // (`findById`), so this controller must be registered before `DeploymentController`
+        // or the param route captures the static one.
+        DeploymentReleaseSetController,
         DeploymentController,
         LogDrainController,
         PreviewGatewayController,
@@ -465,6 +471,31 @@ export class DeploymentDomainModule extends createModuleContext({
             ],
         },
         serviceLifecycle(DeploymentService),
+        // Multi-service release sets: one call, one project, dependency-ordered waves. The wrapper
+        // run row is the set's identity; the per-member deployments are the existing cascade's.
+        {
+            provide: DeploymentReleaseSetService,
+            useFactory: (
+                deployments: Context.Service.Shape<typeof DeploymentService>,
+                deploymentRepository: DeploymentRepository,
+                deploymentRuns: Context.Service.Shape<
+                    typeof DeploymentRunRepository
+                >,
+                host: EffectHostShape
+            ) =>
+                new DeploymentReleaseSetService.live(
+                    deployments,
+                    deploymentRepository,
+                    deploymentRuns,
+                    host
+                ),
+            inject: [
+                DeploymentService,
+                DeploymentRepository,
+                DeploymentRunRepository,
+                EffectHost,
+            ],
+        },
         // What the queue, event and stream services need from the not-yet-migrated deployment core: ports bound
         // with `useExisting`, so migrating the core is a rebinding here.
         { provide: DeploymentLogsPort, useExisting: DeploymentRepository },

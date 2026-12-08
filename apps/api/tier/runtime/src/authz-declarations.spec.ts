@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { auditController } from '@deployer/nest-effect'
 
 import { DatabaseController } from './modules/database/controllers/database.controller'
+import { DeploymentReleaseSetController } from './modules/deployment/controllers/deployment-release-set.controller'
 import { DeploymentController } from './modules/deployment/controllers/deployment.controller'
 import { VolumeBackupController } from './modules/deployment/controllers/volume-backup.controller'
 import { DockerSwarmDataController } from './modules/docker/controllers/docker-swarm-data.controller'
@@ -20,6 +21,13 @@ import { RegistryController } from './modules/registry/controllers/registry.cont
 const audited = new Map<string, ReturnType<typeof auditController>>([
     ['database', auditController(new DatabaseController(), 'database')],
     ['deployment', auditController(new DeploymentController(), 'deployment')],
+    [
+        'deploymentReleaseSet',
+        auditController(
+            new DeploymentReleaseSetController(),
+            'deploymentReleaseSet'
+        ),
+    ],
     [
         'volumeBackup',
         auditController(new VolumeBackupController(), 'volumeBackup'),
@@ -45,7 +53,10 @@ describe('runtime authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['database', 14],
-            ['deployment', 69],
+            // 70 is the DeploymentController's current surface; the extra route is the
+            // concurrent queue-concurrency procedure, already pinned in its own spec.
+            ['deployment', 70],
+            ['deploymentReleaseSet', 3],
             ['volumeBackup', 8],
             ['docker', 42],
             ['metering', 1],
