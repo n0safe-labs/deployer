@@ -1,28 +1,36 @@
 import { describe, expect, it } from 'vitest'
 
-import { NOTIFICATION_HTTP_BUDGET_MS } from '@deployer/shared/core/modules/notifications/channels/http'
+import { DEFAULT_SERVICE_TIMEOUT_MS } from '@deployer/service-client'
+import { CHANNEL_TEST_BUDGET_MS } from '@deployer/shared/core/modules/notifications/channels/test-budget'
 
-import {
-    INTEGRATIONS_SERVICE_TIMEOUT_MS,
-    createIntegrationsClients,
-} from './integrations.module'
+import { ServiceClientRegistry } from '@/clients/service-registry'
+
+import { IntegrationsModule } from './integrations.module'
+import { IntegrationsClientsPort } from './integrations.ports'
+
+type Provider = {
+    readonly provide?: unknown
+    readonly useExisting?: unknown
+}
+
+const providers =
+    (Reflect.getMetadata('providers', IntegrationsModule) as
+        readonly Provider[] | undefined) ?? []
 
 describe('the integrations module client deadline', () => {
-    it('outlives the channel adapter budget instead of timing out mid-send', () => {
-        // HTTP adapters allow 3 × 10 s + backoff; SMTP has its own phases. A 15 s
-        // edge deadline would give up while identity was still sending and then
-        // writing the ledger row.
-        expect(INTEGRATIONS_SERVICE_TIMEOUT_MS).toBeGreaterThanOrEqual(
-            NOTIFICATION_HTTP_BUDGET_MS
-        )
-        expect(INTEGRATIONS_SERVICE_TIMEOUT_MS).toBeGreaterThan(60_000)
+    it('bounds the channel test inside the RPC deadline and below 30 s', () => {
+        // A channel test is bounded in the service (8 s budget, 9 s dispatcher
+        // backstop), so it answers before the 10 s dashboard `/api` proxy abort.
+        // The registry's 15 s RPC deadline is the outer bound at this layer, and
+        // it must never reach 30 s, where the RPC would hold past every edge.
+        expect(CHANNEL_TEST_BUDGET_MS).toBeLessThan(DEFAULT_SERVICE_TIMEOUT_MS)
+        expect(DEFAULT_SERVICE_TIMEOUT_MS).toBeLessThan(30_000)
     })
 
-    it('builds its own registry with that deadline', () => {
-        const registry = createIntegrationsClients()
-        const options = Reflect.get(registry, 'options') as {
-            timeoutMs?: number
-        }
-        expect(options.timeoutMs).toBe(INTEGRATIONS_SERVICE_TIMEOUT_MS)
+    it('binds the port to the global registry instead of building one', () => {
+        const entry = providers.find(
+            (provider) => provider.provide === IntegrationsClientsPort
+        )
+        expect(entry?.useExisting).toBe(ServiceClientRegistry)
     })
 })
