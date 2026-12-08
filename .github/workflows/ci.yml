@@ -22,95 +22,79 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    # The org's private reusable bun-ci workflow is not reachable from this
-    # repository's Actions runs (GitHub answers "workflow was not found"), so the
-    # four verification slices are inline. The toolchain is the public setup-bun
-    # action and the same install/run contract the reusable workflow used.
-    verify:
-        name: ${{ matrix.name }}
-        runs-on: ubuntu-latest
-        timeout-minutes: ${{ matrix.timeout }}
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - name: checks
-                      timeout: 30
-                      scripts: |
-                          check:self-contained
-                          check:di-graph
-                          check:di-imports
-                          check:global-modules
-                          check:module-claims
-                          check:package-subpath-imports
-                          check:contract-errors
-                          check:contract-implementations
-                          check:repo-scope
-                          check:service-surface-parity
-                          check:swarm:cli-lock
-                          check:effect-runtime
-                          check-env
-                          # OPS-024: lint AND type-check behind the committed baseline. A new
-                          # failure fails here; the known red packages are listed in
-                          # `.quality-baseline.json` and may only shrink.
-                          check:quality-ratchet
-                          # C6: a new Effect.tryPromise without an AbortSignal fails; the
-                          # known backlog is `.abort-signal-baseline.json` and may only shrink.
-                          check:abort-signal
-                          # Transport standard: dashboard polling is a ratchet; a new
-                          # `refetchInterval`/`setInterval` fails, and the guard's fixtures
-                          # prove the ratchet itself.
-                          check:dashboard-polling
-                          check:dashboard-polling:test
-                    - name: build
-                      timeout: 45
-                      # `test:build` runs the build with mock environment variables (see packages/config/env).
-                      scripts: |
-                          test:build
-                    - name: tests
-                      timeout: 45
-                      # The suite was previously only reachable from the local pre-commit/pre-push
-                      # hooks; CI must prove it too. `format:check` is read-only. The test
-                      # ratchet runs the whole product suite and fails only on a task that is
-                      # not in `.test-baseline.json`; the three known-red WIP tasks may only shrink.
-                      scripts: |
-                          format:check
-                          check:test-ratchet
-                    - name: architecture
-                      timeout: 30
-                      # The module-graph gate is type-aware and expensive; it runs in its own
-                      # matrix leg so a slow facts snapshot cannot starve the unit suite.
-                      scripts: |
-                          lint:architecture
-        steps:
-            - uses: actions/checkout@v4
-              with:
-                  fetch-depth: 0
+    # The four verification slices run through the org's reusable Bun workflow.
+    # The toolchain is the same install/run contract the inline jobs used.
+    checks:
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
+        with:
+            # Every non-empty line under `scripts:` is treated as a package.json
+            # script name, so YAML comments must stay outside the block.
+            #
+            # OPS-024: lint AND type-check behind the committed baseline. A new
+            # failure fails here; the known red packages are listed in
+            # `.quality-baseline.json` and may only shrink.
+            #
+            # C6: a new Effect.tryPromise without an AbortSignal fails; the
+            # known backlog is `.abort-signal-baseline.json` and may only shrink.
+            #
+            # Transport standard: dashboard polling is a ratchet; a new
+            # `refetchInterval`/`setInterval` fails, and the guard's fixtures
+            # prove the ratchet itself.
+            scripts: |
+                check:self-contained
+                check:di-graph
+                check:di-imports
+                check:global-modules
+                check:module-claims
+                check:package-subpath-imports
+                check:contract-errors
+                check:contract-implementations
+                check:repo-scope
+                check:service-surface-parity
+                check:swarm:cli-lock
+                check:effect-runtime
+                check-env
+                check:quality-ratchet
+                check:abort-signal
+                check:dashboard-polling
+                check:dashboard-polling:test
+            timeout-minutes: 30
+        secrets: inherit
 
-            - uses: oven-sh/setup-bun@v2
-              with:
-                  bun-version: canary
+    build:
+        needs: checks
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
+        with:
+            # `test:build` runs the build with mock environment variables (see packages/config/env).
+            scripts: |
+                test:build
+            timeout-minutes: 45
+        secrets: inherit
 
-            - name: Install
-              env:
-                  NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
-              run: bun install --frozen-lockfile
+    tests:
+        needs: checks
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
+        with:
+            # The suite was previously only reachable from the local pre-commit/pre-push
+            # hooks; CI must prove it too. `format:check` is read-only. The test
+            # ratchet runs the whole product suite and fails only on a task that is
+            # not in `.test-baseline.json`; the three known-red WIP tasks may only shrink.
+            scripts: |
+                format:check
+                check:test-ratchet
+            timeout-minutes: 45
+        secrets: inherit
 
-            - name: Run scripts
-              env:
-                  SCRIPTS: ${{ matrix.scripts }}
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  printf '%s\n' "$SCRIPTS" | while IFS= read -r script; do
-                      case "$script" in
-                          \#*) continue ;;
-                      esac
-                      [ -z "$script" ] && continue
-                      echo "::group::bun run $script"
-                      bun run "$script"
-                      echo "::endgroup::"
-                  done
+    architecture:
+        needs: checks
+        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
+        with:
+            # The module-graph gate is type-aware and expensive; it runs on its own
+            # job so a slow facts snapshot cannot starve the unit suite.
+            scripts: |
+                lint:architecture
+            timeout-minutes: 30
+        secrets: inherit
 
     terraform:
         name: terraform-provider
