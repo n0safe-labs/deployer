@@ -83,7 +83,11 @@ describe('group access', () => {
             chain,
             grants: [
                 grant({ id: 'grant-viewer', role: 'viewer' }),
-                grant({ id: 'grant-dev', groupId: 'group-2', role: 'developer' }),
+                grant({
+                    id: 'grant-dev',
+                    groupId: 'group-2',
+                    role: 'developer',
+                }),
                 grant({ id: 'grant-owner', groupId: 'root', role: 'owner' }),
             ],
             subject: { userId: 'user-1' },
@@ -126,7 +130,11 @@ describe('group access', () => {
             groupId: 'group-1',
             chain,
             grants: [
-                grant({ id: 'grant-other', subjectId: 'user-2', role: 'owner' }),
+                grant({
+                    id: 'grant-other',
+                    subjectId: 'user-2',
+                    role: 'owner',
+                }),
             ],
             subject: { userId: 'user-1' },
         })
@@ -140,8 +148,16 @@ describe('group access', () => {
             groupId: 'group-1',
             chain,
             grants: [
-                grant({ id: 'grant-sibling', groupId: 'sibling', role: 'owner' }),
-                grant({ id: 'grant-descendant', groupId: 'group-1', role: 'maintainer' }),
+                grant({
+                    id: 'grant-sibling',
+                    groupId: 'sibling',
+                    role: 'owner',
+                }),
+                grant({
+                    id: 'grant-descendant',
+                    groupId: 'group-1',
+                    role: 'maintainer',
+                }),
             ],
             subject: { userId: 'user-1' },
         })
@@ -218,7 +234,9 @@ describe('group access', () => {
             'owner',
         ])
         expect(GROUP_ROLE_RANK.viewer).toBeLessThan(GROUP_ROLE_RANK.developer)
-        expect(GROUP_ROLE_RANK.developer).toBeLessThan(GROUP_ROLE_RANK.maintainer)
+        expect(GROUP_ROLE_RANK.developer).toBeLessThan(
+            GROUP_ROLE_RANK.maintainer
+        )
         expect(GROUP_ROLE_RANK.maintainer).toBeLessThan(GROUP_ROLE_RANK.owner)
         expect(isGroupRole('owner')).toBe(true)
         expect(isGroupRole('admin')).toBe(false)

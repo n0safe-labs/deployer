@@ -361,11 +361,7 @@ export function resolverService(
 ): Effect.Effect<
     ScopeResolverShape,
     never,
-    | ProjectScope
-    | GroupScope
-    | EnvironmentScope
-    | ServiceScope
-    | NodeScope
+    ProjectScope | GroupScope | EnvironmentScope | ServiceScope | NodeScope
 > {
     switch (kind) {
         case 'project':

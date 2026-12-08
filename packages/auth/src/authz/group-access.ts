@@ -35,10 +35,15 @@ export function isGroupRole(value: string): value is GroupRole {
 }
 
 /** The highest role in `roles`, or `null` when the list is empty. */
-export function highestGroupRole(roles: readonly GroupRole[]): GroupRole | null {
+export function highestGroupRole(
+    roles: readonly GroupRole[]
+): GroupRole | null {
     let highest: GroupRole | null = null
     for (const role of roles) {
-        if (highest === null || GROUP_ROLE_RANK[role] > GROUP_ROLE_RANK[highest]) {
+        if (
+            highest === null ||
+            GROUP_ROLE_RANK[role] > GROUP_ROLE_RANK[highest]
+        ) {
             highest = role
         }
     }
@@ -76,7 +81,10 @@ export function canAssignGroupRole(
     actorRole: GroupRole | null,
     requested: GroupRole
 ): boolean {
-    return actorRole !== null && GROUP_ROLE_RANK[requested] <= GROUP_ROLE_RANK[actorRole]
+    return (
+        actorRole !== null &&
+        GROUP_ROLE_RANK[requested] <= GROUP_ROLE_RANK[actorRole]
+    )
 }
 
 /** One grant row, as the group store carries it. */
