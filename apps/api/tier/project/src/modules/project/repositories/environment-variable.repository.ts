@@ -15,6 +15,8 @@ import {
 
 import { ProjectDb } from '@project/core/database/project-db'
 
+import type { DynamicVariableReference } from '../domain/dynamic-variable-template'
+
 export type EnvironmentVariableRecord = {
     id: string
     /** `null` = the environment layer; a service id = that service's override. */
@@ -27,6 +29,19 @@ export type EnvironmentVariableRecord = {
     /** PROJ-034: only preview environments receive the row. */
     isPreview: boolean
     description: string | null
+    /** The row's value is a `${{ … }}` template, resolved server-side. */
+    isDynamic: boolean
+    /** The template; `null` for a fixed value. */
+    template: string | null
+    /** The outcome of the last resolution attempt. */
+    resolutionStatus: 'pending' | 'resolved' | 'failed'
+    resolutionError: string | null
+    /** When the row last resolved successfully; `null` if never (or a failure). */
+    lastResolved: Date | null
+    /** The expanded value, decrypted by the schema codec. Never leaves the server. */
+    resolvedValue: string | null
+    /** The dependency list, in first-appearance order. */
+    references: DynamicVariableReference[]
 }
 
 export type EnvironmentVariableWrite = {
@@ -38,6 +53,10 @@ export type EnvironmentVariableWrite = {
     /** PROJ-034: only preview environments receive the row. */
     isPreview?: boolean
     description?: string | null
+    /** Dynamic variables: the stored `value` is ignored once a template resolves. */
+    isDynamic?: boolean
+    /** The `${{ … }}` template; absent/`null` = a fixed value. */
+    template?: string | null
 }
 
 /** The fields a per-row PATCH may set; absent = keep the stored value. */
@@ -47,6 +66,9 @@ export type EnvironmentVariablePatch = {
     isSecret?: boolean
     /** `null` clears it; absent keeps it. */
     description?: string | null
+    isDynamic?: boolean
+    /** `null` clears it; absent keeps it. */
+    template?: string | null
 }
 
 /** A selected `environment_variables` row → the store's plain record. */
@@ -62,6 +84,15 @@ function toRecord(
         previewValue: row.previewValue,
         isPreview: row.isPreview,
         description: row.description,
+        isDynamic: row.isDynamic,
+        template: row.template,
+        // The column default is `'resolved'`; a legacy row selected before the
+        // default backfilled still reads as resolved rather than pending.
+        resolutionStatus: row.resolutionStatus ?? 'resolved',
+        resolutionError: row.resolutionError,
+        lastResolved: row.lastResolved,
+        resolvedValue: row.resolvedValue,
+        references: row.references ?? [],
     }
 }
 
@@ -186,6 +217,7 @@ export class EnvironmentVariableStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
+            const isDynamic = variable.isDynamic ?? false
             const [row] = yield* database.use((db) =>
                 db
                     .insert(environmentVariables)
@@ -199,6 +231,18 @@ export class EnvironmentVariableStoreImpl {
                         previewValue: variable.previewValue ?? null,
                         isPreview: variable.isPreview ?? false,
                         description: variable.description ?? null,
+                        isDynamic,
+                        template: variable.template ?? null,
+                        // A fresh dynamic row has never been resolved; a fixed
+                        // row takes the column default (`'resolved'`).
+                        ...(isDynamic
+                            ? {
+                                  resolutionStatus: 'pending',
+                                  resolvedValue: null,
+                                  resolutionError: null,
+                                  lastResolved: null,
+                              }
+                            : {}),
                         createdBy: actorId,
                         createdAt: new Date(),
                         updatedAt: new Date(),
@@ -220,6 +264,23 @@ export class EnvironmentVariableStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
+            const [current] = yield* database.use((db) =>
+                db
+                    .select()
+                    .from(environmentVariables)
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .limit(1)
+            )
+            if (!current) return null
+
             const updates: Partial<typeof environmentVariables.$inferInsert> = {
                 updatedAt: new Date(),
             }
@@ -228,6 +289,25 @@ export class EnvironmentVariableStoreImpl {
             if (patch.isSecret !== undefined) updates.isSecret = patch.isSecret
             if (patch.description !== undefined)
                 updates.description = patch.description
+            if (patch.isDynamic !== undefined)
+                updates.isDynamic = patch.isDynamic
+            if (patch.template !== undefined) updates.template = patch.template
+
+            // Switching a row between fixed and dynamic (or changing its
+            // template) invalidates the stored outcome: a resolved value of the
+            // OLD template must not be served as this row's value.
+            const isDynamic = patch.isDynamic ?? current.isDynamic
+            const template =
+                patch.template !== undefined ? patch.template : current.template
+            if (
+                isDynamic !== current.isDynamic ||
+                template !== current.template
+            ) {
+                updates.resolutionStatus = 'pending'
+                updates.resolvedValue = null
+                updates.resolutionError = null
+                updates.lastResolved = null
+            }
 
             const [row] = yield* database.use((db) =>
                 db
@@ -269,6 +349,54 @@ export class EnvironmentVariableStoreImpl {
     }
 
     /**
+     * Persist the outcome of a resolution.
+     *
+     * `resolvedValue` is sealed by the schema codec, exactly like `value`: a
+     * resolved dynamic row is usually the credential the template expanded to.
+     * `lastResolved` is the success timestamp only — a failure clears it, so the
+     * editor can say "never resolved" without reading the error.
+     */
+    updateResolution(
+        environmentId: string,
+        variableId: string,
+        resolution: {
+            status: 'pending' | 'resolved' | 'failed'
+            value: string | null
+            error: string | null
+            references: DynamicVariableReference[]
+        }
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const now = new Date()
+            const [row] = yield* database.use((db) =>
+                db
+                    .update(environmentVariables)
+                    .set({
+                        resolutionStatus: resolution.status,
+                        resolvedValue: resolution.value,
+                        resolutionError: resolution.error,
+                        references: resolution.references,
+                        lastResolved:
+                            resolution.status === 'resolved' ? now : null,
+                        updatedAt: now,
+                    })
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .returning()
+            )
+            return row ? toRecord(row) : null
+        })
+    }
+
+    /**
      * Replace the environment layer. The values are encrypted by the schema
      * codec on write; this store never sees the plaintext format.
      */
@@ -302,6 +430,20 @@ export class EnvironmentVariableStoreImpl {
 
                     for (const variable of variables) {
                         const current = byKey.get(variable.key)
+                        const isDynamic = variable.isDynamic ?? false
+                        const template = variable.template ?? null
+                        // A changed template (or a switch to/from dynamic) makes
+                        // the stored outcome stale, exactly as in `update`.
+                        const staleResolution =
+                            current !== undefined &&
+                            (current.isDynamic !== isDynamic ||
+                                current.template !== template)
+                        const resolutionReset = {
+                            resolutionStatus: 'pending' as const,
+                            resolvedValue: null,
+                            resolutionError: null,
+                            lastResolved: null,
+                        }
                         if (current) {
                             yield* database.use((tx) =>
                                 tx
@@ -314,6 +456,11 @@ export class EnvironmentVariableStoreImpl {
                                         isPreview: variable.isPreview ?? false,
                                         description:
                                             variable.description ?? null,
+                                        isDynamic,
+                                        template,
+                                        ...(staleResolution
+                                            ? resolutionReset
+                                            : {}),
                                         updatedAt: new Date(),
                                     })
                                     .where(
@@ -334,6 +481,9 @@ export class EnvironmentVariableStoreImpl {
                                 previewValue: variable.previewValue ?? null,
                                 isPreview: variable.isPreview ?? false,
                                 description: variable.description ?? null,
+                                isDynamic,
+                                template,
+                                ...(isDynamic ? resolutionReset : {}),
                                 createdBy: actorId,
                                 createdAt: new Date(),
                                 updatedAt: new Date(),

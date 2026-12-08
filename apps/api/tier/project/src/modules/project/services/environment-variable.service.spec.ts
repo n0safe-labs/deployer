@@ -1,10 +1,12 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { ProjectConflict } from '../domain/project.errors'
+import { ProjectConflict, ProjectInvalid } from '../domain/project.errors'
 import { EnvironmentVariableStore } from '../repositories/environment-variable.repository'
 import { ProjectStore } from '../repositories/project.repository'
 import { VariableGroupStore } from '../repositories/variable-group.repository'
@@ -33,6 +35,13 @@ function row(
         previewValue: null,
         isPreview: false,
         description: null,
+        isDynamic: false,
+        template: null,
+        resolutionStatus: 'resolved',
+        resolutionError: null,
+        lastResolved: null,
+        resolvedValue: null,
+        references: [],
         ...overrides,
     }
 }
@@ -42,6 +51,29 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
     let variables: Fakes<typeof EnvironmentVariableStore.live>
     let projects: Fakes<typeof ProjectStore.live>
     let groups: Fakes<typeof VariableGroupStore.live>
+    /**
+     * A mutable stand-in for the table. The old tests prime a single read with
+     * `mockReturnValue`; the dynamic tests need the write and the following
+     * resolution to agree, so they use `setRows` and the default fakes.
+     */
+    let storeRows: EnvironmentVariableRecord[] = []
+
+    const setRows = (rows: EnvironmentVariableRecord[]) => {
+        storeRows = rows
+        variables.findByEnvironment.mockImplementation(() =>
+            Effect.succeed(storeRows)
+        )
+        // A DISTINCT mock, not the `findByScope = findByEnvironment` alias the
+        // old tests rely on: a service-scoped test must be able to narrow the
+        // scope read without also narrowing the environment-wide read.
+        variables.findByScope = vi.fn(() => Effect.succeed(storeRows))
+        variables.findById.mockImplementation(
+            (_environmentId: string, variableId: string) =>
+                Effect.succeed(
+                    storeRows.find((stored) => stored.id === variableId) ?? null
+                )
+        )
+    }
 
     const run = <A, E>(
         effect: Effect.Effect<
@@ -78,15 +110,114 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
         variables.replaceForEnvironment.mock.calls[0]?.[1] ?? []
 
     beforeEach(() => {
+        storeRows = []
         variables = {
-            findByEnvironment: vi.fn(() => Effect.succeed([])),
+            findByEnvironment: vi.fn(() => Effect.succeed(storeRows)),
             findById: vi.fn(() => Effect.succeed(null)),
-            create: vi.fn(() => Effect.succeed(null)),
-            update: vi.fn(() => Effect.succeed(null)),
-            delete: vi.fn(() => Effect.void),
+            create: vi.fn(
+                (
+                    _environmentId: string,
+                    variable: EnvironmentVariableWrite
+                ) => {
+                    const isDynamic = variable.isDynamic ?? false
+                    const created = row({
+                        key: variable.key,
+                        value: variable.value,
+                        isSecret: variable.isSecret,
+                        description: variable.description ?? null,
+                        isDynamic,
+                        template: variable.template ?? null,
+                        resolutionStatus: isDynamic ? 'pending' : 'resolved',
+                    })
+                    storeRows = [...storeRows, created]
+                    return Effect.succeed(created)
+                }
+            ),
+            update: vi.fn(
+                (
+                    _environmentId: string,
+                    variableId: string,
+                    patch: Partial<EnvironmentVariableRecord>
+                ) => {
+                    const current = storeRows.find(
+                        (stored) => stored.id === variableId
+                    )
+                    if (!current) return Effect.succeed(null)
+                    const isDynamic = patch.isDynamic ?? current.isDynamic
+                    const template =
+                        patch.template !== undefined
+                            ? patch.template
+                            : current.template
+                    const stale =
+                        isDynamic !== current.isDynamic ||
+                        template !== current.template
+                    const updated: EnvironmentVariableRecord = {
+                        ...current,
+                        key: patch.key ?? current.key,
+                        value: patch.value ?? current.value,
+                        isSecret: patch.isSecret ?? current.isSecret,
+                        description:
+                            patch.description !== undefined
+                                ? patch.description
+                                : current.description,
+                        isDynamic,
+                        template,
+                        ...(stale
+                            ? {
+                                  resolutionStatus: 'pending' as const,
+                                  resolvedValue: null,
+                                  resolutionError: null,
+                                  lastResolved: null,
+                              }
+                            : {}),
+                    }
+                    storeRows = storeRows.map((stored) =>
+                        stored.id === variableId ? updated : stored
+                    )
+                    return Effect.succeed(updated)
+                }
+            ),
+            delete: vi.fn((_environmentId: string, variableId: string) => {
+                storeRows = storeRows.filter(
+                    (stored) => stored.id !== variableId
+                )
+                return Effect.void
+            }),
             replaceForEnvironment: vi.fn(() => Effect.succeed([])),
             findService: vi.fn(() => Effect.succeed(null)),
             findDependencyEdges: vi.fn(() => Effect.succeed([])),
+            updateResolution: vi.fn(
+                (
+                    _environmentId: string,
+                    variableId: string,
+                    resolution: {
+                        status: 'pending' | 'resolved' | 'failed'
+                        value: string | null
+                        error: string | null
+                        references: EnvironmentVariableRecord['references']
+                    }
+                ) => {
+                    const current = storeRows.find(
+                        (stored) => stored.id === variableId
+                    )
+                    if (!current) return Effect.succeed(null)
+                    const updated: EnvironmentVariableRecord = {
+                        ...current,
+                        resolutionStatus: resolution.status,
+                        resolvedValue: resolution.value,
+                        resolutionError: resolution.error,
+                        references: resolution.references,
+                        lastResolved:
+                            resolution.status === 'resolved'
+                                ? new Date()
+                                : null,
+                    }
+                    storeRows = storeRows.map((stored) =>
+                        stored.id === variableId ? updated : stored
+                    )
+                    return Effect.succeed(updated)
+                }
+            ),
         } as unknown as Fakes<typeof EnvironmentVariableStore.live>
         // The service reads the scope in its per-row write path; the fixture's
         // rows are the same set the read tests prime.
@@ -129,6 +260,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                         isSecret: true,
                         previewValue: null,
                         isPreview: false,
+                        isDynamic: false,
                     },
                 ],
             })
@@ -153,6 +285,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                         isSecret: false,
                         previewValue: '',
                         isPreview: false,
+                        isDynamic: false,
                     },
                     {
                         key: 'NEW',
@@ -160,6 +293,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                         isSecret: false,
                         previewValue: 'y-preview',
                         isPreview: true,
+                        isDynamic: false,
                     },
                 ],
             })
@@ -286,6 +420,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                         key: 'DATABASE_URL',
                         value: 'y',
                         isSecret: false,
+                        isDynamic: false,
                     })
                 )
             ).rejects.toThrow(ProjectConflict)
@@ -341,6 +476,527 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                 value: null,
                 isSecret: true,
             })
+        })
+    })
+
+    // ── dynamic variables (templates) ──────────────────────────────────────
+
+    describe('dynamic templates', () => {
+        it('resolves literal-embedded references and persists the outcome', async () => {
+            const user = row({ key: 'USER', value: 'admin' })
+            const pass = row({ key: 'PASS', value: 's3cret' })
+            const url = row({
+                key: 'DATABASE_URL',
+                value: '',
+                isDynamic: true,
+                template: 'postgres://${{ USER }}:${{ PASS }}@db:5432/app',
+                resolutionStatus: 'pending',
+            })
+            setRows([user, pass, url])
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const entry = result.variables.find(
+                (variable) => variable.key === 'DATABASE_URL'
+            )
+
+            expect(entry).toMatchObject({
+                isDynamic: true,
+                template: 'postgres://${{ USER }}:${{ PASS }}@db:5432/app',
+                resolutionStatus: 'resolved',
+                resolutionError: null,
+                maskedResolved: 'postgres://admin:s3cret@db:5432/app',
+                hasResolvedValue: true,
+            })
+            expect(entry?.references).toHaveLength(2)
+            expect(variables.updateResolution).toHaveBeenCalledWith(
+                'env-1',
+                url.id,
+                {
+                    status: 'resolved',
+                    value: 'postgres://admin:s3cret@db:5432/app',
+                    error: null,
+                    references: expect.any(Array),
+                }
+            )
+        })
+
+        it('persists a missing reference as failed without failing the read', async () => {
+            const user = row({ key: 'USER', value: 'admin' })
+            const url = row({
+                key: 'DATABASE_URL',
+                isDynamic: true,
+                template: 'postgres://${{ USER }}:${{ PASS }}@db',
+                resolutionStatus: 'pending',
+            })
+            setRows([user, url])
+
+            await expect(
+                run(service.list('proj-1', 'env-1', 'user-1'))
+            ).resolves.toBeDefined()
+
+            const call = variables.updateResolution.mock.calls.find(
+                ([, variableId]) => variableId === url.id
+            )
+            expect(call?.[2]).toMatchObject({
+                status: 'failed',
+                value: null,
+            })
+            expect(call?.[2].error).toContain('DATABASE_URL')
+            expect(call?.[2].error).toContain('${{ PASS }}')
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const entry = result.variables.find(
+                (variable) => variable.key === 'DATABASE_URL'
+            )
+            expect(entry).toMatchObject({
+                resolutionStatus: 'failed',
+                maskedResolved: null,
+                hasResolvedValue: false,
+            })
+            expect(entry?.resolutionError).toContain('${{ PASS }}')
+        })
+
+        it('fails both rows of a cycle with the cycle message', async () => {
+            const a = row({
+                key: 'A',
+                isDynamic: true,
+                template: '${{ B }}',
+                resolutionStatus: 'pending',
+            })
+            const b = row({
+                key: 'B',
+                isDynamic: true,
+                template: '${{ A }}',
+                resolutionStatus: 'pending',
+            })
+            setRows([a, b])
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+
+            for (const key of ['A', 'B']) {
+                const entry = result.variables.find(
+                    (variable) => variable.key === key
+                )
+                expect(entry?.resolutionStatus).toBe('failed')
+                expect(entry?.resolutionError).toContain('cycle')
+            }
+            expect(variables.updateResolution).toHaveBeenCalledTimes(2)
+        })
+
+        it('never exposes a referenced secret: fixed mask, no value', async () => {
+            const pass = row({
+                key: 'PASS',
+                value: 'hunter2',
+                isSecret: true,
+            })
+            const url = row({
+                key: 'DATABASE_URL',
+                isDynamic: true,
+                isSecret: true,
+                template: '${{ secrets.PASS }}',
+                resolutionStatus: 'pending',
+            })
+            setRows([pass, url])
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const entry = result.variables.find(
+                (variable) => variable.key === 'DATABASE_URL'
+            )
+
+            expect(entry).toMatchObject({
+                value: null,
+                maskedResolved: '••••••',
+                hasResolvedValue: true,
+                resolutionStatus: 'resolved',
+            })
+            expect(JSON.stringify(result)).not.toContain('hunter2')
+        })
+
+        it('refuses an invalid template on create, naming the key', async () => {
+            const failure = await run(
+                service.create('proj-1', 'env-1', 'user-1', {
+                    key: 'BROKEN',
+                    value: '',
+                    isSecret: false,
+                    isDynamic: true,
+                    template: '${{ UNCLOSED',
+                })
+            ).catch((error: unknown) => error)
+
+            expect(failure).toBeInstanceOf(ProjectInvalid)
+            expect((failure as Error).message).toMatch(
+                /Dynamic environment variable 'BROKEN' has an invalid template/
+            )
+            expect(variables.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses an invalid template on update, naming the key', async () => {
+            const current = row({ key: 'BROKEN', value: 'x' })
+            setRows([current])
+
+            const failure = await run(
+                service.update('proj-1', 'env-1', 'user-1', current.id, {
+                    isDynamic: true,
+                    template: '${{ UNCLOSED',
+                })
+            ).catch((error: unknown) => error)
+
+            expect(failure).toBeInstanceOf(ProjectInvalid)
+            expect((failure as Error).message).toMatch(
+                /Dynamic environment variable 'BROKEN' has an invalid template/
+            )
+            expect(variables.update).not.toHaveBeenCalled()
+        })
+
+        it('flips a dependent row to failed when its key is deleted', async () => {
+            const base = row({ key: 'BASE', value: 'x' })
+            const dependent = row({
+                key: 'DERIVED',
+                isDynamic: true,
+                template: '${{ BASE }}',
+                resolutionStatus: 'resolved',
+                resolvedValue: 'x',
+            })
+            setRows([base, dependent])
+
+            await run(service.delete('proj-1', 'env-1', 'user-1', base.id))
+
+            const call = variables.updateResolution.mock.calls.find(
+                ([, variableId]) => variableId === dependent.id
+            )
+            expect(call?.[2]).toMatchObject({
+                status: 'failed',
+                value: null,
+            })
+            expect(call?.[2].error).toContain('BASE')
+        })
+
+        it('leaves a non-dynamic row untouched', async () => {
+            setRows([row({ key: 'PLAIN', value: 'v' })])
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+
+            expect(result.variables[0]).toMatchObject({
+                isDynamic: false,
+                template: null,
+                resolutionStatus: 'resolved',
+                maskedResolved: null,
+                hasResolvedValue: false,
+            })
+            expect(variables.updateResolution).not.toHaveBeenCalled()
+        })
+
+        it('resolves a nested dynamic reference from the other row value', async () => {
+            const base = row({ key: 'BASE', value: 'root' })
+            const b = row({
+                key: 'B',
+                isDynamic: true,
+                template: '${{ BASE }}',
+                resolutionStatus: 'pending',
+            })
+            const a = row({
+                key: 'A',
+                isDynamic: true,
+                template: 'prefix-${{ B }}',
+                resolutionStatus: 'pending',
+            })
+            setRows([base, b, a])
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const entryA = result.variables.find(
+                (variable) => variable.key === 'A'
+            )
+            const entryB = result.variables.find(
+                (variable) => variable.key === 'B'
+            )
+
+            expect(entryB?.maskedResolved).toBe('root')
+            expect(entryA?.maskedResolved).toBe('prefix-root')
+        })
+
+        it('returns the resolved value from resolve(), and null for a broken row', async () => {
+            const base = row({ key: 'BASE', value: 'root' })
+            const good = row({
+                key: 'GOOD',
+                isDynamic: true,
+                template: 'from-${{ BASE }}',
+                resolutionStatus: 'pending',
+            })
+            const broken = row({
+                key: 'BROKEN',
+                isDynamic: true,
+                template: '${{ MISSING }}',
+                resolutionStatus: 'pending',
+            })
+            setRows([base, good, broken])
+
+            const result = await run(
+                service.resolve('proj-1', 'env-1', 'user-1')
+            )
+
+            expect(
+                result.variables.find((entry) => entry.key === 'GOOD')
+            ).toMatchObject({ value: 'from-root', source: 'environment' })
+            expect(
+                result.variables.find((entry) => entry.key === 'BROKEN')
+            ).toMatchObject({ value: null, source: 'environment' })
+        })
+
+        it('masks a resolved secret even when the row itself is not flagged', async () => {
+            const pass = row({
+                key: 'DB_PASS',
+                value: 'hunter2',
+                isSecret: true,
+            })
+            const url = row({
+                key: 'DATABASE_URL',
+                isDynamic: true,
+                // The author did NOT mark the row secret: the template reads one.
+                isSecret: false,
+                template: '${{secrets.DB_PASS}}',
+                resolutionStatus: 'pending',
+            })
+            setRows([pass, url])
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const entry = result.variables.find(
+                (variable) => variable.key === 'DATABASE_URL'
+            )
+
+            expect(entry).toMatchObject({
+                isSecret: false,
+                maskedResolved: '••••••',
+                hasResolvedValue: true,
+                resolutionStatus: 'resolved',
+            })
+            // The persisted value is the real text; only the read model masks.
+            const call = variables.updateResolution.mock.calls.find(
+                ([, variableId]) => variableId === url.id
+            )
+            expect(call?.[2]).toMatchObject({
+                status: 'resolved',
+                value: 'hunter2',
+            })
+            expect(JSON.stringify(result)).not.toContain('hunter2')
+
+            // `resolve()` must not expose it either, even though the row's own
+            // flag is false.
+            const resolved = await run(
+                service.resolve('proj-1', 'env-1', 'user-1')
+            )
+            expect(
+                resolved.variables.find(
+                    (variable) => variable.key === 'DATABASE_URL'
+                )
+            ).toMatchObject({ value: null, isSecret: true })
+        })
+
+        it('resolves a declared dependency shorthand and keeps an undeclared one foreign', async () => {
+            const apiPort = row({
+                id: 'row-api-port',
+                key: 'PORT',
+                value: '3001',
+                serviceId: 'svc-api',
+            })
+            const apiUrl = row({
+                key: 'API_URL',
+                serviceId: 'svc-web',
+                isDynamic: true,
+                template: 'http://${{ api.PORT }}',
+                resolutionStatus: 'pending',
+            })
+            const otherUrl = row({
+                key: 'OTHER_URL',
+                serviceId: 'svc-web',
+                isDynamic: true,
+                // `other` is NOT a declared dependency: the token belongs to
+                // the deploy-time builtin pass and must survive verbatim.
+                template: '${{ other.PORT }}',
+                resolutionStatus: 'pending',
+            })
+            setRows([apiPort, apiUrl, otherUrl])
+            variables.findByScope.mockImplementation(
+                (_environmentId: string, serviceId: string | null) =>
+                    Effect.succeed(
+                        storeRows.filter(
+                            (stored) => stored.serviceId === serviceId
+                        )
+                    )
+            )
+            variables.findDependencyEdges.mockImplementation(
+                (serviceId: string) =>
+                    Effect.succeed(
+                        serviceId === 'svc-web'
+                            ? [
+                                  {
+                                      dependsOnServiceId: 'svc-api',
+                                      isRequired: true,
+                                      targetConfig:
+                                          defaultServiceDependencyTargetConfig,
+                                  },
+                              ]
+                            : []
+                    )
+            )
+            variables.findService.mockImplementation((serviceId: string) =>
+                Effect.succeed(
+                    serviceId === 'svc-api'
+                        ? {
+                              id: 'svc-api',
+                              name: 'api',
+                              projectId: 'proj-1',
+                              port: 3000,
+                              customDomains: [],
+                              environmentVariables: null,
+                              secretEnvironmentVariables: null,
+                              environmentVariableScopes: null,
+                          }
+                        : null
+                )
+            )
+
+            const result = await run(service.list('proj-1', 'env-1', 'user-1'))
+            const declared = result.variables.find(
+                (variable) => variable.key === 'API_URL'
+            )
+            const foreign = result.variables.find(
+                (variable) => variable.key === 'OTHER_URL'
+            )
+
+            expect(declared).toMatchObject({
+                resolutionStatus: 'resolved',
+                maskedResolved: 'http://3001',
+            })
+            expect(foreign).toMatchObject({
+                resolutionStatus: 'resolved',
+                maskedResolved: '${{ other.PORT }}',
+            })
+        })
+
+        it('saves a dynamic secret row whose literal value is empty', async () => {
+            const source = row({
+                key: 'UPSTREAM_PASS',
+                value: 'hunter2',
+                isSecret: true,
+            })
+            const current = row({
+                key: 'DB_PASS',
+                value: '',
+                isDynamic: true,
+                isSecret: true,
+                template: '${{secrets.UPSTREAM_PASS}}',
+                resolutionStatus: 'pending',
+            })
+            setRows([source, current])
+
+            const result = await run(
+                service.update('proj-1', 'env-1', 'user-1', current.id, {
+                    value: '',
+                    isSecret: true,
+                })
+            )
+
+            expect(variables.update).toHaveBeenCalledWith(
+                'env-1',
+                current.id,
+                expect.objectContaining({ value: '', isSecret: true })
+            )
+            expect(result).toMatchObject({
+                key: 'DB_PASS',
+                isDynamic: true,
+                isSecret: true,
+                resolutionStatus: 'resolved',
+                maskedResolved: '••••••',
+            })
+        })
+
+        it('saves a fixed secret switched to dynamic with an empty literal', async () => {
+            const source = row({
+                key: 'UPSTREAM_PASS',
+                value: 'hunter2',
+                isSecret: true,
+            })
+            const current = row({
+                key: 'DB_PASS',
+                value: 'old-literal',
+                isSecret: true,
+            })
+            setRows([source, current])
+
+            const result = await run(
+                service.update('proj-1', 'env-1', 'user-1', current.id, {
+                    value: '',
+                    isDynamic: true,
+                    template: '${{secrets.UPSTREAM_PASS}}',
+                })
+            )
+
+            expect(result).toMatchObject({
+                key: 'DB_PASS',
+                isDynamic: true,
+                isSecret: true,
+                resolutionStatus: 'resolved',
+                maskedResolved: '••••••',
+            })
+        })
+
+        it('creates a dynamic secret row with an empty literal', async () => {
+            const source = row({
+                key: 'UPSTREAM_PASS',
+                value: 'hunter2',
+                isSecret: true,
+            })
+            setRows([source])
+
+            const created = await run(
+                service.create('proj-1', 'env-1', 'user-1', {
+                    key: 'DB_PASS',
+                    value: '',
+                    isSecret: true,
+                    isDynamic: true,
+                    template: '${{secrets.UPSTREAM_PASS}}',
+                })
+            )
+
+            expect(variables.create).toHaveBeenCalledWith(
+                'env-1',
+                expect.objectContaining({
+                    value: '',
+                    isSecret: true,
+                    isDynamic: true,
+                    template: '${{secrets.UPSTREAM_PASS}}',
+                }),
+                'user-1',
+                null
+            )
+            expect(created).toMatchObject({
+                key: 'DB_PASS',
+                isDynamic: true,
+                isSecret: true,
+                resolutionStatus: 'resolved',
+                maskedResolved: '••••••',
+            })
+        })
+
+        it('still refuses an empty value for a FIXED secret', async () => {
+            const current = row({
+                key: 'TOKEN',
+                value: 'tok_live',
+                isSecret: true,
+            })
+            setRows([current])
+
+            const failure = await run(
+                service.update('proj-1', 'env-1', 'user-1', current.id, {
+                    value: '',
+                })
+            ).catch((error: unknown) => error)
+
+            expect(failure).toBeInstanceOf(ProjectInvalid)
+            expect((failure as Error).message).toMatch(
+                /a secret cannot be empty/
+            )
+            expect(variables.update).not.toHaveBeenCalled()
         })
     })
 })

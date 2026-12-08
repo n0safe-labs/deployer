@@ -16,6 +16,13 @@ import {
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
+import {
+    resolveVariableTemplates,
+    templateProblems,
+    templateTokens,
+    type TemplateScope,
+    type TemplateScopeValue,
+} from '../domain/dynamic-variable-template'
 import { resolveEnvironmentVariables } from '../domain/environment-variable-resolution'
 import {
     ProjectConflict,
@@ -63,7 +70,16 @@ function failureMessage(failure: EnvResolveFailure): string {
     }
 }
 
-function toEntry(row: EnvironmentVariableRecord): EnvironmentVariableEntry {
+function toEntry(
+    row: EnvironmentVariableRecord,
+    secretByVariableId: ReadonlyMap<string, boolean> = new Map()
+): EnvironmentVariableEntry {
+    // The resolver reports a secret REFERENCE separately from the row's own
+    // flag (`${secrets.KEY}` or a secret source value). A dynamic row can be
+    // marked non-secret by its author and still expand to a credential, so the
+    // mask must consider both; only the mask, never the resolved text.
+    const resolvedIsSecret =
+        row.isSecret || secretByVariableId.get(row.id) === true
     return {
         id: row.id,
         serviceId: row.serviceId,
@@ -79,8 +95,298 @@ function toEntry(row: EnvironmentVariableRecord): EnvironmentVariableEntry {
         previewValue: row.isSecret ? null : row.previewValue,
         hasPreviewValue: row.previewValue !== null,
         isPreview: row.isPreview,
+        // The editor's dynamic-variable read model. The resolved PLAINTEXT is
+        // never one of these fields: `maskedResolved` is a display-only mask
+        // (the actual text only when the row and its references are not secret),
+        // and a secret keeps the fixed mask whatever its resolved value is.
+        isDynamic: row.isDynamic,
+        template: row.template,
+        resolutionStatus: row.resolutionStatus,
+        resolutionError: row.resolutionError,
+        lastResolved: row.lastResolved?.toISOString() ?? null,
+        references: row.references,
+        maskedResolved:
+            row.resolvedValue === null
+                ? null
+                : resolvedIsSecret
+                  ? '••••••'
+                  : row.resolvedValue,
+        hasResolvedValue: row.resolvedValue !== null,
     }
 }
+
+/**
+ * `projects.settings.defaultEnvironmentVariables`, or `null` when unset.
+ *
+ * One accessor so every scope sees the same defaults object: the editor's
+ * `${project.KEY}` lookup and the effective `self` map cannot drift.
+ */
+function projectDefaults(project: {
+    settings: unknown
+}): Record<string, string> | null {
+    return (
+        (
+            project.settings as
+                | { defaultEnvironmentVariables?: Record<string, string> }
+                | null
+                | undefined
+        )?.defaultEnvironmentVariables ?? null
+    )
+}
+
+/**
+ * The value a row contributes to a scope.
+ *
+ * A resolved dynamic row contributes its RESOLVED value: the stored `value` is
+ * only the literal fallback (usually empty) and a raw template must never be
+ * substituted into another row. An unresolved row keeps its stored value, which
+ * the caller then treats as empty (see `resolve()`): resolution of the other
+ * rows still proceeds and reports the broken reference.
+ */
+function scopeValue(row: EnvironmentVariableRecord): string {
+    if (!row.isDynamic) return row.value
+    return row.resolvedValue ?? row.value
+}
+
+/**
+ * The scope THIS tier can build: project defaults → environment rows → one
+ * service's rows, last wins. It mirrors `resolveEnvironmentVariables`'s order.
+ *
+ * `services` is filled only for a SERVICE-scoped call, with the service's
+ * declared dependencies one hop deep (`loadDependencyScope`); an environment-
+ * wide call has no service and keeps it empty. Multi-hop resolution belongs to
+ * the dependency-graph resolver, not this tier.
+ */
+function templateScopeFor(input: {
+    environmentId: string
+    projectId: string
+    defaults: Record<string, string> | null
+    rows: readonly EnvironmentVariableRecord[]
+    /** DECLARED dependency values, one hop; see `loadDependencyScope`. */
+    services?: ReadonlyMap<string, ReadonlyMap<string, TemplateScopeValue>>
+    serviceIds?: ReadonlyMap<string, string>
+}): TemplateScope {
+    const self = new Map<
+        string,
+        { value: string; isSecret: boolean; id?: string }
+    >()
+    const project = new Map<string, { value: string; isSecret: boolean }>()
+
+    for (const [key, value] of Object.entries(input.defaults ?? {})) {
+        project.set(key, { value, isSecret: false })
+        // Project defaults are the LOWEST layer: a row of the same key below
+        // overwrites this entry.
+        self.set(key, { value, isSecret: false })
+    }
+    for (const row of input.rows) {
+        self.set(row.key, {
+            value: scopeValue(row),
+            isSecret: row.isSecret,
+            id: row.id,
+        })
+    }
+
+    return {
+        self,
+        project,
+        services: input.services ?? new Map(),
+        environmentId: input.environmentId,
+        projectId: input.projectId,
+        ...(input.serviceIds ? { serviceIds: input.serviceIds } : {}),
+    }
+}
+
+/** The dependency names/ids a service-scoped template may reference. */
+type DependencyScope = {
+    services: ReadonlyMap<string, ReadonlyMap<string, TemplateScopeValue>>
+    serviceIds: ReadonlyMap<string, string>
+}
+
+/**
+ * The DECLARED dependencies of one service, as values.
+ *
+ * One hop only: an edge's target is read from the same environment (project
+ * defaults → environment layer → that dependency's rows) and its own
+ * `${{ … }}` templates are NOT re-resolved here — the dependency graph resolver
+ * owns multi-hop resolution. A dependency's dynamic row contributes
+ * `resolvedValue ?? value`, the honest one-hop view.
+ *
+ * Needed because the pure classifier treats `<service>.KEY` as an owned token
+ * only when the name is a declared dependency; without this map every shorthand
+ * reference would be copied through as foreign.
+ */
+const loadDependencyScope = (
+    environmentId: string,
+    defaults: Record<string, string> | null,
+    environmentRows: readonly EnvironmentVariableRecord[],
+    serviceId: string
+): Effect.Effect<
+    DependencyScope,
+    AttemptFailure,
+    DatabasePort | EnvironmentVariableStore | ProjectDb
+> =>
+    Effect.gen(function* () {
+        const store = yield* EnvironmentVariableStore
+        const edges = yield* refuse(store.findDependencyEdges(serviceId))
+        const services = new Map<
+            string,
+            ReadonlyMap<string, TemplateScopeValue>
+        >()
+        const serviceIds = new Map<string, string>()
+
+        for (const edge of edges) {
+            const dependency = yield* refuse(
+                store.findService(edge.dependsOnServiceId)
+            )
+            if (!dependency) continue
+
+            const values = new Map<string, TemplateScopeValue>()
+            for (const [key, value] of Object.entries(defaults ?? {})) {
+                values.set(key, { value, isSecret: false })
+            }
+            for (const row of environmentRows) {
+                values.set(row.key, {
+                    value: scopeValue(row),
+                    isSecret: row.isSecret,
+                    id: row.id,
+                })
+            }
+            const dependencyRows = yield* refuse(
+                store.findByScope(environmentId, dependency.id)
+            )
+            for (const row of dependencyRows) {
+                values.set(row.key, {
+                    value: scopeValue(row),
+                    isSecret: row.isSecret,
+                    id: row.id,
+                })
+            }
+
+            services.set(dependency.name, values)
+            serviceIds.set(dependency.name, dependency.id)
+        }
+
+        return { services, serviceIds }
+    })
+
+/**
+ * True when a template reads a DEPENDENCY (`${dep.api.KEY}` / `${api.KEY}`).
+ *
+ * Such a token can only be judged against the deploy graph. The editor scope
+ * has none, so its failure is not the row's fault: see `resolveDynamicRows`.
+ */
+function hasServiceToken(template: string): boolean {
+    return templateTokens(template).some((token) => token.scope === 'service')
+}
+
+/**
+ * The outcome of resolving one scope: the rows with their fresh status, plus
+ * per-row secrecy for the read model.
+ *
+ * `secretByVariableId` exists because the resolver reports whether the VALUE it
+ * produced is secret material (a `${secrets.KEY}` token or a secret source)
+ * independently of the row's own `isSecret` flag. The flag is not a column of
+ * its own, so it is carried to `toEntry` in memory; the stored `resolvedValue`
+ * stays the real text, sealed by the codec.
+ */
+type DynamicResolution = {
+    rows: EnvironmentVariableRecord[]
+    secretByVariableId: Map<string, boolean>
+}
+
+/**
+ * Resolve every dynamic row of a scope and persist the outcome.
+ *
+ * One `resolveVariableTemplates` call for the whole set: the pure module walks
+ * the references as a DFS, so a row that reads another dynamic row sees the
+ * other row's SUBSTITUTED value and a cycle fails every row on the path.
+ *
+ * A failed row is DATA, not an error. The editor must render "failed, missing
+ * DB_PASS" so the operator can fix it; making this Effect fail would turn a
+ * broken row into an unavailable Variables tab. The returned rows carry the
+ * fresh status in memory, so the caller answers without a second read.
+ *
+ * A dependency reference is resolved against the deploy graph, which this scope
+ * does not have; `pending` says "not judged yet", `failed` would accuse a
+ * correct row. Syntax errors and missing self/project references are still
+ * `failed`: this scope CAN see those.
+ */
+const resolveDynamicRows = (
+    environmentId: string,
+    rows: readonly EnvironmentVariableRecord[],
+    scope: TemplateScope
+): Effect.Effect<
+    DynamicResolution,
+    AttemptFailure,
+    DatabasePort | EnvironmentVariableStore | ProjectDb
+> =>
+    Effect.gen(function* () {
+        const store = yield* EnvironmentVariableStore
+        const secretByVariableId = new Map<string, boolean>()
+        const dynamicRows = rows.filter(
+            (row) => row.isDynamic && (row.template ?? '').length > 0
+        )
+        if (dynamicRows.length === 0) {
+            return { rows: [...rows], secretByVariableId }
+        }
+
+        const resolutions = resolveVariableTemplates(
+            dynamicRows.map((row) => ({
+                key: row.key,
+                template: row.template ?? '',
+            })),
+            scope
+        )
+
+        const resolved = new Map<string, EnvironmentVariableRecord>()
+        for (const row of dynamicRows) {
+            const resolution = resolutions.get(row.key)
+            if (!resolution) continue
+
+            const unjudged =
+                resolution.status === 'failed' &&
+                hasServiceToken(row.template ?? '')
+            const outcome =
+                resolution.status === 'resolved'
+                    ? {
+                          status: 'resolved' as const,
+                          value: resolution.value,
+                          error: null,
+                          references: resolution.references,
+                      }
+                    : {
+                          status: unjudged
+                              ? ('pending' as const)
+                              : ('failed' as const),
+                          value: null,
+                          error: unjudged ? null : resolution.error,
+                          references: resolution.references,
+                      }
+            if (resolution.status === 'resolved' && resolution.secret) {
+                secretByVariableId.set(row.id, true)
+            }
+
+            const updated = yield* refuse(
+                store.updateResolution(environmentId, row.id, outcome)
+            )
+            resolved.set(
+                row.id,
+                updated ?? {
+                    ...row,
+                    resolutionStatus: outcome.status,
+                    resolvedValue: outcome.value,
+                    resolutionError: outcome.error,
+                    lastResolved: null,
+                    references: outcome.references,
+                }
+            )
+        }
+
+        return {
+            rows: rows.map((row) => resolved.get(row.id) ?? row),
+            secretByVariableId,
+        }
+    })
 
 function serviceLayer(service: EnvServiceRecord): readonly EnvLayerEntry[] {
     const secrets = new Set(service.secretEnvironmentVariables ?? [])
@@ -131,11 +437,76 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'read')
             yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
+            const projects = yield* ProjectStore
+
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const defaults = projectDefaults(project)
 
             const rows = yield* refuse(store.findByEnvironment(environmentId))
+            const environmentRows = rows.filter((row) => row.serviceId === null)
+
+            // Resolve BEFORE mapping: a row that references another row (or a
+            // project default that just changed) is stored as `pending` and the
+            // editor must see the outcome of THIS read, not yesterday's.
+            // A service-scoped row resolves against its own service overrides,
+            // so each service is its own group; the environment layer is shared.
+            const groups = new Map<string | null, EnvironmentVariableRecord[]>()
+            for (const row of rows) {
+                const group = groups.get(row.serviceId) ?? []
+                group.push(row)
+                groups.set(row.serviceId, group)
+            }
+
+            const fresh = new Map<string, EnvironmentVariableRecord>()
+            const secretByVariableId = new Map<string, boolean>()
+            for (const [serviceId, group] of groups) {
+                // A service-scoped row can name its DECLARED dependencies; the
+                // environment-wide group has no service, so no graph at all.
+                const dependencies =
+                    serviceId === null
+                        ? undefined
+                        : yield* loadDependencyScope(
+                              environmentId,
+                              defaults,
+                              environmentRows,
+                              serviceId
+                          )
+                const scope = templateScopeFor({
+                    environmentId,
+                    projectId,
+                    defaults,
+                    rows:
+                        serviceId === null
+                            ? environmentRows
+                            : [...environmentRows, ...group],
+                    ...(dependencies
+                        ? {
+                              services: dependencies.services,
+                              serviceIds: dependencies.serviceIds,
+                          }
+                        : {}),
+                })
+                const resolved = yield* resolveDynamicRows(
+                    environmentId,
+                    group,
+                    scope
+                )
+                for (const row of resolved.rows) fresh.set(row.id, row)
+                for (const [id, secret] of resolved.secretByVariableId) {
+                    secretByVariableId.set(id, secret)
+                }
+            }
+
             return {
                 environmentId,
-                variables: rows.map(toEntry),
+                variables: rows.map((row) =>
+                    toEntry(fresh.get(row.id) ?? row, secretByVariableId)
+                ),
             }
         })
     }
@@ -151,7 +522,7 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
-
+            const projects = yield* ProjectStore
             const seen = new Set<string>()
             for (const variable of input.variables) {
                 if (seen.has(variable.key)) {
@@ -162,6 +533,19 @@ export class EnvironmentVariableServiceImpl {
                     )
                 }
                 seen.add(variable.key)
+                // Only SYNTAX is refused here. A reference that does not
+                // resolve yet is legal: it is a forward reference, stored as
+                // `failed` and shown in the editor until the other row exists.
+                const problems = variable.isDynamic
+                    ? templateProblems(variable.template ?? '')
+                    : []
+                if (problems.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: `Dynamic environment variable '${variable.key}' has an invalid template: ${problems[0]}`,
+                        })
+                    )
+                }
             }
 
             // A masked secret arrives with `value: null`: keep the stored value
@@ -179,6 +563,8 @@ export class EnvironmentVariableServiceImpl {
                 const existing = existingByKey.get(variable.key)
                 return {
                     key: variable.key,
+                    // A dynamic write's literal is unused, so `''` is its
+                    // normal state; the template is the source of the value.
                     value: variable.value ?? existing?.value ?? '',
                     isSecret: variable.isSecret,
                     // PROJ-034: `''` removes the preview override; `null` or an
@@ -192,6 +578,8 @@ export class EnvironmentVariableServiceImpl {
                               null),
                     isPreview: variable.isPreview,
                     description: variable.description ?? null,
+                    isDynamic: variable.isDynamic,
+                    template: variable.template ?? null,
                 }
             })
             const nullWithoutExisting = writes.find(
@@ -210,9 +598,34 @@ export class EnvironmentVariableServiceImpl {
             const rows = yield* refuse(
                 store.replaceForEnvironment(environmentId, writes, requesterId)
             )
+
+            // The replace owns the ENVIRONMENT layer, so that is the scope that
+            // is re-resolved: a bulk edit can satisfy (or break) a template in
+            // the same payload.
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const scopeRows = yield* refuse(
+                store.findByScope(environmentId, null)
+            )
+            const scope = templateScopeFor({
+                environmentId,
+                projectId,
+                defaults: projectDefaults(project),
+                rows: scopeRows,
+            })
+            const { rows: resolvedRows, secretByVariableId } =
+                yield* resolveDynamicRows(environmentId, scopeRows, scope)
+            const fresh = new Map(resolvedRows.map((row) => [row.id, row]))
+
             return {
                 environmentId,
-                variables: rows.map(toEntry),
+                variables: rows.map((row) =>
+                    toEntry(fresh.get(row.id) ?? row, secretByVariableId)
+                ),
             }
         })
     }
@@ -235,6 +648,7 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
+            const projects = yield* ProjectStore
             const serviceId = input.serviceId ?? null
             if (serviceId !== null) {
                 const service = yield* refuse(store.findService(serviceId))
@@ -243,6 +657,21 @@ export class EnvironmentVariableServiceImpl {
                         new ResourceNotFound({
                             entity: 'Service',
                             id: serviceId,
+                        })
+                    )
+                }
+            }
+
+            // Refuse a template that can never parse; an unresolved reference is
+            // NOT a syntax problem — it is saved, resolved to `failed`, and the
+            // editor explains which token is missing.
+            const template = input.template ?? null
+            if (input.isDynamic) {
+                const problems = templateProblems(template ?? '')
+                if (problems.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: `Dynamic environment variable '${input.key}' has an invalid template: ${problems[0]}`,
                         })
                     )
                 }
@@ -270,6 +699,8 @@ export class EnvironmentVariableServiceImpl {
                         value: input.value,
                         isSecret: input.isSecret,
                         description: input.description ?? null,
+                        isDynamic: input.isDynamic,
+                        template,
                     },
                     requesterId,
                     serviceId
@@ -282,7 +713,56 @@ export class EnvironmentVariableServiceImpl {
                     })
                 )
             }
-            return toEntry(created)
+
+            // Resolve the row's whole scope after the write: another row in the
+            // same scope may have been waiting for this key.
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const defaults = projectDefaults(project)
+            const scopeRows = yield* refuse(
+                store.findByScope(environmentId, serviceId)
+            )
+            const environmentRows =
+                serviceId === null
+                    ? scopeRows
+                    : yield* refuse(store.findByScope(environmentId, null))
+            const dependencies =
+                serviceId === null
+                    ? undefined
+                    : yield* loadDependencyScope(
+                          environmentId,
+                          defaults,
+                          environmentRows,
+                          serviceId
+                      )
+            const { rows: resolvedRows, secretByVariableId } =
+                yield* resolveDynamicRows(
+                    environmentId,
+                    scopeRows,
+                    templateScopeFor({
+                        environmentId,
+                        projectId,
+                        defaults,
+                        rows:
+                            serviceId === null
+                                ? scopeRows
+                                : [...environmentRows, ...scopeRows],
+                        ...(dependencies
+                            ? {
+                                  services: dependencies.services,
+                                  serviceIds: dependencies.serviceIds,
+                              }
+                            : {}),
+                    })
+                )
+            return toEntry(
+                resolvedRows.find((row) => row.id === created.id) ?? created,
+                secretByVariableId
+            )
         })
     }
 
@@ -298,6 +778,7 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
+            const projects = yield* ProjectStore
 
             const current = yield* refuse(
                 store.findById(environmentId, variableId)
@@ -327,9 +808,14 @@ export class EnvironmentVariableServiceImpl {
             }
 
             // `value: null` is the bulk API's "keep the stored one"; this row
-            // API spells that as an absent field. The mask sentinel and an empty
-            // string are wire states, never values a secret may be stored as.
+            // API spells that as an absent field. The mask sentinel is never a
+            // value a secret may be stored as.
             const isSecret = input.isSecret ?? current.isSecret
+            // A dynamic row's literal `value` is unused — the template is the
+            // source — so `''` is its correct wire state, whether the row is
+            // already dynamic or this patch turns it dynamic. A blank
+            // credential is only dangerous for a FIXED value.
+            const dynamic = input.isDynamic ?? current.isDynamic
             if (isSecret && input.value === MASKED_ENV_VALUE) {
                 return yield* Effect.fail(
                     new ProjectInvalid({
@@ -337,12 +823,31 @@ export class EnvironmentVariableServiceImpl {
                     })
                 )
             }
-            if (isSecret && input.value === '') {
+            if (isSecret && !dynamic && input.value === '') {
                 return yield* Effect.fail(
                     new ProjectInvalid({
                         reason: 'a secret cannot be empty; omit `value` to keep the stored one',
                     })
                 )
+            }
+
+            const template = dynamic
+                ? input.template !== undefined
+                    ? input.template
+                    : current.template
+                : // Switching back to a fixed value must not keep the old
+                  // template: a stored template on a fixed row is a half-applied
+                  // switch no read path can explain.
+                  null
+            if (dynamic) {
+                const problems = templateProblems(template ?? '')
+                if (problems.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: `Dynamic environment variable '${input.key ?? current.key}' has an invalid template: ${problems[0]}`,
+                        })
+                    )
+                }
             }
 
             const updated = yield* refuse(
@@ -351,6 +856,12 @@ export class EnvironmentVariableServiceImpl {
                     value: input.value,
                     isSecret: input.isSecret,
                     description: input.description,
+                    isDynamic: input.isDynamic,
+                    template:
+                        input.isDynamic === undefined &&
+                        input.template === undefined
+                            ? undefined
+                            : template,
                 })
             )
             if (!updated) {
@@ -361,7 +872,56 @@ export class EnvironmentVariableServiceImpl {
                     })
                 )
             }
-            return toEntry(updated)
+
+            // Resolve the row's whole scope: a rename or a template change can
+            // satisfy or break a sibling row that references it.
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const defaults = projectDefaults(project)
+            const scopeRows = yield* refuse(
+                store.findByScope(environmentId, current.serviceId)
+            )
+            const environmentRows =
+                current.serviceId === null
+                    ? scopeRows
+                    : yield* refuse(store.findByScope(environmentId, null))
+            const dependencies =
+                current.serviceId === null
+                    ? undefined
+                    : yield* loadDependencyScope(
+                          environmentId,
+                          defaults,
+                          environmentRows,
+                          current.serviceId
+                      )
+            const { rows: resolvedRows, secretByVariableId } =
+                yield* resolveDynamicRows(
+                    environmentId,
+                    scopeRows,
+                    templateScopeFor({
+                        environmentId,
+                        projectId,
+                        defaults,
+                        rows:
+                            current.serviceId === null
+                                ? scopeRows
+                                : [...environmentRows, ...scopeRows],
+                        ...(dependencies
+                            ? {
+                                  services: dependencies.services,
+                                  serviceIds: dependencies.serviceIds,
+                              }
+                            : {}),
+                    })
+                )
+            return toEntry(
+                resolvedRows.find((row) => row.id === updated.id) ?? updated,
+                secretByVariableId
+            )
         })
     }
 
@@ -376,6 +936,7 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
+            const projects = yield* ProjectStore
 
             const current = yield* refuse(
                 store.findById(environmentId, variableId)
@@ -389,6 +950,53 @@ export class EnvironmentVariableServiceImpl {
                 )
             }
             yield* refuse(store.delete(environmentId, variableId))
+
+            // Re-resolve the remaining rows of the SAME scope: a row that
+            // referenced the deleted key must flip to `failed` now, not on the
+            // next unrelated read. Removal is successful even so — the editor
+            // reports the now-broken dependent row.
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const defaults = projectDefaults(project)
+            const scopeRows = yield* refuse(
+                store.findByScope(environmentId, current.serviceId)
+            )
+            const environmentRows =
+                current.serviceId === null
+                    ? scopeRows
+                    : yield* refuse(store.findByScope(environmentId, null))
+            const dependencies =
+                current.serviceId === null
+                    ? undefined
+                    : yield* loadDependencyScope(
+                          environmentId,
+                          defaults,
+                          environmentRows,
+                          current.serviceId
+                      )
+            yield* resolveDynamicRows(
+                environmentId,
+                scopeRows,
+                templateScopeFor({
+                    environmentId,
+                    projectId,
+                    defaults,
+                    rows:
+                        current.serviceId === null
+                            ? scopeRows
+                            : [...environmentRows, ...scopeRows],
+                    ...(dependencies
+                        ? {
+                              services: dependencies.services,
+                              serviceIds: dependencies.serviceIds,
+                          }
+                        : {}),
+                })
+            )
         })
     }
 
@@ -418,12 +1026,7 @@ export class EnvironmentVariableServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
-            const defaults = (
-                project.settings as
-                    | { defaultEnvironmentVariables?: Record<string, string> }
-                    | null
-                    | undefined
-            )?.defaultEnvironmentVariables
+            const defaults = projectDefaults(project)
 
             const allRows = yield* refuse(
                 store.findByEnvironment(environmentId)
@@ -461,14 +1064,97 @@ export class EnvironmentVariableServiceImpl {
                 serviceId === undefined
                     ? []
                     : allRows.filter((row) => row.serviceId === serviceId)
+            const scopeRows = [...rows, ...serviceRows]
+
+            // Without a service there is no dependency map at all, so a
+            // dependency token in an environment row cannot be judged: keep the
+            // row's persisted outcome rather than accusing a correct row. With
+            // a service id, its DECLARED dependencies are available one hop
+            // (`loadDependencyScope`); a token into an undeclared name stays
+            // foreign and a multi-hop chain stays B2's job.
+            const judgeable =
+                serviceId === undefined
+                    ? rows.filter((row) => !hasServiceToken(row.template ?? ''))
+                    : scopeRows
+            const dependencies =
+                serviceId === undefined
+                    ? undefined
+                    : yield* loadDependencyScope(
+                          environmentId,
+                          defaults,
+                          rows,
+                          serviceId
+                      )
+            const { rows: resolvedRows, secretByVariableId } =
+                yield* resolveDynamicRows(
+                    environmentId,
+                    judgeable,
+                    templateScopeFor({
+                        environmentId,
+                        projectId,
+                        defaults,
+                        rows: scopeRows,
+                        ...(dependencies
+                            ? {
+                                  services: dependencies.services,
+                                  serviceIds: dependencies.serviceIds,
+                              }
+                            : {}),
+                    })
+                )
+            const fresh = new Map(resolvedRows.map((row) => [row.id, row]))
+            const effectiveRows = scopeRows.map(
+                (row) => fresh.get(row.id) ?? row
+            )
+
+            // A dynamic row's layer value is its RESOLVED value, never the
+            // template. An unresolved row contributes an empty string to the
+            // layer only so the key still wins the precedence and is then
+            // nulled below — the response must not claim a value it does not
+            // have.
+            const layerValue = (row: EnvironmentVariableRecord): string =>
+                row.isDynamic
+                    ? row.resolutionStatus === 'resolved' &&
+                      row.resolvedValue !== null
+                        ? row.resolvedValue
+                        : ''
+                    : row.value
+
+            const variables = resolveEnvironmentVariables({
+                project: defaults,
+                // Later rows win a duplicate key: the service-scoped row is
+                // the more specific layer.
+                environment: effectiveRows.map((row) => ({
+                    key: row.key,
+                    value: layerValue(row),
+                    // A dynamic row that expanded secret material must be
+                    // masked even when its own `isSecret` flag is false.
+                    isSecret:
+                        row.isSecret || secretByVariableId.get(row.id) === true,
+                })),
+                service,
+            })
+
+            // The domain resolver has no "unresolved" state for a non-secret
+            // row (it only masks secrets). A failed/pending dynamic row must
+            // answer `value: null`, so the caller cannot mistake the empty
+            // placeholder for the value.
+            const unresolvedKeys = new Set(
+                effectiveRows
+                    .filter(
+                        (row) =>
+                            row.isDynamic &&
+                            (row.resolutionStatus !== 'resolved' ||
+                                row.resolvedValue === null)
+                    )
+                    .map((row) => row.key)
+            )
             return {
-                variables: resolveEnvironmentVariables({
-                    project: defaults ?? null,
-                    // Later rows win a duplicate key: the service-scoped row is
-                    // the more specific layer.
-                    environment: [...rows, ...serviceRows],
-                    service,
-                }),
+                variables: variables.map((entry) =>
+                    unresolvedKeys.has(entry.key) && entry.value !== null
+                        ? { ...entry, value: null }
+                        : entry
+                ),
             }
         })
     }
@@ -478,6 +1164,7 @@ export class EnvironmentVariableServiceImpl {
      * the winning layer per key and the missing/required report. Secrets and
      * dependency links stay refs; the release manifest can store ref + hash.
      */
+    // Dynamic rows are resolved with the full dependency graph (env-resolver); see resolveServiceEnvironmentDynamic.
     resolveForService(
         projectId: string,
         serviceId: string,
