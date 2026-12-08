@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { templateContract } from '@deployer/bff-contracts'
+import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import {
     accessRequired,
     accessSelf,

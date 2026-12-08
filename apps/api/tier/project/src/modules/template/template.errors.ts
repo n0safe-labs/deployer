@@ -88,3 +88,26 @@ export class TemplateIncompatible extends domainError(
         return this.reason
     }
 }
+
+/**
+ * The install's runtime step failed AND the managed database it may have created
+ * could not be removed.
+ *
+ * ── WHY THIS IS A DISTINCT REFUSAL ──────────────────────────────────────────
+ * The row deletes are deliberately SKIPPED when the database delete fails: deleting
+ * the service and installation would hide the one fact the operator needs (a
+ * database still exists). The install therefore fails with this precise partial
+ * result, carrying the database id and keeping the installation row marked failed.
+ * The public message never carries the transport cause.
+ */
+export class TemplateInstallCompensationFailed extends domainError(
+    'TemplateInstallCompensationFailed',
+    'dependency_missing'
+)<{ readonly databaseId: string | null; readonly reason: string }>() {
+    override publicData() {
+        return { databaseId: this.databaseId }
+    }
+    override publicMessage() {
+        return this.reason
+    }
+}

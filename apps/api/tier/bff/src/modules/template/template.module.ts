@@ -7,11 +7,13 @@ import { TemplateService } from './services/template.service'
 import { TemplateClientsPort } from './template.ports'
 
 /**
- * Template — the create-service wizard's catalogue.
+ * Template — the catalogue and detail screens.
  *
- * The project service owns the catalogue and its install; this module mounts the same contract
- * at the edge. The client is not declared: it comes from the `@Global()` `ServiceClientModule`,
- * and `TemplateClientsPort` is bound to the ONE registry with `useExisting`.
+ * The composed reads call the project service's template contract through
+ * `TemplateClientsPort` (bound to the ONE global registry). The template contract
+ * is not part of `projectServiceContract` because that router is at TypeScript's
+ * declaration-serialization limit; the port binds the same client to the module
+ * without growing it.
  */
 export class TemplateModule extends createModuleContext({
     controllers: [TemplateController],

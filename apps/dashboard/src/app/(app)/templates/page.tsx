@@ -19,11 +19,8 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { useTemplates, useVersionMigrations } from '@/domains/templates/hooks'
-import {
-    latestVersionForKind,
-    templateVersionStanding,
-} from '@/domains/templates/model'
+import { useTemplateCatalogue } from '@/domains/templates/hooks'
+import { templateVersionStanding } from '@/domains/templates/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
@@ -46,13 +43,13 @@ const KIND_OPTIONS = [
  */
 export default function TemplatesPage() {
     const { state, set, reset } = useUrlState(LIST)
-    const templates = useTemplates()
-    const migrations = useVersionMigrations()
+    const templates = useTemplateCatalogue()
 
     const latest = (kind: string): string | null =>
-        latestVersionForKind(migrations.data?.transforms ?? [], kind)
+        templates.data?.latestVersions.find((entry) => entry.kind === kind)
+            ?.version ?? null
 
-    const rows = (templates.data ?? []).filter((entry) => {
+    const rows = (templates.data?.data ?? []).filter((entry) => {
         if (state.kind !== 'all' && entry.kind !== state.kind) return false
         if (state.q.trim() === '') return true
         const needle = state.q.trim().toLowerCase()

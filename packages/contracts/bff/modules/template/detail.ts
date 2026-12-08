@@ -1,0 +1,82 @@
+import z from 'zod/v4'
+
+import {
+    deploymentTemplateSchema,
+    templateCompatibilityValidationResultSchema,
+    templateInstallationSchema,
+    templateNodeFactsSchema,
+    templateValidationResultSchema,
+    templateVersionMigrationListResultSchema,
+} from '@deployer/contracts-entities'
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+/**
+ * Which facts the compatibility verdict was evaluated against.
+ *
+ * `server-facts` is reserved for the day the platform reports node
+ * architecture/engine/images; `operator-what-if` means the caller supplied the
+ * facts for a preview, and those facts never gate an install.
+ */
+export const templateDetailCompatibilitySourceSchema = z.enum([
+    'server-facts',
+    'operator-what-if',
+    'none',
+])
+export type TemplateDetailCompatibilitySource = z.infer<
+    typeof templateDetailCompatibilitySourceSchema
+>
+
+export const templateDetailSectionSchema = z.enum([
+    'installations',
+    'migrations',
+    'validation',
+    'compatibility',
+])
+export type TemplateDetailSection = z.infer<typeof templateDetailSectionSchema>
+
+/**
+ * One template detail read: the row, its installations, the version registry,
+ * its validation and its compatibility.
+ *
+ * ── WHY ONE PAYLOAD ─────────────────────────────────────────────────────────
+ * The detail page needs all five, and five browser reads each paid the edge hop
+ * and its own deadline. The edge composes them concurrently and degrades per
+ * section: the template row is required (a 404 stays a 404), while a failed
+ * validation or compatibility read is named in `notChecked` instead of blanking
+ * the screen.
+ *
+ * `target` is the what-if input of the facts panel. It is deliberately NOT part
+ * of `template.install`: operator-typed facts cannot prove a host's architecture.
+ */
+export const templateDetailSchema = z.object({
+    template: deploymentTemplateSchema,
+    installations: z.array(templateInstallationSchema),
+    migrations: templateVersionMigrationListResultSchema,
+    validation: templateValidationResultSchema.nullable(),
+    compatibility: templateCompatibilityValidationResultSchema.nullable(),
+    compatibilitySource: templateDetailCompatibilitySourceSchema,
+    /** Sections whose read failed. Section names only — never an error message. */
+    notChecked: z.array(templateDetailSectionSchema).default([]),
+})
+export type TemplateDetail = z.infer<typeof templateDetailSchema>
+
+export const templateDetailInputSchema = z
+    .object({
+        /** What-if facts from the panel; absent means "use server facts only". */
+        target: templateNodeFactsSchema.optional(),
+    })
+    .default({})
+export type TemplateDetailInput = z.input<typeof templateDetailInputSchema>
+
+const templateDetailOps = standard.zod(templateDetailSchema, 'templateDetail')
+
+export const templateDetailContract = templateDetailOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('templateId', z.uuid())}/detail`)
+            .body(templateDetailInputSchema)
+    )
+    .output(templateDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()

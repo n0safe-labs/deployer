@@ -1,11 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import type {
     DeploymentTemplate,
     TemplateInstallInput,
-    TemplateNodeFacts,
 } from '@deployer/contracts-entities'
 import { templateEnvironmentSchema } from '@deployer/contracts-entities'
 import {
@@ -36,21 +35,28 @@ const ENVIRONMENT_OPTIONS = templateEnvironmentSchema.options.map(
 
 /**
  * Install a template through the real `template.install` use case: it creates or
- * reuses a project, then the environment and service rows. Compatibility is
- * shown before the install; an incompatible target cannot be submitted.
+ * reuses a project, then the environment and service rows.
+ *
+ * ── ONE KEY PER DIALOG ──────────────────────────────────────────────────────
+ * The key is minted when the sheet opens and reused by every submit in that
+ * attempt, so pressing Install again after a timeout/dropped response returns the
+ * first result instead of creating a second database. Closing and reopening is a
+ * new install, so it mints a new key.
+ *
+ * Compatibility shown here is a PREVIEW. The install gate is evaluated server-side
+ * against facts the platform reports; the preview can block the submit when it
+ * proves an incompatibility, but typed facts never travel with the install.
  */
 export function InstallTemplateSheet({
     template,
     validation,
     compatibility,
-    target,
     open,
     onOpenChange,
 }: {
     template: DeploymentTemplate
     validation: TemplateValidationSummary
     compatibility: TemplateCompatibilitySummary
-    target: TemplateNodeFacts | undefined
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
@@ -61,9 +67,14 @@ export function InstallTemplateSheet({
     const [environment, setEnvironment] =
         useState<TemplateInstallInput['environment']>('production')
     const [deploy, setDeploy] = useState(false)
+    const idempotencyKey = useRef(crypto.randomUUID())
     const install = useInstallTemplate(() => {
         onOpenChange(false)
     })
+
+    useEffect(() => {
+        if (open) idempotencyKey.current = crypto.randomUUID()
+    }, [open])
 
     const submit = () => {
         install.mutate({
@@ -77,7 +88,7 @@ export function InstallTemplateSheet({
             environment,
             deploy,
             env: {},
-            ...(target === undefined ? {} : { target }),
+            idempotencyKey: idempotencyKey.current,
         })
     }
 
@@ -111,7 +122,7 @@ export function InstallTemplateSheet({
             {compatibility.tone === 'fault' ? (
                 <InlineAlert
                     tone="danger"
-                    title="The target cannot run this template"
+                    title="The preview fails a declared requirement"
                 >
                     {compatibility.reasons.join('; ')}
                 </InlineAlert>
@@ -119,7 +130,7 @@ export function InstallTemplateSheet({
                 <InlineAlert tone="warn" title="Compatibility is unknown">
                     {compatibility.warnings.length > 0
                         ? compatibility.warnings.join('; ')
-                        : 'The target node did not report the facts this template declares.'}
+                        : 'The server reports no node fact this template declares, so the install gate cannot check it.'}
                 </InlineAlert>
             ) : null}
 

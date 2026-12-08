@@ -2,12 +2,13 @@
 
 import { keepPreviousData, useMutation } from '@tanstack/react-query'
 
-import type { TemplateListInput } from '@deployer/bff-contracts'
 import type {
-    DeploymentTemplate,
-    TemplateCompatibilityValidationInput,
     TemplateInstallInput,
+    TemplateListInput,
+} from '@deployer/bff-contracts'
+import type {
     TemplateInstallation,
+    TemplateNodeFacts,
     TemplateVersionMigrationApplyInput,
     TemplateVersionMigrationApplyResult,
     TemplateVersionMigrationPreviewInput,
@@ -18,7 +19,7 @@ import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { toTemplateEntry, toTemplateValidationInput } from './model'
+import { toTemplateEntry } from './model'
 
 /**
  * Only the installable catalogue is offered: an `app` or `database` template creates a
@@ -38,14 +39,35 @@ const CATALOGUE_QUERY = {
 } satisfies TemplateListInput
 
 /**
- * The selectable templates, read from the project service through the BFF.
+ * The catalogue page read: the rows AND the newest version per kind, in one
+ * composed edge call.
+ */
+export function useTemplateCatalogue() {
+    return useQuery({
+        ...orpc.template.catalogue.queryOptions({
+            input: { query: CATALOGUE_QUERY },
+        }),
+        select: (answer) => ({
+            data: answer.data.flatMap((row) => {
+                const entry = toTemplateEntry(row)
+                return entry === null ? [] : [entry]
+            }),
+            latestVersions: answer.latestVersions,
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The selectable templates for the create-service flow.
  *
- * The query returns whole stored rows; `select` maps them to the launch shape once per
- * response and drops rows that are not installable or whose config no longer matches.
+ * `select` maps the launch shape once per response and drops rows that are not
+ * installable or whose config no longer matches. It reads the same cached
+ * catalogue response as `useTemplateCatalogue`.
  */
 export function useTemplates() {
     return useQuery({
-        ...orpc.template.list.queryOptions({
+        ...orpc.template.catalogue.queryOptions({
             input: { query: CATALOGUE_QUERY },
         }),
         select: (answer) =>
@@ -57,62 +79,24 @@ export function useTemplates() {
     })
 }
 
-/** One stored template row; the detail page renders its real config and provenance. */
-export function useTemplate(templateId: string) {
-    return useQuery({
-        ...orpc.template.findById.queryOptions({
-            input: { params: { id: templateId } },
-        }),
-        placeholderData: keepPreviousData,
-        enabled: templateId !== '',
-    })
-}
-
-/** The registry: every transform plus the newest version each kind reaches. */
-export function useVersionMigrations() {
-    return useQuery({
-        ...orpc.template.listVersionMigrations.queryOptions({
-            input: { query: {} },
-        }),
-        placeholderData: keepPreviousData,
-    })
-}
-
-/** Install provenance for one template, newest first. */
-export function useTemplateInstallations(templateId: string) {
-    return useQuery({
-        ...orpc.template.listInstallations.queryOptions({
-            input: { query: { templateId } },
-        }),
-        placeholderData: keepPreviousData,
-        enabled: templateId !== '',
-    })
-}
-
 /**
- * The stored row as `template.validate` sees it. The row is already schema-valid
- * (the store parses it); this asks the service for its semantic rules too.
+ * One template's detail screen: the row, its installations, the version registry,
+ * validation and compatibility in ONE read. Passing `target` is a what-if preview
+ * of the facts panel; it never gates the install.
  */
-export function useTemplateValidation(row: DeploymentTemplate | undefined) {
-    return useQuery({
-        ...orpc.template.validate.queryOptions({
-            input: {
-                template:
-                    row === undefined ? {} : toTemplateValidationInput(row),
-            },
-        }),
-        enabled: row !== undefined,
-    })
-}
-
-/** Compatibility against the target node; absent facts come back `unknown`. */
-export function useTemplateCompatibility(
-    input: TemplateCompatibilityValidationInput,
-    options: { enabled?: boolean } = {}
+export function useTemplateDetail(
+    templateId: string,
+    target?: TemplateNodeFacts
 ) {
     return useQuery({
-        ...orpc.template.validateCompatibility.queryOptions({ input }),
-        enabled: options.enabled ?? true,
+        ...orpc.template.detail.queryOptions({
+            input: {
+                params: { templateId },
+                body: target === undefined ? {} : { target },
+            },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: templateId !== '',
     })
 }
 

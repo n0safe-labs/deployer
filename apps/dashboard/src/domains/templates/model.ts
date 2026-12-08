@@ -197,25 +197,7 @@ export function toTemplateEntry(row: DeploymentTemplate): TemplateEntry | null {
     }
 }
 
-// ── Validation, compatibility and version standing ──────────────────────────
-
-/** The input `template.validate` takes for a stored row. */
-export function toTemplateValidationInput(
-    row: DeploymentTemplate
-): Record<string, unknown> {
-    return {
-        key: row.key,
-        name: row.name,
-        ...(row.description === null ? {} : { description: row.description }),
-        kind: row.kind,
-        scope: row.scope,
-        version: row.version,
-        status: row.status,
-        isSystem: row.isSystem,
-        ...(row.metadata === null ? {} : { metadata: row.metadata }),
-        config: row.config,
-    }
-}
+// ── Compatibility and version standing ──────────────────────────────────────
 
 export function compareVersions(left: string, right: string): number {
     const parse = (value: string) => {

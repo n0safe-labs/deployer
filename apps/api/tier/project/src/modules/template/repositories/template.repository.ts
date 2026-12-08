@@ -3,15 +3,16 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { TemplateListInput } from '@deployer/bff-contracts'
+import type { TemplateListInput } from '@deployer/project-contracts/modules/template/index'
+import type { TemplateInstallInput } from '@deployer/project-contracts/modules/template/index'
 import type {
     DeploymentTemplate,
     TemplateCreateInput,
-    TemplateInstallInput,
     TemplateInstallation,
     TemplateUpdateInput,
 } from '@deployer/contracts-entities'
 import { templateConfigSchema } from '@deployer/contracts-entities'
+import type { DbError } from '@deployer/effect-infra'
 import {
     deploymentTemplates,
     templateCatalogueState,
@@ -336,6 +337,12 @@ export class TemplateStoreImpl {
                         metadata: {
                             environment: input.install.environment,
                             templateKind: input.template.kind,
+                            ...(input.install.idempotencyKey === undefined
+                                ? {}
+                                : {
+                                      idempotencyKey:
+                                          input.install.idempotencyKey,
+                                  }),
                         },
                         createdAt: new Date(),
                         updatedAt: new Date(),
@@ -365,6 +372,81 @@ export class TemplateStoreImpl {
                     .limit(1)
                 return row === undefined ? null : toTemplateInstallation(row)
             })
+        })
+    }
+
+    /**
+     * The install attempt a caller already started, looked up by its key.
+     *
+     * The key lives in the installation metadata on purpose: it is provenance of
+     * one attempt, not a second identity column. An unindexed JSON read is fine
+     * here because the key is only consulted at the start of an install.
+     */
+    findInstallationByIdempotencyKey(key: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(templateInstallations)
+                    .where(
+                        sql`${templateInstallations.metadata} ->> 'idempotencyKey' = ${key}`
+                    )
+                    .orderBy(desc(templateInstallations.createdAt))
+                    .limit(1)
+                return row === undefined ? null : toTemplateInstallation(row)
+            })
+        })
+    }
+
+    /**
+     * Keep a failed installation visible when the runtime cleanup could not be
+     * confirmed. Only safe facts go in: a stage, a database id and a sentence.
+     */
+    markInstallationFailed(
+        installationId: string,
+        failure: {
+            readonly stage: 'managed-database-delete'
+            readonly databaseId: string | null
+            readonly message: string
+        }
+    ): Effect.Effect<
+        TemplateInstallation,
+        DbError | ResourceNotFound,
+        DatabasePort | ProjectDb
+    > {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const [row] = yield* database.use(async (db) => {
+                const [existing] = await db
+                    .select()
+                    .from(templateInstallations)
+                    .where(eq(templateInstallations.id, installationId))
+                    .limit(1)
+                if (existing === undefined) return []
+                const updated = await db
+                    .update(templateInstallations)
+                    .set({
+                        status: 'failed',
+                        metadata: {
+                            ...(existing.metadata ?? {}),
+                            installFailure: failure,
+                        },
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(templateInstallations.id, installationId))
+                    .returning()
+                return updated
+            })
+            if (row === undefined) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TemplateInstallation',
+                        id: installationId,
+                    })
+                )
+            }
+            return toTemplateInstallation(row)
         })
     }
 

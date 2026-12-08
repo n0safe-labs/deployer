@@ -4,7 +4,6 @@ import { useParams } from 'next/navigation'
 import { useState } from 'react'
 
 import type {
-    TemplateCompatibilityValidationInput,
     TemplateInstallation,
     TemplateNodeFacts,
 } from '@deployer/contracts-entities'
@@ -30,11 +29,7 @@ import {
 import {
     useApplyTemplateMigration,
     usePreviewTemplateMigration,
-    useTemplate,
-    useTemplateCompatibility,
-    useTemplateInstallations,
-    useTemplateValidation,
-    useVersionMigrations,
+    useTemplateDetail,
 } from '@/domains/templates/hooks'
 import {
     compatibilitySummary,
@@ -67,20 +62,16 @@ const INSTALLABLE = new Set(['app', 'database'])
 export default function TemplatePage() {
     const params = useParams<{ templateId: string }>()
     const templateId = params.templateId
-    const query = useTemplate(templateId)
-    const installations = useTemplateInstallations(templateId)
-    const migrations = useVersionMigrations()
     const [facts, setFacts] = useState<TemplateNodeFacts>({})
-    const row = query.data
     const target = hasFacts(facts) ? facts : undefined
-    const compatibilityInput: TemplateCompatibilityValidationInput = {
-        ...(row === undefined ? {} : { templateId: row.id }),
-        ...(target === undefined ? {} : { target }),
-    }
-    const compatibility = useTemplateCompatibility(compatibilityInput, {
-        enabled: row !== undefined,
-    })
-    const validation = useTemplateValidation(row)
+    const query = useTemplateDetail(templateId, target)
+    const detail = query.data
+    const row = detail?.template
+    const installations = detail?.installations ?? []
+    const transforms = detail?.migrations.transforms ?? []
+    const compatibility = detail?.compatibility ?? undefined
+    const validation = detail?.validation ?? undefined
+    const compatibilitySource = detail?.compatibilitySource
     const [installOpen, setInstallOpen] = useState(false)
     const [selected, setSelected] = useState<TemplateInstallation | null>(null)
     const preview = usePreviewTemplateMigration()
@@ -137,15 +128,14 @@ export default function TemplatePage() {
     if (row === undefined) return null
 
     const entry = toTemplateEntry(row)
-    const transforms = migrations.data?.transforms ?? []
     const latest = latestVersionForKind(transforms, row.kind)
     const standing = templateVersionStanding(row.version, latest)
-    const summary = compatibilitySummary(compatibility.data)
-    const validationView = validationSummary(validation.data)
+    const summary = compatibilitySummary(compatibility)
+    const validationView = validationSummary(validation)
     const installable = INSTALLABLE.has(row.kind)
-    const installs = installations.data?.data ?? []
-    const validationIssues = validation.data?.issues ?? []
-    const compatibilityChecks = compatibility.data?.checks ?? []
+    const installs = installations
+    const validationIssues = validation?.issues ?? []
+    const compatibilityChecks = compatibility?.checks ?? []
 
     const startUpgrade = (installation: TemplateInstallation) => {
         if (latest === null) return
@@ -248,13 +238,10 @@ export default function TemplatePage() {
                     }
                     padded
                 >
-                    {validation.isPending ? (
-                        <SkeletonRows rows={2} />
-                    ) : validation.isError && validation.data === undefined ? (
-                        <ReadError
-                            what="the validation result"
-                            onRetry={() => void validation.refetch()}
-                        />
+                    {validation === undefined ? (
+                        <p className="text-muted-foreground">
+                            The validation result was not read.
+                        </p>
                     ) : (
                         <Stack gap={3}>
                             {validationIssues.length === 0 ? (
@@ -307,20 +294,20 @@ export default function TemplatePage() {
 
                 <Panel
                     title="Compatibility"
-                    description="Evaluated against the target facts, never assumed."
+                    description={
+                        compatibilitySource === 'operator-what-if'
+                            ? 'What-if preview of the facts below. The install gate is server-sourced and never uses typed facts.'
+                            : 'Evaluated only against facts the platform reports. Requirements it cannot verify are unknown.'
+                    }
                     actions={
                         <StatusMark tone={summary.tone} word={summary.word} />
                     }
                     padded
                 >
-                    {compatibility.isPending ? (
-                        <SkeletonRows rows={2} />
-                    ) : compatibility.isError &&
-                      compatibility.data === undefined ? (
-                        <ReadError
-                            what="compatibility"
-                            onRetry={() => void compatibility.refetch()}
-                        />
+                    {compatibility === undefined ? (
+                        <p className="text-muted-foreground">
+                            The compatibility result was not read.
+                        </p>
                     ) : (
                         <Stack gap={3}>
                             {summary.reasons.length > 0 ? (
@@ -449,14 +436,10 @@ export default function TemplatePage() {
                     description="The real project/environment/service rows this template produced and the version each installation records."
                     padded
                 >
-                    {installations.isPending ? (
-                        <SkeletonRows rows={3} />
-                    ) : installations.isError &&
-                      installations.data === undefined ? (
-                        <ReadError
-                            what="the installations"
-                            onRetry={() => void installations.refetch()}
-                        />
+                    {detail?.notChecked.includes('installations') ? (
+                        <p className="text-muted-foreground">
+                            The installation history was not read.
+                        </p>
                     ) : installs.length === 0 ? (
                         <EmptyState
                             title="Not installed yet"
@@ -581,7 +564,6 @@ export default function TemplatePage() {
                     template={row}
                     validation={validationView}
                     compatibility={summary}
-                    target={target}
                     open={installOpen}
                     onOpenChange={setInstallOpen}
                 />

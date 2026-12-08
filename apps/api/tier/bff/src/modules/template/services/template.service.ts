@@ -1,54 +1,143 @@
 import { Context, Effect } from 'effect'
 
-import { templateContract } from '@deployer/bff-contracts'
-import type { TemplateListInput } from '@deployer/bff-contracts'
 import type {
+    DeploymentTemplate,
     TemplateCompatibilityValidationInput,
     TemplateCreateInput,
-    TemplateInstallInput,
-    TemplateResolveInput,
-    TemplateSetResolveInput,
-    TemplateSetValidationInput,
+    TemplateNodeFacts,
     TemplateUpdateInput,
-    TemplateValidationInput,
     TemplateVersionMigrationApplyInput,
-    TemplateVersionMigrationListInput,
     TemplateVersionMigrationPreviewInput,
 } from '@deployer/contracts-entities'
+import type {
+    TemplateDetailSection,
+    TemplateListInput,
+} from '@deployer/bff-contracts'
+import { templateContract } from '@deployer/project-contracts/modules/template/index'
+import type { TemplateInstallInput } from '@deployer/project-contracts/modules/template/index'
 
+import {
+    optional,
+    type Section,
+} from '../../shared/services/screen-read.service'
 import { TemplateClientsPort } from '../template.ports'
 
 /**
- * The template catalogue, delegated to the project service.
+ * Templates — the screen reads and the writes that need the edge gate.
  *
- * ── WHY THIS CLASS HOLDS NO RULE ────────────────────────────────────────────
- * The project service owns every template rule: the catalogue rows, structural and semantic
- * validation, compatibility, resolution, version migrations, and install (which creates the
- * real project/environment/service rows). This service only binds the same contract to the
- * project client and forwards each answer, so a refusal reaches the person unchanged.
+ * ── WHAT THIS SERVICE OWNS ──────────────────────────────────────────────────
+ * Two composed reads: `catalogue` (rows + the version registry in one answer) and
+ * `detail` (row + installations + registry + validation + compatibility). The
+ * project service owns every rule; this class asks for the sections concurrently
+ * and composes the payload the detail page renders. It is not a one-to-one proxy:
+ * only the actions whose rules/access must stay at the owner are forwarded.
  *
- * ── WHY THE ANSWERS ARE FORWARDED AS-IS ─────────────────────────────────────
- * `templateContract` is the wizard's screen contract already: its list is the catalogue the
- * create-service flow renders and its install result names the rows it created. Re-shaping
- * here would invent a second copy of the same catalogue; the edge adds auth and the delegated
- * declaration, nothing else.
+ * ── WHY FAILURES ARE NAMED, NOT QUOTED ─────────────────────────────────────
+ * `notChecked` carries section NAMES. A client error message can contain a URL or
+ * a credential fragment; it is logged here and never copied into the payload.
  */
 class TemplateServiceImpl {
-    list(input: { query: TemplateListInput }) {
+    /** One read for the catalogue page: the rows plus the newest version per kind. */
+    catalogue(input: { query: TemplateListInput }) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .list(input)
+            const templates = clients.effectFor('project', templateContract)
+            const page = yield* templates.list(input)
+
+            const sections: Section[] = []
+            const migrations = yield* optional(
+                sections,
+                'migrations',
+                templates.listVersionMigrations({ query: {} })
+            )
+
+            const notChecked: 'migrations'[] =
+                migrations === null ? ['migrations'] : []
+
+            return {
+                data: page.data,
+                latestVersions: migrations?.latestVersions ?? [],
+                notChecked,
+            }
         })
     }
 
-    findById(input: { params: { id: string } }) {
+    /**
+     * One read for the detail page. The template row is required (a 404 stays a
+     * 404); every other section degrades and is named in `notChecked`.
+     */
+    detail(input: {
+        params: { templateId: string }
+        body: { target?: TemplateNodeFacts }
+    }) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .findById(input)
+            const templates = clients.effectFor('project', templateContract)
+            const template = yield* templates.findById({
+                params: { id: input.params.templateId },
+            })
+
+            const sections: Section[] = []
+            const notChecked: TemplateDetailSection[] = []
+            const track = <A>(name: TemplateDetailSection, value: A | null) => {
+                if (value === null) notChecked.push(name)
+                return value
+            }
+
+            const compatibilityInput: TemplateCompatibilityValidationInput = {
+                templateId: template.id,
+                ...(input.body.target === undefined
+                    ? {}
+                    : { target: input.body.target }),
+            }
+
+            const [installations, migrations, validation, compatibility] =
+                yield* Effect.all(
+                    [
+                        optional(
+                            sections,
+                            'installations',
+                            templates.listInstallations({
+                                query: { templateId: template.id },
+                            })
+                        ),
+                        optional(
+                            sections,
+                            'migrations',
+                            templates.listVersionMigrations({ query: {} })
+                        ),
+                        optional(
+                            sections,
+                            'validation',
+                            templates.validate({
+                                template: validationInputOf(template),
+                            })
+                        ),
+                        optional(
+                            sections,
+                            'compatibility',
+                            templates.validateCompatibility(compatibilityInput)
+                        ),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
+
+            return {
+                template,
+                installations:
+                    track('installations', installations)?.data ?? [],
+                migrations: track('migrations', migrations) ?? {
+                    transforms: [],
+                    latestVersions: [],
+                },
+                validation: track('validation', validation),
+                compatibility: track('compatibility', compatibility),
+                compatibilitySource:
+                    input.body.target === undefined
+                        ? ('none' as const)
+                        : ('operator-what-if' as const),
+                notChecked,
+            }
         })
     }
 
@@ -79,91 +168,6 @@ class TemplateServiceImpl {
         })
     }
 
-    getCompatibilityMatrix() {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .getCompatibilityMatrix({})
-        })
-    }
-
-    validateCompatibility(input: TemplateCompatibilityValidationInput) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validateCompatibility(input)
-        })
-    }
-
-    validate(input: TemplateValidationInput) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validate(input)
-        })
-    }
-
-    validateStructural(
-        input: TemplateValidationInput & { mode: 'structural' }
-    ) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validateStructural(input)
-        })
-    }
-
-    validateSemantic(input: TemplateValidationInput & { mode: 'semantic' }) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validateSemantic(input)
-        })
-    }
-
-    validateSet(input: TemplateSetValidationInput) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validateSet(input)
-        })
-    }
-
-    resolve(input: TemplateResolveInput) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .resolve(input)
-        })
-    }
-
-    resolveSet(input: TemplateSetResolveInput) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .resolveSet(input)
-        })
-    }
-
-    listVersionMigrations(input: {
-        query?: TemplateVersionMigrationListInput
-    }) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .listVersionMigrations({ query: input.query ?? {} })
-        })
-    }
-
     previewVersionMigration(input: TemplateVersionMigrationPreviewInput) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
@@ -182,6 +186,7 @@ class TemplateServiceImpl {
         })
     }
 
+    /** The one write that must cross the edge gate: it creates real resources. */
     install(input: TemplateInstallInput) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
@@ -190,16 +195,26 @@ class TemplateServiceImpl {
                 .install(input)
         })
     }
+}
 
-    listInstallations(input: {
-        query?: { projectId?: string; templateId?: string }
-    }) {
-        return Effect.gen(function* () {
-            const clients = yield* TemplateClientsPort
-            return yield* clients
-                .effectFor('project', templateContract)
-                .listInstallations({ query: input.query ?? {} })
-        })
+/**
+ * The stored row as `template.validate` reads it. The validation contract takes
+ * the candidate untyped on purpose, so this is the same shape the owner stores.
+ */
+function validationInputOf(template: DeploymentTemplate) {
+    return {
+        key: template.key,
+        name: template.name,
+        ...(template.description === null
+            ? {}
+            : { description: template.description }),
+        kind: template.kind,
+        scope: template.scope,
+        version: template.version,
+        status: template.status,
+        isSystem: template.isSystem,
+        ...(template.metadata === null ? {} : { metadata: template.metadata }),
+        config: template.config,
     }
 }
 

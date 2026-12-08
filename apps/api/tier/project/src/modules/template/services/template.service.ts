@@ -1,8 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect, Exit } from 'effect'
 
-import type { TemplateListInput } from '@deployer/bff-contracts'
+import type { HttpRequest } from '@n0safe-labs/effect-core'
+import type { ContractRouterClient } from '@orpc/contract'
+
+import type { TemplateListInput } from '@deployer/project-contracts/modules/template/index'
+import type { TemplateInstallInput } from '@deployer/project-contracts/modules/template/index'
 import {
     appTemplateConfigSchema,
     databaseTemplateConfigSchema,
@@ -13,7 +17,6 @@ import type {
     DeploymentTemplate,
     TemplateCompatibilityValidationInput,
     TemplateCreateInput,
-    TemplateInstallInput,
     TemplateMigrationSafetyCheck,
     TemplateRequirements,
     TemplateResolveInput,
@@ -41,6 +44,7 @@ import { ServiceClient } from '@deployer/shared/server'
 
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 import {
+    ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project.errors'
@@ -49,11 +53,16 @@ import { ProjectService } from '@/modules/project/services/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service.service'
 
+import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { TemplateStore } from '../repositories/template.repository'
+import {
+    TemplateStore,
+    type TemplateStoreShape,
+} from '../repositories/template.repository'
 import {
     TemplateIncompatible,
+    TemplateInstallCompensationFailed,
     TemplateMigrationConfirmationRequired,
     TemplateMigrationDirection,
     TemplateMigrationGap,
@@ -113,6 +122,50 @@ function configInvalid(
     return new ProjectInvalid({
         reason: `Template "${template.key}" (${template.kind}) has an invalid config: ${details.join('; ')}`,
     })
+}
+
+/**
+ * How long the project process waits for a runtime peer, in milliseconds.
+ *
+ * It stays BELOW the edge's 15 s service deadline so this process gives up first
+ * and can compensate before the browser sees a timeout.
+ */
+const RUNTIME_PROVISION_TIMEOUT_MS = 10_000
+/** The cleanup leg: enough to delete a managed database, still bounded. */
+const RUNTIME_COMPENSATION_TIMEOUT_MS = 4_000
+
+/**
+ * The effect client for a call that must carry the caller's credentials.
+ *
+ * ── WHY THIS SHAPE ──────────────────────────────────────────────────────────
+ * `ServiceClient.effectClientFor` is the deadline/cancellation-capable client, but
+ * it has no header variant, and runtime's procedures authenticate the forwarded
+ * caller. `createEffectClient` itself is exactly this `Effect.tryPromise` with the
+ * fiber's `AbortSignal`, so interruption aborts the underlying HTTP call here too;
+ * the call site adds the deadline with `Effect.timeoutOrElse`.
+ */
+function callRuntime<A>(
+    call: (options: { signal: AbortSignal }) => Promise<A>
+): Effect.Effect<A, unknown> {
+    return Effect.tryPromise({
+        try: (signal) => call({ signal }),
+        catch: (cause) => cause,
+    })
+}
+
+/** A cause's message, for a log line only. Never put this in a public refusal. */
+function causeText(cause: unknown): string {
+    return cause instanceof Error ? cause.message : String(cause)
+}
+
+/** A delete of a row that is already gone is a success, not a lost database. */
+function isNotFoundCause(cause: unknown): boolean {
+    return (
+        typeof cause === 'object' &&
+        cause !== null &&
+        'code' in cause &&
+        (cause as { readonly code?: unknown }).code === 'NOT_FOUND'
+    )
 }
 
 /** Which rows install must create, from the template's declared config. */
@@ -213,6 +266,16 @@ function migrationFailure(
  * rows again (and the project when this install created it).
  */
 export class TemplateServiceImpl {
+    /**
+     * Deadlines, injectable so a spec can prove timeout + compensation without a
+     * real wait. Both default to production values; `TemplateService.live` wires
+     * nothing.
+     */
+    constructor(
+        private readonly runtimeTimeoutMs = RUNTIME_PROVISION_TIMEOUT_MS,
+        private readonly compensationTimeoutMs = RUNTIME_COMPENSATION_TIMEOUT_MS
+    ) {}
+
     // ── Catalogue / CRUD ────────────────────────────────────────────────────
 
     listTemplates(input: TemplateListInput) {
@@ -742,13 +805,34 @@ export class TemplateServiceImpl {
      * Install a template. The rows are created through the existing use cases;
      * `deploy` hands the service to the existing runner rather than re-implementing
      * it here.
+     *
+     * ── ONE ATTEMPT, ONE KEY ────────────────────────────────────────────────
+     * `idempotencyKey` is the caller's proof that a retried request is the SAME
+     * install. A key that already produced an installation returns it instead of
+     * creating a second project/service/database. Inside the attempt the service
+     * row is the runtime key: `managed_databases.service_id` is unique, so a
+     * repeated create for this install cannot insert a second database.
+     *
+     * ── THE RUNTIME LEG IS BOUNDED AND COMPENSATED ─────────────────────────
+     * Database create/delete and the deployment trigger run with an explicit
+     * deadline and the fiber's abort signal. A failure or interruption after the
+     * rows commit first removes what the runtime may have created (looked up by
+     * serviceId when the create never returned an id), and only then removes the
+     * listing rows. If that delete cannot be confirmed, the rows are kept and the
+     * install fails with the database id instead of leaving an orphan silently.
+     *
+     * ── WHY THE INSTALL GATE IGNORES CALLER FACTS ──────────────────────────
+     * The install input no longer carries `target`: operator-typed architecture or
+     * engine facts are a what-if preview on the detail screen, not evidence about
+     * the host. The platform exposes no per-node architecture/engine/images fact
+     * yet, so declared requirements evaluate to `unknown` and warn. They never
+     * block on a claim the caller made up.
      */
     install(input: TemplateInstallInput, requesterId: string) {
         return Effect.gen({ self: this }, function* () {
             const store = yield* TemplateStore
             const projects = yield* ProjectStore
             const projectService = yield* ProjectService
-            const services = yield* ServiceStore
             const serviceService = yield* ServiceService
             const access = yield* ProjectAccessService
             const clients = yield* ServiceClient
@@ -785,10 +869,10 @@ export class TemplateServiceImpl {
                     })
                 )
 
-            // A template that declares node requirements must not be installed on a
-            // target that fails them. Unknown facts are warnings, never a fake pass.
+            // Server-sourced facts only: the install contract carries no caller
+            // `target`. Requirements the platform cannot verify are `unknown`.
             const compatibility = validateCompatibility(
-                { templateId: template.id, target: input.target },
+                { templateId: template.id },
                 requirementsOf(template.config)
             )
             if (compatibility.status === 'incompatible')
@@ -809,6 +893,32 @@ export class TemplateServiceImpl {
                     requesterId,
                     ['owner', 'maintainer']
                 )
+            }
+
+            // A retried request with the same key returns the first installation.
+            // The key is unguessable and access to its project is re-proved, so a
+            // reused key cannot read another caller's install.
+            if (input.idempotencyKey !== undefined) {
+                const existing = yield* store.findInstallationByIdempotencyKey(
+                    input.idempotencyKey
+                )
+                if (existing !== null) {
+                    if (
+                        input.projectId !== undefined &&
+                        existing.projectId !== input.projectId
+                    )
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `The install key ${input.idempotencyKey} already belongs to a different project`,
+                            })
+                        )
+                    yield* access.assertProjectAccess(
+                        existing.projectId,
+                        requesterId,
+                        ['owner', 'maintainer']
+                    )
+                    return existing
+                }
             }
 
             // The project is created first, outside the install transaction, because
@@ -911,8 +1021,7 @@ export class TemplateServiceImpl {
             // Rows and the installation record commit in ONE transaction. The
             // runtime call runs AFTER it: the runtime service reads the service row
             // on its own connection, so an uncommitted row would be invisible (and
-            // the managed-database FK would not see it). A failed runtime call
-            // removes exactly what the install created.
+            // the managed-database FK would not see it).
             const { installation, serviceId } = yield* database
                 .transaction(
                     Effect.gen(function* () {
@@ -964,87 +1073,301 @@ export class TemplateServiceImpl {
                     )
                 )
 
-            const provision = Effect.gen(function* () {
+            const provision: Effect.Effect<
+                { deploymentId: string | null },
+                ProjectInvalid,
+                ServiceClient | HttpRequest
+            > = Effect.gen({ self: this }, function* () {
                 if (declared.kind === 'database') {
                     const headers = yield* forwardedAuthHeaders()
-                    yield* Effect.tryPromise({
-                        try: () =>
-                            clients
-                                .clientForWithHeaders(
-                                    'runtime',
-                                    databaseContract,
-                                    () => headers
-                                )
-                                .create({
-                                    projectId: project.id,
-                                    serviceId,
-                                    name,
-                                    engine: declared.config.engine,
-                                    image: declared.config.image,
-                                    databaseName: declared.config.databaseName,
-                                    username: declared.config.username,
-                                    publicPortTimeoutSeconds:
-                                        input.publicPortTimeoutSeconds,
-                                }),
-                        catch: (cause) =>
-                            new ProjectInvalid({
-                                reason: `The managed database could not be provisioned: ${
-                                    cause instanceof Error
-                                        ? cause.message
-                                        : String(cause)
-                                }`,
-                            }),
-                    })
-                    return null
-                }
-                if (!input.deploy) return null
-                const headers = yield* forwardedAuthHeaders()
-                const triggered = yield* Effect.tryPromise({
-                    try: () =>
-                        clients
-                            .clientForWithHeaders(
-                                'runtime',
-                                deploymentContract,
-                                () => headers
-                            )
-                            .trigger({
+                    const runtime = clients.clientForWithHeaders(
+                        'runtime',
+                        databaseContract,
+                        () => headers
+                    )
+                    yield* callRuntime((options) =>
+                        runtime.create(
+                            {
+                                projectId: project.id,
                                 serviceId,
-                                environment: input.environment,
-                            }),
-                    catch: (cause) =>
-                        new ProjectInvalid({
-                            reason: `The deployment could not be triggered: ${
-                                cause instanceof Error
-                                    ? cause.message
-                                    : String(cause)
-                            }`,
+                                name,
+                                engine: declared.config.engine,
+                                image: declared.config.image,
+                                databaseName: declared.config.databaseName,
+                                username: declared.config.username,
+                                publicPortTimeoutSeconds:
+                                    input.publicPortTimeoutSeconds,
+                            },
+                            options
+                        )
+                    ).pipe(
+                        Effect.timeoutOrElse({
+                            duration: this.runtimeTimeoutMs,
+                            orElse: () =>
+                                Effect.fail(
+                                    new ProjectInvalid({
+                                        reason: `The managed database did not answer within ${String(this.runtimeTimeoutMs)} ms; the install is being rolled back`,
+                                    })
+                                ),
                         }),
-                })
-                return triggered.deploymentId
+                        Effect.mapError((cause) =>
+                            cause instanceof ProjectInvalid
+                                ? cause
+                                : new ProjectInvalid({
+                                      reason: `The managed database could not be provisioned: ${causeText(cause)}`,
+                                  })
+                        )
+                    )
+                    return { deploymentId: null as string | null }
+                }
+                if (!input.deploy)
+                    return { deploymentId: null as string | null }
+                const headers = yield* forwardedAuthHeaders()
+                const runtime = clients.clientForWithHeaders(
+                    'runtime',
+                    deploymentContract,
+                    () => headers
+                )
+                const triggered = yield* callRuntime((options) =>
+                    runtime.trigger(
+                        {
+                            serviceId,
+                            environment: input.environment,
+                        },
+                        options
+                    )
+                ).pipe(
+                    Effect.timeoutOrElse({
+                        duration: this.runtimeTimeoutMs,
+                        orElse: () =>
+                            Effect.fail(
+                                new ProjectInvalid({
+                                    reason: `The deployment trigger did not answer within ${String(this.runtimeTimeoutMs)} ms; the install is being rolled back`,
+                                })
+                            ),
+                    }),
+                    Effect.mapError((cause) =>
+                        cause instanceof ProjectInvalid
+                            ? cause
+                            : new ProjectInvalid({
+                                  reason: `The deployment could not be triggered: ${causeText(cause)}`,
+                              })
+                    )
+                )
+                return { deploymentId: triggered.deploymentId }
             })
 
-            const deploymentId = yield* provision.pipe(
-                Effect.onError(() =>
-                    Effect.ignore(
-                        Effect.gen(function* () {
-                            yield* services.delete(serviceId)
-                            yield* store.deleteInstallation(installation.id)
-                            if (projectWasCreated) {
-                                yield* projects.delete(project.id)
-                            }
-                        })
+            // Failure: remove the runtime resource FIRST, then the rows. If the
+            // runtime removal cannot be confirmed, `compensateInstall` keeps the
+            // rows and fails with the database id (never a silent orphan).
+            const outcome = yield* provision.pipe(
+                Effect.catchCause((cause) =>
+                    this.compensateInstall({
+                        kind: declared.kind,
+                        installationId: installation.id,
+                        projectId: project.id,
+                        projectWasCreated,
+                        serviceId,
+                    }).pipe(Effect.flatMap(() => Effect.failCause(cause)))
+                ),
+                // Interruption is not catchable in an interruptible region; its
+                // finalizer still runs the same compensation.
+                Effect.onInterrupt(() =>
+                    this.compensateInstall({
+                        kind: declared.kind,
+                        installationId: installation.id,
+                        projectId: project.id,
+                        projectWasCreated,
+                        serviceId,
+                    }).pipe(
+                        Effect.catch((failure) =>
+                            Effect.logError(
+                                `template ${template.key}: interrupted install could not be compensated: ${failure.publicMessage()}`
+                            )
+                        ),
+                        Effect.ignore
                     )
                 )
             )
 
-            return deploymentId === null
+            return outcome.deploymentId === null
                 ? installation
                 : yield* store.markInstallationDeployment(
                       installation.id,
-                      deploymentId,
+                      outcome.deploymentId,
                       'deploying'
                   )
         })
+    }
+
+    /**
+     * Undo a failed/interrupted install: the runtime resource first, rows second.
+     */
+    private compensateInstall(args: {
+        readonly kind: 'app' | 'database'
+        readonly installationId: string
+        readonly projectId: string
+        readonly projectWasCreated: boolean
+        readonly serviceId: string
+    }): Effect.Effect<
+        void,
+        TemplateInstallCompensationFailed,
+        | ServiceClient
+        | HttpRequest
+        | DatabasePort
+        | TemplateStore
+        | ProjectStore
+        | ServiceStore
+        | ProjectDb
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* TemplateStore
+            const projects = yield* ProjectStore
+            const services = yield* ServiceStore
+
+            if (args.kind === 'database') {
+                const clients = yield* ServiceClient
+                const headers = yield* forwardedAuthHeaders()
+                const runtime = clients.clientForWithHeaders(
+                    'runtime',
+                    databaseContract,
+                    () => headers
+                )
+
+                // The create may have timed out before returning an id. The runtime
+                // row is unique by serviceId, so the listing is the lookup.
+                const lookup = yield* Effect.exit(
+                    this.findManagedDatabaseForService(
+                        runtime,
+                        args.projectId,
+                        args.serviceId
+                    )
+                )
+                if (Exit.isFailure(lookup)) {
+                    yield* Effect.logError(
+                        `template install ${args.installationId}: could not list managed databases for service ${args.serviceId}: ${causeText(Cause.squash(lookup.cause))}`
+                    )
+                    yield* this.markInstallFailed(
+                        store,
+                        args.installationId,
+                        null
+                    )
+                    return yield* Effect.fail(
+                        new TemplateInstallCompensationFailed({
+                            databaseId: null,
+                            reason: `The install could not confirm whether a managed database exists for service ${args.serviceId}; its rows were kept so nothing is orphaned silently`,
+                        })
+                    )
+                }
+
+                const found = lookup.value
+                if (found !== null) {
+                    const removed = yield* Effect.exit(
+                        callRuntime((options) =>
+                            runtime.delete(
+                                { params: { id: found.id } },
+                                options
+                            )
+                        ).pipe(
+                            Effect.timeoutOrElse({
+                                duration: this.compensationTimeoutMs,
+                                orElse: () =>
+                                    Effect.fail(
+                                        new Error(
+                                            'The managed database delete did not answer'
+                                        )
+                                    ),
+                            }),
+                            // A row that is already gone is not a lost database.
+                            Effect.catch((cause) =>
+                                isNotFoundCause(cause)
+                                    ? Effect.void
+                                    : Effect.fail(cause)
+                            )
+                        )
+                    )
+                    if (Exit.isFailure(removed)) {
+                        yield* Effect.logError(
+                            `template install ${args.installationId}: managed database ${found.id} was not removed: ${causeText(Cause.squash(removed.cause))}`
+                        )
+                        yield* this.markInstallFailed(
+                            store,
+                            args.installationId,
+                            found.id
+                        )
+                        return yield* Effect.fail(
+                            new TemplateInstallCompensationFailed({
+                                databaseId: found.id,
+                                reason: `The managed database (${found.id}) could not be removed; the service and installation rows were kept so it is not orphaned silently`,
+                            })
+                        )
+                    }
+                }
+            }
+
+            yield* Effect.ignore(services.delete(args.serviceId))
+            yield* Effect.ignore(store.deleteInstallation(args.installationId))
+            if (args.projectWasCreated) {
+                yield* Effect.ignore(projects.delete(args.projectId))
+            }
+        })
+    }
+
+    /** The managed database this service owns, if the runtime already created it. */
+    private findManagedDatabaseForService(
+        runtime: ContractRouterClient<typeof databaseContract>,
+        projectId: string,
+        serviceId: string
+    ): Effect.Effect<{ readonly id: string } | null, unknown> {
+        return Effect.gen({ self: this }, function* () {
+            const page = yield* callRuntime((options) =>
+                runtime.list(
+                    {
+                        query: {
+                            limit: 100,
+                            offset: 0,
+                            filter: {
+                                projectId: {
+                                    operator: 'eq' as const,
+                                    value: projectId,
+                                },
+                            },
+                        },
+                    },
+                    options
+                )
+            ).pipe(
+                Effect.timeoutOrElse({
+                    duration: this.compensationTimeoutMs,
+                    orElse: () =>
+                        Effect.fail(
+                            new Error(
+                                'The managed database list did not answer'
+                            )
+                        ),
+                })
+            )
+            const match = page.data.find((row) => row.serviceId === serviceId)
+            return match === undefined ? null : { id: match.id }
+        })
+    }
+
+    /**
+     * Keep the installation (and its rows) and record why the runtime cleanup
+     * failed. Only safe facts are recorded: a stage, a database id and a sentence.
+     */
+    private markInstallFailed(
+        store: TemplateStoreShape,
+        installationId: string,
+        databaseId: string | null
+    ): Effect.Effect<void, never, DatabasePort | ProjectDb> {
+        return Effect.ignore(
+            store.markInstallationFailed(installationId, {
+                stage: 'managed-database-delete',
+                databaseId,
+                message: 'The managed database could not be removed',
+            })
+        )
     }
 }
 

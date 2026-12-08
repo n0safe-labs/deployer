@@ -25,9 +25,14 @@ function imagesOf(value: string): string[] | undefined {
 }
 
 /**
- * The target-node facts compatibility is evaluated against. Everything starts
- * blank on purpose: a blank fact is `unknown`, not a presumed pass. A caller can
- * type the facts the node reported; the API never invents them.
+ * The target-node facts compatibility is previewed against. Everything starts
+ * blank on purpose: a blank fact is `unknown`, not a presumed pass.
+ *
+ * ── WHAT THIS IS NOT ────────────────────────────────────────────────────────
+ * These facts are a WHAT-IF preview. They are not sent with `template.install`
+ * and cannot make an install eligible: the install gate is evaluated server-side
+ * from facts the platform reports, so a typed `arm64` never overrides a real
+ * `amd64` host.
  */
 export function TargetFactsPanel({
     facts,
@@ -38,8 +43,8 @@ export function TargetFactsPanel({
 }) {
     return (
         <Panel
-            title="Target node facts"
-            description="Only the facts entered here are evaluated. Leave a field blank when the node did not report it."
+            title="Target node facts (preview)"
+            description="What-if only: evaluate requirements against facts you enter. This never gates the install, which reads server-reported facts."
             padded
         >
             <div className="grid gap-4 sm:grid-cols-2">
