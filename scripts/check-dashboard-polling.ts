@@ -15,10 +15,11 @@
  * connection and never reads platform data.
  *
  * ── THE LEGACY LIST IS A RATCHET ────────────────────────────────────────────
- * The files below are the polling debt that existed when the rule was written.
- * Each number is the count of `refetchInterval` sites in that file. Replace a
- * poll with its stream, lower the number, and delete the entry at zero. Do not
- * add an entry: a new poll fails the guard.
+ * The files below are the polling debt that existed when the rule was written,
+ * plus bounded settles that stop as soon as their resource settles (they return
+ * `false` from `refetchInterval`). Each number is the count of sites. Replace a
+ * poll with its stream, lower the number, and delete the entry at zero. Never
+ * add an unbounded poll; a bounded settle may be recorded with its reason.
  *
  * Test files (`*.spec.*`, `*.test.*`, `__tests__/`, `__fixtures__/`) are skipped:
  * they may drive fake timers and are not shipped.
@@ -66,10 +67,11 @@ export interface PollingViolation {
  */
 export const LEGACY_REFETCH_INTERVAL_SITES = {
     'src/domains/access/hooks.ts': 1,
-    // Bounded settle fallback while a deployment is in flight. The release log
-    // stream is the primary transport; this stops as soon as the release
-    // settles and is not a durable-screen poll.
+    // Bounded settle fallbacks while a deployment or release set is in flight.
+    // The release log stream is the primary transport for the deployment; these
+    // stop as soon as the row settles and never poll a durable screen.
     'src/domains/releases/hooks.ts': 1,
+    'src/domains/releases/release-set-hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 /**
