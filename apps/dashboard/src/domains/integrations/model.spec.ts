@@ -7,6 +7,7 @@ import {
     githubCallbackUrl,
     httpLabel,
     isHttpsUrl,
+    mapWithConcurrency,
     parseRecipients,
     toggleEvent,
     urlBase64ToBytes,
@@ -16,6 +17,36 @@ describe('parseRecipients', () => {
     it('splits on commas, spaces and new lines and drops blanks and duplicates', () => {
         expect(parseRecipients('a, b\nc  a,,')).toEqual(['a', 'b', 'c'])
         expect(parseRecipients('   ')).toEqual([])
+    })
+})
+
+describe('mapWithConcurrency', () => {
+    it('keeps the input order and never exceeds the limit', async () => {
+        let active = 0
+        let peak = 0
+        const visited: number[] = []
+        const result = await mapWithConcurrency(
+            [1, 2, 3, 4, 5],
+            2,
+            async (value) => {
+                active += 1
+                peak = Math.max(peak, active)
+                await Promise.resolve()
+                visited.push(value)
+                active -= 1
+                return value * 2
+            }
+        )
+
+        expect(result).toEqual([2, 4, 6, 8, 10])
+        expect(visited.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5])
+        expect(peak).toBeLessThanOrEqual(2)
+    })
+
+    it('handles an empty list without starting a worker', async () => {
+        await expect(mapWithConcurrency([], 4, () => Promise.resolve(1))).resolves.toEqual(
+            []
+        )
     })
 })
 

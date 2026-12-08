@@ -1,5 +1,5 @@
 import { Context, Effect } from 'effect'
-import webpush, { generateVAPIDKeys } from 'web-push'
+import { generateVAPIDKeys } from 'web-push'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
@@ -15,6 +15,11 @@ import {
     PushRepository,
     type PushRepositoryShape,
 } from '../repositories/push.repository'
+import {
+    PushTransportError,
+    WebPushTransport,
+    type WebPushTransportShape,
+} from './push.transport'
 
 import { rule } from './push.service.utils'
 
@@ -27,6 +32,10 @@ import type {
     SubscribeResult,
 } from '../domain/push.types'
 import type { PushRepositoryFailure } from '../push.failures'
+import type {
+    StoredSubscription,
+    VapidKeys,
+} from '../repositories/push.repository.types'
 
 /** What `recordDelivery` learns from the transport that actually sent. */
 export type DeliveryOutcome = {
@@ -91,7 +100,7 @@ export type PushServiceShape = {
     /**
      * Deliver a notification to every active device of the named accounts.
      *
-     * This is the REAL transport (`OBS-008`): one `webpush.sendNotification` per
+     * This is the REAL transport (`OBS-008`): one bounded web-push request per
      * device, an outcome recorded for each, and a 404/410 retires the endpoint so the
      * next send does not waste a call on it. It is a platform action (the consumer
      * runs without a request), so it takes explicit user ids and reads no actor.
@@ -118,29 +127,19 @@ const pushStatusCode = (error: unknown): number | undefined => {
 }
 
 /**
- * What the push service said, in its own words.
+ * What the push service said, in OUR words.
  *
- * A `WebPushError` carries the status AND the response body (`push subscription has
- * unsubscribed`, a VAPID mismatch message). That body is the only thing that tells an
- * expired endpoint apart from a misconfigured keypair, so a report that only counts the
- * failures leaves the operator with a number they cannot act on.
+ * A push service's error body is attacker-influenced read-back: an endpoint the caller
+ * registered can make the platform copy an internal response into a report the caller
+ * reads. The transport therefore returns only a status (and, for failures it created,
+ * a safe sentence); the raw body is never surfaced.
  */
 const pushFailureReason = (error: unknown): string => {
+    if (error instanceof PushTransportError) return error.message
     const status = pushStatusCode(error)
-    const record =
-        error !== null && typeof error === 'object'
-            ? (error as { body?: unknown; message?: unknown })
-            : null
-    const detail =
-        typeof record?.body === 'string' && record.body.length > 0
-            ? record.body
-            : typeof record?.message === 'string' && record.message.length > 0
-              ? record.message
-              : null
-    const clipped = detail === null ? '' : `: ${detail.slice(0, 200)}`
-    if (status !== undefined)
-        return `push service answered ${String(status)}${clipped}`
-    return detail ?? 'push delivery failed'
+    return status === undefined
+        ? 'push delivery failed'
+        : `push service answered ${String(status)}`
 }
 
 /**
@@ -152,9 +151,9 @@ const pushFailureReason = (error: unknown): string => {
  * Not here: SQL (the repository), the HTTP shape (the controller), or the notification PAYLOAD — composing what a message
  * says is a caller's concern.
  *
- * The repository is a constructor argument, not something the methods yield: the factory form this replaces settled it and
- * the shape's channel says so, so yielding the tag would widen every channel and ripple into every caller. The module wires
- * it with a factory that only does `new PushService.live(repository)`.
+ * The repository (and the web-push transport, which defaults to the real one) is a constructor argument, not something the
+ * methods yield: the factory form this replaces settled it and the shape's channel says so, so yielding the tag would widen
+ * every channel and ripple into every caller. The module wires it with `new PushService.live(repository)`.
  */
 export class PushService extends Context.Service<
     PushService,
@@ -162,9 +161,14 @@ export class PushService extends Context.Service<
 >()('identity/PushService') {
     static readonly live = class PushServiceImpl implements PushServiceShape {
         private readonly subscriptions: PushRepositoryShape
+        private readonly transport: WebPushTransportShape
 
-        constructor(subscriptions: PushRepositoryShape) {
+        constructor(
+            subscriptions: PushRepositoryShape,
+            transport: WebPushTransportShape = new WebPushTransport.live()
+        ) {
             this.subscriptions = subscriptions
+            this.transport = transport
         }
 
         /**
@@ -207,6 +211,7 @@ export class PushService extends Context.Service<
             request: SubscribeRequest
         ): ReturnType<PushServiceShape['subscribe']> {
             const subscriptions = this.subscriptions
+            const transport = this.transport
             const publicKey = () => this.publicKeyEffect()
             return Effect.gen(function* () {
                 const userId = yield* actingUserId
@@ -216,6 +221,9 @@ export class PushService extends Context.Service<
                     pushRules.assertUsableKey(request.keys.p256dh, 'p256dh', 60)
                     pushRules.assertUsableKey(request.keys.auth, 'auth', 12)
                 })
+                // The endpoint is where the platform POSTs later: resolve it now, and
+                // refuse one that points at our own network before it becomes a row.
+                yield* transport.validate(request.endpoint)
 
                 // A subscription with no keypair cannot be delivered to, so storing one first would create a row that looks
                 // live and silently cannot be used.
@@ -335,12 +343,13 @@ export class PushService extends Context.Service<
             notification: PushNotification
         ): ReturnType<PushServiceShape['sendToUsers']> {
             const subscriptions = this.subscriptions
+            const transport = this.transport
             return Effect.gen(function* () {
-                let success = 0
-                let failed = 0
-                let total = 0
                 let configured = false
-                let firstFailure: string | undefined
+                const targets: {
+                    device: StoredSubscription
+                    vapid: VapidKeys
+                }[] = []
 
                 for (const userId of userIds) {
                     const vapid = yield* subscriptions.findVapidKeys(userId)
@@ -353,53 +362,66 @@ export class PushService extends Context.Service<
                         userId,
                         true
                     )
-                    for (const device of devices) {
-                        total += 1
-                        const attempt = yield* Effect.match(
-                            Effect.tryPromise({
-                                try: () =>
-                                    webpush.sendNotification(
-                                        {
-                                            endpoint: device.endpoint,
-                                            keys: {
-                                                p256dh: device.p256dh,
-                                                auth: device.auth,
-                                            },
-                                        },
-                                        JSON.stringify(notification),
-                                        {
-                                            TTL: 3_600,
-                                            vapidDetails: {
-                                                subject: vapid.subject,
-                                                publicKey: vapid.publicKey,
-                                                privateKey: vapid.privateKey,
-                                            },
-                                        }
-                                    ),
-                                catch: (cause) => cause,
-                            }),
-                            {
-                                onFailure: (cause) => ({
-                                    ok: false as const,
-                                    cause,
-                                }),
-                                onSuccess: () => ({ ok: true as const }),
-                            }
-                        )
-
-                        if (attempt.ok) {
-                            success += 1
-                            yield* subscriptions.markUsed(device.id)
-                            continue
-                        }
-                        failed += 1
-                        firstFailure ??= pushFailureReason(attempt.cause)
-                        const status = pushStatusCode(attempt.cause)
-                        if (status === 404 || status === 410)
-                            yield* subscriptions.deactivate(device.id)
-                    }
+                    for (const device of devices) targets.push({ device, vapid })
                 }
 
+                // Same bounded concurrency as the dispatcher's channel fan-out: one
+                // wedged push endpoint cannot hold every other device behind it.
+                const outcomes = yield* Effect.forEach(
+                    targets,
+                    (target) =>
+                        Effect.gen(function* () {
+                            const attempt = yield* Effect.match(
+                                transport.send({
+                                    endpoint: target.device.endpoint,
+                                    keys: {
+                                        p256dh: target.device.p256dh,
+                                        auth: target.device.auth,
+                                    },
+                                    payload: JSON.stringify(notification),
+                                    vapid: {
+                                        subject: target.vapid.subject,
+                                        publicKey: target.vapid.publicKey,
+                                        privateKey: target.vapid.privateKey,
+                                    },
+                                }),
+                                {
+                                    onFailure: (cause) => ({
+                                        ok: false as const,
+                                        cause,
+                                    }),
+                                    onSuccess: () => ({ ok: true as const }),
+                                }
+                            )
+
+                            if (attempt.ok) {
+                                yield* subscriptions.markUsed(target.device.id)
+                                return { success: 1, failed: 0 } as const
+                            }
+                            const status = pushStatusCode(attempt.cause)
+                            if (status === 404 || status === 410)
+                                yield* subscriptions.deactivate(
+                                    target.device.id
+                                )
+                            return {
+                                success: 0,
+                                failed: 1,
+                                reason: pushFailureReason(attempt.cause),
+                            } as const
+                        }),
+                    { concurrency: 4 }
+                )
+
+                let success = 0
+                let failed = 0
+                let firstFailure: string | undefined
+                for (const outcome of outcomes) {
+                    success += outcome.success
+                    failed += outcome.failed
+                    if ('reason' in outcome) firstFailure ??= outcome.reason
+                }
+
+                const total = targets.length
                 const reason =
                     total > 0
                         ? firstFailure

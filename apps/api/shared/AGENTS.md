@@ -169,9 +169,9 @@ identity registers `push`; the module registers SMTP `email`. A new transport is
 an adapter + a `CHANNEL_SPECS` entry, never a second notification system.
 
 - Credentials live in `notification_channels.secrets`, one sealed JSON object
-  (`token`, `userKey`, `apiKey`, `larkSecret`). It is written through
-  `encryptedText` and never returned by a read; the read exposes `configured`
-  and `notConfiguredReason` instead.
+  (`token`, `userKey`, `apiKey`, `larkSecret`, and Apprise's credential-bearing
+  destination `urls`). It is written through `encryptedText` and never returned by
+  a read; the read exposes `configured` and `notConfiguredReason` instead.
 - `config` is non-secret (`topic`, `priority`, `from`, …) plus `eventRules` and
   `severityThreshold`. The matrix is validated server-side against
   `NOTIFIABLE_EVENT_TYPES`; an explicit rule wins over the stored `eventTypes`

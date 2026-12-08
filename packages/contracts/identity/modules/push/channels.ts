@@ -54,7 +54,6 @@ export const notificationChannelConfigSchema = z.object({
     channel: z.string().trim().min(1).max(120).optional(),
     username: z.string().trim().min(1).max(120).optional(),
     from: z.string().trim().min(1).max(254).optional(),
-    urls: z.array(z.string().min(1).max(2048)).max(20).optional(),
     tag: z.string().trim().min(1).max(120).optional(),
     eventRules: z
         .record(z.string().min(1).max(120), notificationChannelEventRuleSchema)
@@ -75,6 +74,12 @@ export const notificationChannelSecretsSchema = z.object({
     apiKey: z.string().min(1).max(1024).optional(),
     /** Lark bot signing secret. */
     larkSecret: z.string().min(1).max(1024).optional(),
+    /**
+     * Apprise destination URLs. They are credentials in their own right
+     * (`pagerduty://token`, `mailto://user:pass@…`), so they are write-only and
+     * never returned by a channel read.
+     */
+    urls: z.array(z.string().min(1).max(2048)).max(20).optional(),
 })
 export type NotificationChannelSecrets = z.output<
     typeof notificationChannelSecretsSchema

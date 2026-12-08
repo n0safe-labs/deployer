@@ -1,15 +1,29 @@
+import { isIP } from 'node:net'
+
 import { ValidationError } from '@n0safe-labs/errors'
 
+import { blockedAddress } from '@deployer/shared/core/modules/notifications/ssrf'
+
 /**
- * A push endpoint must be an HTTPS URL.
+ * A push endpoint must be an HTTPS URL that is not an obvious internal address.
  *
  * The endpoint is not decoration: the server POSTs to it, so an unchecked value
  * is a server-side request to an arbitrary host — the shape of an SSRF. Browsers
  * only ever produce `https://` push endpoints, so rejecting anything else costs a
- * legitimate client nothing while removing the ability to aim this service at an
- * internal address.
+ * legitimate client nothing. A literal private/metadata address is refused here
+ * synchronously; the full resolve-and-pin check runs in the transport before the
+ * endpoint is stored (`WebPushTransport.validate`).
  */
-const PUSH_ENDPOINT_PATTERN = /^https:\/\/[^\s]+$/
+function unusableEndpoint(message: string): never {
+    throw new ValidationError('push endpoint is not usable', [
+        {
+            path: 'endpoint',
+            code: 'invalid_format',
+            severity: 'error',
+            message,
+        },
+    ])
+}
 
 /**
  * The push domain's rules. Pure: no database, no Effect, no HTTP.
@@ -20,17 +34,26 @@ const PUSH_ENDPOINT_PATTERN = /^https:\/\/[^\s]+$/
  */
 export const pushRules = {
     assertUsableEndpoint(endpoint: string): void {
-        if (!PUSH_ENDPOINT_PATTERN.test(endpoint)) {
-            throw new ValidationError('push endpoint is not usable', [
-                {
-                    path: 'endpoint',
-                    code: 'invalid_format',
-                    severity: 'error',
-                    message:
-                        'must be an https:// URL, because the server posts to it',
-                },
-            ])
+        let url: URL
+        try {
+            url = new URL(endpoint)
+        } catch {
+            return unusableEndpoint(
+                'must be an https:// URL, because the server posts to it'
+            )
         }
+        if (url.protocol !== 'https:')
+            return unusableEndpoint(
+                'must be an https:// URL, because the server posts to it'
+            )
+        if (url.username !== '' || url.password !== '')
+            return unusableEndpoint('must not carry credentials')
+        if (url.hostname === '')
+            return unusableEndpoint('must name a host')
+
+        const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+        if (isIP(host) !== 0 && blockedAddress(host))
+            return unusableEndpoint('must not point at an internal address')
     },
 
     assertUsableKey(value: string, field: string, minimumLength: number): void {

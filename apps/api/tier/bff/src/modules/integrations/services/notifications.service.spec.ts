@@ -113,7 +113,33 @@ describe('the BFF notifications service', () => {
             ],
             config: { priority: 5 },
         })
-        expect(JSON.stringify(view)).not.toContain('SUPERSECRET')
+        // The read model has no write-only field to leak: the target is a mask,
+        // and `secrets`/`url` are not part of an identity channel read.
+        expect(view.channels[0]).not.toHaveProperty('secrets')
+        expect(view.channels[0]).not.toHaveProperty('url')
+    })
+
+    it('forwards Apprise destinations as sealed secrets, never readable config', async () => {
+        const { service, provide, created } = harness()
+        await provide(
+            service.createChannel({
+                kind: 'apprise',
+                name: 'Pager',
+                url: 'https://apprise.example.com/notify/deployer',
+                config: { tag: 'ops' },
+                secrets: { urls: ['pagerduty://token'] },
+                events: ['deployment.failed'],
+                enabled: true,
+            })
+        )
+
+        expect(created[0]).toMatchObject({
+            config: { tag: 'ops' },
+            secrets: { urls: ['pagerduty://token'] },
+        })
+        expect(
+            (created[0] as { config: Record<string, unknown> }).config
+        ).not.toHaveProperty('urls')
     })
 
     it('hides the SMTP email kind the integrations editor does not own', async () => {

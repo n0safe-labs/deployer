@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { UnsafeNotificationTarget, assertSafeNotificationUrl } from './ssrf'
+import {
+    UnsafeNotificationTarget,
+    assertSafeNotificationUrl,
+    pinnedAddressLookup,
+    resolveNotificationTarget,
+} from './ssrf'
 
 const resolvesTo =
     (...addresses: string[]) =>
@@ -83,5 +88,73 @@ describe('assertSafeNotificationUrl', () => {
         await refused('https://does-not-exist.invalid/hook', () =>
             Promise.reject(new Error('ENOTFOUND'))
         )
+    })
+})
+
+describe('resolveNotificationTarget + pinnedAddressLookup', () => {
+    it('captures every address the guard approved', async () => {
+        const target = await resolveNotificationTarget(
+            'https://hooks.example.com/hook',
+            { resolve: resolvesTo('93.184.216.34', '2606:2800::1') }
+        )
+
+        expect(target.url.toString()).toBe('https://hooks.example.com/hook')
+        expect(target.addresses).toEqual([
+            { address: '93.184.216.34', family: 4 },
+            { address: '2606:2800::1', family: 6 },
+        ])
+    })
+
+    it('pins a literal address without a DNS answer', async () => {
+        const target = await resolveNotificationTarget(
+            'https://93.184.216.34/hook'
+        )
+        expect(target.addresses).toEqual([
+            { address: '93.184.216.34', family: 4 },
+        ])
+    })
+
+    it('pins only the checked address when the resolver would answer differently later', async () => {
+        let answers = [{ address: '93.184.216.34', family: 4 }]
+        const target = await resolveNotificationTarget(
+            'https://hooks.example.com/hook',
+            { resolve: () => Promise.resolve(answers) }
+        )
+
+        // A hostile DNS server swaps the answer after the check: the pinned lookup
+        // can only ever return the address the guard accepted.
+        answers = [{ address: '10.0.0.5', family: 4 }]
+        const lookup = pinnedAddressLookup(target.addresses)
+        const returned = await new Promise<unknown>((resolve, reject) => {
+            lookup('hooks.example.com', { all: true }, (error, value) => {
+                if (error !== null) reject(error)
+                else resolve(value)
+            })
+        })
+
+        expect(returned).toEqual([{ address: '93.184.216.34', family: 4 }])
+    })
+
+    it('selects one approved address per requested family, never a new one', async () => {
+        const lookup = pinnedAddressLookup([
+            { address: '93.184.216.34', family: 4 },
+            { address: '2606:2800::1', family: 6 },
+        ])
+        const returned = await new Promise<unknown>((resolve, reject) => {
+            lookup('hooks.example.com', { all: true, family: 6 }, (error, value) => {
+                if (error !== null) reject(error)
+                else resolve(value)
+            })
+        })
+
+        expect(returned).toEqual([{ address: '2606:2800::1', family: 6 }])
+    })
+
+    it('refuses a mixed public/private record before pinning anything', async () => {
+        await expect(
+            resolveNotificationTarget('https://hooks.example.com/hook', {
+                resolve: resolvesTo('93.184.216.34', '10.0.0.5'),
+            })
+        ).rejects.toBeInstanceOf(UnsafeNotificationTarget)
     })
 })

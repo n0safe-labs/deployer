@@ -1,6 +1,8 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 
+import type { RequestOptions } from 'node:http'
+
 /**
  * A user-supplied notification target may not point at the platform's own network.
  *
@@ -10,11 +12,11 @@ import { isIP } from 'node:net'
  * loopback, private, link-local (cloud metadata: `169.254.169.254`), CGNAT, mesh or
  * otherwise non-public space.
  *
- * ── CEILING ─────────────────────────────────────────────────────────────────
- * The check is resolve-then-fetch, so a hostile DNS server can answer public in this
- * lookup and private in the connection's own lookup (DNS rebinding). Closing that
- * needs a custom dispatcher that pins the validated address; until then the guard
- * raises the bar for every ordinary misconfiguration and every naive attacker.
+ * ── CLOSING DNS REBINDING ───────────────────────────────────────────────────
+ * `resolveNotificationTarget` captures every address this guard approved, and
+ * `pinnedAddressLookup` hands exactly those addresses to the socket. The HTTP client
+ * never resolves the name a second time, so a hostile DNS server cannot answer
+ * public for the check and private for the connection.
  */
 export class UnsafeNotificationTarget extends Error {
     readonly host: string
@@ -26,7 +28,12 @@ export class UnsafeNotificationTarget extends Error {
     }
 }
 
-type ResolvedAddress = { readonly address: string; readonly family: number }
+export type ResolvedTargetAddress = {
+    readonly address: string
+    readonly family: number
+}
+
+type ResolvedAddress = ResolvedTargetAddress
 
 export type TargetGuardOptions = {
     /** Injectable for tests; the real guard uses the system resolver. */
@@ -87,7 +94,7 @@ function blockedIpv6(address: string): boolean {
     return false
 }
 
-function blockedAddress(address: string): boolean {
+export function blockedAddress(address: string): boolean {
     const family = isIP(address)
     if (family === 4) return blockedIpv4(address)
     if (family === 6) return blockedIpv6(address)
@@ -156,4 +163,103 @@ export async function assertSafeNotificationUrl(
             )
 
     return url
+}
+
+/** The lookup shape `http.request`/`https.request` accept, so a transport can pin an address. */
+export type PinnedAddressLookup = NonNullable<RequestOptions['lookup']>
+
+export type ResolvedNotificationTarget = {
+    readonly url: URL
+    /** Every address the guard approved. The transport must connect to one of these. */
+    readonly addresses: readonly ResolvedTargetAddress[]
+}
+
+/**
+ * Validate a URL with the platform SSRF guard AND capture the addresses it checked.
+ *
+ * The guard's `resolve` callback is ours, so the answers it accepted are kept. Pair
+ * this with {@link pinnedAddressLookup} to close DNS rebinding: the HTTP request is
+ * given a lookup that can only return these answers, and never performs its own.
+ */
+export async function resolveNotificationTarget(
+    raw: string,
+    options: TargetGuardOptions = {}
+): Promise<ResolvedNotificationTarget> {
+    const answers: ResolvedTargetAddress[] = []
+    const base: NonNullable<TargetGuardOptions['resolve']> =
+        options.resolve ?? ((host: string) => lookup(host, { all: true }))
+
+    const url = await assertSafeNotificationUrl(raw, {
+        ...options,
+        resolve: (host: string) => {
+            const result = base(host)
+            return Promise.resolve(result).then((value) => {
+                const list: readonly ResolvedTargetAddress[] = Array.isArray(
+                    value
+                )
+                    ? (value as readonly ResolvedTargetAddress[])
+                    : [value as ResolvedTargetAddress]
+                answers.length = 0
+                for (const answer of list) answers.push(answer)
+                return value
+            })
+        },
+    })
+
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    const family = isIP(host)
+    if (family !== 0) {
+        // The guard already refused a blocked literal; pin it as-is.
+        return { url, addresses: [{ address: host, family }] }
+    }
+    if (answers.length === 0)
+        throw new UnsafeNotificationTarget(
+            host,
+            'host did not resolve to an address'
+        )
+    return { url, addresses: [...answers] }
+}
+
+/**
+ * A lookup that can only return the addresses the guard approved.
+ *
+ * A mixed (public + private) answer set never reaches this function: the guard
+ * refuses the whole host. A family hint from the transport selects among the
+ * approved addresses; it can never introduce a new one.
+ */
+export function pinnedAddressLookup(
+    addresses: readonly ResolvedTargetAddress[]
+): PinnedAddressLookup {
+    return (hostname, options, callback) => {
+        const family = options.family
+        const allowed =
+            family === 4 || family === 6
+                ? addresses.filter((answer) => answer.family === family)
+                : addresses
+        const usable = allowed.length > 0 ? allowed : addresses
+        const first = usable[0]
+        if (first === undefined) {
+            callback(
+                Object.assign(
+                    new Error(`No approved address for '${hostname}'`),
+                    { code: 'ENOTFOUND' }
+                ),
+                [],
+                0
+            )
+            return
+        }
+        if (options.all === true) {
+            callback(
+                null,
+                usable.map((answer) => ({
+                    address: answer.address,
+                    family: answer.family,
+                })),
+                0
+            )
+            return
+        }
+        callback(null, first.address, first.family)
+    }
 }

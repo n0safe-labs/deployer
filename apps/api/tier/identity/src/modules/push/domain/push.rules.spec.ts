@@ -23,6 +23,12 @@ describe('pushRules', () => {
             '//example.com',
             'https://',
             'https://exa mple.com',
+            'https://127.0.0.1/deployer',
+            'https://10.0.0.7/deployer',
+            'https://169.254.169.254/latest/meta-data',
+            'https://[::1]/deployer',
+            'https://[fe80::1]/deployer',
+            'https://user:pass@fcm.googleapis.com/send',
             '',
         ])('rejects %j', (endpoint) => {
             expect(() => {

@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import webpush from 'web-push'
 
 import { Actor, Correlation, CurrentActor } from '@n0safe-labs/effect-core'
 
@@ -17,21 +16,45 @@ import {
     type PushFailure,
     type PushServiceShape,
 } from './push.service'
+import {
+    WebPushTransport,
+    type WebPushTransportShape,
+} from './push.transport'
 
 import type {
     StoredSubscription,
     VapidKeys,
 } from '../repositories/push.repository.types'
 
-// The transport is the one thing these specs must NOT exercise: every send is mocked
+// The transport is the one thing these specs must NOT exercise: every send is faked
 // so an assertion is about OUR decision (sent? pruned?), not about Google's uptime.
 vi.mock('web-push', () => ({
-    default: { sendNotification: vi.fn() },
+    default: {
+        sendNotification: vi.fn(),
+        generateRequestDetails: vi.fn(() => ({
+            method: 'POST',
+            headers: {},
+            body: null,
+            endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+        })),
+    },
     generateVAPIDKeys: vi.fn(() => ({
         publicKey: 'generated-public',
         privateKey: 'generated-private',
     })),
 }))
+
+/** A public answer for every name, so subscribe validation never touches real DNS. */
+const publicResolver = () =>
+    Promise.resolve([{ address: '93.184.216.34', family: 4 }])
+
+const transportAnswering = (
+    statusCode: number
+): WebPushTransportShape =>
+    new WebPushTransport.live({
+        resolve: publicResolver,
+        request: () => Promise.resolve({ statusCode }),
+    })
 
 /**
  * The push domain's RULES.
@@ -65,14 +88,16 @@ type ActingService = {
  * constructor argument now, so the actor-naming proxy reads whichever fake the current test set.
  */
 let currentRepository: PushRepositoryShape | null = null
+let currentTransport: WebPushTransportShape | null = null
 const service = new Proxy({} as ActingService, {
     get:
         (_target, key: keyof PushServiceShape) =>
         (actor: Acting, ...args: unknown[]) =>
             (
-                new PushService.live(currentRepository!)[key] as (
-                    ...a: unknown[]
-                ) => Effect.Effect<
+                new PushService.live(
+                    currentRepository!,
+                    currentTransport!
+                )[key] as (...a: unknown[]) => Effect.Effect<
                     unknown,
                     PushFailure,
                     CurrentActor | Correlation
@@ -167,7 +192,7 @@ describe('PushService', () => {
     beforeEach(() => {
         repository = fakeRepository()
         currentRepository = repository
-        vi.mocked(webpush.sendNotification).mockReset()
+        currentTransport = transportAnswering(201)
     })
 
     describe('subscribe', () => {
@@ -240,6 +265,41 @@ describe('PushService', () => {
             const error = await runFailing(
                 service.subscribe(owner, {
                     endpoint: 'http://169.254.169.254/latest/meta-data',
+                    keys: { p256dh: P256DH, auth: AUTH },
+                }),
+                repository
+            )
+
+            expect(error).toBeInstanceOf(PushInvalid)
+            expect(repository.upsert).not.toHaveBeenCalled()
+        })
+
+        it.each([
+            'https://10.0.0.7/deployer',
+            'https://169.254.169.254/latest/meta-data',
+            'https://[fe80::1]/deployer',
+            'https://metadata.google.internal/computeMetadata/v1',
+        ])('refuses the internal endpoint %s', async (endpoint) => {
+            const error = await runFailing(
+                service.subscribe(owner, {
+                    endpoint,
+                    keys: { p256dh: P256DH, auth: AUTH },
+                }),
+                repository
+            )
+
+            expect(error).toBeInstanceOf(PushInvalid)
+            expect(repository.upsert).not.toHaveBeenCalled()
+        })
+
+        it('refuses a hostname that resolves to private space', async () => {
+            currentTransport = new WebPushTransport.live({
+                resolve: () =>
+                    Promise.resolve([{ address: '192.168.1.20', family: 4 }]),
+            })
+            const error = await runFailing(
+                service.subscribe(owner, {
+                    endpoint: 'https://push.internal.example/deployer',
                     keys: { p256dh: P256DH, auth: AUTH },
                 }),
                 repository
@@ -538,9 +598,12 @@ describe('PushService', () => {
             subject: 'mailto:ops@example.com',
         }
 
-        const send = (userIds: readonly string[]) =>
+        const send = (
+            userIds: readonly string[],
+            transport: WebPushTransportShape = currentTransport!
+        ) =>
             Effect.runPromise(
-                new PushService.live(repository)
+                new PushService.live(repository, transport)
                     .sendToUsers(userIds, {
                         title: 'Service down',
                         body: 'api is down',
@@ -554,20 +617,29 @@ describe('PushService', () => {
                     )
             )
 
+        const responding = (statusCode: number) => {
+            const request = vi.fn(() =>
+                Promise.resolve({ statusCode })
+            )
+            return {
+                request,
+                transport: new WebPushTransport.live({
+                    resolve: publicResolver,
+                    request,
+                }),
+            }
+        }
+
         it('sends through the transport and reports real counts', async () => {
             repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
             repository.listByUser.mockReturnValue(
                 Effect.succeed([subscription()])
             )
-            vi.mocked(webpush.sendNotification).mockResolvedValue({
-                statusCode: 201,
-                body: '',
-                headers: {},
-            })
+            const { transport, request } = responding(201)
 
-            const report = await send([owner.userId])
+            const report = await send([owner.userId], transport)
 
-            expect(webpush.sendNotification).toHaveBeenCalledTimes(1)
+            expect(request).toHaveBeenCalledTimes(1)
             expect(report).toMatchObject({
                 success: 1,
                 failed: 0,
@@ -582,35 +654,51 @@ describe('PushService', () => {
             repository.listByUser.mockReturnValue(
                 Effect.succeed([subscription()])
             )
-            vi.mocked(webpush.sendNotification).mockRejectedValue({
-                statusCode: 410,
-            })
+            const { transport } = responding(410)
 
-            const report = await send([owner.userId])
+            const report = await send([owner.userId], transport)
 
             expect(report).toMatchObject({ success: 0, failed: 1, total: 1 })
             expect(repository.deactivate).toHaveBeenCalledWith('sub-1')
             expect(report.reason).toContain('410')
         })
 
-        it("reports the push service's reason, not just the count", async () => {
+        it('never echoes the push service body into the report', async () => {
             repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
             repository.listByUser.mockReturnValue(
                 Effect.succeed([subscription()])
             )
-            // A 403 with a body is the difference between an expired endpoint and a
-            // VAPID misconfiguration; a count alone cannot tell them apart.
-            vi.mocked(webpush.sendNotification).mockRejectedValue({
-                statusCode: 403,
-                body: 'VAPID public key does not match',
-            })
+            const { transport } = responding(403)
 
-            const report = await send([owner.userId])
+            const report = await send([owner.userId], transport)
 
             expect(report).toMatchObject({ success: 0, failed: 1 })
             expect(report.reason).toContain('403')
-            expect(report.reason).toContain('VAPID public key does not match')
+            expect(report.reason).not.toContain('VAPID public key does not match')
+            expect(report.reason).not.toContain('SUPERSECRET')
             expect(repository.deactivate).not.toHaveBeenCalled()
+        })
+
+        it('revalidates the stored endpoint before every send', async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
+            repository.listByUser.mockReturnValue(
+                Effect.succeed([subscription()])
+            )
+            const request = vi.fn(() =>
+                Promise.resolve({ statusCode: 201 })
+            )
+            const transport = new WebPushTransport.live({
+                // The endpoint resolved public when it was stored; now it does not.
+                resolve: () =>
+                    Promise.resolve([{ address: '10.0.0.5', family: 4 }]),
+                request,
+            })
+
+            const report = await send([owner.userId], transport)
+
+            expect(request).not.toHaveBeenCalled()
+            expect(report).toMatchObject({ success: 0, failed: 1, total: 1 })
+            expect(report.reason).toContain('non-public')
         })
 
         it('says nothing was attempted when the account has no keypair', async () => {
@@ -618,7 +706,6 @@ describe('PushService', () => {
 
             const report = await send([owner.userId])
 
-            expect(webpush.sendNotification).not.toHaveBeenCalled()
             expect(report).toMatchObject({
                 success: 0,
                 failed: 0,

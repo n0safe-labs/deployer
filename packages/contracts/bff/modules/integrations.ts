@@ -427,7 +427,6 @@ export const integrationChannelConfigSchema = z.object({
     channel: z.string().optional(),
     username: z.string().optional(),
     from: z.string().optional(),
-    urls: z.array(z.string()).optional(),
     tag: z.string().optional(),
 })
 export type IntegrationChannelConfig = z.output<
@@ -440,6 +439,8 @@ export const integrationChannelSecretsSchema = z.object({
     userKey: z.string().min(1).max(1024).optional(),
     apiKey: z.string().min(1).max(1024).optional(),
     larkSecret: z.string().min(1).max(1024).optional(),
+    /** Apprise destination URLs: credentials, so write-only and never read back. */
+    urls: z.array(z.string().min(1).max(2048)).max(20).optional(),
 })
 export type IntegrationChannelSecrets = z.output<
     typeof integrationChannelSecretsSchema

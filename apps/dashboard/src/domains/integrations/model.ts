@@ -55,6 +55,35 @@ export function parseRecipients(text: string): string[] {
 }
 
 /**
+ * Run an async worker over `items` with at most `limit` in flight.
+ *
+ * "Test all channels" used to await one test at a time, so a slow target made the
+ * button wait N × the service deadline. Results stay in input order.
+ */
+export async function mapWithConcurrency<T, R>(
+    items: readonly T[],
+    limit: number,
+    worker: (item: T) => Promise<R>
+): Promise<R[]> {
+    const results = new Array<R>(items.length)
+    let next = 0
+    const runners = Array.from(
+        { length: Math.min(Math.max(1, Math.floor(limit)), items.length) },
+        async () => {
+            for (;;) {
+                const index = next
+                next += 1
+                const item = items[index]
+                if (item === undefined) return
+                results[index] = await worker(item)
+            }
+        }
+    )
+    await Promise.all(runners)
+    return results
+}
+
+/**
  * The events a channel receives after one box is ticked or cleared.
  *
  * The API cannot store "no events" (an empty filter means every event), so the last

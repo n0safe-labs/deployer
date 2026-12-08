@@ -254,13 +254,14 @@ describe('the chat-shaped adapters', () => {
         })
     })
 
-    it('apprise sends explicit destinations when configured', async () => {
+    it('apprise sends sealed destinations when configured', async () => {
         await send(
             appriseAdapter,
             target({
                 kind: 'apprise',
                 url: 'https://apprise.example.com/notify/deployer',
-                config: { urls: ['pagerduty://token'], tag: 'ops' },
+                config: { tag: 'ops' },
+                secrets: { urls: ['pagerduty://token'] },
             })
         )
 
