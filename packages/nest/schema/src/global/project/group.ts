@@ -107,8 +107,7 @@ export const groupGrants = pgTable(
         groupId: uuid('group_id')
             .notNull()
             .references(() => groups.id, { onDelete: 'cascade' }),
-        subjectType: text('subject_type', { enum: ['user', 'role'] })
-            .notNull(),
+        subjectType: text('subject_type', { enum: ['user', 'role'] }).notNull(),
         subjectId: text('subject_id').notNull(),
         role: text('role', {
             enum: ['viewer', 'developer', 'maintainer', 'owner'],
