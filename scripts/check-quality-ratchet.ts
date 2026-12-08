@@ -60,6 +60,33 @@ function failedTasks(output: string, exitCode: number): Set<string> {
     return failed
 }
 
+/**
+ * The failing task's own output, bounded. Turbo's `--json` keeps each task's
+ * lines as `{ source: "<package>#<task>", text }`, so a CI failure can name the
+ * actual error instead of only the task id.
+ */
+function taskLogs(output: string, tasks: readonly string[]): string {
+    const wanted = new Set(tasks)
+    const byTask = new Map<string, string[]>()
+    for (const raw of output.split('\n')) {
+        let parsed: Line & { source?: string }
+        try {
+            parsed = JSON.parse(raw) as Line & { source?: string }
+        } catch {
+            continue
+        }
+        if (parsed.source === undefined || !wanted.has(parsed.source)) continue
+        const text = parsed.text ?? ''
+        if (text === '') continue
+        const lines = byTask.get(parsed.source) ?? []
+        lines.push(text)
+        byTask.set(parsed.source, lines)
+    }
+    return [...byTask]
+        .map(([task, lines]) => `--- ${task}\n${lines.slice(-40).join('\n')}`)
+        .join('\n')
+}
+
 function readBaseline(): Set<string> {
     if (!existsSync(BASELINE_PATH)) return new Set()
     const parsed = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as {
@@ -78,8 +105,10 @@ const result = Bun.spawnSync({
         'type-check',
         '--continue',
         // Force fresh outputs: a restored or partially-written dist can make a
-        // lint fail against a package the gate itself just rebuilt.
+        // lint fail against a package the gate itself just rebuilt. Two at a
+        // time keeps the forced build within the CI runner's memory.
         '--force',
+        '--concurrency=2',
         '--json',
     ],
     cwd: ROOT,
@@ -123,6 +152,8 @@ if (fixed.length > 0) {
 }
 
 if (newFailures.length > 0) {
+    const excerpt = taskLogs(output, newFailures)
+    if (excerpt !== '') console.error(`\n${excerpt}\n`)
     console.error(
         `\nNew lint/type-check failure(s) outside the OPS-024 baseline:\n  ${newFailures.join('\n  ')}\n\n` +
             'Fix them, or — only for pre-existing debt being carried in this batch — add them to .quality-baseline.json with --write and say so in the change.'
