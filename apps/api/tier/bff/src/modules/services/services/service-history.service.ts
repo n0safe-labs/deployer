@@ -1,12 +1,19 @@
 import { ORPCError } from '@orpc/client'
 import { Context, Effect } from 'effect'
 
+import type {
+    ServiceRuntimeDrift,
+    ServiceRuntimeDriftItem,
+} from '@deployer/bff-contracts'
 import {
     deployerManifestSchema,
     type DeployerManifest,
 } from '@deployer/project-contracts'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import {
+    ProjectReadsPort,
+    RuntimeReadsPort,
+} from '@/clients/service-clients.ports'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { isoOrNull } from '../../projects/projects.mappers'
@@ -17,6 +24,13 @@ import {
     ServiceManifestStaleError,
     ServiceRevisionMissingError,
 } from '../services.errors'
+
+/** A plain object, as `providerConfig` is stored on the service row. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The effective-config path the configured container image lives at. */
+const IMAGE_CONFIG_PATH = 'source.customData.containerImage'
 
 /** `undefined` has no JSON form; every other config value is shown as the file wrote it. */
 function text(value: unknown): string {
@@ -87,9 +101,11 @@ function manifestFromText(
  * service still proves the caller may read the owning project.
  *
  * ── WHY DRIFT IS COMPOSED ───────────────────────────────────────────────────
- * Drift is "the running service differs from the repository", which needs the
- * service row (its project and name) and the repository plan. Those can fail
- * independently, so the plan's failure is named instead of drawn as "no drift".
+ * Drift is two comparisons that fail independently: the repository's declared
+ * config against the running service, and the release in force against the SAVED
+ * desired config for one environment (the runtime's PROJ-030 answer). Each leg
+ * names its own source in `notChecked`/`denied` instead of being drawn as "no
+ * drift", and the runtime leg is skipped entirely when no environment was chosen.
  */
 class ServiceHistoryServiceImpl {
     revisions(serviceId: string, limit = 50) {
@@ -187,7 +203,7 @@ class ServiceHistoryServiceImpl {
         })
     }
 
-    drift(serviceId: string) {
+    drift(serviceId: string, environmentId?: string) {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
@@ -198,22 +214,22 @@ class ServiceHistoryServiceImpl {
                 })
             }
 
-            const outcomes = newOutcomes<'drift'>()
+            const outcomes = newOutcomes<'repository' | 'runtime'>()
             const project = yield* projectClient()
             const plan = yield* attempt(
                 outcomes,
-                'drift',
+                'repository',
                 project.configRepo.plan({})
             )
 
             const now = new Date().toISOString()
             if (plan !== null && plan.errors.length > 0) {
-                outcomes.notChecked.push('drift')
+                outcomes.notChecked.push('repository')
             }
             const managed = plan?.projects.find(
                 (entry) => entry.projectId === service.projectId
             )
-            const items =
+            const repository =
                 managed === undefined
                     ? []
                     : managed.changes
@@ -234,8 +250,143 @@ class ServiceHistoryServiceImpl {
                               }))
                           )
 
+            // No environment means no comparison target: the runtime is not
+            // called at all, and `needed: null` says why rather than "up to date".
+            const environment =
+                environmentId === undefined || environmentId.length === 0
+                    ? null
+                    : environmentId
+
+            let runtime: ServiceRuntimeDrift
+            if (environment === null) {
+                runtime = {
+                    items: [],
+                    environment: null,
+                    needed: null,
+                    truncated: false,
+                    reason: 'Select an environment to compare the running release.',
+                }
+            } else {
+                const status = yield* attempt(
+                    outcomes,
+                    'runtime',
+                    Effect.gen(function* () {
+                        const runtimeReads = yield* RuntimeReadsPort
+                        return yield* runtimeReads.effect.deployment.redeployStatus(
+                            {
+                                // The read builder carries its generic `id` beside the
+                                // route's `serviceId`; the runtime ignores it.
+                                params: { id: serviceId, serviceId },
+                                query: { environment },
+                            }
+                        )
+                    })
+                )
+
+                if (status === null) {
+                    runtime = {
+                        items: [],
+                        environment: null,
+                        needed: null,
+                        truncated: false,
+                        reason: null,
+                    }
+                } else {
+                    const configured = isRecord(service.providerConfig)
+                        ? service.providerConfig.image
+                        : undefined
+                    const declaredImage =
+                        typeof configured === 'string' && configured.length > 0
+                            ? configured
+                            : 'Configured image'
+
+                    const isImagePath = (key: string) =>
+                        key === IMAGE_CONFIG_PATH ||
+                        key.endsWith(IMAGE_CONFIG_PATH)
+                    const changedImage = status.changes.some(
+                        (change) =>
+                            change.kind === 'config' && isImagePath(change.key)
+                    )
+
+                    // The image row shows WHAT the deployment in force runs. It is a
+                    // supplemental read: a failure leaves the row, with `unknown`.
+                    let imageRunning = 'unknown'
+                    const deploymentId = status.deployedDeploymentId
+                    if (deploymentId !== null && changedImage) {
+                        const deployment = yield* Effect.gen(function* () {
+                            const runtimeReads = yield* RuntimeReadsPort
+                            return yield* runtimeReads.effect.deployment.findById(
+                                { params: { id: deploymentId } }
+                            )
+                        }).pipe(Effect.catch(() => Effect.succeed(null)))
+                        if (
+                            deployment !== null &&
+                            deployment.containerImage !== null
+                        ) {
+                            imageRunning =
+                                deployment.imageDigest === null
+                                    ? deployment.containerImage
+                                    : `${deployment.containerImage} · ${deployment.imageDigest}`
+                        }
+                    }
+
+                    const items: ServiceRuntimeDriftItem[] = []
+                    let emittedImage = false
+                    for (const change of status.changes) {
+                        if (change.kind === 'environment') {
+                            items.push({
+                                id: `runtime:environment:${change.key}`,
+                                kind: 'environment',
+                                setting: change.key,
+                                declared: 'Saved value',
+                                running: 'Release in force',
+                                note: 'The saved value differs from the one the running release received.',
+                                detectedAt: now,
+                            })
+                            continue
+                        }
+                        if (isImagePath(change.key)) {
+                            // The image is ONE row, never an image row plus a config row.
+                            if (emittedImage) continue
+                            emittedImage = true
+                            items.push({
+                                id: 'runtime:image',
+                                kind: 'image',
+                                setting: 'Image',
+                                declared: declaredImage,
+                                running: imageRunning,
+                                note: 'The configured image differs from the image the deployment in force runs.',
+                                detectedAt: now,
+                            })
+                            continue
+                        }
+                        items.push({
+                            id: `runtime:config:${change.key}`,
+                            kind: 'config',
+                            setting: change.key,
+                            declared: 'Saved value',
+                            running: 'Release in force',
+                            note: 'The saved configuration differs from the sealed release in force; it applies on the next deploy.',
+                            detectedAt: now,
+                        })
+                    }
+
+                    runtime = {
+                        items,
+                        environment: {
+                            id: status.environmentId ?? environment,
+                            name: status.environment,
+                        },
+                        needed: status.needed,
+                        truncated: status.truncated,
+                        reason: status.reason,
+                    }
+                }
+            }
+
             return {
-                items,
+                repository,
+                runtime,
                 notChecked: [...outcomes.notChecked],
                 denied: [...outcomes.denied],
                 generatedAt: now,

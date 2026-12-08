@@ -410,7 +410,10 @@ export class ServicesController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const history = yield* ServiceHistoryService
-                return yield* history.drift(input.params.serviceId)
+                return yield* history.drift(
+                    input.params.serviceId,
+                    input.query?.environmentId
+                )
             })
     }
 

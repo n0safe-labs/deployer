@@ -503,6 +503,10 @@ export const serviceHistoryRestoreSchema = z.object({
 })
 export type ServiceHistoryRestore = z.output<typeof serviceHistoryRestoreSchema>
 
+/**
+ * One repository drift row: the repository's declared config against the
+ * running service (a service plan change with action `update`).
+ */
 export const serviceHistoryDriftItemSchema = z.object({
     id: z.string(),
     setting: z.string(),
@@ -515,11 +519,73 @@ export type ServiceHistoryDriftItem = z.output<
     typeof serviceHistoryDriftItemSchema
 >
 
+/** Which comparison a drift row (or an unread source) belongs to. */
+export const serviceHistoryDriftSourceSchema = z.enum(['repository', 'runtime'])
+export type ServiceHistoryDriftSource = z.output<
+    typeof serviceHistoryDriftSourceSchema
+>
+
+export const serviceRuntimeDriftKindSchema = z.enum([
+    'image',
+    'config',
+    'environment',
+])
+export type ServiceRuntimeDriftKind = z.output<
+    typeof serviceRuntimeDriftKindSchema
+>
+
+/**
+ * One runtime drift row: the release in force against the saved desired config
+ * for the selected environment.
+ *
+ * `declared` is the saved value (or, for an image, the configured image);
+ * `running` is what the deployment in force received. Env values are compared
+ * as hashes, so neither side is ever a secret.
+ */
+export const serviceRuntimeDriftItemSchema = z.object({
+    id: z.string(),
+    kind: serviceRuntimeDriftKindSchema,
+    setting: z.string(),
+    declared: z.string(),
+    running: z.string(),
+    note: z.string(),
+    detectedAt: z.string(),
+})
+export type ServiceRuntimeDriftItem = z.output<
+    typeof serviceRuntimeDriftItemSchema
+>
+
+export const serviceRuntimeDriftSchema = z.object({
+    items: z.array(serviceRuntimeDriftItemSchema),
+    /** The environment the comparison used; null when none was selected. */
+    environment: z.object({ id: z.string(), name: z.string() }).nullable(),
+    /** `null` is a real answer: the comparison could not be made. */
+    needed: z.boolean().nullable(),
+    /** True when more differences exist than `items` reports. */
+    truncated: z.boolean(),
+    /** Why `needed` is what it is, or why there was nothing to compare. */
+    reason: z.string().nullable(),
+})
+export type ServiceRuntimeDrift = z.output<typeof serviceRuntimeDriftSchema>
+
+/**
+ * Drift, in the two comparisons the screen needs:
+ *
+ *   - `repository` — the repository's declared config against the running
+ *     service (the project plan's `update` changes);
+ *   - `runtime` — the live/saved release against the SAVED desired config for
+ *     the selected environment (the runtime's PROJ-030 `redeployStatus`).
+ *
+ * A source that did not answer is named in `notChecked`/`denied`, and its leg is
+ * empty rather than drawn as "no drift". When no `environmentId` is supplied,
+ * the runtime leg makes no call: `needed: null` plus a reason telling the caller
+ * to select an environment.
+ */
 export const serviceHistoryDriftSchema = z.object({
-    items: z.array(serviceHistoryDriftItemSchema),
-    /** Sources that did not answer; `items` is incomplete, not empty. */
-    notChecked: z.array(z.enum(['drift'])),
-    denied: z.array(z.enum(['drift'])),
+    repository: z.array(serviceHistoryDriftItemSchema),
+    runtime: serviceRuntimeDriftSchema,
+    notChecked: z.array(serviceHistoryDriftSourceSchema),
+    denied: z.array(serviceHistoryDriftSourceSchema),
     generatedAt: z.string(),
 })
 export type ServiceHistoryDrift = z.output<typeof serviceHistoryDriftSchema>
@@ -651,12 +717,15 @@ const serviceDriftOps = standard.zod(
 export const serviceHistoryDriftContract = serviceDriftOps
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .summary(
-        'Settings where the running service differs from its declared manifest'
+        'Drift: repository config vs the running service, and the release in force vs the saved environment config'
     )
     .input((b) =>
-        b.params(
-            (p) => p`/services/${p('serviceId', serviceIdSchema)}/history/drift`
-        )
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/history/drift`
+            )
+            .query(z.object({ environmentId: z.string().min(1).optional() }))
     )
     .output(serviceHistoryDriftSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
