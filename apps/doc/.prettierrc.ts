@@ -1,3 +1,10 @@
-import config from '@n0safe-labs/config-prettier/base'
+import type { Config } from 'prettier'
+
+const config: Config = {
+    trailingComma: 'es5',
+    tabWidth: 4,
+    semi: false,
+    singleQuote: true,
+}
 
 export default config

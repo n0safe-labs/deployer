@@ -123,7 +123,8 @@ export async function loadRoleCatalogue(
 
     for (const row of customRows) {
         // A custom row can never shadow a code-owned role.
-        if (row.name in SYSTEM_ROLES_TABLE || builtInNames.has(row.name)) continue
+        if (row.name in SYSTEM_ROLES_TABLE || builtInNames.has(row.name))
+            continue
         customByName.set(row.name, {
             id: row.id,
             permissions: [...row.permissions],
@@ -144,10 +145,7 @@ export async function loadRoleCatalogue(
         if (row.roleId === null) continue
         const name = nameById.get(row.roleId)
         if (name === undefined) continue
-        if (
-            row.subjectType !== 'user' &&
-            row.subjectType !== 'organization'
-        ) {
+        if (row.subjectType !== 'user' && row.subjectType !== 'organization') {
             continue
         }
         // `node_selector` needs the node plugin to match labels (`SEC-056`).

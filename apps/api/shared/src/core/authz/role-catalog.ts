@@ -140,9 +140,7 @@ export function roleHasPermission(
     // with rows is authoritative, and a role it does not list grants nothing (fail closed).
     if (snapshot === null || snapshot.roles.size === 0)
         return roleGrants(role ?? '', permission)
-    return (
-        snapshot.roles.get(role ?? '')?.permissions.has(permission) ?? false
-    )
+    return snapshot.roles.get(role ?? '')?.permissions.has(permission) ?? false
 }
 
 /**
@@ -171,9 +169,7 @@ export function permissionsOfRole(
  * nothing (a deleted role fails closed), and a deny is carried explicitly so the merge can
  * subtract it.
  */
-export function scopedRoleGrants(
-    actorId: string
-): readonly ScopedRoleGrant[] {
+export function scopedRoleGrants(actorId: string): readonly ScopedRoleGrant[] {
     const current = snapshot
     if (current === null) return []
     return current.assignments

@@ -382,16 +382,8 @@
         "package.json"
       ]
     },
-    "format": {
-      "dependsOn": [
-        "@n0safe-labs/config-prettier#build"
-      ]
-    },
-    "format:check": {
-      "dependsOn": [
-        "@n0safe-labs/config-prettier#build"
-      ]
-    },
+    "format": {},
+    "format:check": {},
     "clean": {
       "cache": false
     },

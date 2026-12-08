@@ -27,7 +27,7 @@ const row = (
     name: 'ops',
     target: 'https://hooks.slack.com/services/T000/B000/SUPERSECRET',
     signingSecret: null,
-                secrets: null,
+    secrets: null,
     config: {},
     eventTypes: [],
     enabled: true,
@@ -347,6 +347,44 @@ describe('NotificationChannelsService', () => {
         )
 
         expect(error).toBeInstanceOf(NotificationChannelNotFound)
+    })
+
+    it('seals Apprise destination URLs and never returns them', async () => {
+        const { service, rows } = makeService()
+        const created = await Effect.runPromise(
+            service.create({
+                scope: 'platform',
+                kind: 'apprise',
+                name: 'pager',
+                url: 'https://apprise.example.com/notify/deployer',
+                config: { tag: 'ops' },
+                secrets: { urls: ['pagerduty://token'] },
+            })
+        )
+
+        expect(created.config).toEqual({ tag: 'ops' })
+        expect(JSON.stringify(created)).not.toContain('pagerduty://token')
+        expect(rows[0]?.secrets).toContain('pagerduty://token')
+        expect(rows[0]?.config).not.toHaveProperty('urls')
+    })
+
+    it('does not return a legacy config.urls value on read', async () => {
+        const { service, rows } = makeService()
+        rows.push(
+            row({
+                kind: 'apprise',
+                target: 'https://apprise.example.com/notify/deployer',
+                config: {
+                    tag: 'ops',
+                    urls: ['pagerduty://legacy-token'],
+                },
+            })
+        )
+
+        const list = await Effect.runPromise(service.list(null))
+
+        expect(list[0]?.config).not.toHaveProperty('urls')
+        expect(JSON.stringify(list)).not.toContain('pagerduty://legacy-token')
     })
 })
 

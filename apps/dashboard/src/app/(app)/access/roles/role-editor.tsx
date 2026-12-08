@@ -192,7 +192,8 @@ export function RoleEditor({
         const rank = Number(values.rank)
         const permissions = [...selected]
         const description = values.description.trim()
-        const targetResource = resourceId.trim() === '' ? null : resourceId.trim()
+        const targetResource =
+            resourceId.trim() === '' ? null : resourceId.trim()
         if (role === null) {
             create.mutate({
                 name: values.name,
@@ -217,9 +218,7 @@ export function RoleEditor({
                 ...(targetResource === role.resourceId
                     ? {}
                     : { resourceId: targetResource }),
-                ...(sameSet(selected, role.permissions)
-                    ? {}
-                    : { permissions }),
+                ...(sameSet(selected, role.permissions) ? {} : { permissions }),
             },
         })
     })
@@ -298,11 +297,7 @@ export function RoleEditor({
                         />
                     </Field>
                 ) : null}
-                <Field
-                    label="Scope"
-                    required
-                    hint={scopeDescription(scope)}
-                >
+                <Field label="Scope" required hint={scopeDescription(scope)}>
                     <Select
                         aria-label="Scope"
                         value={scope}
@@ -424,8 +419,8 @@ export function RoleEditor({
                                 {illegal.length === 1
                                     ? 'capability is'
                                     : 'capabilities are'}{' '}
-                                not allowed at {roleScopeLabel(scope).toLowerCase()}{' '}
-                                scope.
+                                not allowed at{' '}
+                                {roleScopeLabel(scope).toLowerCase()} scope.
                             </p>
                             <p className="text-muted-foreground">
                                 {illegal

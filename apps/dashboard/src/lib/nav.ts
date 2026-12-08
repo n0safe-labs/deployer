@@ -85,7 +85,8 @@ export const WORK: readonly NavItem[] = [
         label: 'Templates',
         icon: LayoutTemplate,
         key: 'l',
-        description: 'One-click apps and databases with validation and upgrades',
+        description:
+            'One-click apps and databases with validation and upgrades',
     },
     {
         href: '/releases',

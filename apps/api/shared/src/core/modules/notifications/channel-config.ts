@@ -29,6 +29,12 @@ export type ChannelSecrets = {
     readonly apiKey?: string
     /** Lark bot signing secret (not the webhook URL). */
     readonly larkSecret?: string
+    /**
+     * Apprise destination URLs. They are credentials in their own right
+     * (`pagerduty://token`, `mailto://user:pass@…`), so they are sealed with the
+     * rest of the credentials and never part of a read.
+     */
+    readonly urls?: readonly string[]
 }
 
 export const CHANNEL_SECRET_FIELDS = [
@@ -172,6 +178,9 @@ export function transportConfigOf(
     const copy: NotificationChannelConfig = { ...config }
     delete copy.eventRules
     delete copy.severityThreshold
+    // Apprise destinations are credentials; they live in `secrets`, never in the
+    // readable config (old clients that send `config.urls` are ignored).
+    delete copy.urls
     return copy
 }
 
@@ -301,7 +310,11 @@ export function parseChannelSecrets(stored: string | null): ChannelSecrets {
     if (stored === null || stored.trim() === '') return {}
     try {
         const parsed: unknown = JSON.parse(stored)
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+        if (
+            parsed === null ||
+            typeof parsed !== 'object' ||
+            Array.isArray(parsed)
+        )
             return {}
         const value = parsed as Record<string, unknown>
         return {
@@ -314,9 +327,16 @@ export function parseChannelSecrets(stored: string | null): ChannelSecrets {
             ...(typeof value.apiKey === 'string' && value.apiKey !== ''
                 ? { apiKey: value.apiKey }
                 : {}),
-            ...(typeof value.larkSecret === 'string' &&
-            value.larkSecret !== ''
+            ...(typeof value.larkSecret === 'string' && value.larkSecret !== ''
                 ? { larkSecret: value.larkSecret }
+                : {}),
+            ...(Array.isArray(value.urls)
+                ? {
+                      urls: value.urls.filter(
+                          (url): url is string =>
+                              typeof url === 'string' && url.trim() !== ''
+                      ),
+                  }
                 : {}),
         }
     } catch {
@@ -325,12 +345,16 @@ export function parseChannelSecrets(stored: string | null): ChannelSecrets {
 }
 
 /** The sealed value: only the present fields are written, so a patch can replace one. */
-export function serializeChannelSecrets(secrets: ChannelSecrets): string | null {
-    const value: Record<string, string> = {}
+export function serializeChannelSecrets(
+    secrets: ChannelSecrets
+): string | null {
+    const value: Record<string, string | readonly string[]> = {}
     for (const field of CHANNEL_SECRET_FIELDS) {
         const candidate = secrets[field]
         if (hasText(candidate)) value[field] = candidate ?? ''
     }
+    const urls = (secrets.urls ?? []).filter((url) => url.trim() !== '')
+    if (urls.length > 0) value.urls = urls
     return Object.keys(value).length === 0 ? null : JSON.stringify(value)
 }
 

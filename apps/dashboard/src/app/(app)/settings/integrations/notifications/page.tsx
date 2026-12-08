@@ -38,10 +38,14 @@ import {
     CHANNEL_KIND_LABEL,
     describeEvents,
     httpLabel,
+    mapWithConcurrency,
 } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
+
+/** Tests run concurrently, but bounded: a slow target must not fan out to every row. */
+const TEST_ALL_CONCURRENCY = 4
 
 const SCHEMA = {
     new: param.oneOf(
@@ -161,15 +165,17 @@ export default function NotificationsPage() {
     const testAll = async () => {
         setTestingAll(true)
         try {
-            for (const channel of channels.filter(
-                (candidate) => candidate.configured
-            )) {
-                try {
-                    await test.mutateAsync({ params: { id: channel.id } })
-                } catch {
-                    // The mutation already told the person which test failed.
+            await mapWithConcurrency(
+                channels.filter((candidate) => candidate.configured),
+                TEST_ALL_CONCURRENCY,
+                async (channel) => {
+                    try {
+                        await test.mutateAsync({ params: { id: channel.id } })
+                    } catch {
+                        // The mutation already told the person which test failed.
+                    }
                 }
-            }
+            )
         } finally {
             setTestingAll(false)
         }
@@ -383,9 +389,7 @@ export default function NotificationsPage() {
                         events={events}
                         channels={channels}
                         pendingChannelId={
-                            matrix.isPending
-                                ? matrix.variables.params.id
-                                : null
+                            matrix.isPending ? matrix.variables.params.id : null
                         }
                         onSave={(channelId, rules) => {
                             matrix.mutate({

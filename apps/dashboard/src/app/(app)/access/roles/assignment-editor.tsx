@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import type {
-    AccessRole,
-    AccessRoleScopeOption,
-} from '@deployer/bff-contracts'
+import type { AccessRole, AccessRoleScopeOption } from '@deployer/bff-contracts'
 import {
     errorMessage,
     Field,
@@ -14,10 +11,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import {
-    useAssignRole,
-    usePeople,
-} from '@/domains/access/hooks'
+import { useAssignRole, usePeople } from '@/domains/access/hooks'
 import {
     assignmentMismatch,
     optionsForScope,
@@ -74,10 +68,7 @@ export function AssignmentEditor({
     const role = custom.find((entry) => entry.id === roleId)
     const scope: RoleScope = role?.scope ?? 'global'
     const resourceOptions = optionsForScope(scope, scopeOptions)
-    const chosenScopeId =
-        scopeId !== ''
-            ? scopeId
-            : (role?.resourceId ?? '')
+    const chosenScopeId = scopeId !== '' ? scopeId : (role?.resourceId ?? '')
     const mismatch =
         role === undefined
             ? null
@@ -85,8 +76,7 @@ export function AssignmentEditor({
                   roleScope: role.scope,
                   roleResourceId: role.resourceId,
                   scope,
-                  scopeId:
-                      chosenScopeId === '' ? null : chosenScopeId,
+                  scopeId: chosenScopeId === '' ? null : chosenScopeId,
               })
 
     const submit = () => {
@@ -134,7 +124,11 @@ export function AssignmentEditor({
                     label="Person"
                     required
                     hint="Only people the directory returned are offered."
-                    error={people.isError ? 'The people list could not be read.' : undefined}
+                    error={
+                        people.isError
+                            ? 'The people list could not be read.'
+                            : undefined
+                    }
                 >
                     <Select
                         aria-label="Person"

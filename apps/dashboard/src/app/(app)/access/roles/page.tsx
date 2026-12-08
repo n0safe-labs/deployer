@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import type {
-    AccessRole,
-    AccessRoleAssignment,
-} from '@deployer/bff-contracts'
+import type { AccessRole, AccessRoleAssignment } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -57,8 +54,9 @@ export default function RolesPage() {
     const [effective, setEffective] = useState<AccessRoleAssignment | null>(
         null
     )
-    const [unassigning, setUnassigning] =
-        useState<AccessRoleAssignment | null>(null)
+    const [unassigning, setUnassigning] = useState<AccessRoleAssignment | null>(
+        null
+    )
     const remove = useDeleteRole(() => {
         setDeleting(null)
     })
@@ -103,8 +101,8 @@ export default function RolesPage() {
                         void scopeOptionsQuery.refetch()
                     }}
                 >
-                    A holder count or a scope resource that could not be read
-                    is named above; the rest of the page is still usable.
+                    A holder count or a scope resource that could not be read is
+                    named above; the rest of the page is still usable.
                 </NotChecked>
             ) : null}
             <DataTable
@@ -369,11 +367,7 @@ export default function RolesPage() {
                         id: 'scope',
                         header: 'Scope',
                         cell: (row) =>
-                            describeScope(
-                                row.scope,
-                                row.scopeId,
-                                scopeOptions
-                            ),
+                            describeScope(row.scope, row.scopeId, scopeOptions),
                     },
                     {
                         id: 'effect',
@@ -388,8 +382,8 @@ export default function RolesPage() {
                 ]}
                 toolbar={
                     <p className="text-muted-foreground">
-                        An assignment adds the role’s capabilities at its
-                        scope. The person’s built-in role is unchanged.
+                        An assignment adds the role’s capabilities at its scope.
+                        The person’s built-in role is unchanged.
                     </p>
                 }
                 loading={assignmentsQuery.isPending}

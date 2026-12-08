@@ -1,4 +1,19 @@
-import { assertSafeNotificationUrl, type TargetGuardOptions } from '../ssrf'
+import { Duration } from 'effect'
+
+import {
+    EgressDenied,
+    EgressPolicy,
+    HttpFailed,
+    HttpTimeout,
+    ResponseTooLarge,
+    SafeHttpClient,
+    TooManyRedirects,
+    type EgressPolicy as Policy,
+    type HttpReq,
+    type HttpRes,
+} from '@deployer/effect-infra'
+
+import type { ResolvedTargetAddress, TargetGuardOptions } from '../ssrf'
 
 /** A short-lived JSON POST with every SSRF and resource-abuse guard in one place. */
 export type PostResult = {
@@ -9,51 +24,55 @@ export type PostResult = {
     readonly attempts: number
 }
 
-export type RetryOptions = TargetGuardOptions & {
+/** The Promise boundary of `SafeHttp`; injectable so specs never touch the network. */
+export type NotificationHttpRequest = (
+    req: HttpReq,
+    policy: Policy
+) => Promise<HttpRes>
+
+export type RetryOptions = Pick<TargetGuardOptions, 'resolve'> & {
     /** Bounded: 1 means no retry. Kept small so one outbox attempt cannot stall a consumer. */
     readonly maxAttempts?: number
     /** Base delay; doubled after each retry. */
     readonly retryDelayMs?: number
     /** Injectable for tests. */
     readonly sleep?: (ms: number) => Promise<void>
+    /** Injectable for tests; production uses `SafeHttpClient`. */
+    readonly request?: NotificationHttpRequest
 }
 
-const TIMEOUT_MS = 10_000
+export const NOTIFICATION_HTTP_TIMEOUT_MS = 10_000
 /** A notification is a few hundred bytes; a target may not stream a large body back at us. */
-const MAX_RESPONSE_BYTES = 16_384
-const DEFAULT_MAX_ATTEMPTS = 3
-const DEFAULT_RETRY_DELAY_MS = 300
+export const MAX_RESPONSE_BYTES = 16_384
+export const DEFAULT_MAX_ATTEMPTS = 3
+export const DEFAULT_RETRY_DELAY_MS = 300
 
-async function readCapped(response: Response): Promise<string> {
-    const body = response.body
-    if (body === null) return ''
-    const reader = body.getReader()
-    const chunks: Uint8Array[] = []
-    let bytes = 0
-    try {
-        for (;;) {
-            const { done, value } = await reader.read()
-            if (done) break
-            const remaining = MAX_RESPONSE_BYTES - bytes
-            if (remaining <= 0) break
-            chunks.push(value.subarray(0, remaining))
-            bytes += Math.min(value.byteLength, remaining)
-        }
-    } finally {
-        await reader.cancel().catch(() => undefined)
-    }
-    return new TextDecoder().decode(
-        chunks.reduce((all, chunk) => {
-            const merged = new Uint8Array(all.length + chunk.length)
-            merged.set(all)
-            merged.set(chunk, all.length)
-            return merged
-        }, new Uint8Array())
-    )
+/**
+ * Worst-case wall clock for one channel test's HTTP retry budget. The BFF's service
+ * deadline must be larger than this (plus SMTP's own phases), or the edge gives up
+ * while identity is still sending.
+ */
+export const NOTIFICATION_HTTP_BUDGET_MS =
+    NOTIFICATION_HTTP_TIMEOUT_MS * DEFAULT_MAX_ATTEMPTS +
+    DEFAULT_RETRY_DELAY_MS * (2 ** DEFAULT_MAX_ATTEMPTS - 1)
+
+/**
+ * The egress policy for an operator-supplied notification URL.
+ *
+ * `SafeHttp` resolves once, validates every answer, connects to the pinned address,
+ * refuses redirects (an unvalidated second hop is an SSRF bypass), caps the response
+ * and enforces the timeout. Notification targets are https-only, unlike the generic
+ * user-supplied policy.
+ */
+export const NOTIFICATION_HTTP_POLICY: Policy = {
+    ...EgressPolicy.userSupplied,
+    schemes: ['https'],
+    timeout: Duration.millis(NOTIFICATION_HTTP_TIMEOUT_MS),
+    maxBytes: MAX_RESPONSE_BYTES,
+    followRedirects: 0,
 }
 
-const describe = (error: unknown): string =>
-    error instanceof Error ? error.message : String(error)
+const safeHttp = new SafeHttpClient()
 
 /** A 5xx, a timeout, 408 and 429 are worth another call; every other 4xx is not. */
 function retryableStatus(status: number): boolean {
@@ -65,68 +84,91 @@ const defaultSleep = (ms: number): Promise<void> =>
         setTimeout(resolve, ms)
     })
 
+/** Safe sentences: a raw transport error can name the address a host resolved to. */
+function failureReason(error: unknown): string {
+    if (error instanceof EgressDenied)
+        return 'target refused: not allowed by the network policy'
+    if (error instanceof HttpTimeout) return 'target timed out'
+    if (error instanceof ResponseTooLarge) return 'response body is too large'
+    if (error instanceof TooManyRedirects) return 'redirect refused'
+    if (error instanceof HttpFailed) return 'connection failed'
+    return 'delivery failed'
+}
+
+function retryableFailure(error: unknown): boolean {
+    return error instanceof HttpTimeout || error instanceof HttpFailed
+}
+
 async function requestWithRetry(
-    url: string,
-    init: RequestInit,
+    request: HttpReq,
     options: RetryOptions
 ): Promise<PostResult> {
     const maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
-    const baseDelay = Math.max(0, options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS)
+    const baseDelay = Math.max(
+        0,
+        options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS
+    )
     const sleep = options.sleep ?? defaultSleep
+    const resolve = options.resolve
+    const client =
+        resolve === undefined
+            ? safeHttp
+            : new SafeHttpClient({
+                  resolve: async (host: string) => {
+                      const answer = await resolve(host)
+                      const answers = Array.isArray(answer)
+                          ? (answer as readonly ResolvedTargetAddress[])
+                          : [answer as ResolvedTargetAddress]
+                      return answers.map(({ address }) => ({ address }))
+                  },
+              })
+    const send =
+        options.request ??
+        ((req: HttpReq, policy: Policy) => client.request(req, policy))
     let attempts = 0
 
     for (;;) {
         attempts += 1
 
+        let response: HttpRes
         try {
-            await assertSafeNotificationUrl(url, options)
+            response = await send(request, NOTIFICATION_HTTP_POLICY)
         } catch (error) {
-            // The guard never retries: the target is refused, not slow.
-            return { delivered: false, error: describe(error), attempts }
-        }
-
-        try {
-            const response = await fetch(url, {
-                ...init,
-                // A redirect is an SSRF bypass: the second hop was never validated.
-                redirect: 'manual',
-                signal: AbortSignal.timeout(TIMEOUT_MS),
-            })
-
-            if (response.status >= 300 && response.status < 400)
+            if (!retryableFailure(error) || attempts >= maxAttempts)
                 return {
                     delivered: false,
-                    statusCode: response.status,
-                    error: 'redirect refused',
+                    error: failureReason(error),
                     attempts,
                 }
+            await sleep(baseDelay * 2 ** (attempts - 1))
+            continue
+        }
 
-            const body = await readCapped(response)
-            if (response.ok)
-                return {
-                    delivered: true,
-                    statusCode: response.status,
-                    attempts,
-                }
-
-            if (retryableStatus(response.status) && attempts < maxAttempts) {
-                await sleep(baseDelay * 2 ** (attempts - 1))
-                continue
-            }
+        if (response.status >= 300 && response.status < 400)
             return {
                 delivered: false,
                 statusCode: response.status,
-                error: `HTTP ${String(response.status)}${
-                    body.length > 0 ? `: ${body.slice(0, 200)}` : ''
-                }`,
+                error: 'redirect refused',
                 attempts,
             }
-        } catch (error) {
-            if (attempts < maxAttempts) {
-                await sleep(baseDelay * 2 ** (attempts - 1))
-                continue
+
+        if (response.status >= 200 && response.status < 300)
+            return {
+                delivered: true,
+                statusCode: response.status,
+                attempts,
             }
-            return { delivered: false, error: describe(error), attempts }
+
+        if (retryableStatus(response.status) && attempts < maxAttempts) {
+            await sleep(baseDelay * 2 ** (attempts - 1))
+            continue
+        }
+        return {
+            delivered: false,
+            statusCode: response.status,
+            // Never echo the target's response body: it is an attacker-controlled read-back channel.
+            error: `HTTP ${String(response.status)}`,
+            attempts,
         }
     }
 }
@@ -145,9 +187,9 @@ export async function postJson(
     options: RetryOptions = {}
 ): Promise<PostResult> {
     return requestWithRetry(
-        url,
         {
             method: 'POST',
+            url,
             headers: {
                 'content-type': 'application/json',
                 'user-agent': 'deployer-notifications/1',
@@ -173,9 +215,9 @@ export async function postForm(
     options: RetryOptions = {}
 ): Promise<PostResult> {
     return requestWithRetry(
-        url,
         {
             method: 'POST',
+            url,
             headers: {
                 'content-type': 'application/x-www-form-urlencoded',
                 'user-agent': 'deployer-notifications/1',

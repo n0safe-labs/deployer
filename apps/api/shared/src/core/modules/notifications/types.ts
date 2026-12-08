@@ -42,7 +42,10 @@ export type ChannelKind =
     | 'resend'
     | 'apprise'
 
-export type { NotificationChannelConfig, NotificationSeverity } from './channel-config'
+export type {
+    NotificationChannelConfig,
+    NotificationSeverity,
+} from './channel-config'
 export type { ChannelSecrets } from './channel-config'
 
 /** Platform channels see every project; project channels only their own. */

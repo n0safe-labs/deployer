@@ -6,10 +6,7 @@ import { domainError } from '@n0safe-labs/effect-core'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import {
-    channelAcceptsEvent,
-    parseChannelSecrets,
-} from './channel-config'
+import { channelAcceptsEvent, parseChannelSecrets } from './channel-config'
 import { NotificationChannelNotFound } from './errors'
 import { buildNotificationMessage } from './event-message'
 import {

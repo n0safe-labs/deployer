@@ -67,17 +67,11 @@ describe('liveSnapshot', () => {
 
     it('stops evaluating once the last subscriber goes away', async () => {
         const firstEvaluation = Effect.runSync(Deferred.make<undefined>())
-        const evaluate = vi.fn(() =>
-            Promise.resolve({ at: Date.now() })
-        )
+        const evaluate = vi.fn(() => Promise.resolve({ at: Date.now() }))
         const evaluating = Effect.tryPromise({
             try: evaluate,
             catch: (error) => error,
-        }).pipe(
-            Effect.tap(() =>
-                Deferred.succeed(firstEvaluation, undefined)
-            )
-        )
+        }).pipe(Effect.tap(() => Deferred.succeed(firstEvaluation, undefined)))
 
         const callsAtInterrupt = await withClock(
             Effect.gen(function* () {

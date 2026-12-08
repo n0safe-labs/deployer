@@ -56,9 +56,7 @@ const storedRule = (
  * Only known keys are written, so a caller cannot smuggle a credential into the
  * non-secret column.
  */
-const storedConfig = (
-    config: ChannelConfig
-): NotificationChannelConfig => ({
+const storedConfig = (config: ChannelConfig): NotificationChannelConfig => ({
     ...(config.userIds === undefined ? {} : { userIds: [...config.userIds] }),
     ...(config.recipients === undefined
         ? {}
@@ -69,7 +67,6 @@ const storedConfig = (
     ...(config.channel === undefined ? {} : { channel: config.channel }),
     ...(config.username === undefined ? {} : { username: config.username }),
     ...(config.from === undefined ? {} : { from: config.from }),
-    ...(config.urls === undefined ? {} : { urls: [...config.urls] }),
     ...(config.tag === undefined ? {} : { tag: config.tag }),
     ...(config.eventRules === undefined
         ? {}

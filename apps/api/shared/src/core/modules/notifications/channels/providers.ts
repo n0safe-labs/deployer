@@ -73,9 +73,7 @@ export const ntfyAdapter: ChannelAdapter = {
                     ...(target.config.tags === undefined
                         ? {}
                         : { tags: [...target.config.tags] }),
-                    ...(message.link === null
-                        ? {}
-                        : { click: message.link }),
+                    ...(message.link === null ? {} : { click: message.link }),
                 },
                 {
                     Markdown: 'yes',
@@ -162,10 +160,7 @@ export const pushoverAdapter: ChannelAdapter = {
                 fields.url = message.link
                 fields.url_title = 'Open in Deployer'
             }
-            return postForm(
-                'https://api.pushover.net/1/messages.json',
-                fields
-            )
+            return postForm('https://api.pushover.net/1/messages.json', fields)
         }),
 }
 
@@ -201,8 +196,7 @@ export const teamsAdapter: ChannelAdapter = {
                 type: 'message',
                 attachments: [
                     {
-                        contentType:
-                            'application/vnd.microsoft.card.adaptive',
+                        contentType: 'application/vnd.microsoft.card.adaptive',
                         contentUrl: null,
                         content: {
                             $schema:
@@ -339,7 +333,8 @@ export const resendAdapter: ChannelAdapter = {
                     : (target.config.recipients ?? [])
             if (apiKey === '')
                 return notConfigured('a Resend API key is required')
-            if (from === '') return notConfigured('a sender address is required')
+            if (from === '')
+                return notConfigured('a sender address is required')
             if (recipients.length === 0)
                 return notConfigured('at least one recipient is required')
 
@@ -396,7 +391,11 @@ export const appriseAdapter: ChannelAdapter = {
     send: (target: ChannelTarget, message: NotificationMessage) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
-            const urls = target.config.urls ?? []
+            // Destination URLs are credentials for Apprise, so they live in the
+            // sealed blob rather than the readable config. `config.urls` is only a
+            // read-through for a row written before that move; writes drop it and
+            // reads never return it.
+            const urls = target.secrets.urls ?? target.config.urls ?? []
             const type: 'info' | 'success' | 'warning' | 'failure' =
                 message.severity === 'resolved'
                     ? 'success'

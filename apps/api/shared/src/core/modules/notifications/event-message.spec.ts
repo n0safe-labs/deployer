@@ -79,7 +79,9 @@ describe('buildNotificationMessage', () => {
             expect(message, event.type).not.toBeNull()
             expect(message?.title).not.toContain('undefined')
             // Some screens live under /settings instead of the legacy /dashboard prefix.
-            expect(message?.link, event.type).toMatch(/^\/(dashboard|settings)\//)
+            expect(message?.link, event.type).toMatch(
+                /^\/(dashboard|settings)\//
+            )
         }
     })
 

@@ -24,7 +24,7 @@ const channel = (
     name: 'ops',
     target: 'https://hooks.slack.com/services/T/B/SECRET',
     signingSecret: null,
-                secrets: null,
+    secrets: null,
     config: {},
     eventTypes: [],
     enabled: true,

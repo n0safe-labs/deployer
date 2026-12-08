@@ -152,10 +152,21 @@ export {
 } from './channels/smtp'
 export {
     assertSafeNotificationUrl,
+    blockedAddress,
+    pinnedAddressLookup,
+    resolveNotificationTarget,
     UnsafeNotificationTarget,
+    type PinnedAddressLookup,
+    type ResolvedNotificationTarget,
+    type ResolvedTargetAddress,
     type TargetGuardOptions,
 } from './ssrf'
-export { postForm, postJson, type PostResult, type RetryOptions } from './channels/http'
+export {
+    postForm,
+    postJson,
+    type PostResult,
+    type RetryOptions,
+} from './channels/http'
 export {
     OperatorWebhookNotifier,
     OPERATOR_WEBHOOK_TIMEOUT_MS,

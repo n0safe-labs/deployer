@@ -49,9 +49,7 @@ const channel = (
 describe('the event matrix model', () => {
     it('reads the stored allow-list when no explicit rule exists', () => {
         expect(cellState(channel(), event())).toBe('on')
-        expect(
-            cellState(channel(), event({ type: 'node.down' }))
-        ).toBe('off')
+        expect(cellState(channel(), event({ type: 'node.down' }))).toBe('off')
     })
 
     it('lets an explicit rule win over the allow-list', () => {
@@ -59,7 +57,11 @@ describe('the event matrix model', () => {
             allEvents: true,
             receives: ['deployment.failed', 'node.down'],
             eventRules: [
-                { type: 'deployment.failed', enabled: false, minSeverity: null },
+                {
+                    type: 'deployment.failed',
+                    enabled: false,
+                    minSeverity: null,
+                },
             ],
         })
 
@@ -94,14 +96,14 @@ describe('the event matrix model', () => {
     it('changes one event threshold without turning the event off', () => {
         const existing = channel({ allEvents: true })
 
-        expect(withThreshold(existing, 'deployment.failed', 'critical')).toEqual(
-            {
-                'deployment.failed': {
-                    enabled: true,
-                    minSeverity: 'critical',
-                },
-            }
-        )
+        expect(
+            withThreshold(existing, 'deployment.failed', 'critical')
+        ).toEqual({
+            'deployment.failed': {
+                enabled: true,
+                minSeverity: 'critical',
+            },
+        })
     })
 
     it('falls back from an event threshold to the channel threshold', () => {

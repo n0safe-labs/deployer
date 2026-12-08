@@ -98,9 +98,7 @@ export function roleTableStore(): PermissionStore {
     return {
         capabilities: (actor, scope) => {
             const builtIn =
-                scope.kind === 'platform'
-                    ? permissionsOfRole(actor.role)
-                    : []
+                scope.kind === 'platform' ? permissionsOfRole(actor.role) : []
             const effective = effectivePermissionsAtScope(
                 actor.id,
                 scope,

@@ -1,5 +1,15 @@
-// Shared org prettier preset (`@n0safe-labs/config-prettier`), resolved by package
-// name so this product does not depend on where the org checkout lives.
-import config from '@n0safe-labs/config-prettier/base'
+import type { Config } from 'prettier'
+
+/**
+ * The org preset is four options. Inlining it keeps `bun fmt` from loading a
+ * package through a subprocess on every workspace, which was flaky on a cold
+ * standalone checkout and made `format:check` fail before it formatted a file.
+ */
+const config: Config = {
+    trailingComma: 'es5',
+    tabWidth: 4,
+    semi: false,
+    singleQuote: true,
+}
 
 export default config

@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import {
+    CHANNEL_SECRET_FIELDS,
     CHANNEL_SPECS,
     channelReadiness,
     eventRulesFor,
@@ -69,8 +70,7 @@ export type CreateChannelInput = {
     /** `[]` means every notifiable event type. */
     readonly eventTypes?: readonly string[] | undefined
     readonly eventRules?:
-        | Readonly<Record<string, NotificationChannelEventRule>>
-        | undefined
+        Readonly<Record<string, NotificationChannelEventRule>> | undefined
     readonly severityThreshold?: NotificationSeverity | null | undefined
     readonly enabled?: boolean | undefined
 }
@@ -86,8 +86,7 @@ export type UpdateChannelInput = {
     readonly config?: NotificationChannelConfig | undefined
     readonly eventTypes?: readonly string[] | undefined
     readonly eventRules?:
-        | Readonly<Record<string, NotificationChannelEventRule>>
-        | undefined
+        Readonly<Record<string, NotificationChannelEventRule>> | undefined
     readonly severityThreshold?: NotificationSeverity | null | undefined
     readonly enabled?: boolean | undefined
 }
@@ -122,6 +121,18 @@ export function maskTarget(target: string | null): string | null {
     }
 }
 
+/**
+ * A read never returns Apprise destinations, including from a row written before
+ * they moved into the sealed blob.
+ */
+const readableConfig = (
+    config: NotificationChannelConfig
+): NotificationChannelConfig => {
+    const copy: NotificationChannelConfig = { ...config }
+    delete copy.urls
+    return copy
+}
+
 const viewOf = (row: NotificationChannelRow): NotificationChannelView => {
     const readiness = channelReadiness({
         kind: row.kind,
@@ -136,7 +147,7 @@ const viewOf = (row: NotificationChannelRow): NotificationChannelView => {
         kind: row.kind,
         name: row.name,
         maskedTarget: maskTarget(row.target),
-        config: { ...row.config },
+        config: readableConfig(row.config),
         eventRules: eventRulesFor(row.config),
         severityThreshold: row.config.severityThreshold ?? null,
         configured: readiness.configured,
@@ -273,7 +284,10 @@ const assertEventRules = (
     const entries = Object.entries(rules)
     const unknown = entries
         .map(([type]) => type)
-        .filter((type) => !(NOTIFIABLE_EVENT_TYPES as readonly string[]).includes(type))
+        .filter(
+            (type) =>
+                !(NOTIFIABLE_EVENT_TYPES as readonly string[]).includes(type)
+        )
     if (unknown.length > 0)
         return Effect.fail(
             invalid(`unknown event type(s): ${unknown.join(', ')}`)
@@ -299,24 +313,31 @@ const assertSeverity = (
         ? Effect.succeed(severity)
         : Effect.fail(invalid(`unknown severity: ${severity}`))
 
-/** Merge a write-only patch over the stored credentials; an empty string clears one. */
+/**
+ * Merge a write-only patch over the stored credentials.
+ *
+ * An empty string clears one string field; an empty `urls` list clears the Apprise
+ * destinations. An omitted field keeps whatever is sealed.
+ */
 function mergeSecrets(
     existing: ChannelSecrets,
     patch: ChannelSecrets | undefined
 ): ChannelSecrets {
     if (patch === undefined) return existing
-    const cleared = new Set(
-        Object.entries(patch)
-            .filter(([, value]) => value === '')
-            .map(([key]) => key)
-    )
-    const next: Record<string, string> = {}
-    for (const [key, value] of Object.entries(existing)) {
-        if (typeof value === 'string' && value !== '' && !cleared.has(key))
-            next[key] = value
+    const next: Record<string, string | readonly string[]> = {}
+    for (const field of CHANNEL_SECRET_FIELDS) {
+        const value = patch[field]
+        if (value !== undefined) {
+            if (value !== '') next[field] = value
+            continue
+        }
+        const current = existing[field]
+        if (current !== undefined && current !== '') next[field] = current
     }
-    for (const [key, value] of Object.entries(patch)) {
-        if (typeof value === 'string' && value !== '') next[key] = value
+    if (patch.urls !== undefined) {
+        if (patch.urls.length > 0) next.urls = [...patch.urls]
+    } else if (existing.urls !== undefined && existing.urls.length > 0) {
+        next.urls = [...existing.urls]
     }
     return next
 }
@@ -356,7 +377,7 @@ const assertUsableChannel = (input: {
         )
             return Effect.fail(
                 invalid(
-                    `${input.kind} priority must be an integer between ${range[0]} and ${range[1]}`
+                    `${input.kind} priority must be an integer between ${String(range[0])} and ${String(range[1])}`
                 )
             )
     }
@@ -378,7 +399,9 @@ const assertUsableChannel = (input: {
         if (from === '')
             return Effect.fail(invalid('resend channels need a sender address'))
         if (!isValidEmailAddress(from))
-            return Effect.fail(invalid('resend sender must be an email address'))
+            return Effect.fail(
+                invalid('resend sender must be an email address')
+            )
     }
 
     const recipients = input.config.recipients ?? []
@@ -386,9 +409,7 @@ const assertUsableChannel = (input: {
         (input.kind === 'email' || input.kind === 'resend') &&
         recipients.some((recipient) => !isValidEmailAddress(recipient))
     )
-        return Effect.fail(
-            invalid('email recipients must be valid addresses')
-        )
+        return Effect.fail(invalid('email recipients must be valid addresses'))
 
     const readiness = channelReadiness(input)
     return readiness.configured
@@ -500,10 +521,10 @@ export class NotificationChannelsService extends Context.Service<
                     ...(input.userIds === undefined
                         ? {}
                         : { userIds: [...input.userIds] }),
-                    ...(recipients === null ? {} : { recipients: [...recipients] }),
-                    ...(input.eventRules === undefined
+                    ...(recipients === null
                         ? {}
-                        : { eventRules }),
+                        : { recipients: [...recipients] }),
+                    ...(input.eventRules === undefined ? {} : { eventRules }),
                     ...(severityThreshold === null
                         ? {}
                         : { severityThreshold }),

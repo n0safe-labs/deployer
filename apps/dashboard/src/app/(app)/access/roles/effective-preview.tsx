@@ -12,10 +12,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useRoleEffective } from '@/domains/access/hooks'
-import {
-    effectiveBuckets,
-    roleScopeLabel,
-} from '@/domains/access/role-model'
+import { effectiveBuckets, roleScopeLabel } from '@/domains/access/role-model'
 
 function PermissionList({
     title,
@@ -73,9 +70,7 @@ export function EffectivePreview({
     const query = useRoleEffective({
         subjectId: assignment.subjectId,
         scope: assignment.scope,
-        ...(assignment.scopeId === null
-            ? {}
-            : { scopeId: assignment.scopeId }),
+        ...(assignment.scopeId === null ? {} : { scopeId: assignment.scopeId }),
     })
     const data = query.data
     const buckets =
@@ -88,9 +83,12 @@ export function EffectivePreview({
               })
 
     return (
-        <Dialog open onOpenChange={(open) => {
-            if (!open) onClose()
-        }}>
+        <Dialog
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+        >
             <DialogContent
                 title={`Effective access for ${assignment.subjectLabel ?? assignment.subjectId}`}
                 description={`At ${roleScopeLabel(assignment.scope).toLowerCase()} scope${assignment.scopeId === null ? '' : ` (${assignment.scopeId})`}. Built-in and custom grants are merged, then explicit denies are removed.`}

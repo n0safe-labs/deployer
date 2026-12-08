@@ -85,8 +85,7 @@ export function EventMatrix({
                             </th>
                             {channels.map((channel) => {
                                 const state = cellState(channel, event)
-                                const pending =
-                                    pendingChannelId === channel.id
+                                const pending = pendingChannelId === channel.id
                                 return (
                                     <td
                                         key={channel.id}

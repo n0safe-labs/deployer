@@ -116,9 +116,7 @@ describe('streamFromAsyncIterable', () => {
         }
 
         const fiber = Effect.runFork(
-            Stream.runDrain(
-                streamFromAsyncIterable(iterable, (error) => error)
-            )
+            Stream.runDrain(streamFromAsyncIterable(iterable, (error) => error))
         )
         await Effect.runPromise(Deferred.await(firstPull))
         await Effect.runPromise(Deferred.await(secondPull))

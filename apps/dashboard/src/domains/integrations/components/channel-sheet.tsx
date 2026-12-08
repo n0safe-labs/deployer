@@ -19,10 +19,7 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import {
-    parseSeverity,
-    SEVERITY_OPTIONS,
-} from '@/domains/notifications/matrix'
+import { parseSeverity, SEVERITY_OPTIONS } from '@/domains/notifications/matrix'
 
 import { channelCapabilities, STATE_TONE, STATE_WORD } from '../capabilities'
 import { useCreateChannel, useUpdateChannel } from '../hooks'
@@ -100,10 +97,8 @@ const URL_PLACEHOLDERS: Partial<Record<IntegrationChannelKind, string>> = {
 function configOf(values: Values): Record<string, unknown> {
     const config: Record<string, unknown> = {}
     if (values.kind === 'ntfy') {
-        if (values.topic.trim() !== '')
-            config.topic = values.topic.trim()
-        if (values.priority !== '')
-            config.priority = Number(values.priority)
+        if (values.topic.trim() !== '') config.topic = values.topic.trim()
+        if (values.priority !== '') config.priority = Number(values.priority)
     }
     if (values.kind === 'gotify' && values.priority !== '')
         config.priority = Number(values.priority)
@@ -117,16 +112,13 @@ function configOf(values: Values): Record<string, unknown> {
     }
     if (values.kind === 'resend' && values.from.trim() !== '')
         config.from = values.from.trim()
-    if (values.kind === 'apprise') {
-        const urls = parseRecipients(values.urls)
-        if (urls.length > 0) config.urls = urls
-        if (values.tag.trim() !== '') config.tag = values.tag.trim()
-    }
+    if (values.kind === 'apprise' && values.tag.trim() !== '')
+        config.tag = values.tag.trim()
     return config
 }
 
-function secretsOf(values: Values): Record<string, string> {
-    const secrets: Record<string, string> = {}
+function secretsOf(values: Values): Record<string, string | string[]> {
+    const secrets: Record<string, string | string[]> = {}
     if (
         values.token.trim() !== '' &&
         (values.kind === 'ntfy' || values.kind === 'gotify')
@@ -141,6 +133,12 @@ function secretsOf(values: Values): Record<string, string> {
         secrets.apiKey = values.apiKey.trim()
     if (values.kind === 'lark' && values.larkSecret.trim() !== '')
         secrets.larkSecret = values.larkSecret.trim()
+    if (values.kind === 'apprise') {
+        // Apprise destinations are credentials; they travel with the sealed
+        // secrets and are never returned by a read.
+        const urls = parseRecipients(values.urls)
+        if (urls.length > 0) secrets.urls = urls
+    }
     return secrets
 }
 
@@ -191,7 +189,8 @@ export function ChannelSheet({
             channelName: channel?.config.channel ?? '',
             username: channel?.config.username ?? '',
             from: channel?.config.from ?? '',
-            urls: (channel?.config.urls ?? []).join(', '),
+            // Destination URLs are write-only (sealed); a read has no value to prefill.
+            urls: '',
             tag: channel?.config.tag ?? '',
             severityThreshold: channel?.severityThreshold ?? '',
             enabled: channel?.enabled ?? true,
@@ -214,7 +213,11 @@ export function ChannelSheet({
             ) {
                 errors.signingSecret = 'Use 16 to 256 characters'
             }
-            if (values.kind === 'ntfy' && !editing && values.topic.trim() === '') {
+            if (
+                values.kind === 'ntfy' &&
+                !editing &&
+                values.topic.trim() === ''
+            ) {
                 errors.topic = 'Enter the ntfy topic'
             }
             if (
@@ -601,7 +604,11 @@ export function ChannelSheet({
                 <>
                     <Field
                         label="Destination URLs"
-                        hint="Optional. Apprise destinations to notify; separate with commas. Leave empty when the endpoint key already carries them."
+                        hint={
+                            editing
+                                ? 'Stored destinations are never shown. Leave empty to keep them, or enter new ones to replace them.'
+                                : 'Optional. Apprise destinations to notify; separate with commas. They are stored encrypted and never shown again.'
+                        }
                         optional
                     >
                         <Textarea {...form.bind('urls')} mono rows={2} />
