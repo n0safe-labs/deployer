@@ -12,6 +12,7 @@ import {
 import {
     Badge,
     Button,
+    cn,
     ConfirmDialog,
     CopyButton,
     DataTable,
@@ -22,6 +23,7 @@ import {
     IconButton,
     InlineAlert,
     Panel,
+    PLACEHOLDER,
     ReadError,
     SearchInput,
     SegmentedControl,
@@ -41,12 +43,16 @@ import {
     useServiceVariables,
 } from '@/domains/service-runtime/hooks'
 import {
+    describeReference,
+    draftProblems,
     isValidKey,
     looksSecret,
     parseEnv,
+    resolutionLabel,
     SCOPE_LABEL,
     type EnvImportItem,
     type ServiceVariable,
+    type VariableDraft,
     type VariableScope,
 } from '@/domains/service-runtime/variables'
 import { useService, useServiceEnvironments } from '@/domains/services/hooks'
@@ -63,6 +69,32 @@ const SCOPE_OPTIONS = (['runtime', 'build', 'both'] as const).map((value) => ({
 }))
 
 const MASK = '••••••••••••'
+
+// ── row badges ───────────────────────────────────────────────────────────────
+
+/**
+ * The last resolution's outcome as a word, so the state survives colour blindness
+ * and greyscale. `Badge` has no tone variants (the neutral label is the whole
+ * component), so the two non-neutral tones are class overrides rather than a
+ * second design system.
+ */
+function ResolutionBadge({ row }: { row: ServiceVariable }) {
+    const label = resolutionLabel(row.resolutionStatus)
+    if (row.resolutionStatus === 'failed') {
+        return (
+            <Badge
+                className="border-fault/40 text-fault"
+                title={row.resolutionError ?? undefined}
+            >
+                {label}
+            </Badge>
+        )
+    }
+    if (row.resolutionStatus === 'pending') {
+        return <Badge className="bg-muted">{label}</Badge>
+    }
+    return <Badge>{label}</Badge>
+}
 
 // ── add / edit ───────────────────────────────────────────────────────────────
 
@@ -89,7 +121,13 @@ function VariableSheet({
 }) {
     const editing = target !== null && override !== true
     const form = useFormState({
-        initial: { key: target?.key ?? '', value: target?.value ?? '' },
+        initial: {
+            key: target?.key ?? '',
+            value: target?.value ?? '',
+            // Seeded even when the row is fixed, so toggling Dynamic on keeps what
+            // was typed earlier in this sheet instead of starting from nothing.
+            template: target?.template ?? '',
+        },
         rules: {
             key: [
                 (value: string) =>
@@ -107,6 +145,7 @@ function VariableSheet({
     const [scope, setScope] = useState<VariableScope>(
         target?.scope ?? 'runtime'
     )
+    const [dynamic, setDynamic] = useState<boolean>(target?.dynamic ?? false)
     const [builtinPicker, setBuiltinPicker] = useState('')
     const service = useService(serviceId).data as
         | {
@@ -150,6 +189,21 @@ function VariableSheet({
     const duplicate =
         !editing && override !== true && key !== '' && existingKeys.has(key)
 
+    // One object is both what the sheet validates and what the mutation sends, so the
+    // Save button can never approve a row the write contract refuses. Only the active
+    // half of the row is carried: toggling Dynamic off drops the template instead of
+    // leaving one a fixed row cannot have.
+    const draft: VariableDraft = {
+        key,
+        value: form.values.value,
+        secret,
+        scope,
+        dynamic,
+        template: dynamic ? form.values.template : null,
+    }
+    const problems = draftProblems(draft)
+    const problem = problems[0]
+
     const save = useSaveVariable(serviceId, environmentId)
 
     const close = (next: boolean) => {
@@ -157,9 +211,50 @@ function VariableSheet({
             form.reset()
             setSecretChoice(target ? target.secret : null)
             setScope(target?.scope ?? 'runtime')
+            setDynamic(target?.dynamic ?? false)
         }
         onOpenChange(next)
     }
+
+    // The same control under Value and Template: whatever the operator is editing
+    // receives the token, so switching modes does not hide the picker or retarget it.
+    const activeField = dynamic ? 'template' : 'value'
+    const builtinControls = (
+        <>
+            <Select
+                value={builtinPicker}
+                onValueChange={(key) => {
+                    const token = '${' + key + '}'
+                    const current = form.values[activeField]
+                    form.set(
+                        activeField,
+                        current === '' || /\s$/.test(current)
+                            ? current + token
+                            : current + ' ' + token
+                    )
+                    setBuiltinPicker('')
+                }}
+                options={builtinOptions.map((entry) => ({
+                    value: entry.key,
+                    label: '${' + entry.key + '}',
+                    description: entry.description,
+                }))}
+                placeholder="Insert a builtin variable…"
+            />
+            <p className="text-muted-foreground mt-1 text-xs">
+                {Object.entries(BUILTIN_VARIABLE_CATEGORY_LABEL)
+                    .map(([category, label]) => ({
+                        label,
+                        count: builtinOptions.filter(
+                            (entry) => entry.category === category
+                        ).length,
+                    }))
+                    .filter((entry) => entry.count > 0)
+                    .map((entry) => `${entry.label} (${String(entry.count)})`)
+                    .join(' · ')}
+            </p>
+        </>
+    )
 
     return (
         <FormSheet
@@ -186,22 +281,24 @@ function VariableSheet({
             }
             pending={save.pending}
             submitDisabled={
+                problem !== undefined ||
                 duplicate ||
                 (target !== null &&
                     !form.dirty &&
                     secret === target.secret &&
-                    scope === target.scope)
+                    scope === target.scope &&
+                    dynamic === target.dynamic)
             }
-            onSubmit={form.submit((values) => {
+            onSubmit={form.submit(() => {
+                // The button is already disabled for this case; the guard also covers
+                // an implicit submit (Enter in a field) that skips the button.
+                if (problem !== undefined) return
                 save.mutate(
                     {
                         ...(target && override !== true
                             ? { id: target.id }
                             : {}),
-                        key: values.key.trim(),
-                        value: values.value,
-                        secret,
-                        scope,
+                        ...draft,
                     },
                     {
                         onSuccess: () => {
@@ -236,54 +333,48 @@ function VariableSheet({
                         disabled={editing}
                     />
                 </Field>
-                <Field
-                    label="Value"
-                    optional
-                    hint="A value may mix text and builtin variables; they are resolved when the service is deployed."
-                >
-                    <Textarea
-                        {...form.bind('value')}
-                        mono
-                        rows={3}
-                        spellCheck={false}
-                        autoComplete="off"
-                    />
-                    <Select
-                        value={builtinPicker}
-                        onValueChange={(key) => {
-                            const token = '${' + key + '}'
-                            const current = form.values.value
-                            form.set(
-                                'value',
-                                current === '' || /\s$/.test(current)
-                                    ? current + token
-                                    : current + ' ' + token
-                            )
-                            setBuiltinPicker('')
-                        }}
-                        options={builtinOptions.map((entry) => ({
-                            value: entry.key,
-                            label: '${' + entry.key + '}',
-                            description: entry.description,
-                        }))}
-                        placeholder="Insert a builtin variable…"
-                    />
-                    <p className="text-muted-foreground mt-1 text-xs">
-                        {Object.entries(BUILTIN_VARIABLE_CATEGORY_LABEL)
-                            .map(([category, label]) => ({
-                                label,
-                                count: builtinOptions.filter(
-                                    (entry) => entry.category === category
-                                ).length,
-                            }))
-                            .filter((entry) => entry.count > 0)
-                            .map(
-                                (entry) =>
-                                    `${entry.label} (${String(entry.count)})`
-                            )
-                            .join(' · ')}
-                    </p>
-                </Field>
+                <Switch
+                    checked={dynamic}
+                    onCheckedChange={setDynamic}
+                    label="Dynamic value"
+                    description="Build the value from other variables when the service is deployed, instead of storing it here."
+                />
+                {dynamic ? (
+                    <Field
+                        label="Template"
+                        hint="Mix text with ${…} references, like ${DATABASE_URL} or ${project.DB_HOST}. They resolve when the service is deployed, and a resolved secret stays hidden."
+                    >
+                        <Textarea
+                            {...form.bind('template')}
+                            mono
+                            rows={3}
+                            spellCheck={false}
+                            autoComplete="off"
+                            placeholder="${DATABASE_URL}"
+                        />
+                        {builtinControls}
+                    </Field>
+                ) : (
+                    <Field
+                        label="Value"
+                        optional
+                        hint="A value may mix text and builtin variables; they are resolved when the service is deployed."
+                    >
+                        <Textarea
+                            {...form.bind('value')}
+                            mono
+                            rows={3}
+                            spellCheck={false}
+                            autoComplete="off"
+                        />
+                        {builtinControls}
+                    </Field>
+                )}
+                {problem !== undefined && form.dirty ? (
+                    <InlineAlert tone="warn" title="Check the variable">
+                        {problem}
+                    </InlineAlert>
+                ) : null}
                 <Field
                     label="Available during"
                     hint="Build values are only read while the image is built."
@@ -511,6 +602,12 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     {row.source === 'environment' ? (
                         <Badge>Environment</Badge>
                     ) : null}
+                    {row.dynamic ? (
+                        <>
+                            <Badge>Dynamic</Badge>
+                            <ResolutionBadge row={row} />
+                        </>
+                    ) : null}
                 </span>
             ),
         },
@@ -518,6 +615,31 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
             id: 'value',
             header: 'Value',
             cell: (row) => {
+                if (row.dynamic) {
+                    // Nothing here can be revealed: the resolved value is server-side
+                    // material, so the row shows the outcome instead of pretending to
+                    // hold a literal. A failure is the actionable case, so it wins the
+                    // column and carries the server's reason.
+                    const failed = row.resolutionStatus === 'failed'
+                    const resolved = row.resolutionStatus === 'resolved'
+                    const text = failed
+                        ? (row.resolutionError ?? 'Unresolved')
+                        : resolved
+                          ? (row.maskedResolved ?? 'Resolved')
+                          : 'Pending'
+                    return (
+                        <span
+                            className={cn(
+                                'block max-w-[16rem] truncate text-sm sm:max-w-xs',
+                                resolved && 'font-mono',
+                                failed && 'text-fault'
+                            )}
+                            title={text}
+                        >
+                            {text}
+                        </span>
+                    )
+                }
                 const visible = !row.secret || revealed.has(row.id)
                 return (
                     <span className="flex items-center gap-1">
@@ -551,6 +673,26 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                             value={row.value}
                             label={`value of ${row.key}`}
                         />
+                    </span>
+                )
+            },
+        },
+        {
+            id: 'references',
+            header: 'References',
+            hideBelow: 'lg',
+            cell: (row) => {
+                // Only a dynamic row reads other variables; a fixed row leaves the
+                // column blank rather than claiming zero dependencies.
+                if (!row.dynamic) return null
+                if (row.references.length === 0) return PLACEHOLDER
+                return (
+                    <span
+                        className="text-sm"
+                        title={row.references.map(describeReference).join('\n')}
+                    >
+                        {row.references.length}{' '}
+                        {row.references.length === 1 ? 'ref' : 'refs'}
                     </span>
                 )
             },

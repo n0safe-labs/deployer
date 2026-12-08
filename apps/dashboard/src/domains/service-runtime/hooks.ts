@@ -41,10 +41,22 @@ export function useServiceVariables(serviceId: string, environmentId: string) {
             source:
                 variable.serviceId === serviceId ? 'service' : 'environment',
             key: variable.key,
+            // The stored literal only. A dynamic row's resolved value is server-side
+            // material and never arrives; `maskedResolved` is its only rendering, so
+            // it must not be folded into this field (the row would then look editable
+            // and copyable as if it held a value).
             value: variable.value ?? '',
             secret: variable.isSecret,
             scope: 'runtime' as const,
             updatedAt: view.generatedAt,
+            dynamic: variable.isDynamic,
+            template: variable.template,
+            resolutionStatus: variable.resolutionStatus,
+            resolutionError: variable.resolutionError,
+            lastResolved: variable.lastResolved,
+            references: variable.references,
+            maskedResolved: variable.maskedResolved,
+            hasResolvedValue: variable.hasResolvedValue,
         }))
     }, [query.data, serviceId, environmentId])
     return { ...query, data }
@@ -57,15 +69,22 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
         label: 'Save variable',
         success: (_data, variables) =>
             variables.id === undefined ? 'Variable added' : 'Variable saved',
-        mutationFn: (draft: VariableDraft & { id?: string }) =>
-            draft.id === undefined
+        mutationFn: (draft: VariableDraft & { id?: string }) => {
+            const body = {
+                key: draft.key,
+                // Still sent: create requires it, and a dynamic row's own literal is
+                // empty. The template, not this, is what the resolver reads.
+                value: draft.value,
+                isSecret: draft.secret,
+                isDynamic: draft.dynamic,
+                // `null` is the contract's "this row has no template" signal; sending
+                // the textarea's leftover text for a fixed row would be rejected.
+                template: draft.dynamic ? draft.template : null,
+            }
+            return draft.id === undefined
                 ? orpcClient.services.createVariable({
                       params: { serviceId, environmentId },
-                      body: {
-                          key: draft.key,
-                          value: draft.value,
-                          isSecret: draft.secret,
-                      },
+                      body,
                   })
                 : orpcClient.services.updateVariable({
                       params: {
@@ -73,12 +92,9 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
                           environmentId,
                           variableId: draft.id,
                       },
-                      body: {
-                          key: draft.key,
-                          value: draft.value,
-                          isSecret: draft.secret,
-                      },
-                  }),
+                      body,
+                  })
+        },
         invalidate: invalidateVariables(),
     })
 }
@@ -127,6 +143,9 @@ export function useImportVariables(serviceId: string, environmentId: string) {
                             key: item.key,
                             value: item.value,
                             isSecret: item.secret,
+                            // A `.env` line is a literal; importing it must never
+                            // start resolving anything.
+                            isDynamic: false,
                         },
                     })
                     added += 1
