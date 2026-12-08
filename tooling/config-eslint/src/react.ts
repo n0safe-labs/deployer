@@ -1,4 +1,4 @@
-import workspace from '@n0safe-labs/config-eslint/react'
+import workspace from '@deployer/config-eslint-org/react'
 
 import { bindDefaults } from './options'
 

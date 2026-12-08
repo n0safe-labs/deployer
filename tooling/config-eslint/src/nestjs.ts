@@ -1,5 +1,5 @@
 import { defineConfig } from 'eslint/config'
-import workspaceNestjs from '@n0safe-labs/config-eslint/nestjs'
+import workspaceNestjs from '@deployer/config-eslint-org/nestjs'
 
 import { bindDefaults } from './options'
 import { createModuleContextRule } from './rules/module-context'

@@ -1,7 +1,7 @@
 {
     "name": "@deployer/config-eslint",
     "version": "0.1.0",
-    "description": "Deployer's ESLint presets and rules: wraps @n0safe-labs/config-eslint and adds the module-graph gate, Nest role bans and schema ownership.",
+    "description": "Deployer's ESLint presets and rules: wraps the local @deployer/config-eslint-org presets and adds the module-graph gate, Nest role bans and schema ownership.",
     "type": "module",
     "main": "./dist/index.mjs",
     "types": "./dist/types/index.d.ts",
@@ -52,7 +52,7 @@
         "clean": "rimraf dist"
     },
     "dependencies": {
-        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@deployer/config-eslint-org": "*",
         "typescript-7-1": "npm:typescript@7.1.0-beta",
         "zod": "catalog:utils"
     },

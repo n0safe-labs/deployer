@@ -1,4 +1,4 @@
-import workspace from '@n0safe-labs/config-eslint/library'
+import workspace from '@deployer/config-eslint-org/library'
 
 import { bindDefaults } from './options'
 

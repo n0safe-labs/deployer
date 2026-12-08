@@ -1,0 +1,114 @@
+{
+  "name": "@deployer/config-eslint-org",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./library": {
+      "types": "./dist/types/library.d.ts",
+      "import": "./dist/library.mjs",
+      "default": "./dist/library.mjs"
+    },
+    "./nextjs": {
+      "types": "./dist/types/nextjs.d.ts",
+      "import": "./dist/nextjs.mjs",
+      "default": "./dist/nextjs.mjs"
+    },
+    "./nestjs": {
+      "types": "./dist/types/nestjs.d.ts",
+      "import": "./dist/nestjs.mjs",
+      "default": "./dist/nestjs.mjs"
+    },
+    "./react": {
+      "types": "./dist/types/react.d.ts",
+      "import": "./dist/react.mjs",
+      "default": "./dist/react.mjs"
+    },
+    "./mdx": {
+      "types": "./dist/types/mdx.d.ts",
+      "import": "./dist/mdx.mjs",
+      "default": "./dist/mdx.mjs"
+    }
+  },
+  "scripts": {
+    "build": "bun --bun pkg-build",
+    "build:types": "bun --bun pkg-build --types",
+    "format": "bun fmt .",
+    "format:check": "bun fmt --check .",
+    "type-check": "bun check --no-script",
+    "test": "bun --bun vitest run --passWithNoTests",
+    "test:watch": "bun --bun vitest",
+    "dev": "bun --bun pkg-build --watch",
+    "clean": "rimraf dist"
+  },
+  "devDependencies": {
+    "@darraghor/eslint-plugin-nestjs-typed": "^7.1.22",
+    "@eslint/compat": "^2.0.1",
+    "@eslint/js": "^10.0.1",
+    "@n0safe-labs/config-eslint-plugins-progress": "^0.1.0",
+    "@n0safe-labs/config-prettier": "^1.0.0",
+    "@n0safe-labs/config-vitest": "^1.0.0",
+    "@n0safe-labs/pkg-build": "^1.0.0",
+    "@shadcn/lint": "^0.1.0",
+    "@tanstack/eslint-plugin-query": "^5.81.5",
+    "@types/bun": "^1.4.3",
+    "@types/node": "^26.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.67.0",
+    "@typescript-eslint/parser": "^8.67.0",
+    "@vercel/style-guide": "^6.0.0",
+    "babel-plugin-macros": "^3.1.0",
+    "chokidar": "^5.0.0",
+    "eslint": "^10",
+    "eslint-config-nestjs": "^0.8.0",
+    "eslint-config-next": "16.4.4",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-turbo": "^2.10.11",
+    "eslint-module-utils": "^2.14.0",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-mdx": "^3.6.2",
+    "eslint-plugin-next": "^0.0.0",
+    "eslint-plugin-only-warn": "^1.1.0",
+    "eslint-plugin-react": "^7.34.2",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.5.4",
+    "globals": "^17.0.0",
+    "rimraf": "^6.1.3",
+    "tailwindcss": "^4",
+    "typescript": "^6",
+    "typescript-eslint": "^8.61.1",
+    "vitest": "^4.1.9"
+  },
+  "main": "./dist/index.mjs",
+  "types": "./dist/types/index.d.ts",
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "@n0safe-labs/config-eslint-plugins-progress": "^0.1.0",
+    "@shadcn/lint": "^0.1.0",
+    "@tanstack/eslint-plugin-query": "^5.81.5",
+    "eslint": "^10",
+    "eslint-config-turbo": "^2.10.11",
+    "eslint-module-utils": "^2.14.0",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-mdx": "^3.6.2",
+    "eslint-plugin-react": "^7.34.2",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "globals": "^17.0.0",
+    "source-map-support": "^0.5.21",
+    "supports-color": "^11.0.0"
+  },
+  "license": "MIT",
+  "description": "The org-wide ESLint presets (base, library, react, nextjs, nestjs, mdx), vendored as a workspace so the public checkout formats and lints without a registry package that cannot resolve its own runtime imports.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n0safe-labs/config-eslint.git"
+  }
+}

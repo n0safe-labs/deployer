@@ -1,4 +1,4 @@
-import workspace from '@n0safe-labs/config-eslint/nextjs'
+import workspace from '@deployer/config-eslint-org/nextjs'
 
 import { bindDefaults } from './options'
 
