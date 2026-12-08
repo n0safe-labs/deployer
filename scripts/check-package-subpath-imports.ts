@@ -70,6 +70,34 @@ function readPackages(): Map<string, PackageExports> {
 }
 
 /**
+ * Candidate source files whose build emits `target`.
+ *
+ * The package build mirrors `src/` under `dist/{esm,cjs,development/esm,
+ * production/esm}/`, so `./dist/esm/global/runtime.mjs` is emitted from
+ * `src/global/runtime.ts` (or its `index.ts`). Used only when the built file is
+ * absent, i.e. in a checkout that did not run a build.
+ */
+function sourceTwins(target: string): string[] {
+    const match =
+        /^\.\/dist\/(?:(?:development|production)\/)?(?:(?:esm|cjs)\/)?(.+)$/.exec(
+            target
+        )
+    if (match === null) return []
+
+    const emitted = match[1]
+    if (emitted === undefined) return []
+
+    const stem = emitted.replace(/\.(?:mjs|cjs|js)$/, '')
+    const candidates: string[] = []
+    for (const base of [stem, `${stem}/index`]) {
+        for (const ext of ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx']) {
+            candidates.push(`src/${base}${ext}`)
+        }
+    }
+    return candidates
+}
+
+/**
  * Resolve `subpath` to the file it names, or `null` when nothing resolves.
  *
  * ── WHY THIS CHECKS A FILE AND NOT JUST THE MAP ─────────────────────────
@@ -155,10 +183,26 @@ function resolveExport(pkg: PackageExports, subpath: string): string | null {
         try {
             // MUST be a file. `global/runtime` is a directory, and a directory
             // is exactly the case that looks resolved and fails at runtime.
-            return fs.statSync(abs).isFile() ? abs : null
+            if (fs.statSync(abs).isFile()) return abs
         } catch {
-            return null
+            // Not built in this checkout; fall through to the source twin.
         }
+
+        // A clean product checkout installs packages but does not build them,
+        // so `dist/` does not exist and every target above looks missing. The
+        // build mirrors `src/` under `dist/{esm,cjs,development/esm,...}`, so
+        // checking the source file is the same proof that the emitted file will
+        // exist. When `dist/` IS present the exact check above runs first and
+        // wins, so a stale/failed build is still reported.
+        for (const source of sourceTwins(target)) {
+            const twin = path.join(ROOT, pkg.dir, source)
+            try {
+                if (fs.statSync(twin).isFile()) return twin
+            } catch {
+                // try the next extension
+            }
+        }
+        return null
     }
 
     // Exact key first, then every wildcard — Node's precedence.
