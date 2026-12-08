@@ -57,6 +57,7 @@ import { serviceSettings } from '@deployer/nest-schema/global/project/service-se
 import {
     deployments,
     deploymentApprovals,
+    deploymentApprovalVotes,
     deploymentLogs,
     deploymentRollbacks,
     deploymentStreams,
@@ -68,6 +69,7 @@ import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type {
     DeploymentApproval,
     DeploymentApprovalStatus,
+    DeploymentApprovalVote,
 } from '@deployer/runtime-contracts/modules/deployment/approval'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type {
@@ -153,6 +155,15 @@ type DeploymentCreateInput = {
      * other attempt starts as `queued` (the queue owns it from here).
      */
     status?: 'queued' | 'awaiting_approval'
+    /**
+     * Break-glass releases recorded with the attempt itself (a freeze override, for
+     * example), persisted to the event outbox in the same transaction as the row.
+     */
+    auditEvents?: readonly {
+        scope: 'freeze'
+        reason: string
+        actorId: string | null
+    }[]
 }
 
 type StreamFilters = {
@@ -225,7 +236,8 @@ function toDto(row: DeploymentRow) {
 
 /** PROJ-089: the approval row as the contract names it (ISO strings, like the entity DTOs). */
 export function toApprovalDto(
-    row: typeof deploymentApprovals.$inferSelect
+    row: typeof deploymentApprovals.$inferSelect,
+    votes: readonly DeploymentApprovalVote[] = []
 ): DeploymentApproval {
     return {
         id: row.id,
@@ -234,6 +246,10 @@ export function toApprovalDto(
         requestedBy: row.requestedBy,
         requestedBySystem: row.requestedBySystem,
         requiredRole: row.requiredRole,
+        requiredApprovals: row.requiredApprovals,
+        approvals: votes.filter((vote) => vote.decision === 'approved').length,
+        rejected: votes.some((vote) => vote.decision === 'rejected'),
+        votes: [...votes],
         decidedBy: row.decidedBy,
         decidedAt: row.decidedAt?.toISOString() ?? null,
         comment: row.comment,
@@ -1575,6 +1591,8 @@ export class DeploymentRepository {
         name: string
         type: EnvironmentRow['type']
         kind: EnvironmentRow['kind']
+        /** The env's own approval gate, read from its JSONB metadata. */
+        requireApproval: boolean
     } | null> {
         const db = this.databaseService.db
         const isId =
@@ -1587,6 +1605,7 @@ export class DeploymentRepository {
                 name: environments.name,
                 type: environments.type,
                 kind: environments.kind,
+                metadata: environments.metadata,
             })
             .from(environments)
             .innerJoin(services, eq(services.id, serviceId))
@@ -1605,7 +1624,30 @@ export class DeploymentRepository {
             // an un-deduplicated legacy database.
             .orderBy(asc(environments.createdAt), asc(environments.id))
             .limit(1)
-        return row ?? null
+        if (!row) return null
+        return {
+            id: row.id,
+            name: row.name,
+            type: row.type,
+            kind: row.kind,
+            requireApproval: row.metadata?.requireApproval === true,
+        }
+    }
+
+    /**
+     * The environment row's own `requireApproval` flag, or null when the row does
+     * not exist. The flag lives in JSONB metadata because no column owns it.
+     */
+    async getEnvironmentRequireApproval(
+        environmentId: string
+    ): Promise<boolean | null> {
+        const [row] = await this.databaseService.db
+            .select({ metadata: environments.metadata })
+            .from(environments)
+            .where(eq(environments.id, environmentId))
+            .limit(1)
+        if (row === undefined) return null
+        return row.metadata?.requireApproval === true
     }
 
     /**
@@ -1755,6 +1797,35 @@ export class DeploymentRepository {
             updatedAt: new Date(),
         })
 
+        // A break-glass release that bypassed a freeze travels with the attempt: the
+        // audit rows commit or roll back with the deployment, never as a side effect.
+        if (data.auditEvents !== undefined && data.auditEvents.length > 0) {
+            await tx.insert(localEventOutbox).values(
+                data.auditEvents.map((audit) => ({
+                    id: randomUUID(),
+                    nodeId: resolveNodeId(),
+                    topic: 'deployment.break_glass',
+                    payload: this.buildDomainEventEnvelope({
+                        aggregateType: 'deployment',
+                        aggregateId: created.id,
+                        eventType: 'deployment.break_glass',
+                        payload: {
+                            deploymentId: created.id,
+                            serviceId: created.serviceId,
+                            actorId: audit.actorId,
+                            scope: audit.scope,
+                            reason: audit.reason,
+                        },
+                    }),
+                    state: 'pending' as const,
+                    retryCount: 0,
+                    nextRetryAt: new Date(),
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                }))
+            )
+        }
+
         return created
     }
 
@@ -1828,6 +1899,11 @@ export class DeploymentRepository {
         requestedBy: string | null
         requestedBySystem: string | null
         requiredRole: 'owner' | 'maintainer'
+        /**
+         * How many distinct approvals the resolved policy needs. Optional only for
+         * call sites that predate the N-of-M setting; the column default is 1.
+         */
+        requiredApprovals?: number
         expiresAt: Date
     }): Promise<DeploymentApproval | null> {
         const db = this.databaseService.db
@@ -1838,6 +1914,7 @@ export class DeploymentRepository {
                 requestedBy: input.requestedBy,
                 requestedBySystem: input.requestedBySystem,
                 requiredRole: input.requiredRole,
+                requiredApprovals: input.requiredApprovals ?? 1,
                 expiresAt: input.expiresAt,
             })
             .onConflictDoNothing({
@@ -1856,12 +1933,115 @@ export class DeploymentRepository {
             .from(deploymentApprovals)
             .where(eq(deploymentApprovals.deploymentId, deploymentId))
             .limit(1)
-        return row ? toApprovalDto(row) : null
+        if (!row) return null
+        const votes = await this.listApprovalVotes(deploymentId)
+        return toApprovalDto(row, votes)
+    }
+
+    /**
+     * Every recorded decision for one request, oldest first. The request row and
+     * its votes are read separately so the DTO's counts always reflect the rows
+     * that exist now rather than a snapshot taken when the request was created.
+     */
+    async listApprovalVotes(
+        deploymentId: string
+    ): Promise<DeploymentApprovalVote[]> {
+        const db = this.databaseService.db
+        const rows = await db
+            .select({
+                userId: deploymentApprovalVotes.userId,
+                decision: deploymentApprovalVotes.decision,
+                comment: deploymentApprovalVotes.comment,
+                decidedAt: deploymentApprovalVotes.decidedAt,
+            })
+            .from(deploymentApprovalVotes)
+            .where(eq(deploymentApprovalVotes.deploymentId, deploymentId))
+            .orderBy(asc(deploymentApprovalVotes.decidedAt))
+        return rows.map((row) => ({
+            userId: row.userId,
+            decision: row.decision,
+            comment: row.comment,
+            decidedAt: row.decidedAt.toISOString(),
+        }))
+    }
+
+    /**
+     * Append one person's decision. The unique (deployment, user) index is the
+     * duplicate-vote guard: a second vote from the same person returns null and
+     * writes nothing. A break-glass release also writes its audit event in the
+     * same transaction, so the vote can never exist without its record.
+     */
+    async insertApprovalVote(input: {
+        deploymentId: string
+        userId: string
+        decision: 'approved' | 'rejected' | 'break_glass'
+        comment: string | null
+        decidedAt: string
+        audit?: {
+            serviceId: string
+            scope: 'approval'
+            reason: string
+        }
+    }): Promise<DeploymentApprovalVote | null> {
+        return this.inTransaction(async (tx: GlobalDatabase) => {
+            const [row] = await tx
+                .insert(deploymentApprovalVotes)
+                .values({
+                    deploymentId: input.deploymentId,
+                    userId: input.userId,
+                    decision: input.decision,
+                    comment: input.comment,
+                    decidedAt: new Date(input.decidedAt),
+                })
+                .onConflictDoNothing({
+                    target: [
+                        deploymentApprovalVotes.deploymentId,
+                        deploymentApprovalVotes.userId,
+                    ],
+                })
+                .returning()
+
+            if (!row) return null
+
+            if (input.audit) {
+                await tx.insert(localEventOutbox).values({
+                    id: randomUUID(),
+                    nodeId: resolveNodeId(),
+                    topic: 'deployment.break_glass',
+                    payload: this.buildDomainEventEnvelope({
+                        aggregateType: 'deployment',
+                        aggregateId: input.deploymentId,
+                        eventType: 'deployment.break_glass',
+                        payload: {
+                            deploymentId: input.deploymentId,
+                            serviceId: input.audit.serviceId,
+                            actorId: input.userId,
+                            scope: input.audit.scope,
+                            reason: input.audit.reason,
+                        },
+                    }),
+                    state: 'pending',
+                    retryCount: 0,
+                    nextRetryAt: new Date(),
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                })
+            }
+
+            return {
+                userId: row.userId,
+                decision: row.decision,
+                comment: row.comment,
+                decidedAt: row.decidedAt.toISOString(),
+            }
+        })
     }
 
     /**
      * The decision write. Guarded on `pending`, so two maintainers clicking at once
      * produce one decision and the loser gets `null` (a 409, never an overwrite).
+     * The votes are read back so the returned DTO carries the same counts a fresh
+     * read would.
      */
     async settleApproval(
         deploymentId: string,
@@ -1891,7 +2071,9 @@ export class DeploymentRepository {
                 )
             )
             .returning()
-        return row ? toApprovalDto(row) : null
+        if (!row) return null
+        const votes = await this.listApprovalVotes(deploymentId)
+        return toApprovalDto(row, votes)
     }
 
     /** Every request whose deadline has passed, settled as `expired` in one statement. */
@@ -1914,7 +2096,8 @@ export class DeploymentRepository {
                 )
             )
             .returning()
-        return rows.map(toApprovalDto)
+        // An expired request has no decision to report: the empty vote list is the fact.
+        return rows.map((row) => toApprovalDto(row))
     }
 
     /** The approval inbox: pending requests for one service or one project. */
@@ -1952,8 +2135,47 @@ export class DeploymentRepository {
             .innerJoin(services, eq(services.id, deployments.serviceId))
             .where(and(...conditions))
             .orderBy(asc(deploymentApprovals.expiresAt))
+
+        // ONE votes read for the whole inbox instead of one per request (N+1).
+        const grouped = new Map<string, DeploymentApprovalVote[]>()
+        if (rows.length > 0) {
+            const voteRows = await db
+                .select({
+                    deploymentId: deploymentApprovalVotes.deploymentId,
+                    userId: deploymentApprovalVotes.userId,
+                    decision: deploymentApprovalVotes.decision,
+                    comment: deploymentApprovalVotes.comment,
+                    decidedAt: deploymentApprovalVotes.decidedAt,
+                })
+                .from(deploymentApprovalVotes)
+                .where(
+                    inArray(
+                        deploymentApprovalVotes.deploymentId,
+                        rows.map((row) => row.approval.deploymentId)
+                    )
+                )
+                .orderBy(asc(deploymentApprovalVotes.decidedAt))
+            for (const vote of voteRows) {
+                const voteDto: DeploymentApprovalVote = {
+                    userId: vote.userId,
+                    decision: vote.decision,
+                    comment: vote.comment,
+                    decidedAt: vote.decidedAt.toISOString(),
+                }
+                const existing = grouped.get(vote.deploymentId)
+                if (existing === undefined) {
+                    grouped.set(vote.deploymentId, [voteDto])
+                } else {
+                    existing.push(voteDto)
+                }
+            }
+        }
+
         return rows.map((row) => ({
-            ...toApprovalDto(row.approval),
+            ...toApprovalDto(
+                row.approval,
+                grouped.get(row.approval.deploymentId) ?? []
+            ),
             serviceId: row.serviceId,
             environment: row.environment,
         }))
@@ -1980,6 +2202,44 @@ export class DeploymentRepository {
             .from(projectCollaborators)
             .where(eq(projectCollaborators.projectId, projectId))
         return (members?.count ?? 0) === 0
+    }
+
+    /**
+     * How many distinct people may decide an approval for this project: its owner
+     * plus every owner/maintainer collaborator, deduplicated by user id. A caller
+     * that must not approve its own request excludes itself.
+     */
+    async countEligibleApprovers(
+        projectId: string,
+        excludeUserId?: string | null
+    ): Promise<number> {
+        const db = this.databaseService.db
+        const [owner, collaborators] = await Promise.all([
+            db
+                .select({ ownerId: projects.ownerId })
+                .from(projects)
+                .where(eq(projects.id, projectId))
+                .limit(1),
+            db
+                .select({ userId: projectCollaborators.userId })
+                .from(projectCollaborators)
+                .where(
+                    and(
+                        eq(projectCollaborators.projectId, projectId),
+                        inArray(projectCollaborators.role, [
+                            'owner',
+                            'maintainer',
+                        ])
+                    )
+                ),
+        ])
+        const eligible = new Set<string>()
+        for (const row of owner) eligible.add(row.ownerId)
+        for (const row of collaborators) eligible.add(row.userId)
+        if (excludeUserId !== undefined && excludeUserId !== null) {
+            eligible.delete(excludeUserId)
+        }
+        return eligible.size
     }
 
     async updatePhase(

@@ -146,12 +146,13 @@ export type DeploymentQueueRepositoryShape = {
     ) => Effect.Effect<DeploymentQueueJob | null, DbError>
     /**
      * PROJ-089: the deployment's queued job was parked for a production approval and the
-     * approval just landed. Makes the job claimable now (the sweep would announce it
-     * within its interval; this is what makes the approve action immediate). Null when no
-     * queued job exists (a cascade wave that has not reached this member yet).
+     * approval just landed. Makes the job claimable at `notBefore` when that is a future
+     * time (a scheduled release), or now. Null when no queued job exists (a cascade wave
+     * that has not reached this member yet).
      */
     readonly releaseApprovalHold: (
-        deploymentId: string
+        deploymentId: string,
+        notBefore?: string | null
     ) => Effect.Effect<DeploymentQueueJob | null, DbError>
     /** Returns every job whose lease expired to the claimable pool and gives the released rows back. */
     readonly reapExpiredLeases: (
@@ -529,14 +530,26 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
     }
 
     releaseApprovalHold(
-        deploymentId: string
+        deploymentId: string,
+        notBefore?: string | null
     ): ReturnType<DeploymentQueueRepositoryShape['releaseApprovalHold']> {
         const { use } = this.database
         return use(async (db) => {
             const now = new Date()
+            // A freeze release can name the moment the job becomes claimable; anything
+            // absent, unparseable or already past releases it now.
+            const parsed =
+                notBefore === undefined || notBefore === null
+                    ? Number.NaN
+                    : Date.parse(notBefore)
+            const availableAt = new Date(
+                Number.isFinite(parsed)
+                    ? Math.max(now.getTime(), parsed)
+                    : now.getTime()
+            )
             const [row] = await db
                 .update(deploymentQueueJobs)
-                .set({ availableAt: now, updatedAt: now })
+                .set({ availableAt, updatedAt: now })
                 .where(
                     and(
                         eq(deploymentQueueJobs.deploymentId, deploymentId),

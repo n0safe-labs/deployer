@@ -424,6 +424,17 @@ describe('DeploymentService', () => {
             createApproval: vi.fn().mockResolvedValue(null),
             findApproval: vi.fn().mockResolvedValue(null),
             settleApproval: vi.fn().mockResolvedValue(null),
+            listApprovalVotes: vi.fn().mockResolvedValue([]),
+            insertApprovalVote: vi.fn((vote: any) =>
+                Promise.resolve({
+                    userId: vote.userId,
+                    decision: vote.decision,
+                    comment: vote.comment,
+                    decidedAt: vote.decidedAt,
+                })
+            ),
+            countEligibleApprovers: vi.fn().mockResolvedValue(2),
+            getEnvironmentRequireApproval: vi.fn().mockResolvedValue(false),
             expireOverdueApprovals: vi.fn().mockResolvedValue([]),
             listPendingApprovals: vi.fn().mockResolvedValue([]),
             isSoleProjectMember: vi.fn().mockResolvedValue(false),
@@ -720,6 +731,7 @@ describe('DeploymentService', () => {
                     name: reference,
                     type: reference === 'preview' ? 'preview' : 'production',
                     kind: reference === 'preview' ? 'preview' : 'stable',
+                    requireApproval: false,
                 })
         )
         mockProjectAccessService.findProjectById.mockReturnValue(
@@ -997,6 +1009,7 @@ describe('DeploymentService', () => {
                 name: 'qa',
                 type: 'development',
                 kind: 'stable',
+                requireApproval: false,
             })
             mockRepository.create.mockResolvedValue({
                 ...mockDeployment,
@@ -3149,6 +3162,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                requireApproval: false,
             })
 
             const promoted = await service.promoteDeployment(
@@ -3201,6 +3215,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                requireApproval: false,
             })
 
             await expect(
@@ -3230,6 +3245,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                requireApproval: false,
             })
             mockProjectAccessService.findProjectById.mockReturnValue(
                 Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
@@ -4894,6 +4910,15 @@ describe('DeploymentService', () => {
             requestedBy: 'user-1',
             requestedBySystem: null,
             requiredRole: 'maintainer',
+            requiredApprovals: 1,
+            approvals: 0,
+            rejected: false,
+            votes: [] as {
+                userId: string
+                decision: 'approved' | 'rejected' | 'break_glass'
+                comment: string | null
+                decidedAt: string
+            }[],
             decidedBy: null,
             decidedAt: null,
             comment: null,
@@ -4939,6 +4964,7 @@ describe('DeploymentService', () => {
                     deploymentId: 'deploy-1',
                     requestedBy: 'user-1',
                     requiredRole: 'maintainer',
+                    requiredApprovals: 1,
                 })
             )
             // The job exists (a restart keeps the plan) but is not due for 8000 years.
@@ -4967,6 +4993,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                requireApproval: false,
             })
             mockRepository.create.mockResolvedValue({
                 ...mockDeployment,
@@ -5176,6 +5203,355 @@ describe('DeploymentService', () => {
             expect(mockRepository.listPendingApprovals).toHaveBeenCalledWith({
                 projectId: 'proj-1',
             })
+        })
+
+        it('annotates the approval read with whether the viewer may break glass', async () => {
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+            )
+
+            const ownerView = await service.getDeploymentApproval(
+                'deploy-1',
+                'user-1',
+                null
+            )
+            expect(ownerView?.breakGlassAllowed).toBe(true)
+
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+            const deployerView = await service.getDeploymentApproval(
+                'deploy-1',
+                'user-2',
+                null
+            )
+            expect(deployerView?.breakGlassAllowed).toBe(false)
+        })
+
+        it('parks a staging deploy when the environment itself requires approval', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: true,
+            })
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+                environment: 'staging',
+            })
+            mockRepository.createApproval.mockResolvedValue(approvalFixture)
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+
+            const result = await service.triggerDeployment(
+                { serviceId: 'service-1', environment: 'staging' },
+                'user-1'
+            )
+
+            expect(result.status).toBe('awaiting_approval')
+            expect(mockRepository.createApproval).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    requiredRole: 'maintainer',
+                    requiredApprovals: 1,
+                })
+            )
+        })
+
+        it('keeps the deployment parked until the second distinct approver', async () => {
+            const pending = { ...approvalFixture, requiredApprovals: 2 }
+            const firstVote = {
+                userId: 'user-2',
+                decision: 'approved' as const,
+                comment: null,
+                decidedAt: new Date().toISOString(),
+            }
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.findApproval.mockResolvedValue(pending)
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'maintainer' })
+            )
+
+            const first = await service.approveDeployment(
+                'deploy-1',
+                'user-2',
+                null
+            )
+
+            expect(first.approval.approvals).toBe(1)
+            expect(first.deployment.status).toBe('awaiting_approval')
+            expect(mockRepository.settleApproval).not.toHaveBeenCalled()
+            expect(mockRepository.updateStatus).not.toHaveBeenCalled()
+            expect(mockRepository.insertLog).toHaveBeenCalledWith(
+                'deploy-1',
+                expect.objectContaining({
+                    message: 'Approval 1 of 2 recorded; 1 more needed',
+                    step: 'approval',
+                })
+            )
+
+            mockRepository.listApprovalVotes.mockResolvedValue([firstVote])
+            mockRepository.settleApproval.mockResolvedValue({
+                ...pending,
+                status: 'approved',
+                approvals: 2,
+                votes: [firstVote],
+                decidedBy: 'user-3',
+                decidedAt: new Date().toISOString(),
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'queued',
+            })
+
+            const second = await service.approveDeployment(
+                'deploy-1',
+                'user-3',
+                null
+            )
+
+            expect(second.deployment.status).toBe('queued')
+            expect(mockRepository.settleApproval).toHaveBeenCalledTimes(1)
+            expect(mockRepository.settleApproval).toHaveBeenCalledWith(
+                'deploy-1',
+                expect.objectContaining({
+                    status: 'approved',
+                    decidedBy: 'user-3',
+                })
+            )
+        })
+
+        it('refuses a second vote from the same person', async () => {
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockRepository.listApprovalVotes.mockResolvedValue([
+                {
+                    userId: 'user-2',
+                    decision: 'approved',
+                    comment: null,
+                    decidedAt: new Date().toISOString(),
+                },
+            ])
+
+            await expect(
+                service.approveDeployment('deploy-1', 'user-2', null)
+            ).rejects.toThrow(/already voted on this approval request/)
+            expect(mockRepository.insertApprovalVote).not.toHaveBeenCalled()
+        })
+
+        it('releases with break glass for an owner and records its audit reason', async () => {
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'user-2' })
+            )
+            mockRepository.settleApproval.mockResolvedValue({
+                ...approvalFixture,
+                status: 'approved',
+                decidedBy: 'user-2',
+                decidedAt: new Date().toISOString(),
+                comment: 'severe incident',
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'queued',
+            })
+
+            const result = await service.breakGlassDeployment(
+                'deploy-1',
+                'user-2',
+                null,
+                'severe incident'
+            )
+
+            expect(result.deployment.status).toBe('queued')
+            expect(mockRepository.insertApprovalVote).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    deploymentId: 'deploy-1',
+                    userId: 'user-2',
+                    decision: 'break_glass',
+                    audit: {
+                        serviceId: 'service-1',
+                        scope: 'approval',
+                        reason: 'severe incident',
+                    },
+                })
+            )
+            expect(mockRepository.updateStatus).toHaveBeenCalledWith(
+                'deploy-1',
+                'queued',
+                expect.objectContaining({
+                    approvalBreakGlass: true,
+                    approvalBreakGlassReason: 'severe incident',
+                })
+            )
+        })
+
+        it('refuses a strike deploy when a block freeze window is active', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.freezeWindows': JSON.stringify([
+                        {
+                            name: 'Change freeze',
+                            days: [],
+                            from: '00:00',
+                            to: '00:00',
+                            timezone: 'UTC',
+                            action: 'block',
+                            enabled: true,
+                        },
+                    ]),
+                },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await expect(
+                service.triggerDeployment(
+                    { serviceId: 'service-1', environment: 'staging' },
+                    'user-2'
+                )
+            ).rejects.toMatchObject({ code: 'freeze_window' })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('queues a deploy until the active freeze window ends', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            const current = new Date()
+            const minutes = current.getUTCHours() * 60 + current.getUTCMinutes()
+            const day = current.getUTCDay()
+            const clock = (value: number) =>
+                `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+            const window =
+                minutes < 5 || minutes > 1434
+                    ? {
+                          days: [minutes < 5 ? (day + 6) % 7 : day],
+                          from: '23:55',
+                          to: '00:05',
+                      }
+                    : {
+                          days: [day],
+                          from: clock(minutes - 5),
+                          to: clock(minutes + 5),
+                      }
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.freezeWindows': JSON.stringify([
+                        {
+                            name: 'Release train',
+                            ...window,
+                            timezone: 'UTC',
+                            action: 'queue',
+                            enabled: true,
+                        },
+                    ]),
+                },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+            mockRepository.create.mockImplementation((input: any) =>
+                Promise.resolve({
+                    ...mockDeployment,
+                    id: input.id,
+                    environment: 'staging',
+                    status: input.status,
+                    metadata: input.metadata ?? null,
+                })
+            )
+
+            const result = await service.triggerDeployment(
+                { serviceId: 'service-1', environment: 'staging' },
+                'user-2'
+            )
+
+            expect(result.status).toBe('queued')
+            const createArgs = mockRepository.create.mock.calls[0]![0]
+            expect(createArgs.status).toBe('queued')
+            expect(createArgs.metadata.freezeUntil).toEqual(expect.any(String))
+            const freezeUntil = createArgs.metadata.freezeUntil
+
+            const jobs = await service.listQueueJobs({
+                deploymentId: result.id,
+                limit: 1,
+                offset: 0,
+            })
+            expect(jobs.items[0]!.availableAt).toBe(freezeUntil)
+        })
+
+        it('refuses an approval policy that can never reach its approver count', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.approvals': true,
+                    'releases.approvers': 3,
+                },
+            })
+            mockRepository.countEligibleApprovers.mockResolvedValue(1)
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+
+            await expect(
+                service.triggerDeployment(
+                    { serviceId: 'service-1', environment: 'staging' },
+                    'user-1'
+                )
+            ).rejects.toMatchObject({ code: 'approval_policy_unsatisfiable' })
+            expect(mockRepository.create).not.toHaveBeenCalled()
         })
     })
 })

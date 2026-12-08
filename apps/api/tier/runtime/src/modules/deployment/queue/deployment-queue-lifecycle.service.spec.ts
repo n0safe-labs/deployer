@@ -762,5 +762,46 @@ describe('DeploymentQueueLifecycleService', () => {
             await queued.next()
             expect(queued.seen).toHaveLength(1)
         })
+
+        it('releases to a future notBefore, and to now for a past or absent one', async () => {
+            const future = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+            const past = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+            const deploy = (deploymentId: string) =>
+                run(
+                    service.enqueueQueueJob({
+                        type: 'deploy',
+                        maxAttempts: 3,
+                        idempotencyKey: `hold:not-before:${deploymentId}`,
+                        payload: { ...basePayload, deploymentId },
+                        availableAt: '9999-12-31T23:59:59.000Z',
+                    })
+                )
+
+            const scheduledId = '44444444-4444-4444-8444-444444444441'
+            const pastId = '44444444-4444-4444-8444-444444444442'
+            const absentId = '44444444-4444-4444-8444-444444444443'
+            await deploy(scheduledId)
+            await deploy(pastId)
+            await deploy(absentId)
+            const before = Date.now()
+
+            const scheduled = await run(
+                service.releaseQueueJobHold(scheduledId, future)
+            )
+            const releasedPast = await run(
+                service.releaseQueueJobHold(pastId, past)
+            )
+            const releasedNow = await run(service.releaseQueueJobHold(absentId))
+            const after = Date.now()
+
+            // A future freeze release keeps its scheduled moment; the hold is not
+            // collapsed to "now" just because the job could run sooner.
+            expect(scheduled?.availableAt).toBe(future)
+            for (const released of [releasedPast, releasedNow]) {
+                const at = Date.parse(released?.availableAt ?? '')
+                expect(at).toBeGreaterThanOrEqual(before)
+                expect(at).toBeLessThanOrEqual(after)
+            }
+        })
     })
 })

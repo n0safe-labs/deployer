@@ -8,6 +8,7 @@ import { Context, Duration, Effect, Result, Stream } from 'effect'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
+import { roleGrants } from '@deployer/auth/authz'
 import type {
     DeploymentStatus,
     DeploymentLog,
@@ -106,16 +107,24 @@ import {
 } from '../queue/deployment-queue-policy'
 
 import {
+    approvalLedgerState,
+    recordApprovalVote,
+} from './deployment-approval.ledger'
+import {
     APPROVAL_JOB_HOLD_AVAILABLE_AT,
+    approvalDecisionProblem,
     approvalExpiryFrom,
-    canDecideDeploymentApproval,
+    approvalPolicyProblem,
+    canUseDeploymentBreakGlass,
+    DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY,
     isApprovalExpired,
-    requiresProductionApproval,
+    resolveDeploymentApprovalPolicy,
 } from './deployment-approval.policy'
 import {
     planDeploymentCascade,
     type CascadeDependencyEdge,
 } from './deployment-cascade.policy'
+import { evaluateFreezePolicy } from './deployment-freeze.policy'
 import {
     applyResolvedExecutionRules,
     buildReleaseManifest,
@@ -186,6 +195,7 @@ type ResolvedEnvironment = {
     name: string
     type: RequestedEnvironment
     kind: 'stable' | 'preview' | 'ephemeral'
+    requireApproval: boolean
 }
 
 type StreamReplayInput = {
@@ -1137,7 +1147,9 @@ export class DeploymentServiceImpl {
                 input,
                 userId,
                 null,
-                environment
+                environment,
+                undefined,
+                actorPlatformRole
             )
         })
     }
@@ -1195,14 +1207,16 @@ export class DeploymentServiceImpl {
         triggeredBy: string | null,
         systemActor: string | null = null,
         environment?: ResolvedEnvironment,
-        policyOrigin?: DeploymentOrigin
+        policyOrigin?: DeploymentOrigin,
+        actorPlatformRole: PlatformRole | null = null
     ) {
         const { deployment, enqueue } = await this.resolveDeploymentAttempt(
             input,
             { triggeredBy, systemActor },
             environment,
             false,
-            policyOrigin
+            policyOrigin,
+            actorPlatformRole
         )
         await this.enqueueApprovalAware(enqueue)
         return deployment
@@ -1220,8 +1234,26 @@ export class DeploymentServiceImpl {
     private async enqueueApprovalAware(
         enqueue: DeploymentQueueEnqueueInput
     ): Promise<DeploymentQueueEnqueueResult | null> {
+        // A freeze window and an approval are independent holds on the same job.
+        // When the deploy is not (or no longer) approval-parked, the job may only
+        // become claimable at the freeze window's end; the approval release path
+        // passes the same instant as `notBefore`.
+        const freezeUntil =
+            typeof enqueue.metadata?.freezeUntil === 'string'
+                ? enqueue.metadata.freezeUntil
+                : null
+        const releasedAt =
+            freezeUntil === null
+                ? undefined
+                : new Date(
+                      Math.max(Date.now(), Date.parse(freezeUntil))
+                  ).toISOString()
         if (enqueue.metadata?.approvalPending !== true) {
-            return this.enqueueQueueJobRun(enqueue)
+            return this.enqueueQueueJobRun(
+                releasedAt === undefined
+                    ? enqueue
+                    : { ...enqueue, availableAt: releasedAt }
+            )
         }
         const deploymentId = enqueue.payload.deploymentId
         const approval =
@@ -1229,7 +1261,11 @@ export class DeploymentServiceImpl {
                 ? null
                 : await this.deploymentRepository.findApproval(deploymentId)
         if (approval === null || approval.status === 'approved') {
-            return this.enqueueQueueJobRun(enqueue)
+            return this.enqueueQueueJobRun(
+                releasedAt === undefined
+                    ? enqueue
+                    : { ...enqueue, availableAt: releasedAt }
+            )
         }
         // Rejected or expired: the attempt is settled, its job must never run.
         if (approval.status !== 'pending') return null
@@ -1371,16 +1407,126 @@ export class DeploymentServiceImpl {
     }
 
     /**
+     * The explicit break-glass capability: the authz catalogue grants
+     * `deployment:break-glass` to project owners only, while a platform operator
+     * keeps the existing control-role override. Nothing here grants break glass
+     * from a role by name: the question is always the capability.
+     */
+    private async breakGlassCapabilityFor(
+        userId: string | null,
+        actorPlatformRole: PlatformRole | null,
+        projectId: string
+    ): Promise<string | null> {
+        if (this.isPlatformOperator(actorPlatformRole)) {
+            return DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY
+        }
+        if (userId === null) return null
+        const project = await this.host.runUnwrapped(
+            this.projectAccessService.findProjectById(projectId)
+        )
+        if (project === null) return null
+        const role: ProjectRole | null =
+            project.ownerId === userId
+                ? 'owner'
+                : ((
+                      await this.host.runUnwrapped(
+                          this.projectAccessService.findCollaboratorByUserAndProject(
+                              userId,
+                              projectId
+                          )
+                      )
+                  )?.role ?? null)
+        return role !== null && roleGrants(role, 'deployment:break-glass')
+            ? DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY
+            : null
+    }
+
+    /**
+     * Resolve when an attempt needs approval and who may decide it.
+     *
+     * The policy is the single place the environment flag, the group setting and
+     * the legacy production flag are combined. The number of people who can
+     * actually decide is checked HERE, before a row is parked: a 3-of-2 policy
+     * would otherwise wait 24 hours for a vote that can never arrive.
+     *
+     * The break-glass capability is resolved with the policy so the freeze gate
+     * can use the same answer; a freeze window is not an approval, but the same
+     * explicit capability bypasses both.
+     */
+    private async approvalGateFor(input: {
+        projectId: string
+        requesterId: string | null
+        actorPlatformRole: PlatformRole | null
+        environmentName: string
+        isProduction: boolean
+        environmentRequireApproval: boolean | null | undefined
+        projectRequireApprovalForProduction: boolean | undefined
+        settings: Readonly<Record<string, unknown>>
+    }): Promise<{
+        required: boolean
+        approvers: number
+        requiredRole: 'owner' | 'maintainer'
+        breakGlassCapability: string | null
+    }> {
+        const policy = resolveDeploymentApprovalPolicy({
+            environmentName: input.environmentName,
+            isProduction: input.isProduction,
+            environmentRequireApproval: input.environmentRequireApproval,
+            projectRequireApprovalForProduction:
+                input.projectRequireApprovalForProduction,
+            approvalSetting: input.settings['releases.approvals'],
+            approversSetting: input.settings['releases.approvers'],
+        })
+        const soleProjectMember =
+            input.requesterId !== null
+                ? await this.deploymentRepository.isSoleProjectMember(
+                      input.projectId,
+                      input.requesterId
+                  )
+                : false
+        const eligibleApprovers = policy.required
+            ? await this.deploymentRepository.countEligibleApprovers(
+                  input.projectId,
+                  soleProjectMember ? null : input.requesterId
+              )
+            : 0
+        const problem = approvalPolicyProblem({
+            approvers: policy.approvers,
+            eligibleApprovers,
+            soleProjectMember,
+        })
+        if (problem !== null) {
+            throw new DeploymentRefused({
+                code: 'approval_policy_unsatisfiable',
+                reason: problem,
+            })
+        }
+        return {
+            required: policy.required,
+            approvers: policy.approvers,
+            requiredRole: policy.requiredRole,
+            breakGlassCapability: await this.breakGlassCapabilityFor(
+                input.requesterId,
+                input.actorPlatformRole,
+                input.projectId
+            ),
+        }
+    }
+
+    /**
      * The approver rule. Owners and maintainers decide; the requester cannot approve
      * their own attempt unless they are the project's only member, and a platform
      * admin/operator may decide any project's request (but still not their own).
+     *
+     * Votes are append-only, so a second click is refused here with the same answer
+     * the repository's unique index would give, but before any write is attempted.
      */
     private async assertApprovalDecisionAccess(
         deployment: { serviceId: string },
         approval: DeploymentApproval,
         userId: string,
         actorPlatformRole: PlatformRole | null
-    ): Promise<void> {
+    ): Promise<{ role: ProjectRole | null; soleProjectMember: boolean }> {
         const isRequester = approval.requestedBy === userId
         const projectId = await this.deploymentRepository.getServiceProjectId(
             deployment.serviceId
@@ -1398,66 +1544,71 @@ export class DeploymentServiceImpl {
                 reason: `Project '${projectId}' not found`,
             })
         }
-        // A platform operator does not need a membership row, but the second-person
-        // rule still applies to them: they cannot wave through their own request.
-        if (this.isPlatformOperator(actorPlatformRole)) {
-            if (
-                isRequester &&
-                !(await this.deploymentRepository.isSoleProjectMember(
-                    projectId,
-                    userId
-                ))
-            ) {
-                throw new RuntimeForbidden({
-                    reason: 'You cannot approve a production deployment you requested',
-                })
-            }
-            return
+        const votes = await this.deploymentRepository.listApprovalVotes(
+            approval.deploymentId
+        )
+        if (votes.some((vote) => vote.userId === userId)) {
+            throw new RuntimeConflict({
+                reason: 'You have already voted on this approval request',
+            })
         }
-        const role =
-            project.ownerId === userId
-                ? ('owner' as ProjectRole)
-                : await this.host
-                      .runUnwrapped(
-                          this.projectAccessService.findCollaboratorByUserAndProject(
-                              userId,
-                              projectId
-                          )
-                      )
-                      .then((collaborator) => collaborator?.role ?? null)
         const soleProjectMember = isRequester
             ? await this.deploymentRepository.isSoleProjectMember(
                   projectId,
                   userId
               )
             : false
-        if (
-            !canDecideDeploymentApproval({
-                role: role,
-                soleProjectMember,
-                isRequester,
-            })
-        ) {
-            throw new RuntimeForbidden({
-                reason: isRequester
-                    ? 'You cannot approve a production deployment you requested'
-                    : 'Only a project owner or maintainer can decide a production approval',
-            })
+        // A platform operator does not need a membership row, but the second-person
+        // rule still applies to them. Naming the override role `owner` keeps that
+        // rule in the shared policy instead of re-implementing it here.
+        const role: ProjectRole | null = this.isPlatformOperator(
+            actorPlatformRole
+        )
+            ? 'owner'
+            : project.ownerId === userId
+              ? 'owner'
+              : await this.host
+                    .runUnwrapped(
+                        this.projectAccessService.findCollaboratorByUserAndProject(
+                            userId,
+                            projectId
+                        )
+                    )
+                    .then((collaborator) => collaborator?.role ?? null)
+        const alreadyDecided = approval.status !== 'pending'
+        const problem = approvalDecisionProblem({
+            role,
+            soleProjectMember,
+            isRequester,
+            alreadyDecided,
+        })
+        if (problem !== null) {
+            if (alreadyDecided) {
+                throw new RuntimeConflict({ reason: problem })
+            }
+            throw new RuntimeForbidden({ reason: problem })
         }
+        return { role, soleProjectMember }
     }
 
     /**
-     * Approve or reject the production request that parked a deployment.
+     * Decide the request that parked a deployment.
      *
-     * Approval flips the row back to `queued` and releases its held queue job; rejection
-     * settles the row as `failed` with the reason on `errorMessage` and cancels the job.
-     * Both are guarded on `pending`, so two deciders produce one outcome.
+     * An approval is a VOTE, not a settlement: the request is satisfied only when
+     * the resolved count of DISTINCT eligible people has approved. A rejection
+     * settles it immediately. Break glass is an explicit capability (owner or
+     * platform operator) and satisfies the count for that attempt; the repository
+     * writes its audit event in the same transaction as the vote.
+     *
+     * On settlement the deployment flips back to `queued` and its held queue job is
+     * released — at the freeze window's end when the attempt was also queued by a
+     * freeze, never before it.
      */
     private async decideDeploymentApproval(
         deploymentId: string,
         userId: string,
         actorPlatformRole: PlatformRole | null,
-        decision: 'approved' | 'rejected',
+        decision: 'approved' | 'rejected' | 'break_glass',
         note: string | null
     ): Promise<{
         deployment: DeploymentRecord
@@ -1484,45 +1635,153 @@ export class DeploymentServiceImpl {
                 reason: 'The production approval request has expired',
             })
         }
-        await this.assertApprovalDecisionAccess(
+        const access = await this.assertApprovalDecisionAccess(
             deployment,
             pending,
             userId,
             actorPlatformRole
         )
-        const approval = await this.deploymentRepository.settleApproval(
-            deploymentId,
+        if (decision === 'break_glass') {
+            const projectId =
+                await this.deploymentRepository.getServiceProjectId(
+                    deployment.serviceId
+                )
+            const capability =
+                projectId === null
+                    ? null
+                    : await this.breakGlassCapabilityFor(
+                          userId,
+                          actorPlatformRole,
+                          projectId
+                      )
+            if (
+                !canUseDeploymentBreakGlass({
+                    capability,
+                    role: access.role,
+                })
+            ) {
+                throw new RuntimeForbidden({
+                    reason: 'Break glass needs the deployment:break-glass capability (owner) or a platform operator role',
+                })
+            }
+        }
+
+        const existingVotes =
+            await this.deploymentRepository.listApprovalVotes(deploymentId)
+        const decidedAt = new Date().toISOString()
+        const recorded = recordApprovalVote(
+            existingVotes,
+            { userId, decision, comment: note, decidedAt },
             {
-                status: decision,
-                decidedBy: userId,
-                comment: note,
+                requesterId: pending.requestedBy ?? '',
+                soleProjectMember: access.soleProjectMember,
             }
         )
-        if (approval === null) {
+        if (recorded.problem !== null) {
+            throw new RuntimeConflict({ reason: recorded.problem })
+        }
+        const vote = await this.deploymentRepository.insertApprovalVote({
+            deploymentId,
+            userId,
+            decision,
+            comment: note,
+            decidedAt,
+            ...(decision === 'break_glass'
+                ? {
+                      audit: {
+                          serviceId: deployment.serviceId,
+                          scope: 'approval' as const,
+                          reason: note ?? 'Break glass approval',
+                      },
+                  }
+                : {}),
+        })
+        if (vote === null) {
             throw new RuntimeConflict({
-                reason: 'The production approval request was already decided',
+                reason: 'You have already voted on this approval request',
             })
         }
 
-        const decidedAt = new Date().toISOString()
-        if (decision === 'approved') {
-            const queued = await this.deploymentRepository.updateStatus(
+        const ledger = approvalLedgerState({
+            votes: recorded.votes,
+            requiredApprovals: pending.requiredApprovals,
+            requesterId: pending.requestedBy ?? '',
+            soleProjectMember: access.soleProjectMember,
+            breakGlassApplied: decision === 'break_glass',
+        })
+        const annotated: DeploymentApproval = {
+            ...pending,
+            approvals: ledger.approvals,
+            rejected: ledger.rejected,
+            votes: recorded.votes.map((entry) => ({
+                userId: entry.userId,
+                decision: entry.decision,
+                comment: entry.comment ?? null,
+                decidedAt: entry.decidedAt,
+            })),
+        }
+
+        // Still short of the required count: the request stays pending and the
+        // held queue job keeps its sentinel. The next eligible person may vote.
+        if (!ledger.satisfied && !ledger.rejected) {
+            await this.recordApprovalEvent(
+                deployment.serviceId,
                 deploymentId,
-                'queued',
+                annotated
+            )
+            await this.deploymentRepository.insertLog(deploymentId, {
+                level: 'info',
+                message: `Approval ${String(ledger.approvals)} of ${String(pending.requiredApprovals)} recorded; ${String(ledger.remaining)} more needed`,
+                phase: 'queued',
+                step: 'approval',
+                stage: 'approval',
+                correlationId: deploymentId,
+                metadata: {
+                    structured: true,
+                    approvalId: pending.id,
+                    approvals: ledger.approvals,
+                    requiredApprovals: pending.requiredApprovals,
+                },
+            })
+            return { deployment, approval: annotated }
+        }
+
+        if (ledger.rejected) {
+            const approval = await this.deploymentRepository.settleApproval(
+                deploymentId,
                 {
-                    ...(deployment.metadata ?? {}),
-                    approvalStatus: 'approved',
-                    approvalDecidedBy: userId,
-                    approvalDecidedAt: decidedAt,
+                    status: 'rejected',
+                    decidedBy: userId,
+                    comment: note,
                 }
             )
-            if (queued === null) {
+            if (approval === null) {
                 throw new RuntimeConflict({
-                    reason: `Deployment '${deploymentId}' changed state before the approval was applied`,
+                    reason: 'The production approval request was already decided',
+                })
+            }
+            const rejected = await this.deploymentRepository.updateStatus(
+                deploymentId,
+                'failed',
+                {
+                    ...(deployment.metadata ?? {}),
+                    approvalStatus: 'rejected',
+                    approvalDecidedBy: userId,
+                    approvalDecidedAt: decidedAt,
+                },
+                undefined,
+                `Production deployment rejected${note ? `: ${note}` : ''}`
+            )
+            if (rejected === null) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${deploymentId}' changed state before the rejection was applied`,
                 })
             }
             await this.host.runUnwrapped(
-                this.queue.releaseQueueJobHold(deploymentId)
+                this.queue.cancelJobsForDeployment(
+                    deploymentId,
+                    'approval_rejected'
+                )
             )
             await this.recordApprovalEvent(
                 deployment.serviceId,
@@ -1532,32 +1791,51 @@ export class DeploymentServiceImpl {
             this.emitApprovalStatusChanged(
                 deployment,
                 'awaiting_approval',
-                'queued'
+                'failed'
             )
-            return { deployment: queued, approval }
+            return { deployment: rejected, approval }
         }
 
-        const rejected = await this.deploymentRepository.updateStatus(
+        const approval = await this.deploymentRepository.settleApproval(
             deploymentId,
-            'failed',
+            {
+                status: 'approved',
+                decidedBy: userId,
+                comment: note,
+            }
+        )
+        if (approval === null) {
+            throw new RuntimeConflict({
+                reason: 'The production approval request was already decided',
+            })
+        }
+        const queued = await this.deploymentRepository.updateStatus(
+            deploymentId,
+            'queued',
             {
                 ...(deployment.metadata ?? {}),
-                approvalStatus: 'rejected',
+                approvalStatus: 'approved',
                 approvalDecidedBy: userId,
                 approvalDecidedAt: decidedAt,
-            },
-            undefined,
-            `Production deployment rejected${note ? `: ${note}` : ''}`
+                ...(decision === 'break_glass'
+                    ? {
+                          approvalBreakGlass: true,
+                          approvalBreakGlassReason: note,
+                      }
+                    : {}),
+            }
         )
-        if (rejected === null) {
+        if (queued === null) {
             throw new RuntimeConflict({
-                reason: `Deployment '${deploymentId}' changed state before the rejection was applied`,
+                reason: `Deployment '${deploymentId}' changed state before the approval was applied`,
             })
         }
         await this.host.runUnwrapped(
-            this.queue.cancelJobsForDeployment(
+            this.queue.releaseQueueJobHold(
                 deploymentId,
-                'approval_rejected'
+                typeof deployment.metadata?.freezeUntil === 'string'
+                    ? deployment.metadata.freezeUntil
+                    : undefined
             )
         )
         await this.recordApprovalEvent(
@@ -1568,9 +1846,9 @@ export class DeploymentServiceImpl {
         this.emitApprovalStatusChanged(
             deployment,
             'awaiting_approval',
-            'failed'
+            'queued'
         )
-        return { deployment: rejected, approval }
+        return { deployment: queued, approval }
     }
 
     approveDeployment(
@@ -1607,6 +1885,28 @@ export class DeploymentServiceImpl {
         })
     }
 
+    /**
+     * Release a parked deployment with the explicit break-glass capability. The vote
+     * is recorded as `break_glass`, never as an `approved` vote, so the audit trail
+     * says what happened even though the outcome is the same.
+     */
+    breakGlassDeployment(
+        deploymentId: string,
+        userId: string,
+        actorPlatformRole: PlatformRole | null,
+        reason: string
+    ) {
+        return attempt(async () => {
+            return this.decideDeploymentApproval(
+                deploymentId,
+                userId,
+                actorPlatformRole,
+                'break_glass',
+                reason
+            )
+        })
+    }
+
     getDeploymentApproval(
         deploymentId: string,
         requesterId: string,
@@ -1619,7 +1919,22 @@ export class DeploymentServiceImpl {
                 actorPlatformRole
             )
             await this.expireOverdueApprovals()
-            return this.deploymentRepository.findApproval(deploymentId)
+            const approval =
+                await this.deploymentRepository.findApproval(deploymentId)
+            if (approval === null) return null
+            const deployment = await this.getDeploymentByIdRun(deploymentId)
+            const projectId =
+                await this.deploymentRepository.getServiceProjectId(
+                    deployment.serviceId
+                )
+            const breakGlassAllowed =
+                projectId !== null &&
+                (await this.breakGlassCapabilityFor(
+                    requesterId,
+                    actorPlatformRole,
+                    projectId
+                )) !== null
+            return { ...approval, breakGlassAllowed }
         })
     }
 
@@ -1676,7 +1991,9 @@ export class DeploymentServiceImpl {
         /** DEPLOY-106: the PR head is a fork; the preview-run relay knows it, a saved source may too. */
         pullRequestIsFork = false,
         /** FEAT-069: an auto-update is automatic but not a provider event. */
-        policyOrigin?: DeploymentOrigin
+        policyOrigin?: DeploymentOrigin,
+        /** The caller's platform role, so break glass keeps its control-role override. */
+        actorPlatformRole: PlatformRole | null = null
     ): Promise<{
         deployment: CreatedDeployment
         enqueue: DeploymentQueueEnqueueInput
@@ -2199,16 +2516,54 @@ export class DeploymentServiceImpl {
         const correlationId = randomUUID()
         const deploymentId = randomUUID()
         const environmentId = environment.id
-        // PROJ-089: a production deploy behind `requireApprovalForProduction` is created
-        // PARKED. Its plan and manifest are persisted like any attempt, but the queue job
-        // is not claimable until a project maintainer approves it, and a webhook/system
-        // trigger goes through the same gate as a button.
-        const requiresApproval = requiresProductionApproval({
-            environment: requestedEnvironment,
-            requireApprovalForProduction:
+        // PROJ-089/DEPLOY-009: one resolved policy decides whether this attempt
+        // parks. Every source (environment flag, group setting, legacy production
+        // flag) is combined before anything is written, and an unsatisfiable N-of-M
+        // count is refused here rather than parked for a vote that can never arrive.
+        const approvalGate = await this.approvalGateFor({
+            projectId: runtimeConfigurationSeed.projectId,
+            requesterId: triggeredBy,
+            actorPlatformRole,
+            environmentName: environment.name,
+            isProduction: requestedEnvironment === 'production',
+            environmentRequireApproval: environment.requireApproval,
+            projectRequireApprovalForProduction:
                 resolvedRuntimeConfiguration.effective.deployment
                     .requireApprovalForProduction,
+            settings: storedSettings,
         })
+        // Release freeze windows gate every attempt, approved or not: a `block`
+        // window refuses, a `queue` window parks the job until it closes. Break
+        // glass is the same explicit capability the approval gate uses, so it is
+        // only consulted when the first evaluation did not allow the deploy.
+        const freezeNow = new Date()
+        const freezeInput = {
+            value: storedSettings['releases.freezeWindows'],
+            now: freezeNow,
+            deploymentId,
+            actorId: triggeredBy,
+        }
+        let freeze = evaluateFreezePolicy(freezeInput)
+        if (
+            freeze.decision !== 'allow' &&
+            approvalGate.breakGlassCapability !== null
+        ) {
+            freeze = evaluateFreezePolicy({
+                ...freezeInput,
+                breakGlassCapability: approvalGate.breakGlassCapability,
+            })
+        }
+        if (freeze.decision === 'block') {
+            throw new DeploymentRefused({
+                code: freeze.code ?? 'freeze_window',
+                reason:
+                    freeze.reason ??
+                    'Deployment is blocked by a release freeze window',
+            })
+        }
+        const freezeUntil =
+            freeze.decision === 'queue' ? (freeze.until ?? null) : null
+        const requiresApproval = approvalGate.required
         // DEPLOY-003: the manifest is built and stored ON the row before the job is
         // enqueued, so a restart between trigger and execution keeps the plan, the
         // effective config and the env snapshot refs.
@@ -2239,7 +2594,35 @@ export class DeploymentServiceImpl {
             sourceConfig: settings.source,
             releaseManifest,
             status: requiresApproval ? 'awaiting_approval' : 'queued',
+            metadata: freezeUntil !== null ? { freezeUntil } : {},
+            ...(freeze.auditEvent
+                ? {
+                      auditEvents: [
+                          {
+                              scope: 'freeze' as const,
+                              reason: freeze.auditEvent.reason,
+                              actorId: freeze.auditEvent.actorId,
+                          },
+                      ],
+                  }
+                : {}),
         })
+
+        if (freezeUntil !== null) {
+            await this.deploymentRepository.insertLog(deployment.id, {
+                level: 'info',
+                message: `Deployment queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                phase: 'queued',
+                step: 'freeze_window',
+                stage: 'approval',
+                correlationId,
+                metadata: {
+                    structured: true,
+                    freezeWindow: freeze.window?.name,
+                    freezeUntil,
+                },
+            })
+        }
 
         await this.deploymentRepository.insertLog(deployment.id, {
             level: 'info',
@@ -2265,7 +2648,9 @@ export class DeploymentServiceImpl {
             null,
             requiresApproval
                 ? 'Deployment awaiting production approval'
-                : 'Deployment queued'
+                : freezeUntil !== null
+                  ? `Deployment queued until the release freeze window ends (${freezeUntil})`
+                  : 'Deployment queued'
         )
 
         if (requiresApproval) {
@@ -2273,7 +2658,8 @@ export class DeploymentServiceImpl {
                 deploymentId: deployment.id,
                 requestedBy: triggeredBy,
                 requestedBySystem: systemActor,
-                requiredRole: 'maintainer',
+                requiredRole: approvalGate.requiredRole,
+                requiredApprovals: approvalGate.approvers,
                 expiresAt: approvalExpiryFrom(),
             })
             if (approval === null) {
@@ -2377,10 +2763,14 @@ export class DeploymentServiceImpl {
                     reason: 'deployment_trigger',
                     source: 'deployment.trigger',
                     ...(requiresApproval ? { approvalPending: true } : {}),
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
                     ...(actor.parentDeploymentId
                         ? { parentDeploymentId: actor.parentDeploymentId }
                         : {}),
                 },
+                ...(!requiresApproval && freezeUntil !== null
+                    ? { availableAt: freezeUntil }
+                    : {}),
             },
         }
     }
@@ -2630,7 +3020,9 @@ export class DeploymentServiceImpl {
                     input,
                     userId,
                     null,
-                    environment
+                    environment,
+                    undefined,
+                    actorPlatformRole
                 )
                 return {
                     runId: deployment.id,
@@ -2700,7 +3092,10 @@ export class DeploymentServiceImpl {
                                     : { environmentId: input.environmentId }),
                             },
                             { triggeredBy: userId, systemActor: null },
-                            environment
+                            environment,
+                            false,
+                            undefined,
+                            actorPlatformRole
                         )
                         const claimed = await claim(
                             node.serviceId,
@@ -2728,7 +3123,10 @@ export class DeploymentServiceImpl {
                         triggeredBy: userId,
                         systemActor: null,
                     },
-                    environment
+                    environment,
+                    false,
+                    undefined,
+                    actorPlatformRole
                 )
                 const rootClaim = await claim(
                     input.serviceId,
@@ -3990,18 +4388,52 @@ export class DeploymentServiceImpl {
                     serviceRecord: seed.service,
                 })
             )
-            const requiresApproval = requiresProductionApproval({
-                environment: targetLegacyEnvironment,
-                requireApprovalForProduction:
+            const approvalGate = await this.approvalGateFor({
+                projectId: seed.projectId,
+                requesterId: userId,
+                actorPlatformRole,
+                environmentName: target.name,
+                isProduction: targetLegacyEnvironment === 'production',
+                environmentRequireApproval: target.requireApproval,
+                projectRequireApprovalForProduction:
                     resolved.effective.deployment.requireApprovalForProduction,
+                settings: seed.settings ?? {},
             })
+            const deploymentId = randomUUID()
+            const freezeSettings = seed.settings ?? {}
+            const freezeInput = {
+                value: freezeSettings['releases.freezeWindows'],
+                now: new Date(),
+                deploymentId,
+                actorId: userId,
+            }
+            let freeze = evaluateFreezePolicy(freezeInput)
+            if (
+                freeze.decision !== 'allow' &&
+                approvalGate.breakGlassCapability !== null
+            ) {
+                freeze = evaluateFreezePolicy({
+                    ...freezeInput,
+                    breakGlassCapability: approvalGate.breakGlassCapability,
+                })
+            }
+            if (freeze.decision === 'block') {
+                throw new DeploymentRefused({
+                    code: freeze.code ?? 'freeze_window',
+                    reason:
+                        freeze.reason ??
+                        'Deployment is blocked by a release freeze window',
+                })
+            }
+            const freezeUntil =
+                freeze.decision === 'queue' ? (freeze.until ?? null) : null
+            const requiresApproval = approvalGate.required
 
             await this.assertProjectDeploymentCapacity(
                 seed.projectId,
                 source.serviceId
             )
 
-            const deploymentId = randomUUID()
             const promoted = await this.deploymentRepository.create({
                 id: deploymentId,
                 serviceId: source.serviceId,
@@ -4020,7 +4452,19 @@ export class DeploymentServiceImpl {
                     promotedFrom: sourceDeploymentId,
                     promotedFromEnvironment: source.environment,
                     ...(reason ? { promotionReason: reason } : {}),
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
                 },
+                ...(freeze.auditEvent
+                    ? {
+                          auditEvents: [
+                              {
+                                  scope: 'freeze' as const,
+                                  reason: freeze.auditEvent.reason,
+                                  actorId: freeze.auditEvent.actorId,
+                              },
+                          ],
+                      }
+                    : {}),
             })
 
             const projectId =
@@ -4033,8 +4477,24 @@ export class DeploymentServiceImpl {
                 source.status,
                 requiresApproval
                     ? 'Promotion awaiting production approval'
-                    : 'Promotion queued'
+                    : freezeUntil !== null
+                      ? `Promotion queued until the release freeze window ends (${freezeUntil})`
+                      : 'Promotion queued'
             )
+            if (freezeUntil !== null) {
+                await this.deploymentRepository.insertLog(promoted.id, {
+                    level: 'info',
+                    message: `Promotion queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                    phase: 'queued',
+                    step: 'freeze_window',
+                    stage: 'approval',
+                    metadata: {
+                        structured: true,
+                        freezeWindow: freeze.window?.name,
+                        freezeUntil,
+                    },
+                })
+            }
             await this.deploymentRepository.insertLog(promoted.id, {
                 level: 'info',
                 message: `Promoting deployment ${sourceDeploymentId} (${source.containerImage}) from ${source.environment} to ${target.name} — no build`,
@@ -4053,7 +4513,8 @@ export class DeploymentServiceImpl {
                         deploymentId: promoted.id,
                         requestedBy: userId,
                         requestedBySystem: null,
-                        requiredRole: 'maintainer',
+                        requiredRole: approvalGate.requiredRole,
+                        requiredApprovals: approvalGate.approvers,
                         expiresAt: approvalExpiryFrom(),
                     }
                 )
@@ -4103,6 +4564,7 @@ export class DeploymentServiceImpl {
                     reason: 'deployment_promotion',
                     source: 'deployment.promote',
                     approvalPending: requiresApproval,
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
                 },
             })
 
@@ -4334,20 +4796,68 @@ export class DeploymentServiceImpl {
                       parentDeploymentId: id,
                   })
                 : undefined
-            // PROJ-089: a retry re-runs the rollout, so it is gated like a fresh trigger. The
-            // setting is read from the project row (the same source the resolver uses): a
-            // production retry asks for a second person again rather than inheriting a stale
-            // approval from the attempt that failed.
+            // PROJ-089/DEPLOY-009: a retry re-runs the rollout, so it resolves the
+            // same policy a fresh trigger does (environment flag, group settings and
+            // the legacy production flag): a production retry asks for its people
+            // again rather than inheriting a stale approval from the failed attempt.
             const retrySeed =
                 await this.deploymentRepository.getRuntimeConfigurationSeed(
                     deployment.serviceId
                 )
-            const retryRequiresApproval = requiresProductionApproval({
-                environment: deployment.environment,
-                requireApprovalForProduction:
+            const retryGateProjectId =
+                retrySeed?.projectId ??
+                (await this.deploymentRepository.getServiceProjectId(
+                    deployment.serviceId
+                ))
+            if (retryGateProjectId === null) {
+                throw new RuntimeNotFound({
+                    reason: `Service '${deployment.serviceId}' not found`,
+                })
+            }
+            const retrySettings = retrySeed?.settings ?? {}
+            const approvalGate = await this.approvalGateFor({
+                projectId: retryGateProjectId,
+                requesterId: userId,
+                actorPlatformRole,
+                environmentName: deployment.environment,
+                isProduction: deployment.environment === 'production',
+                environmentRequireApproval: deployment.environmentId
+                    ? await this.deploymentRepository.getEnvironmentRequireApproval(
+                          deployment.environmentId
+                      )
+                    : null,
+                projectRequireApprovalForProduction:
                     retrySeed?.projectSettings?.requireApprovalForProduction ===
                     true,
+                settings: retrySettings,
             })
+            const freezeInput = {
+                value: retrySettings['releases.freezeWindows'],
+                now: new Date(),
+                deploymentId: retryId,
+                actorId: userId,
+            }
+            let freeze = evaluateFreezePolicy(freezeInput)
+            if (
+                freeze.decision !== 'allow' &&
+                approvalGate.breakGlassCapability !== null
+            ) {
+                freeze = evaluateFreezePolicy({
+                    ...freezeInput,
+                    breakGlassCapability: approvalGate.breakGlassCapability,
+                })
+            }
+            if (freeze.decision === 'block') {
+                throw new DeploymentRefused({
+                    code: freeze.code ?? 'freeze_window',
+                    reason:
+                        freeze.reason ??
+                        'Deployment is blocked by a release freeze window',
+                })
+            }
+            const freezeUntil =
+                freeze.decision === 'queue' ? (freeze.until ?? null) : null
+            const retryRequiresApproval = approvalGate.required
             await this.assertProjectDeploymentCapacity(
                 retrySeed?.projectId,
                 deployment.serviceId
@@ -4362,21 +4872,50 @@ export class DeploymentServiceImpl {
                 sourceConfig: deployment.sourceConfig ?? undefined,
                 releaseManifest: retryManifest,
                 status: retryRequiresApproval ? 'awaiting_approval' : 'queued',
+                metadata: freezeUntil !== null ? { freezeUntil } : {},
+                ...(freeze.auditEvent
+                    ? {
+                          auditEvents: [
+                              {
+                                  scope: 'freeze' as const,
+                                  reason: freeze.auditEvent.reason,
+                                  actorId: freeze.auditEvent.actorId,
+                              },
+                          ],
+                      }
+                    : {}),
             })
             await this.emitLifecycleQueued(
                 retry,
                 null,
                 retryRequiresApproval
                     ? 'Retry deployment awaiting production approval'
-                    : 'Retry deployment queued'
+                    : freezeUntil !== null
+                      ? `Retry deployment queued until the release freeze window ends (${freezeUntil})`
+                      : 'Retry deployment queued'
             )
+            if (freezeUntil !== null) {
+                await this.deploymentRepository.insertLog(retry.id, {
+                    level: 'info',
+                    message: `Retry deployment queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                    phase: 'queued',
+                    step: 'freeze_window',
+                    stage: 'approval',
+                    metadata: {
+                        structured: true,
+                        freezeWindow: freeze.window?.name,
+                        freezeUntil,
+                    },
+                })
+            }
             if (retryRequiresApproval) {
                 const approval = await this.deploymentRepository.createApproval(
                     {
                         deploymentId: retry.id,
                         requestedBy: userId,
                         requestedBySystem: null,
-                        requiredRole: 'maintainer',
+                        requiredRole: approvalGate.requiredRole,
+                        requiredApprovals: approvalGate.approvers,
                         expiresAt: approvalExpiryFrom(),
                     }
                 )
@@ -4436,9 +4975,10 @@ export class DeploymentServiceImpl {
 
             await this.enqueueApprovalAware({
                 type: 'retry',
-                ...(retryRequiresApproval
-                    ? { metadata: { approvalPending: true } }
-                    : {}),
+                metadata: {
+                    ...(retryRequiresApproval ? { approvalPending: true } : {}),
+                    ...(freezeUntil !== null ? { freezeUntil } : {}),
+                },
                 idempotencyKey: `retry:${retry.id}`,
                 payload: {
                     deploymentId: retry.id,

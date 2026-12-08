@@ -278,7 +278,8 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
     }
 
     releaseApprovalHold(
-        deploymentId: string
+        deploymentId: string,
+        notBefore?: string | null
     ): ReturnType<DeploymentQueueRepositoryShape['releaseApprovalHold']> {
         return Effect.sync(() => {
             const job = [...this.jobs.values()].find(
@@ -287,10 +288,20 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
                     candidate.status === 'queued'
             )
             if (job === undefined) return null
+            const now = new Date()
+            const parsed =
+                notBefore === undefined || notBefore === null
+                    ? Number.NaN
+                    : Date.parse(notBefore)
+            const availableAt = new Date(
+                Number.isFinite(parsed)
+                    ? Math.max(now.getTime(), parsed)
+                    : now.getTime()
+            )
             const released: DeploymentQueueJob = {
                 ...job,
-                availableAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
+                availableAt: availableAt.toISOString(),
+                updatedAt: now.toISOString(),
             }
             this.jobs.set(job.id, released)
             return released

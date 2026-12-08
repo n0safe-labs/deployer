@@ -713,6 +713,22 @@ export class DeploymentController {
             })
     }
 
+    @Implement(deploymentContract.breakGlass)
+    breakGlass() {
+        return procedure(deploymentContract.breakGlass)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.breakGlassDeployment(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context),
+                    input.body.reason
+                )
+            })
+    }
+
     /**
      * Re-probe the recorded health URL (`36 §4.5`). Read scope: it is one outbound
      * request, so whoever can see the run may learn whether it answers.

@@ -76,6 +76,9 @@ export type DeploymentRefusalCode =
     | 'auto_sync_disabled'
     | 'branch_not_tracked'
     | 'watch_paths_unmatched'
+    | 'freeze_window'
+    | 'deployment_policy_invalid'
+    | 'approval_policy_unsatisfiable'
 
 export class DeploymentRefused extends domainError(
     'DeploymentRefused',
