@@ -1,0 +1,11 @@
+{
+    "extends": ["//"],
+    "tasks": {
+        "lint": {
+            "dependsOn": ["^build:types"]
+        },
+        "type-check": {
+            "dependsOn": ["^build:types"]
+        }
+    }
+}

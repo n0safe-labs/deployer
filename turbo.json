@@ -212,6 +212,7 @@
     },
     "build": {
       "dependsOn": [
+        "build:types",
         "^build"
       ],
       "outputs": [
@@ -349,8 +350,8 @@
     },
     "lint": {
       "dependsOn": [
-        "^build:types",
-        "^build"
+        "build:types",
+        "^build:types"
       ],
       "inputs": [
         "src/**",
@@ -418,6 +419,7 @@
     },
     "type-check": {
       "dependsOn": [
+        "build:types",
         "^build:types"
       ],
       "inputs": [
