@@ -3,6 +3,20 @@ import z from 'zod/v4'
 
 import { projectResourceConfigSchema } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    PROJECT_TRANSFER_LIMITS,
+    PROJECT_TRANSFER_SCHEMA_VERSION,
+    PROJECT_TRANSFER_SECRET_PLACEHOLDER,
+    projectTransferCloneInputSchema,
+    projectTransferConflictPolicySchema,
+    projectTransferExportBundleSchema,
+    projectTransferExportQuerySchema,
+    projectTransferFormatSchema,
+    projectTransferImportInputSchema,
+    projectTransferMoveGroupInputSchema,
+    projectTransferMoveServiceInputSchema,
+    projectTransferReportSchema,
+} from '@deployer/project-contracts/modules/project-transfer/index'
 
 import {
     projectAckSchema,
@@ -15,6 +29,49 @@ import {
     projectListQuerySchema,
     projectListViewSchema,
 } from './service-schemas'
+
+/**
+ * FEAT-089 — export/import, clone and move, as the dashboard calls them.
+ *
+ * The document and report shapes are the owner's (`@deployer/project-contracts`):
+ * the screen must render exactly what the project service will write, and a
+ * second copy of the schema would let the two drift. The BFF adds only its
+ * public paths and the delegated access statement.
+ */
+export {
+    PROJECT_TRANSFER_LIMITS,
+    PROJECT_TRANSFER_SCHEMA_VERSION,
+    PROJECT_TRANSFER_SECRET_PLACEHOLDER,
+    projectTransferCloneInputSchema,
+    projectTransferConflictPolicySchema,
+    projectTransferExportBundleSchema,
+    projectTransferExportQuerySchema,
+    projectTransferFormatSchema,
+    projectTransferImportInputSchema,
+    projectTransferMoveGroupInputSchema,
+    projectTransferMoveServiceInputSchema,
+    projectTransferReportSchema,
+}
+export type {
+    ProjectTransferCloneInput,
+    ProjectTransferConflictPolicy,
+    ProjectTransferDocument,
+    ProjectTransferDomain,
+    ProjectTransferEnvironment,
+    ProjectTransferExportBundle,
+    ProjectTransferFormat,
+    ProjectTransferGroup,
+    ProjectTransferImportInput,
+    ProjectTransferMoveGroupInput,
+    ProjectTransferMoveServiceInput,
+    ProjectTransferReport,
+    ProjectTransferReportEntry,
+    ProjectTransferRequiredSecret,
+    ProjectTransferSchedule,
+    ProjectTransferService,
+    ProjectTransferServiceRuntime,
+    ProjectTransferVariableSet,
+} from '@deployer/project-contracts/modules/project-transfer/index'
 
 /**
  * Projects: the one thing the dashboard needs before it can create a real service.
@@ -154,6 +211,108 @@ export const resourceConfigContract = oc.router({
     update: projectResourceConfigUpdateContract,
 })
 
+const exportOps = standard.zod(
+    projectTransferExportBundleSchema,
+    'projectTransferExport'
+)
+const reportOps = standard.zod(
+    projectTransferReportSchema,
+    'projectTransferReport'
+)
+
+/**
+ * Download one project's portable document. `format=json|yaml` chooses the
+ * serialization; the answer carries the content and its checksum so the browser
+ * can save the file without a second request.
+ */
+export const projectTransferExportContract = exportOps
+    .read({ idFieldName: 'projectId', idSchema: z.uuid() })
+    .path('/projects/{projectId}/transfer/export')
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/projects/${p('projectId', z.uuid())}/transfer/export`
+            )
+            .query(projectTransferExportQuerySchema)
+    )
+    .output(projectTransferExportBundleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Validate an upload and report what an import WOULD do. No rows are written. */
+export const projectTransferPreviewImportContract = reportOps
+    .create()
+    .path('/projects/transfer/import/preview')
+    .input((b) => b.body(projectTransferImportInputSchema))
+    .output(projectTransferReportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Import into an existing project, or create one when no target is named. */
+export const projectTransferImportContract = reportOps
+    .create()
+    .path('/projects/transfer/import')
+    .input((b) => b.body(projectTransferImportInputSchema))
+    .output(projectTransferReportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Clone one project through the same export/import pipeline. */
+export const projectTransferCloneContract = reportOps
+    .create()
+    .path('/projects/{projectId}/transfer/clone')
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/projects/${p('projectId', z.uuid())}/transfer/clone`
+            )
+            .body(projectTransferCloneInputSchema)
+    )
+    .output(projectTransferReportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Move one service (and its subtree) to another project. */
+export const projectTransferMoveServiceContract = reportOps
+    .create()
+    .path('/projects/transfer/services/{serviceId}/move')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/projects/transfer/services/${p('serviceId', z.uuid())}/move`
+            )
+            .body(projectTransferMoveServiceInputSchema)
+    )
+    .output(projectTransferReportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Move one group (and its subtree) to another project. */
+export const projectTransferMoveGroupContract = reportOps
+    .create()
+    .path('/projects/transfer/groups/{groupId}/move')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/projects/transfer/groups/${p('groupId', z.uuid())}/move`
+            )
+            .body(projectTransferMoveGroupInputSchema)
+    )
+    .output(projectTransferReportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const projectTransferContract = oc.router({
+    export: projectTransferExportContract,
+    previewImport: projectTransferPreviewImportContract,
+    import: projectTransferImportContract,
+    clone: projectTransferCloneContract,
+    moveService: projectTransferMoveServiceContract,
+    moveGroup: projectTransferMoveGroupContract,
+})
+
 export const projectsContract = oc.router({
     list: bffProjectListContract,
     get: projectGetContract,
@@ -162,6 +321,7 @@ export const projectsContract = oc.router({
     verifyDomain: projectVerifyDomainContract,
     removeDomain: projectRemoveDomainContract,
     resourceConfig: resourceConfigContract,
+    transfer: projectTransferContract,
 })
 
 export type ProjectsContract = typeof projectsContract

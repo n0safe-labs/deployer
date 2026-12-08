@@ -13,6 +13,7 @@ import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
+import { projectTransferContract } from '@deployer/project-contracts/modules/project-transfer/index'
 import {
     collectControllerRoutes,
     collectContractRoutes,
@@ -38,6 +39,8 @@ const contract = oc.router({
     domain: domainContract,
     group: groupContract,
     servicePreviewTopology: servicePreviewTopologyContract,
+    // FEAT-089 is served here but not yet in the shared service barrel.
+    projectTransfer: projectTransferContract,
     // Served here, owned by the BFF's package: the template catalogue.
     template: templateContract,
 })

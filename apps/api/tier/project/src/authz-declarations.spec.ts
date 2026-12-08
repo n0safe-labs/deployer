@@ -17,6 +17,7 @@ import { ServiceDomainController } from './modules/domain/controllers/service-do
 import { GroupController } from './modules/group/controllers/group.controller'
 import { ManifestController } from './modules/manifest/controllers/manifest.controller'
 import { ProjectController } from './modules/project/controllers/project.controller'
+import { ProjectTransferController } from './modules/project-transfer/project-transfer.controller'
 import { ServiceController } from './modules/service/controllers/service.controller'
 import { TemplateController } from './modules/template/controllers/template.controller'
 
@@ -31,6 +32,10 @@ import { TemplateController } from './modules/template/controllers/template.cont
 const configRepo = auditController(new ConfigRepoController(), 'configRepo')
 const group = auditController(new GroupController(), 'group')
 const project = auditController(new ProjectController(), 'project')
+const projectTransfer = auditController(
+    new ProjectTransferController(),
+    'projectTransfer'
+)
 const service = auditController(new ServiceController(), 'service')
 const manifest = auditController(new ManifestController(), 'manifest')
 // The template catalogue is served from `@deployer/bff-contracts`, so it is not a key of `projectServiceContract`; it is
@@ -56,6 +61,7 @@ const audited = new Map<string, AccessAudit>([
     ['group', group],
     ['manifest', manifest],
     ['project', project],
+    ['projectTransfer', projectTransfer],
     ['service', service],
 ])
 
@@ -81,6 +87,7 @@ describe('project authz declarations', () => {
             ['group', 21],
             ['manifest', 4],
             ['project', 58],
+            ['projectTransfer', 6],
             ['service', 26],
         ])
     })
@@ -129,10 +136,11 @@ describe('project authz declarations', () => {
 
     it('accounts for every namespace the service binds', () => {
         // `groupAccess` is a contract-only WIP (the global contract-implementation
-        // guard defers it too); no controller binds it yet.
+        // guard defers it too); no controller binds it yet. `projectTransfer` is
+        // served by this service and kept out of the shared project barrel.
         const contractOnly = new Set(['groupAccess'])
         expect([...audited.keys()].sort()).toEqual(
-            Object.keys(projectServiceContract)
+            [...Object.keys(projectServiceContract), 'projectTransfer']
                 .filter((name) => !contractOnly.has(name))
                 .sort()
         )

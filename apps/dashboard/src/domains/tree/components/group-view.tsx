@@ -36,6 +36,7 @@ import {
 
 import { GroupSettingsPanel } from '@/domains/group-settings/group-settings-panel'
 import { ProjectLimitsPanel } from '@/domains/group-settings/project-limits-panel'
+import { ProjectTransferPanel } from '@/domains/project-transfer/project-transfer-panel'
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
 import { InternalGroupView } from '@/domains/tree/components/internal/internal-group-view'
 import { AppLink } from '@/lib/app-link'
@@ -749,7 +750,7 @@ export function GroupView({ groupId }: { groupId: string }) {
                 ) : null}
 
                 {tab === 'manage' ? (
-                    <div className="max-w-2xl space-y-10">
+                    <div className="max-w-4xl space-y-10">
                         <section
                             aria-labelledby="manage-details"
                             className="space-y-4"
@@ -838,6 +839,53 @@ export function GroupView({ groupId }: { groupId: string }) {
                                 )}
                             </form>
                         </section>
+
+                        {group.projectId === null || readOnly ? null : (
+                            <section
+                                aria-labelledby="manage-transfer"
+                                className="space-y-4"
+                            >
+                                <div>
+                                    <h2
+                                        id="manage-transfer"
+                                        className="font-display text-xl font-semibold"
+                                    >
+                                        Export, clone, import and move
+                                    </h2>
+                                    <p className="text-muted-foreground text-sm">
+                                        Portable project configuration without
+                                        secret values.
+                                    </p>
+                                </div>
+                                <ProjectTransferPanel
+                                    projectId={group.projectId}
+                                    projectName={group.name}
+                                    services={state.services
+                                        .filter(
+                                            (service) =>
+                                                service.projectId ===
+                                                group.projectId
+                                        )
+                                        .map((service) => ({
+                                            id: service.id,
+                                            name: service.name,
+                                        }))}
+                                    groups={state.groups
+                                        .filter(
+                                            (candidate) =>
+                                                candidate.id !== group.id &&
+                                                pathOfGroup(
+                                                    state,
+                                                    candidate.id
+                                                ).startsWith(`${path}/`)
+                                        )
+                                        .map((candidate) => ({
+                                            id: candidate.id,
+                                            name: candidate.name,
+                                        }))}
+                                />
+                            </section>
+                        )}
 
                         {readOnly || isRoot ? null : (
                             <section

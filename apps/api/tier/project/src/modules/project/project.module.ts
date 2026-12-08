@@ -180,6 +180,9 @@ export class ProjectDomainModule extends createModuleContext(
             DnsProvider,
             ProjectStore,
             ProjectDb,
+            // A transfer import reads/writes the environment layer through the
+            // same store the Variables tab uses; exporting it keeps one writer.
+            EnvironmentVariableStore,
             // Nest re-exports a MODULE, not a token its importer provides: `ConfigRevisionStore`
             // stays owned (and exported) by `ConfigHistoryModule`.
             ConfigHistoryModule,

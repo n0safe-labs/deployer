@@ -10,6 +10,7 @@ import {
 import { ProjectDomainController } from '@/modules/domain/controllers/project-domain.controller'
 import { ServiceDomainController } from '@/modules/domain/controllers/service-domain.controller'
 import { ProjectController } from '@/modules/project/controllers/project.controller'
+import { ProjectTransferController } from '@/modules/project-transfer/project-transfer.controller'
 import { ServiceController } from '@/modules/service/controllers/service.controller'
 
 /**
@@ -24,6 +25,7 @@ import { ServiceController } from '@/modules/service/controllers/service.control
  */
 const CONTROLLERS: readonly [object, string][] = [
     [new ProjectController(), 'project'],
+    [new ProjectTransferController(), 'projectTransfer'],
     [new ServiceController(), 'service'],
     [new ProjectDomainController(), 'projectDomain'],
     [new ServiceDomainController(), 'serviceDomain'],

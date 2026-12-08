@@ -19,6 +19,9 @@ import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
+import { ProjectTransferController } from '@/modules/project-transfer/project-transfer.controller'
+import { ProjectTransferRepository } from '@/modules/project-transfer/repository'
+import { ProjectTransferService } from '@/modules/project-transfer/service'
 
 import {
     ProjectScopeLive,
@@ -70,7 +73,7 @@ export class ServiceDomainModule extends createModuleContext(
             ProjectDomainModule,
             ConfigHistoryModule,
         ],
-        controllers: [ServiceController],
+        controllers: [ServiceController, ProjectTransferController],
         providers: [
             effectHostProvider(),
             // `live` scope plugins for the declarations this module's controllers write (`AUTHZ-017`).
@@ -120,6 +123,14 @@ export class ServiceDomainModule extends createModuleContext(
             {
                 provide: ServiceSettingsService,
                 useClass: ServiceSettingsService.live,
+            },
+            {
+                provide: ProjectTransferRepository,
+                useValue: ProjectTransferRepository.live,
+            },
+            {
+                provide: ProjectTransferService,
+                useValue: ProjectTransferService.live,
             },
         ],
         exports: [

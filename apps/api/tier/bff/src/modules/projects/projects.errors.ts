@@ -49,3 +49,13 @@ export class ProjectVariableScopeError extends domainError(
         return 'That variable belongs to the whole environment. Add a service override instead of editing it here.'
     }
 }
+
+/** The upload is bounded at the edge before the owner ever sees it (FEAT-089). */
+export class ProjectTransferOversizeError extends domainError(
+    'ProjectTransferOversizeError',
+    'validation'
+)<{ readonly bytes: number; readonly limit: number }>() {
+    override publicMessage() {
+        return `The document is ${String(this.bytes)} bytes; the import limit is ${String(this.limit)}.`
+    }
+}
