@@ -8,6 +8,7 @@ import {
     jsonb,
     pgEnum,
     index,
+    uniqueIndex,
     type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
@@ -40,6 +41,11 @@ export const deploymentPhaseEnum = pgEnum('deployment_phase', [
 export const deploymentApprovalStatusEnum = pgEnum(
     'deployment_approval_status',
     ['pending', 'approved', 'rejected', 'expired']
+)
+
+export const deploymentApprovalVoteDecisionEnum = pgEnum(
+    'deployment_approval_vote_decision',
+    ['approved', 'rejected', 'break_glass']
 )
 
 export const logLevelEnum = pgEnum('log_level', [
@@ -385,6 +391,7 @@ export const deploymentApprovals = pgTable(
         requestedBySystem: text('requested_by_system'),
         /** The project role a decider needs: no deployer, member or viewer. */
         requiredRole: text('required_role').default('maintainer').notNull(),
+        requiredApprovals: integer('required_approvals').default(1).notNull(),
         decidedBy: text('decided_by').references(() => user.id, {
             onDelete: 'set null',
         }),
@@ -403,6 +410,42 @@ export const deploymentApprovals = pgTable(
         index('deployment_approvals_status_expires_idx').on(
             table.status,
             table.expiresAt
+        ),
+    ]
+)
+
+/**
+ * PROJ-089/DEPLOY-009 — one decision per distinct person.
+ *
+ * `status` on the request settles only when the policy is met: approved once
+ * count(distinct approved user_id) >= required_approvals, rejected as soon as one
+ * eligible person rejects. The unique index is the duplicate-vote guard.
+ */
+export const deploymentApprovalVotes = pgTable(
+    'deployment_approval_votes',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        deploymentId: uuid('deployment_id')
+            .notNull()
+            .references(() => deployments.id, { onDelete: 'cascade' }),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        decision: deploymentApprovalVoteDecisionEnum('decision').notNull(),
+        comment: text('comment'),
+        decidedAt: timestamp('decided_at').notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('deployment_approval_votes_deployment_user_idx').on(
+            table.deploymentId,
+            table.userId
+        ),
+        index('deployment_approval_votes_deployment_decided_idx').on(
+            table.deploymentId,
+            table.decidedAt
         ),
     ]
 )

@@ -183,6 +183,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     deployment_queue_jobs: 'runtime',
     deployment_dead_letter_jobs: 'runtime',
     deployment_approvals: 'runtime',
+    deployment_approval_votes: 'runtime',
     deployment_runs: 'runtime',
     deployment_run_resources: 'runtime',
     image_project_membership: 'runtime',
