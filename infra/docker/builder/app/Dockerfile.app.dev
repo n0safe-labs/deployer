@@ -143,7 +143,7 @@ FROM shared-dev-base AS workspace
 ENV NODE_ENV=development \
     LOG_LEVEL=debug
 
-COPY package.json bun.lock* turbo.json bunfig.toml .gitignore ./
+COPY package.json bun.lock* turbo.json bunfig.toml .npmrc .gitignore ./
 COPY --parents **/package.json ./
 COPY scripts ./scripts
 COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
