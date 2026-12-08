@@ -18,9 +18,7 @@ export const groupGrantIdSchema = z.uuid()
 
 /** `user` names one account; `role` names a role every account holding it receives. */
 export const groupGrantSubjectTypeSchema = z.enum(['user', 'role'])
-export type GroupGrantSubjectType = z.output<
-    typeof groupGrantSubjectTypeSchema
->
+export type GroupGrantSubjectType = z.output<typeof groupGrantSubjectTypeSchema>
 
 /** The group role ladder: each rank holds everything the rank below holds. */
 export const groupRoleSchema = z.enum([
@@ -91,7 +89,7 @@ const grantListOps = standard.zod(groupGrantListSchema, 'groupGrantList')
 export const groupGrantListContract = grantListOps
     .read({ idFieldName: 'groupId', idSchema: groupIdSchema })
     .summary('List the grants held on a group')
-    .path('/groups/access/grants')
+    .path('/groups/{groupId}/access/grants')
     .input((b) =>
         b.params((p) => p`/groups/${p('groupId', groupIdSchema)}/access/grants`)
     )
@@ -141,7 +139,7 @@ const effectiveOps = standard.zod(
 export const groupEffectiveAccessContract = effectiveOps
     .read({ idFieldName: 'groupId', idSchema: groupIdSchema })
     .summary('Who can do what on a group, and where each grant comes from')
-    .path('/groups/access/effective')
+    .path('/groups/{groupId}/access/effective')
     .input((b) =>
         b
             .params(

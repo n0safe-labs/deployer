@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
     domainContract,
+    groupAccessContract,
     groupContract,
     projectContract,
     serviceContract,
@@ -38,6 +39,7 @@ const contract = oc.router({
     service: serviceContract,
     domain: domainContract,
     group: groupContract,
+    groupAccess: groupAccessContract,
     servicePreviewTopology: servicePreviewTopologyContract,
     // FEAT-089 is served here but not yet in the shared service barrel.
     projectTransfer: projectTransferContract,
