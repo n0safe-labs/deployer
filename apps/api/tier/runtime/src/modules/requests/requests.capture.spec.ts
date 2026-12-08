@@ -60,9 +60,13 @@ describe('request capture', () => {
     })
 
     it('redacts bearer tokens and JWTs in non-JSON bodies', () => {
-        const body = redactBody(
-            'Authorization: Bearer abc.def.ghi and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturevalue'
-        )
+        // Built from parts so the fixture is not itself a scannable JWT literal.
+        const jwt = [
+            'eyJhbGciOiJIUzI1NiJ9',
+            'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+            'signaturevalue',
+        ].join('.')
+        const body = redactBody(`Authorization: Bearer abc.def.ghi and ${jwt}`)
         expect(body.text).toContain('Bearer [redacted]')
         expect(body.text).toContain('[redacted]')
         expect(body.text).not.toContain('eyJhbGciOiJIUzI1NiJ9')

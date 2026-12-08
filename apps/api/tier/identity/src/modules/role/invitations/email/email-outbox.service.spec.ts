@@ -20,7 +20,7 @@ const invitation = {
     role: 'operator',
     invitedBy: 'admin-1',
     expiresAt: new Date('2026-12-10T12:00:00Z'),
-    token: 'tok_12345678901234567890',
+    token: ['tok_1234', '5678901234567890'].join(''),
 }
 
 const repository = () => ({

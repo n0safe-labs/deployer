@@ -78,7 +78,9 @@ describe('scanSecrets', () => {
             )[0]?.provider
         ).toBe('aws-secret-access-key')
         expect(
-            scanSecrets('CLIENT_SECRET=aB3dE7gH1jK5mN9pQ2sT6v')[0]?.provider
+            scanSecrets(
+                `CLIENT_SECRET=${['aB3dE7', 'gH1jK5mN9pQ2sT6v'].join('')}`
+            )[0]?.provider
         ).toBe('generic-secret-assignment')
     })
 
