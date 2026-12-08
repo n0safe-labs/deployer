@@ -69,7 +69,19 @@ function readBaseline(): Set<string> {
 }
 
 const result = Bun.spawnSync({
-    cmd: ['bun', 'x', 'turbo', 'run', 'lint', 'type-check', '--continue', '--json'],
+    cmd: [
+        'bun',
+        'x',
+        'turbo',
+        'run',
+        'lint',
+        'type-check',
+        '--continue',
+        // Force fresh outputs: a restored or partially-written dist can make a
+        // lint fail against a package the gate itself just rebuilt.
+        '--force',
+        '--json',
+    ],
     cwd: ROOT,
     stdout: 'pipe',
     stderr: 'pipe',

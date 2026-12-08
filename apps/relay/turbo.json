@@ -5,7 +5,7 @@
             "dependsOn": ["^build"]
         },
         "lint": {
-            "dependsOn": ["^build:types"]
+            "dependsOn": ["^build:types", "@deployer/config-eslint#build"]
         },
         "type-check": {
             "dependsOn": ["^build:types"]
