@@ -44,9 +44,23 @@ export function contractPlugin(
             call: LinkCallArgs,
             next: (c: LinkCallArgs) => Promise<unknown>
         ) {
-            // `serviceLink` prefixes the contract id, so the contract is rooted one segment in.
-            const path = call.path.slice(1)
-            const procedure = get(contract, path)
+            /**
+             * ── WHICH PATH DOES THE CONTRACT USE? ───────────────────────────────
+             * `serviceLink` applies its plugins to the caller's path BEFORE it prefixes
+             * the contract id (`withPlugins(followed, …)` wraps the grant-follower, and
+             * only the relayed link adds the id). A direct `OpenAPILink` never prefixes
+             * at all. So the contract is normally rooted at the FULL path.
+             *
+             * The fallback keeps a caller that hands the plugin an already-prefixed path
+             * working, which is what the wire-level tests exercise. Trying the exact path
+             * first is what makes the common case match: the old unconditional `slice(1)`
+             * dropped a real first segment and silently skipped every stream transform.
+             */
+            const procedure =
+                get(contract, call.path) ??
+                (call.path.length > 1
+                    ? get(contract, call.path.slice(1))
+                    : undefined)
 
             if (!transform.matches(procedure)) {
                 return next(call)

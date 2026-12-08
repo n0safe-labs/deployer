@@ -1,5 +1,7 @@
 import { API_SERVICES, apiServiceUrl, type ApiServiceName } from '@deployer/env'
 import { nodeAgentLink, serviceLink } from '@deployer/mesh-client'
+import { withLinkPlugins } from '@deployer/orpc-utils/observable/link-plugins'
+import { observableLinkPlugin } from '@deployer/orpc-utils/observable/observable-plugin'
 import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 import {
     ServiceClientRegistry as PackageRegistry,
@@ -60,17 +62,24 @@ export const bffServiceClientOptions: ServiceClientOptions = {
     // Per request, not at construction: the identity belongs to the CALLER, and the client instances are cached across
     // requests. The service name is the claim AUDIENCE (`ARCH-054`), so one cached client still mints per peer.
     headers: (service) => serviceAuthHeaders(service),
+    // The mesh link is a bare `{ call }`: there is no StandardLink for
+    // `ObservableLinkPlugin` to install into. The same contract transform runs
+    // outside the deadline link, so a streamed procedure keeps the exact caller
+    // shape the direct OpenAPI transport gives it — one transport semantics,
+    // whichever route the call takes.
+    decorateLink: (link, contract) =>
+        withLinkPlugins(link, [observableLinkPlugin(contract)]),
     // Through the agent when there is one: the caller's claim rides on each call, so the service authenticates the
     // caller exactly as it did when the BFF called it directly.
     link:
         nodeAgent === undefined
             ? undefined
-            : (service, contract) =>
+            : (service, contract, headers) =>
                   serviceLink({
                       agent: nodeAgent,
                       service,
                       contract,
-                      headers: () => serviceAuthHeaders(service),
+                      headers,
                   }),
 }
 

@@ -208,4 +208,44 @@ describe('makeServiceFetch', () => {
         await expect(pending).rejects.toBeDefined()
         expect(seen?.aborted).toBe(true)
     })
+
+    it("keeps the caller's signal on the response after the headers arrived", async () => {
+        let seen: AbortSignal | undefined
+        vi.stubGlobal(
+            'fetch',
+            vi.fn((_request: unknown, init?: RequestInit) => {
+                seen = init?.signal ?? undefined
+                // The headers are in: an SSE request has now opened its stream and the
+                // Effect that made the call is about to complete successfully.
+                return Promise.resolve(
+                    new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                controller.enqueue(
+                                    new TextEncoder().encode(
+                                        'event: message\ndata: {}\n\n'
+                                    )
+                                )
+                            },
+                        }),
+                        {
+                            status: 200,
+                            headers: { 'content-type': 'text/event-stream' },
+                        }
+                    )
+                )
+            })
+        )
+        const controller = new AbortController()
+
+        await makeServiceFetch(options())('http://x/y', {
+            signal: controller.signal,
+        })
+
+        // The caller's controller still owns the body: aborting it must close the
+        // response stream rather than leave the socket live after the call returned.
+        expect(seen?.aborted).toBe(false)
+        controller.abort()
+        expect(seen?.aborted).toBe(true)
+    })
 })

@@ -1,5 +1,5 @@
 import { eventIterator, oc } from '@orpc/contract'
-import { Effect, Fiber, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 import * as z from 'zod'
 
@@ -87,39 +87,51 @@ describe('streamFromAsyncIterable', () => {
         expect(exit._tag).toBe('Failure')
     })
 
-    it('is interruption-aware: a forked consumer stops pulling when interrupted', async () => {
+    it('is interruption-aware: interrupting the consumer closes the source and stops pulling', async () => {
+        // A hand-written iterator, not a generator: `return()` runs synchronously even
+        // while a pull is pending, which is exactly the contract `fromAsyncIterable`
+        // relies on to release the transport without waiting for the socket.
+        const firstPull = Effect.runSync(Deferred.make<undefined>())
+        const secondPull = Effect.runSync(Deferred.make<undefined>())
         let produced = 0
-        const iterable = (async function* () {
-            // Unbounded: only interruption can stop this.
-            for (;;) {
-                produced += 1
-                yield produced
-                await new Promise((resolve) => setTimeout(resolve, 1))
-            }
-        })()
+        let closed = false
+        const iterable: AsyncIterable<number> = {
+            [Symbol.asyncIterator]: () => ({
+                next: () => {
+                    produced += 1
+                    if (produced === 1) {
+                        Effect.runSync(Deferred.succeed(firstPull, undefined))
+                        return Promise.resolve({ value: 1, done: false })
+                    }
+                    // The second pull is the one that is in flight when the interrupt
+                    // lands; it never settles, so only cancellation can end the reader.
+                    Effect.runSync(Deferred.succeed(secondPull, undefined))
+                    return new Promise<IteratorResult<number>>(() => undefined)
+                },
+                return: () => {
+                    closed = true
+                    return Promise.resolve({ value: undefined, done: true })
+                },
+            }),
+        }
 
-        await Effect.runPromise(
-            Effect.scoped(
-                Effect.gen(function* () {
-                    const fiber = yield* Effect.forkScoped(
-                        Stream.runDrain(
-                            streamFromAsyncIterable(iterable, (error) => error)
-                        )
-                    )
-                    yield* Effect.sleep('20 millis')
-                    yield* Fiber.interrupt(fiber)
-                })
+        const fiber = Effect.runFork(
+            Stream.runDrain(
+                streamFromAsyncIterable(iterable, (error) => error)
             )
         )
+        await Effect.runPromise(Deferred.await(firstPull))
+        await Effect.runPromise(Deferred.await(secondPull))
+        expect(closed).toBe(false)
 
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        expect(closed).toBe(true)
         const atInterrupt = produced
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        // One pull may already be in flight when the interrupt lands; what matters is that the
-        // producer STOPS, which the RxJS setInterval version did not guarantee.
-        const afterOneTick = produced
-        expect(afterOneTick - atInterrupt).toBeLessThanOrEqual(1)
-
-        await new Promise((resolve) => setTimeout(resolve, 30))
-        expect(produced).toBe(afterOneTick)
+        await Effect.runPromise(Effect.yieldNow)
+        // No further `next()` call ran: the producer stops with the subscriber, which
+        // the RxJS interval version did not guarantee.
+        expect(produced).toBe(atInterrupt)
+        expect(produced).toBe(2)
     })
 })

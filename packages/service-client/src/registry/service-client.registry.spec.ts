@@ -1,4 +1,6 @@
-import { oc } from '@orpc/contract'
+import { AsyncLocalStorage } from 'node:async_hooks'
+
+import { eventIterator, oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -217,12 +219,48 @@ describe('ServiceClientRegistry — contract-scoped client cache', () => {
             const answer = await bound.raw.crud.findById({ params: { id: 7 } })
 
             expect(answer).toEqual({ id: 7 })
-            expect(link).toHaveBeenCalledWith('project', contract)
+            expect(link).toHaveBeenCalledWith(
+                'project',
+                contract,
+                expect.any(Function)
+            )
             expect(call).toHaveBeenCalledWith(
                 ['crud', 'findById'],
                 { params: { id: 7 } },
                 expect.anything()
             )
+        })
+
+        it('hands the mesh link a per-call header provider, not a snapshot', async () => {
+            let current = 'alice'
+            const seen: string[] = []
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://never-called',
+                headers: (service) => {
+                    seen.push(service)
+                    return { authorization: current }
+                },
+                link: (_service, _contract, headers) => ({
+                    call: () => Promise.resolve(headers()),
+                }),
+            })
+            const client = registry.bind('project', contract) as unknown as {
+                raw: {
+                    crud: {
+                        findById: (input: unknown) => Promise<unknown>
+                    }
+                }
+            }
+
+            await expect(
+                client.raw.crud.findById({ params: { id: 1 } })
+            ).resolves.toEqual({ authorization: 'alice' })
+            current = 'bob'
+            await expect(
+                client.raw.crud.findById({ params: { id: 2 } })
+            ).resolves.toEqual({ authorization: 'bob' })
+            // One cached client, two credentials: the provider is read per call.
+            expect(seen).toEqual(['project', 'project'])
         })
 
         it('builds one link per service and contract, however many times it is bound', () => {
@@ -237,6 +275,133 @@ describe('ServiceClientRegistry — contract-scoped client cache', () => {
             registry.bind('fleet', contract)
 
             expect(link).toHaveBeenCalledTimes(2)
+        })
+
+        it('does not put the service deadline on a streamed procedure', async () => {
+            const seen: { signal?: AbortSignal } = {}
+            const call = vi.fn(
+                async (
+                    _path: readonly string[],
+                    _input: unknown,
+                    callOptions: { signal?: AbortSignal }
+                ) => {
+                    seen.signal = callOptions.signal
+                    // Slower to announce than the deadline. A unary procedure would fail
+                    // with ServiceTimeout before this resolved.
+                    await new Promise((resolve) => setTimeout(resolve, 40))
+                    return (async function* () {
+                        await Promise.resolve()
+                        yield 1
+                        yield 2
+                    })()
+                }
+            )
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://x',
+                link: () => ({ call }),
+                timeoutMs: 10,
+            })
+            const streamed = oc.router({
+                ticks: oc.output(eventIterator(passthroughSchema)),
+            })
+            const client = registry.bind('project', streamed) as unknown as {
+                ticks: () => Promise<AsyncIterable<number>>
+            }
+
+            const stream = await client.ticks()
+            const values: number[] = []
+            for await (const value of stream) values.push(value)
+
+            expect(values).toEqual([1, 2])
+            expect(seen.signal?.aborted).toBe(false)
+        })
+
+        it('never replays a stream that failed after delivering, and reconnects on the next call', async () => {
+            let attempts = 0
+            const call = vi.fn(async () => {
+                await Promise.resolve()
+                attempts += 1
+                const attempt = attempts
+                return (async function* () {
+                    await Promise.resolve()
+                    if (attempt === 1) {
+                        yield 1
+                        throw new Error('socket reset')
+                    }
+                    yield 2
+                })()
+            })
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://x',
+                link: () => ({ call }),
+            })
+            const streamed = oc.router({
+                ticks: oc.output(eventIterator(passthroughSchema)),
+            })
+            const client = registry.bind('project', streamed) as unknown as {
+                ticks: () => Promise<AsyncIterable<number>>
+            }
+
+            const first: number[] = []
+            const opened = await client.ticks()
+            await expect(async () => {
+                for await (const value of opened) first.push(value)
+            }).rejects.toThrow('socket reset')
+            expect(first).toEqual([1])
+            // A stream that started delivering is never replayed automatically; the
+            // caller reconnects by calling again, and that call is a fresh stream.
+            expect(call).toHaveBeenCalledTimes(1)
+
+            const second: number[] = []
+            const reconnected = await client.ticks()
+            for await (const value of reconnected) second.push(value)
+            expect(second).toEqual([2])
+            expect(call).toHaveBeenCalledTimes(2)
+        })
+
+        it('applies the caller-shaped stream transform outside the deadline link', async () => {
+            const streamed = oc.router({
+                ticks: oc.output(eventIterator(passthroughSchema)),
+            })
+            const call = vi.fn(() =>
+                Promise.resolve(
+                    (async function* () {
+                        await Promise.resolve()
+                        yield { tick: 1 }
+                    })()
+                )
+            )
+            const decorated = vi.fn()
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://x',
+                link: () => ({ call }),
+                decorateLink: (link, boundContract) => {
+                    decorated(boundContract)
+                    return {
+                        call: async (path, input, options) => {
+                            // The decorator must receive the deadline-wrapped raw link,
+                            // whose result is the decoded AsyncIterable.
+                            const raw = (await link.call(
+                                path,
+                                input,
+                                options
+                            )) as AsyncIterable<{ tick: number }>
+                            const values: { tick: number }[] = []
+                            for await (const value of raw) values.push(value)
+                            return { ticks: values }
+                        },
+                    }
+                },
+            })
+            const client = registry.bind('project', streamed) as unknown as {
+                ticks: () => Promise<{ ticks: { tick: number }[] }>
+            }
+
+            await expect(client.ticks()).resolves.toEqual({
+                ticks: [{ tick: 1 }],
+            })
+            expect(decorated).toHaveBeenCalledWith(streamed)
+            expect(call).toHaveBeenCalledTimes(1)
         })
     })
 
@@ -257,6 +422,49 @@ describe('ServiceClientRegistry — contract-scoped client cache', () => {
             expect(seen).toEqual(['project'])
         } finally {
             restore()
+        }
+    })
+
+    it('keeps concurrent callers credentials apart on one cached client', async () => {
+        const storage = new AsyncLocalStorage<string>()
+        const requested: string[] = []
+        const original = globalThis.fetch
+        globalThis.fetch = (async (
+            _request: RequestInfo | URL,
+            init?: RequestInit
+        ) => {
+            requested.push(
+                new Headers(init?.headers ?? {}).get('authorization') ??
+                    'anonymous'
+            )
+            // Let the two calls overlap: the header must come from the caller that
+            // started the request, never from whichever fetch runs last.
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            return new Response('{}', {
+                headers: { 'content-type': 'application/json' },
+            })
+        }) as typeof fetch
+
+        try {
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://svc.test',
+                headers: () => ({
+                    authorization: storage.getStore() ?? 'anonymous',
+                }),
+            })
+            const client = registry.bind(
+                'project',
+                oneRoutineRouter('alpha')
+            ) as unknown as { alpha: (i: unknown) => Promise<unknown> }
+
+            await Promise.all([
+                storage.run('alice', () => client.alpha({})),
+                storage.run('bob', () => client.alpha({})),
+            ])
+
+            expect(requested.sort()).toEqual(['alice', 'bob'])
+        } finally {
+            globalThis.fetch = original
         }
     })
 })

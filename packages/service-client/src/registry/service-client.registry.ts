@@ -3,6 +3,10 @@ import {
     type ClientLink,
     createORPCClient,
 } from '@orpc/client'
+import {
+    getAsyncIteratorObjectSchemasDetails,
+    type AnySchema,
+} from '@orpc/contract'
 import { createEffectClient, type EffectClient } from '@orpc/effect'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 
@@ -14,8 +18,8 @@ import {
 } from '../transport/service-fetch'
 
 import type { ServiceClient, ServiceClientBinder } from '../client/types'
-import type { ContractRouterClient, RouterContract } from '@orpc/contract'
 import type { StandardLinkPlugin } from '@orpc/client/standard'
+import type { ContractRouterClient, RouterContract } from '@orpc/contract'
 
 /**
  * How a header is supplied for an outgoing service call.
@@ -45,7 +49,17 @@ export type ServiceOriginResolver = (service: string) => string
  */
 export type ServiceLinkFactory = (
     service: string,
-    contract: RouterContract
+    contract: RouterContract,
+    /**
+     * The CURRENT call's credentials, read at call time.
+     *
+     * A mesh link sends them inside the relayed call rather than as a `fetch` initialiser,
+     * so the registry cannot attach them itself. Handing the provider to the factory is
+     * what makes the `headers` option authoritative on both transports instead of only
+     * on the direct OpenAPI one; a factory that ignores it keeps working, but then it owns
+     * whatever credentials it sends.
+     */
+    headers: () => Record<string, string>
 ) => ClientLink<ClientContext>
 
 /** What the registry needs to address services. */
@@ -70,6 +84,26 @@ export type ServiceClientOptions = {
     readonly plugins?: (
         contract: RouterContract
     ) => StandardLinkPlugin<ClientContext>[]
+    /**
+     * Wraps the MESH link after the deadline has been installed.
+     *
+     * ── WHY THIS EXISTS ─────────────────────────────────────────────────────────
+     * A bare `ClientLink` has no `StandardLink` to install a plugin into, so a mesh
+     * consumer that wants the same caller shape as the direct transport (the BFF wants
+     * `Observable` stream outputs, a service-to-service caller wants Effect `Stream`)
+     * needs one seam to compose its own transform. The registry cannot import a
+     * contract-transform package without dragging it into every service client, so the
+     * application supplies the wrapper.
+     *
+     * The deadline is INSIDE the decorator on purpose: `withServiceDeadline` must see
+     * the raw `AsyncIterable` so it can keep cancellation attached for the stream's
+     * whole lifetime. Wrapping outside would hand it an `Observable` whose subscription
+     * lifetime the deadline link cannot observe.
+     */
+    readonly decorateLink?: (
+        link: ClientLink<ClientContext>,
+        contract: RouterContract
+    ) => ClientLink<ClientContext>
     /**
      * Extra attempts for a failed connection to an IDEMPOTENT procedure (GET/HEAD/PUT/DELETE — never a POST create).
      * @default 1
@@ -209,14 +243,26 @@ export class ServiceClientRegistry implements ServiceClientBinder {
         // Over the mesh the answer travels as oRPC RPC, which keeps dates, typed errors and streams as they are: there is
         // nothing to revive or normalise, and the caller's credentials ride on each call.
         if (this.options.link !== undefined) {
-            const meshClient = createORPCClient<ContractRouterClient<T>>(
-                withServiceDeadline(this.options.link(service, contract), {
+            const deadline = withServiceDeadline(
+                this.options.link(
+                    service,
+                    contract,
+                    () => this.options.headers?.(service) ?? {}
+                ),
+                {
                     service,
                     origin: this.originFor(service),
                     timeoutMs:
                         this.options.timeoutMs ?? DEFAULT_SERVICE_TIMEOUT_MS,
-                })
+                    isStream: (path) => isStreamedAt(contract, path),
+                }
             )
+            // A mesh link is a bare `{ call }`, so a caller-shaped stream transform
+            // (Observable for the BFF, Effect Stream for a service) has to be composed
+            // outside the deadline. See `decorateLink`.
+            const link =
+                this.options.decorateLink?.(deadline, contract) ?? deadline
+            const meshClient = createORPCClient<ContractRouterClient<T>>(link)
             byContract.set(contract, meshClient)
             return meshClient
         }
@@ -284,4 +330,23 @@ function outputSchemaAt(contract: unknown, path: readonly string[]): unknown {
         node as { '~orpc'?: { outputSchemas?: unknown[] } } | undefined
     )?.['~orpc']
     return descriptor?.outputSchemas?.[0]
+}
+
+/**
+ * Whether the procedure at `path` answers with an async-iterator stream.
+ *
+ * Both `observable(...)` and `streamed(...)` are `eventIterator(...)` on the wire, so
+ * oRPC's own metadata is the single source of truth: there is no second marker this
+ * package would have to keep in sync.
+ */
+function isStreamedAt(
+    contract: RouterContract,
+    path: readonly string[]
+): boolean {
+    const schema = outputSchemaAt(contract, path)
+    return (
+        schema !== undefined &&
+        getAsyncIteratorObjectSchemasDetails([schema as AnySchema]) !==
+            undefined
+    )
 }

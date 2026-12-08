@@ -27,7 +27,7 @@ export function streamTransform(
 ): ContractTransform {
     return {
         name: 'effect-stream',
-        matches: isStreamedProcedure,
+        matches: isStreamProcedure,
         output: (output) =>
             isAsyncIterable(output)
                 ? streamFromAsyncIterable(output, onError)
@@ -63,9 +63,33 @@ export function isStreamedProcedure(procedure: unknown): boolean {
     )['~standard']
     if (standard?.[STREAM_DETAILS_SYMBOL] !== undefined) return true
 
+    return hasEventIterator(outputSchema)
+}
+
+/**
+ * Whether a procedure streams in EITHER direction.
+ *
+ * The link transforms have to see an input stream too: a `streamed()` input is an
+ * `AsyncIterable` on the wire but a `Stream` at the caller, and the conversion belongs
+ * in the same plugin that converts the output. `isStreamedProcedure` stays output-only
+ * because that is what "the caller receives a stream" means at the call site.
+ */
+export function isStreamProcedure(procedure: unknown): boolean {
+    if (isStreamedProcedure(procedure)) return true
+    if (typeof procedure !== 'object' || procedure === null) return false
+    if (!('~orpc' in procedure)) return false
+
+    const def = (
+        procedure as { '~orpc': { inputSchemas?: readonly unknown[] } }
+    )['~orpc']
+    return hasEventIterator(def.inputSchemas?.[0])
+}
+
+function hasEventIterator(schema: unknown): boolean {
     return (
+        schema !== undefined &&
         getAsyncIteratorObjectSchemasDetails([
-            outputSchema as unknown as AnySchema,
+            schema as unknown as AnySchema,
         ]) !== undefined
     )
 }

@@ -110,10 +110,28 @@ const fetchOnce = (
             ) {
                 merged['content-type'] = 'application/json'
             }
+            /**
+             * ── KEEP THE CALLER'S SIGNAL ALIVE PAST THE HEADERS ─────────────────
+             * `signal` here belongs to the EFFECT: it is aborted when the fiber is
+             * interrupted, which is what ends a pending request. It is not aborted when
+             * the effect SUCCEEDS, though — and for an SSE answer the effect succeeds as
+             * soon as the response headers arrive while the body keeps streaming. Using
+             * only the Fiber signal therefore detached a live stream from its caller:
+             * aborting the request after it was opened left the socket reading.
+             *
+             * `AbortSignal.any` keeps both owners: the Fiber's signal ends one attempt,
+             * and the caller's signal (oRPC passes it as `init.signal`) ends the response
+             * body as well, including after this function has returned.
+             */
+            const callerSignal = init?.signal
+            const attemptSignal =
+                callerSignal === null || callerSignal === undefined
+                    ? signal
+                    : AbortSignal.any([signal, callerSignal])
             return fetch(request, {
                 ...init,
                 headers: merged,
-                signal,
+                signal: attemptSignal,
             })
         },
         (cause) =>
