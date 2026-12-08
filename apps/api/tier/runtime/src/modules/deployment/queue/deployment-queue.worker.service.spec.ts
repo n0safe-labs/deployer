@@ -15,6 +15,7 @@ import { BuilderGitPort } from '../builders/builders.ports'
 import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
+import { PROJECT_CONCURRENCY_ENV } from './deployment-queue-concurrency'
 import {
     DeploymentQueueWorker,
     type DeploymentQueueWorkerShape,
@@ -1097,6 +1098,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         const peakParallelBuilds = async (
             options: {
                 concurrency?: number
+                projectConcurrency?: number
                 sameService?: boolean
             } = {}
         ): Promise<number> => {
@@ -1112,6 +1114,13 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                     options.concurrency
                 )
             }
+            const previousProjectConcurrency =
+                process.env[PROJECT_CONCURRENCY_ENV]
+            if (options.projectConcurrency !== undefined) {
+                process.env[PROJECT_CONCURRENCY_ENV] = String(
+                    options.projectConcurrency
+                )
+            }
             const instance = makeWorker()
             let running = 0
             let peak = 0
@@ -1125,7 +1134,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             const expectedPeak =
                 options.sameService === true
                     ? 1
-                    : Math.min(3, options.concurrency ?? 1)
+                    : Math.min(
+                          3,
+                          options.concurrency ?? 1,
+                          options.projectConcurrency ?? Number.POSITIVE_INFINITY
+                      )
             let enoughStarted: () => void = () => undefined
             const concurrentSlotFilled = new Promise<void>((resolve) => {
                 enoughStarted = resolve
@@ -1192,6 +1205,12 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             } else {
                 process.env.DEPLOYMENT_WORKER_CONCURRENCY = previousConcurrency
             }
+            if (previousProjectConcurrency === undefined) {
+                Reflect.deleteProperty(process.env, PROJECT_CONCURRENCY_ENV)
+            } else {
+                process.env[PROJECT_CONCURRENCY_ENV] =
+                    previousProjectConcurrency
+            }
             return observedPeak
         }
 
@@ -1210,6 +1229,17 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 await peakParallelBuilds({
                     concurrency: 2,
                     sameService: true,
+                })
+            ).toBe(1)
+        })
+
+        it('caps ONE project even when the global cap is higher (worker-side safety net)', async () => {
+            // The enqueue gate is the primary enforcement; older queue rows must still not make a
+            // process run more than the project's limit.
+            expect(
+                await peakParallelBuilds({
+                    concurrency: 2,
+                    projectConcurrency: 1,
                 })
             ).toBe(1)
         })
@@ -1269,11 +1299,14 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             failures: Map<string, unknown>
             scheduled: Set<string>
             keySlots: Map<string, unknown>
+            projectSlots: Map<string, unknown>
         }
         expect(builds).toBe(20)
-        // Nothing per-job survives: no parked failure, no scheduled id, and ONE permit for the one service.
+        // Nothing per-job survives: no parked failure, no scheduled id, and ONE permit each for the
+        // one service and the one project.
         expect(internals.failures.size).toBe(0)
         expect(internals.scheduled.size).toBe(0)
         expect(internals.keySlots.size).toBe(1)
+        expect(internals.projectSlots.size).toBe(1)
     })
 })

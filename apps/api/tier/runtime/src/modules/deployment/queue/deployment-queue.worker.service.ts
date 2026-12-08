@@ -78,6 +78,10 @@ import {
 } from '../storage/base/storage-provider.interface'
 
 import {
+    resolveGlobalConcurrency,
+    resolveProjectConcurrencyLimit,
+} from './deployment-queue-concurrency'
+import {
     classifyDeploymentFailure,
     deploymentRetryPolicyFor,
     retryDelayMs,
@@ -105,6 +109,9 @@ const HEARTBEAT_MS = 15_000
 
 /** DEPLOY-022: the per-service permit key for a job that names no service and no deployment. */
 const UNOWNED_SERVICE_KEY = 'unowned-service'
+
+/** The per-project permit key for a job that names no project (one shared lane, like the service one). */
+const UNOWNED_PROJECT_KEY = 'unowned-project'
 
 const executionPlanSchema = z.object({
     builder: z
@@ -211,21 +218,6 @@ const QUEUE_SOURCE = 'typed-worker'
 /** The actor every job runs as: an unattended worker, never a user. */
 const WORKER_ACTOR = 'deployment-worker'
 
-/**
- * How many deployments this process may execute AT ONCE.
- *
- * `1` is the historical default and stays the default: two image builds can exhaust the host. It is
- * overridable so a node with capacity can run independent services in parallel; jobs of ONE service
- * are still serialised by `keySlot`, so raising this cannot make two deployments of a service race.
- */
-function resolveWorkerConcurrency(): number {
-    // A single global worker serialised every service behind the slowest build.
-    // Two is the smallest value that lets an independent service start while
-    // another is building; `keySlot` still serialises the SAME service.
-    const parsed = Number(process.env.DEPLOYMENT_WORKER_CONCURRENCY ?? 2)
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : 2
-}
-
 export type DeploymentQueueWorkerShape = ServiceLifecycleShape & {
     /**
      * Claim + execute ONE typed queue job. A deployment is the heaviest thing this service does (checkout, image
@@ -250,11 +242,18 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
     private readonly workerId = `typed:${randomUUID()}`
     private readonly failures = new Map<string, unknown>()
     /**
-     * How many jobs execute at once. `DEPLOYMENT_WORKER_CONCURRENCY` (default 1: a deployment is the
-     * heaviest thing this service does, and two concurrent builds exhaust the host before the queue
+     * How many jobs execute at once (`DEPLOYMENT_WORKER_CONCURRENCY`, default 2: a deployment is the
+     * heaviest thing this service does, and more concurrent builds exhaust the host before the queue
      * depth justifies it).
      */
-    private readonly slots = Semaphore.makeUnsafe(resolveWorkerConcurrency())
+    private readonly slots = Semaphore.makeUnsafe(resolveGlobalConcurrency())
+    /**
+     * PER-PROJECT safety net. The enqueue gate is the primary enforcement; this semaphore makes sure
+     * a process never runs more than the project's cap even when the queue already holds rows that
+     * predate the gate (or another process raced it). One permit set per project, created lazily and
+     * bounded like `keySlots`.
+     */
+    private readonly projectSlots = new Map<string, Semaphore.Semaphore>()
     /**
      * EFF-235: one permit per SERVICE. Two deployments of the same service must never run at once
      * (they race the same container name, route and image tag); different services are independent.
@@ -434,6 +433,21 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         )
     }
 
+    /**
+     * The per-project permit: the safety net behind the enqueue gate, never the job id. Jobs without
+     * a project share one lane so the map cannot grow with the queue.
+     */
+    private projectSlot(job: DeploymentQueueJob): Semaphore.Semaphore {
+        const key = job.payload.projectId ?? UNOWNED_PROJECT_KEY
+        const existing = this.projectSlots.get(key)
+        if (existing !== undefined) return existing
+        const created = Semaphore.makeUnsafe(
+            resolveProjectConcurrencyLimit(undefined)
+        )
+        this.projectSlots.set(key, created)
+        return created
+    }
+
     /** The per-service permit: the resource a deployment mutates, never the job id. */
     private keySlot(job: DeploymentQueueJob): Semaphore.Semaphore {
         // DEPLOY-022: a job with neither id must not mint a new permit per delivery — that map would grow with
@@ -450,8 +464,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
     }
 
     /**
-     * The work behind one delivery, at most once per job id. Per-service first, then the host-wide cap:
-     * same-service jobs queue behind each other, independent services share the slots.
+     * The work behind one delivery, at most once per job id.
+     *
+     * The permits are taken in ONE order everywhere — project, then service, then the host-wide cap —
+     * so two deliveries can never take the same pair in opposite order. Same-service jobs queue
+     * behind each other; independent services in one project share that project's permits.
      */
     private scheduleJob(
         job: DeploymentQueueJob
@@ -459,9 +476,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         return Effect.suspend(() => {
             if (this.scheduled.has(job.id)) return Effect.void
             this.scheduled.add(job.id)
-            return this.keySlot(job)
+            return this.projectSlot(job)
                 .withPermits(1)(
-                    this.slots.withPermits(1)(this.processQueueJob(job))
+                    this.keySlot(job).withPermits(1)(
+                        this.slots.withPermits(1)(this.processQueueJob(job))
+                    )
                 )
                 .pipe(
                     Effect.ensuring(
@@ -741,7 +760,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         Stream.flatMap(
                             (job) =>
                                 Stream.fromEffect(
-                                    // `scheduleJob` owns the two permits AND the `scheduled` set: the sweep
+                                    // `scheduleJob` owns the three permits AND the `scheduled` set: the sweep
                                     // re-announces every claimable job every 15 s, so without that set a job
                                     // waiting behind a slow build of its own service would stack one more
                                     // fiber per sweep, all blocked on the same permit.

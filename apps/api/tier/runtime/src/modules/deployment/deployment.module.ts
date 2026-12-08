@@ -108,6 +108,7 @@ import { LogDrainDispatcher } from './log-drains/log-drain.dispatcher'
 import { LogDrainRepository } from './log-drains/log-drain.repository'
 import { LogDrainService } from './log-drains/log-drain.service'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
+import { resolveProjectConcurrencyLimit } from './queue/deployment-queue-concurrency'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
 import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
 import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation.service'
@@ -488,13 +489,44 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentQueueLifecycle,
             useFactory: (
                 database: GlobalDatabaseServiceShape,
-                events: DeploymentQueueEventService
+                events: DeploymentQueueEventService,
+                deployments: DeploymentRepository
             ) =>
                 new DeploymentQueueLifecycle.live(
                     new DeploymentQueueRepository.live(runtimeDbOver(database)),
-                    events
+                    events,
+                    {
+                        // The saved project setting wins over the env default. A project
+                        // without a service id (or an unreadable seed) falls back to the
+                        // same env/default the gate would otherwise use.
+                        projectLimit: ({ serviceId }) => {
+                            const fallback =
+                                resolveProjectConcurrencyLimit(undefined)
+                            if (serviceId === undefined) {
+                                return Effect.succeed(fallback)
+                            }
+                            return Effect.tryPromise(() =>
+                                deployments.getRuntimeConfigurationSeed(
+                                    serviceId
+                                )
+                            ).pipe(
+                                Effect.map((seed) =>
+                                    resolveProjectConcurrencyLimit(
+                                        seed?.projectSettings
+                                    )
+                                ),
+                                Effect.catchCause(() =>
+                                    Effect.succeed(fallback)
+                                )
+                            )
+                        },
+                    }
                 ),
-            inject: [GlobalDatabaseService, DeploymentQueueEventService],
+            inject: [
+                GlobalDatabaseService,
+                DeploymentQueueEventService,
+                DeploymentRepository,
+            ],
         },
         serviceLifecycle(DeploymentQueueLifecycle),
         {

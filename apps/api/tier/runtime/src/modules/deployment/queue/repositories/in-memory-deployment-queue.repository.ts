@@ -413,6 +413,67 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
         )
     }
 
+    countLiveJobsForProject(
+        projectId: string,
+        excludeIdempotencyKey?: string
+    ): ReturnType<DeploymentQueueRepositoryShape['countLiveJobsForProject']> {
+        return Effect.sync(() => {
+            let queued = 0
+            let running = 0
+            for (const job of this.jobs.values()) {
+                if (job.payload.projectId !== projectId) continue
+                if (!['queued', 'claimed', 'running'].includes(job.status))
+                    continue
+                if (
+                    excludeIdempotencyKey !== undefined &&
+                    job.idempotencyKey === excludeIdempotencyKey
+                )
+                    continue
+                if (job.status === 'queued') queued += 1
+                else running += 1
+            }
+            return { queued, running, total: queued + running }
+        })
+    }
+
+    listLiveProjectCounts(): ReturnType<
+        DeploymentQueueRepositoryShape['listLiveProjectCounts']
+    > {
+        return Effect.sync(() => {
+            const counts = new Map<
+                string,
+                {
+                    projectId: string
+                    serviceId?: string
+                    queued: number
+                    running: number
+                }
+            >()
+            for (const job of this.jobs.values()) {
+                const projectId = job.payload.projectId
+                if (projectId === undefined || projectId.length === 0) continue
+                if (!['queued', 'claimed', 'running'].includes(job.status))
+                    continue
+                const entry = counts.get(projectId) ?? {
+                    projectId,
+                    queued: 0,
+                    running: 0,
+                }
+                const serviceId = job.payload.serviceId
+                if (
+                    entry.serviceId === undefined &&
+                    serviceId !== undefined &&
+                    serviceId.length > 0
+                )
+                    entry.serviceId = serviceId
+                if (job.status === 'queued') entry.queued += 1
+                else entry.running += 1
+                counts.set(projectId, entry)
+            }
+            return [...counts.values()]
+        })
+    }
+
     listDeadLetters(
         input: DeploymentDeadLetterListInput
     ): ReturnType<DeploymentQueueRepositoryShape['listDeadLetters']> {

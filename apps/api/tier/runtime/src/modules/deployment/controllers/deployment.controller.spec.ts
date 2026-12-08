@@ -149,6 +149,7 @@ describe('DeploymentController', () => {
             'streamQuery',
             'streamsList',
             'streamFindById',
+            'queueConcurrency',
         ]
 
         for (const method of methods) {

@@ -21,6 +21,20 @@ import {
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+/** The queue's live per-project picture: the process cap, the default, and every live project. */
+export const deploymentQueueConcurrencySchema = z.object({
+    globalMax: z.number().int().positive(),
+    perProject: z.number().int().positive(),
+    projects: z.array(
+        z.object({
+            projectId: z.uuid(),
+            limit: z.number().int().positive(),
+            queued: z.number().int().nonnegative(),
+            running: z.number().int().nonnegative(),
+        })
+    ),
+})
+
 const deploymentQueueEnqueueOps = standard.zod(
     deploymentQueueEnqueueResultSchema,
     'deploymentQueueEnqueue'
@@ -56,6 +70,10 @@ const deploymentDeadLetterJobOps = standard.zod(
 const deploymentDeadLetterReplayOps = standard.zod(
     deploymentDeadLetterReplayResultSchema,
     'deploymentDeadLetterReplay'
+)
+const deploymentQueueConcurrencyOps = standard.zod(
+    deploymentQueueConcurrencySchema,
+    'deploymentQueueConcurrency'
 )
 
 export const deploymentQueueEnqueueJobContract = deploymentQueueEnqueueOps
@@ -151,3 +169,11 @@ export const deploymentQueueReplayDeadLetterJobContract =
         .output(deploymentDeadLetterReplayResultSchema)
         .errors((e) => [...standardDomainErrorContracts(e)])
         .build()
+
+export const deploymentQueueConcurrencyContract = deploymentQueueConcurrencyOps
+    .list()
+    .path('/queue/concurrency')
+    .input((b) => b.query(z.object({}).default({})))
+    .output(deploymentQueueConcurrencySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()

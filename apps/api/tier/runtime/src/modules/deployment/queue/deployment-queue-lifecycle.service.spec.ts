@@ -1,8 +1,11 @@
 import { Deferred, Effect, Fiber, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { RuntimeNotFound } from '../../../core/runtime.errors'
+import type { DeploymentQueueJobType } from '@deployer/contracts-entities'
 
+import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
+
+import { PROJECT_CONCURRENCY_ENV } from './deployment-queue-concurrency'
 import {
     DeploymentQueueLifecycle,
     type DeploymentQueueLifecycleShape,
@@ -74,6 +77,9 @@ describe('DeploymentQueueLifecycleService', () => {
         eventService.emit.mock.calls.filter((call) => call[0] === event)
 
     beforeEach(() => {
+        // The project gate reads the operator override; a value left by the shell must not change
+        // the default the assertions below describe.
+        Reflect.deleteProperty(process.env, PROJECT_CONCURRENCY_ENV)
         eventService = { emit: vi.fn() }
         repository = new InMemoryDeploymentQueueRepository()
         service = new DeploymentQueueLifecycle.live(
@@ -395,6 +401,321 @@ describe('DeploymentQueueLifecycleService', () => {
             const [cutoff, limit] = prune.mock.calls[0] ?? []
             expect(cutoff!.getTime()).toBeLessThan(Date.now())
             expect(limit).toBe(500)
+        })
+    })
+
+    // ─── Per-project deployment concurrency ─────────────────────────────────
+    describe('per-project concurrency', () => {
+        const otherProjectId = '44444444-4444-4444-8444-444444444444'
+
+        const enqueueFor = (
+            key: string,
+            projectId: string,
+            type: DeploymentQueueJobType = 'deploy'
+        ) =>
+            run(
+                service.enqueueQueueJob({
+                    type,
+                    idempotencyKey: key,
+                    payload: { ...basePayload, projectId },
+                    maxAttempts: 3,
+                })
+            )
+
+        /** Three live deployments: exactly the default cap. */
+        const fillProject = async (projectId: string) => {
+            for (const key of ['pc-a', 'pc-b', 'pc-c'])
+                await enqueueFor(`${key}:${projectId}`, projectId)
+        }
+
+        /** Runs one job to a dead letter so a replay can be attempted. */
+        const makeDeadLetter = async (
+            key: string,
+            type: DeploymentQueueJobType = 'deploy'
+        ) => {
+            await run(
+                service.enqueueQueueJob({
+                    type,
+                    idempotencyKey: key,
+                    payload: { ...basePayload },
+                    maxAttempts: 1,
+                })
+            )
+            const claimed = await run(
+                service.claimQueueJobByIdempotencyKey(key, claimInput)
+            )
+            const failed = await run(
+                service.failQueueJob(claimed?.id ?? '', {
+                    workerId: 'w1',
+                    lockToken: claimed?.lockToken ?? '',
+                    error: 'bad',
+                    retryable: false,
+                })
+            )
+            expect(failed?.movedToDeadLetter).toBe(true)
+            const page = await run(
+                service.listDeadLetterJobs({ limit: 10, offset: 0 })
+            )
+            return page.items.find((item) => item.idempotencyKey === key)!
+        }
+
+        it('assertProjectCapacity refuses at the limit and accepts another project', async () => {
+            await fillProject(basePayload.projectId)
+
+            const refused = await run(
+                Effect.flip(
+                    service.assertProjectCapacity({
+                        projectId: basePayload.projectId,
+                    })
+                )
+            )
+
+            expect(refused).toBeInstanceOf(RuntimeConflict)
+            expect(refused.message).toContain('concurrency limit of 3')
+            await expect(
+                run(
+                    service.assertProjectCapacity({
+                        projectId: otherProjectId,
+                    })
+                )
+            ).resolves.toBeUndefined()
+        })
+
+        it('refuses the fourth live deployment in one project at the default limit', async () => {
+            await fillProject(basePayload.projectId)
+
+            const refused = await run(
+                Effect.flip(
+                    service.enqueueQueueJob({
+                        type: 'deploy',
+                        idempotencyKey: 'pc-d',
+                        payload: { ...basePayload },
+                        maxAttempts: 3,
+                    })
+                )
+            )
+
+            expect(refused).toBeInstanceOf(RuntimeConflict)
+            expect(refused.message).toContain('concurrency limit of 3')
+            expect(refused.message).toContain('0 running, 3 queued')
+            expect(
+                await run(service.listQueueJobs({ limit: 10, offset: 0 }))
+            ).toMatchObject({ total: 3 })
+        })
+
+        it('scopes the limit to one project', async () => {
+            await fillProject(basePayload.projectId)
+
+            const other = await enqueueFor('pc-other-1', otherProjectId)
+
+            expect(other).toMatchObject({
+                enqueued: true,
+                deduplicated: false,
+            })
+        })
+
+        it('allows a deduplicated re-enqueue of a key that is already live', async () => {
+            await fillProject(basePayload.projectId)
+
+            const again = await enqueueFor(
+                `pc-a:${basePayload.projectId}`,
+                basePayload.projectId
+            )
+
+            expect(again).toMatchObject({ enqueued: true, deduplicated: true })
+        })
+
+        it('never gates cleanup or reconcile jobs', async () => {
+            await fillProject(basePayload.projectId)
+
+            for (const [key, type] of [
+                ['pc-cleanup', 'cleanup'],
+                ['pc-reconcile', 'reconcile'],
+            ] as const) {
+                const result = await enqueueFor(
+                    key,
+                    basePayload.projectId,
+                    type
+                )
+                expect(result).toMatchObject({
+                    enqueued: true,
+                    deduplicated: false,
+                })
+            }
+        })
+
+        it('refuses replaying a dead-letter deployment at the limit and keeps it replayable', async () => {
+            const dead = await makeDeadLetter('pc-dead-deploy')
+            await fillProject(basePayload.projectId)
+
+            const refused = await run(
+                Effect.flip(
+                    service.replayDeadLetterJob({
+                        deadLetterJobId: dead.id,
+                        replayMode: 'same_payload',
+                        requestedBy: 'op',
+                        reason: 'retry',
+                    })
+                )
+            )
+            expect(refused).toBeInstanceOf(RuntimeConflict)
+            expect(refused.message).toContain('concurrency limit of 3')
+
+            const untouched = await run(
+                service.listDeadLetterJobs({ limit: 10, offset: 0 })
+            )
+            expect(untouched.total).toBe(1)
+            expect(untouched.items[0]).toMatchObject({
+                replayCount: 0,
+                lastReplayAt: null,
+            })
+
+            // One deployment finishes/frees its slot: the same dead letter now replays.
+            const live = await run(
+                service.listQueueJobs({
+                    status: 'queued',
+                    limit: 10,
+                    offset: 0,
+                })
+            )
+            await run(service.cancelQueueJob(live.items[0]!.id, 'free a slot'))
+            const replayed = await run(
+                service.replayDeadLetterJob({
+                    deadLetterJobId: dead.id,
+                    replayMode: 'same_payload',
+                    requestedBy: 'op',
+                    reason: 'retry',
+                })
+            )
+
+            expect(replayed).toMatchObject({ replayed: true, replayCount: 1 })
+        })
+
+        it('does not gate replaying a dead-letter cleanup job', async () => {
+            const dead = await makeDeadLetter('pc-dead-cleanup', 'cleanup')
+            await fillProject(basePayload.projectId)
+
+            const replayed = await run(
+                service.replayDeadLetterJob({
+                    deadLetterJobId: dead.id,
+                    replayMode: 'same_payload',
+                    requestedBy: 'op',
+                    reason: 'cleanup',
+                })
+            )
+
+            expect(replayed).toMatchObject({ replayed: true, replayCount: 1 })
+        })
+
+        it('reports live counts and the resolved default limit', async () => {
+            await enqueueFor('snap-1', basePayload.projectId)
+            await enqueueFor('snap-2', basePayload.projectId)
+            await run(
+                service.claimQueueJobByIdempotencyKey('snap-1', claimInput)
+            )
+            await enqueueFor('snap-other', otherProjectId)
+
+            const snapshot = await run(service.projectConcurrencySnapshot())
+
+            expect(snapshot.perProject).toBe(3)
+            expect(snapshot.globalMax).toBeGreaterThan(0)
+            expect(snapshot.projects).toEqual(
+                expect.arrayContaining([
+                    {
+                        projectId: basePayload.projectId,
+                        limit: 3,
+                        queued: 1,
+                        running: 1,
+                    },
+                    {
+                        projectId: otherProjectId,
+                        limit: 3,
+                        queued: 1,
+                        running: 0,
+                    },
+                ])
+            )
+        })
+
+        it('resolves the snapshot limit with the live row serviceId', async () => {
+            const seen: { projectId: string; serviceId?: string }[] = []
+            const limited = new DeploymentQueueLifecycle.live(
+                repository,
+                eventService as never,
+                {
+                    projectLimit: (input) => {
+                        seen.push(input)
+                        return Effect.succeed(5)
+                    },
+                }
+            )
+            await run(
+                limited.enqueueQueueJob({
+                    type: 'deploy',
+                    idempotencyKey: 'snapshot-service',
+                    payload: { ...basePayload },
+                    maxAttempts: 3,
+                })
+            )
+
+            const snapshot = await run(limited.projectConcurrencySnapshot())
+
+            expect(seen).toContainEqual({
+                projectId: basePayload.projectId,
+                serviceId: basePayload.serviceId,
+            })
+            expect(snapshot.projects).toHaveLength(1)
+            expect(snapshot.projects[0]).toMatchObject({
+                limit: 5,
+                queued: 1,
+                running: 0,
+            })
+            expect(snapshot.projects[0]).not.toHaveProperty('serviceId')
+        })
+
+        it('uses the injected project limit for the gate and the snapshot', async () => {
+            const limited = new DeploymentQueueLifecycle.live(
+                repository,
+                eventService as never,
+                {
+                    projectLimit: ({ projectId }) =>
+                        Effect.succeed(projectId === otherProjectId ? 1 : 5),
+                }
+            )
+
+            await run(
+                limited.enqueueQueueJob({
+                    type: 'deploy',
+                    idempotencyKey: 'custom-1',
+                    payload: { ...basePayload, projectId: otherProjectId },
+                    maxAttempts: 3,
+                })
+            )
+            const refused = await run(
+                Effect.flip(
+                    limited.enqueueQueueJob({
+                        type: 'deploy',
+                        idempotencyKey: 'custom-2',
+                        payload: { ...basePayload, projectId: otherProjectId },
+                        maxAttempts: 3,
+                    })
+                )
+            )
+
+            expect(refused).toBeInstanceOf(RuntimeConflict)
+            expect(refused.message).toContain('concurrency limit of 1')
+            expect(
+                await run(limited.projectConcurrencySnapshot())
+            ).toMatchObject({
+                projects: [
+                    {
+                        projectId: otherProjectId,
+                        limit: 1,
+                        queued: 1,
+                        running: 0,
+                    },
+                ],
+            })
         })
     })
 

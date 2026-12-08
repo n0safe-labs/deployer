@@ -30,6 +30,11 @@ import {
 } from '@deployer/nest-schema/global/runtime/deployment-queue'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
+import type {
+    ProjectLiveCount,
+    ProjectLiveJobCount,
+} from '../deployment-queue-concurrency'
+
 type JobRow = typeof deploymentQueueJobs.$inferSelect
 type DeadLetterRow = typeof deploymentDeadLetterJobs.$inferSelect
 
@@ -174,6 +179,20 @@ export type DeploymentQueueRepositoryShape = {
     readonly liveJobsForDeployment: (
         deploymentId: string
     ) => Effect.Effect<DeploymentQueueJob[], DbError>
+    /**
+     * Live jobs of ONE project (`queued` + `claimed`/`running`; a claim counts as running).
+     * `excludeIdempotencyKey` keeps a duplicate enqueue of the same key out of its own count, so a
+     * re-enqueue of the job that filled the limit is not refused by that same job.
+     */
+    readonly countLiveJobsForProject: (
+        projectId: string,
+        excludeIdempotencyKey?: string
+    ) => Effect.Effect<ProjectLiveJobCount, DbError>
+    /** Every project with live jobs, grouped, for the concurrency snapshot. */
+    readonly listLiveProjectCounts: () => Effect.Effect<
+        ProjectLiveCount[],
+        DbError
+    >
     readonly listDeadLetters: (
         input: DeploymentDeadLetterListInput
     ) => Effect.Effect<
@@ -286,6 +305,7 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                     idempotencyKey: input.idempotencyKey,
                     payload: input.payload,
                     deploymentId: input.payload.deploymentId ?? null,
+                    projectId: input.payload.projectId ?? null,
                     maxAttempts: input.maxAttempts,
                     ...(input.availableAt === undefined
                         ? {}
@@ -629,7 +649,7 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                 )
             if (filters.projectId !== undefined)
                 conditions.push(
-                    sql`${deploymentQueueJobs.payload}->>'projectId' = ${filters.projectId}`
+                    eq(deploymentQueueJobs.projectId, filters.projectId)
                 )
             const where =
                 conditions.length === 0 ? undefined : and(...conditions)
@@ -684,6 +704,89 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                     )
                 )
             return rows.map(toQueueJob)
+        })
+    }
+
+    countLiveJobsForProject(
+        projectId: string,
+        excludeIdempotencyKey?: string
+    ): ReturnType<DeploymentQueueRepositoryShape['countLiveJobsForProject']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const conditions: SQL[] = [
+                inArray(deploymentQueueJobs.status, [...LIVE_STATUSES]),
+                eq(deploymentQueueJobs.projectId, projectId),
+            ]
+            if (excludeIdempotencyKey !== undefined)
+                conditions.push(
+                    sql`${deploymentQueueJobs.idempotencyKey} <> ${excludeIdempotencyKey}`
+                )
+            const rows = await db
+                .select({
+                    status: deploymentQueueJobs.status,
+                    value: count(),
+                })
+                .from(deploymentQueueJobs)
+                .where(and(...conditions))
+                .groupBy(deploymentQueueJobs.status)
+            let queued = 0
+            let running = 0
+            for (const row of rows) {
+                if (row.status === 'queued') queued += row.value
+                else running += row.value
+            }
+            return { queued, running, total: queued + running }
+        })
+    }
+
+    listLiveProjectCounts(): ReturnType<
+        DeploymentQueueRepositoryShape['listLiveProjectCounts']
+    > {
+        const { use } = this.database
+        return use(async (db) => {
+            const projectId = deploymentQueueJobs.projectId
+            const serviceId = sql<
+                string | null
+            >`${deploymentQueueJobs.payload}->>'serviceId'`
+            const rows = await db
+                .select({
+                    projectId,
+                    serviceId,
+                    status: deploymentQueueJobs.status,
+                    value: count(),
+                })
+                .from(deploymentQueueJobs)
+                .where(inArray(deploymentQueueJobs.status, [...LIVE_STATUSES]))
+                .groupBy(projectId, serviceId, deploymentQueueJobs.status)
+            const counts = new Map<
+                string,
+                {
+                    projectId: string
+                    serviceId?: string
+                    queued: number
+                    running: number
+                }
+            >()
+            for (const row of rows) {
+                const id = row.projectId
+                if (id === null || id.length === 0) continue
+                const entry = counts.get(id) ?? {
+                    projectId: id,
+                    serviceId: undefined,
+                    queued: 0,
+                    running: 0,
+                }
+                if (
+                    entry.serviceId === undefined &&
+                    row.serviceId !== null &&
+                    row.serviceId.length > 0
+                )
+                    entry.serviceId = row.serviceId
+                if (row.status === 'queued') entry.queued += row.value
+                else entry.running += row.value
+                counts.set(id, entry)
+            }
+            return [...counts.values()]
         })
     }
 
@@ -767,6 +870,7 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                         idempotencyKey: `${dead.idempotencyKey}:replay:${String(dead.replayCount + 1)}`,
                         payload: replay.payload,
                         deploymentId: replay.payload.deploymentId ?? null,
+                        projectId: replay.payload.projectId ?? null,
                         maxAttempts: dead.maxAttempts,
                         ...(replay.availableAt === undefined
                             ? {}

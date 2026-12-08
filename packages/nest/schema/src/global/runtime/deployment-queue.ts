@@ -56,6 +56,8 @@ export const deploymentQueueJobs = pgTable(
         payload: jsonb('payload').$type<DeploymentQueueJobPayload>().notNull(),
         /** The deployment this job drives, lifted out of the payload so it can be indexed and looked up. */
         deploymentId: uuid('deployment_id'),
+        /** The project the job counts against for concurrency, lifted out of the payload the same way. */
+        projectId: uuid('project_id'),
         attempts: integer('attempts').notNull().default(0),
         maxAttempts: integer('max_attempts').notNull().default(5),
         availableAt: timestamp('available_at', { withTimezone: true })
@@ -88,6 +90,12 @@ export const deploymentQueueJobs = pgTable(
             table.leaseExpiresAt
         ),
         index('deployment_queue_jobs_deployment_idx').on(table.deploymentId),
+        // The per-project concurrency count reads `project_id = $1 AND status IN (…)`; the composite
+        // index serves the filter without touching the payload JSONB.
+        index('deployment_queue_jobs_project_status_idx').on(
+            table.projectId,
+            table.status
+        ),
         // The claim reads `status = 'queued' AND available_at <= now()` ORDER BY available_at,
         // created_at: this index serves the filter AND the order, so no sort step. `listQueueJobs`
         // filters by status and orders by created_at newest-first.

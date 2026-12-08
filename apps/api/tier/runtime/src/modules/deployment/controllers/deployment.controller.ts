@@ -23,6 +23,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
+import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
 import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from '../services/deployment-preview.service'
 import { DeploymentProbeService } from '../services/deployment-probe.service'
@@ -1126,6 +1127,22 @@ export class DeploymentController {
                     DeploymentController.resolvePlatformRole(context)
                 )
                 return yield* deployments.listQueueJobs(input.query)
+            })
+    }
+
+    /**
+     * The snapshot is platform-wide, like the unscoped queue list, so it takes the
+     * platform-operator gate instead of a project scope.
+     */
+    @Implement(deploymentContract.queueConcurrency)
+    queueConcurrency() {
+        return procedure(deploymentContract.queueConcurrency)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
+            .effect(function* () {
+                const queue = yield* DeploymentQueueLifecycle
+                return yield* queue.projectConcurrencySnapshot()
             })
     }
 

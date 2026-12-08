@@ -69,6 +69,7 @@ import {
 import {
     deploymentQueueClaimJobsContract,
     deploymentQueueCompleteJobContract,
+    deploymentQueueConcurrencyContract,
     deploymentQueueEnqueueJobContract,
     deploymentQueueFailJobContract,
     deploymentQueueFindJobByIdContract,
@@ -171,6 +172,7 @@ export const deploymentContract = oc
         queueFindDeadLetterJobById:
             deploymentQueueFindDeadLetterJobByIdContract,
         queueReplayDeadLetterJob: deploymentQueueReplayDeadLetterJobContract,
+        queueConcurrency: deploymentQueueConcurrencyContract,
         listRetryPolicies: deploymentListRetryPoliciesContract,
         resolveRetryPolicy: deploymentResolveRetryPolicyContract,
         cancelExecution: deploymentCancelExecutionContract,

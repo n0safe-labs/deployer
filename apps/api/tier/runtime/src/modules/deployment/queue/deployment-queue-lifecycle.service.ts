@@ -19,12 +19,20 @@ import type {
 import type { DbError } from '@deployer/effect-infra'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { RuntimeNotFound } from '../../../core/runtime.errors'
+import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
     referencedQueueJobPayload,
 } from '../services/environment-references'
+
+import {
+    LIVE_PROJECT_JOB_TYPES,
+    projectConcurrencyConflict,
+    resolveGlobalConcurrency,
+    resolveProjectConcurrencyLimit,
+    type ProjectConcurrencySnapshot,
+} from './deployment-queue-concurrency'
 
 import type { DeploymentQueueEventService } from './deployment-queue-event.service'
 import type {
@@ -36,6 +44,20 @@ type QueueListOutput = {
     items: DeploymentQueueJob[]
     total: number
     hasMore: boolean
+}
+
+/** Resolves one project's deployment cap; the caller reads the saved project setting. */
+export type DeploymentQueueProjectLimitResolver = (input: {
+    readonly projectId: string
+    readonly serviceId?: string
+}) => Effect.Effect<number>
+
+/**
+ * Optional collaborators. The project limit is ABSENT by default: the gate then uses the env var and
+ * `DEFAULT_PROJECT_CONCURRENCY`, and a two-argument construction keeps working unchanged.
+ */
+export type DeploymentQueueLifecycleOptions = {
+    readonly projectLimit?: DeploymentQueueProjectLimitResolver
 }
 
 /** Interval between lease reaps and claimable-job announcements. */
@@ -66,7 +88,8 @@ function resolveQueueJobRetentionMs(): number {
  * `jobQueued` Stream the worker reads. Jobs survive a restart: a sweep at boot and then on a
  * cadence (`run`) returns expired leases to the pool and re-announces every job that is claimable.
  *
- * A method fails with `DbError` when the table refuses, and with `RuntimeNotFound` when a dead letter is unknown.
+ * A method fails with `DbError` when the table refuses, with `RuntimeNotFound` when a dead letter is
+ * unknown, and an enqueue with `RuntimeConflict` when its project is already at its deployment limit.
  */
 export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     /**
@@ -81,9 +104,38 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     readonly hasLiveJobForDeployment: (
         deploymentId: string
     ) => Effect.Effect<boolean, DbError>
+    /**
+     * The reusable capacity gate, for a caller that is about to CREATE a deployment row and wants
+     * the refusal before it writes anything (the deployment service calls this ahead of the row).
+     * Fails with `RuntimeConflict` when the project already holds its limit; `enqueueQueueJob` and
+     * the dead-letter replay call the same method, so the rule and its message live in one place.
+     * `excludeIdempotencyKey` lets a duplicate of an already-live job pass its own count.
+     */
+    readonly assertProjectCapacity: (input: {
+        projectId: string
+        serviceId?: string
+        excludeIdempotencyKey?: string
+    }) => Effect.Effect<void, DbError | RuntimeConflict>
+    /**
+     * Announces a job the caller already stored. The rollback path writes the deployment row, its
+     * ledger entry and the queue job in one transaction, then calls this instead of a second
+     * `enqueueQueueJob`: the announcement is exactly what a successful enqueue does after the insert
+     * (publish when due, emit `jobEnqueued`), so there is one announcement path.
+     */
+    readonly announceStoredJob: (job: DeploymentQueueJob) => Effect.Effect<void>
+    /**
+     * Stores and announces an enqueue. A user deployment (`deploy`/`rollback`/`retry`) that would
+     * push its project past the cap fails with `RuntimeConflict`; a system job (`cleanup`,
+     * `reconcile`) and a deduplicated re-enqueue of a live key are always accepted.
+     */
     readonly enqueueQueueJob: (
         input: DeploymentQueueEnqueueInput
-    ) => Effect.Effect<DeploymentQueueEnqueueResult, DbError>
+    ) => Effect.Effect<DeploymentQueueEnqueueResult, DbError | RuntimeConflict>
+    /** The live-count snapshot the read surface renders: the process cap and every live project. */
+    readonly projectConcurrencySnapshot: () => Effect.Effect<
+        ProjectConcurrencySnapshot,
+        DbError
+    >
     readonly claimQueueJobs: (
         input: DeploymentQueueClaimInput
     ) => Effect.Effect<DeploymentQueueClaimResult, DbError>
@@ -141,11 +193,15 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     readonly findDeadLetterJobById: (
         deadLetterJobId: string
     ) => Effect.Effect<DeploymentDeadLetterJob | null, DbError>
+    /**
+     * Replays a dead letter as a fresh job. A `deploy`/`rollback`/`retry` replay is refused with
+     * `RuntimeConflict` while its project is at the limit; the dead letter stays untouched.
+     */
     readonly replayDeadLetterJob: (
         input: DeploymentDeadLetterReplayInput
     ) => Effect.Effect<
         DeploymentDeadLetterReplayResult,
-        DbError | RuntimeNotFound
+        DbError | RuntimeNotFound | RuntimeConflict
     >
     /**
      * Returns claims whose lease expired (the worker died without heartbeating) to the claimable pool.
@@ -175,11 +231,27 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
 
     constructor(
         private readonly queue: DeploymentQueueRepositoryShape,
-        private readonly events: Pick<DeploymentQueueEventService, 'emit'>
+        private readonly events: Pick<DeploymentQueueEventService, 'emit'>,
+        private readonly options: DeploymentQueueLifecycleOptions = {}
     ) {}
 
     readonly jobQueued = Stream.fromPubSub(this.queuedChannel)
     readonly jobCancelled = Stream.fromPubSub(this.cancelledChannel)
+
+    private resolvedProjectLimit(
+        projectId: string,
+        serviceId?: string
+    ): Effect.Effect<number> {
+        return Effect.suspend(() => {
+            const fallback = resolveProjectConcurrencyLimit(undefined)
+            const resolveLimit = this.options.projectLimit
+            if (resolveLimit === undefined) return Effect.succeed(fallback)
+            return resolveLimit({
+                projectId,
+                ...(serviceId === undefined ? {} : { serviceId }),
+            }).pipe(Effect.catchCause(() => Effect.succeed(fallback)))
+        })
+    }
 
     private eventFields(job: DeploymentQueueJob) {
         return {
@@ -353,6 +425,60 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
         return this.queue.hasLiveJobForDeployment(deploymentId)
     }
 
+    projectConcurrencySnapshot(): ReturnType<
+        DeploymentQueueLifecycleShape['projectConcurrencySnapshot']
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const rows = yield* this.queue.listLiveProjectCounts()
+            const perProject = resolveProjectConcurrencyLimit(undefined)
+            const projects: ProjectConcurrencySnapshot['projects'] = []
+            for (const row of rows) {
+                const limit = yield* this.resolvedProjectLimit(
+                    row.projectId,
+                    row.serviceId
+                )
+                // The public row is a contract: the service is only an input to the resolver.
+                projects.push({
+                    projectId: row.projectId,
+                    limit,
+                    queued: row.queued,
+                    running: row.running,
+                })
+            }
+            return {
+                globalMax: resolveGlobalConcurrency(),
+                perProject,
+                projects,
+            }
+        })
+    }
+
+    assertProjectCapacity(input: {
+        projectId: string
+        serviceId?: string
+        excludeIdempotencyKey?: string
+    }): ReturnType<DeploymentQueueLifecycleShape['assertProjectCapacity']> {
+        return Effect.gen({ self: this }, function* () {
+            const limit = yield* this.resolvedProjectLimit(
+                input.projectId,
+                input.serviceId
+            )
+            const live = yield* this.queue.countLiveJobsForProject(
+                input.projectId,
+                input.excludeIdempotencyKey
+            )
+            if (live.total >= limit) {
+                return yield* new RuntimeConflict({
+                    reason: projectConcurrencyConflict(
+                        input.projectId,
+                        limit,
+                        live
+                    ),
+                })
+            }
+        })
+    }
+
     enqueueQueueJob(
         input: DeploymentQueueEnqueueInput
     ): ReturnType<DeploymentQueueLifecycleShape['enqueueQueueJob']> {
@@ -366,9 +492,35 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                     ? {}
                     : { metadata: referencedQueueJobPayload(input.metadata) }),
             }
+            // Per-project cap: a user deployment is refused while its project already holds the
+            // limit. The exclusion keeps a duplicate enqueue of the SAME key from counting itself;
+            // cleanup/reconcile are housekeeping and never enter this gate.
+            const projectId = stored.payload.projectId
+            if (
+                projectId !== undefined &&
+                projectId.length > 0 &&
+                LIVE_PROJECT_JOB_TYPES.includes(stored.type)
+            ) {
+                yield* this.assertProjectCapacity({
+                    projectId,
+                    ...(stored.payload.serviceId === undefined
+                        ? {}
+                        : { serviceId: stored.payload.serviceId }),
+                    excludeIdempotencyKey: stored.idempotencyKey,
+                })
+            }
             const { job, deduplicated } = yield* this.queue.enqueue(stored)
             if (deduplicated) return { enqueued: true, deduplicated: true, job }
 
+            yield* this.announceStoredJob(job)
+            return { enqueued: true, deduplicated: false, job }
+        })
+    }
+
+    announceStoredJob(
+        job: DeploymentQueueJob
+    ): ReturnType<DeploymentQueueLifecycleShape['announceStoredJob']> {
+        return Effect.sync(() => {
             // PROJ-089: a job that is not due yet (a parked production approval, or a
             // future `availableAt`) must not be announced as claimable. The sweep
             // announces it when it comes due; an approval publishes it directly.
@@ -385,7 +537,6 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                     timestamp: job.updatedAt,
                 }
             )
-            return { enqueued: true, deduplicated: false, job }
         })
     }
 
@@ -560,6 +711,22 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             if (item === null) {
                 return yield* new RuntimeNotFound({
                     reason: `Dead-letter job '${input.deadLetterJobId}' not found`,
+                })
+            }
+
+            // The replay is a NEW live deployment job. Gate it on the dead letter's own project and
+            // type BEFORE the repository writes: a refusal must leave the dead letter untouched.
+            const projectId = item.payload.projectId
+            if (
+                projectId !== undefined &&
+                projectId.length > 0 &&
+                LIVE_PROJECT_JOB_TYPES.includes(item.type)
+            ) {
+                yield* this.assertProjectCapacity({
+                    projectId,
+                    ...(item.payload.serviceId === undefined
+                        ? {}
+                        : { serviceId: item.payload.serviceId }),
                 })
             }
 
