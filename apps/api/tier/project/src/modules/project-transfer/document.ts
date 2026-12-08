@@ -896,10 +896,7 @@ export function buildProjectTransferDocument(input: {
             value: typeof PROJECT_TRANSFER_SECRET_PLACEHOLDER
         }[] = []
         for (const variable of variables) {
-            if (
-                variable.isSecret ||
-                CREDENTIAL_KEY.test(variable.key)
-            ) {
+            if (variable.isSecret || CREDENTIAL_KEY.test(variable.key)) {
                 secrets.push({
                     key: variable.key,
                     value: PROJECT_TRANSFER_SECRET_PLACEHOLDER,

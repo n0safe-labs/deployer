@@ -22,11 +22,7 @@ import { projects } from '../project/deployment'
  * `resolved` is a recovery, not a level: a threshold never silences it, because
  * that is the message that closes an incident.
  */
-export type NotificationSeverity =
-    | 'critical'
-    | 'warning'
-    | 'info'
-    | 'resolved'
+export type NotificationSeverity = 'critical' | 'warning' | 'info' | 'resolved'
 
 /**
  * One per-event switch. `enabled: false` mutes the event for this channel;

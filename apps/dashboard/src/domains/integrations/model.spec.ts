@@ -44,9 +44,9 @@ describe('mapWithConcurrency', () => {
     })
 
     it('handles an empty list without starting a worker', async () => {
-        await expect(mapWithConcurrency([], 4, () => Promise.resolve(1))).resolves.toEqual(
-            []
-        )
+        await expect(
+            mapWithConcurrency([], 4, () => Promise.resolve(1))
+        ).resolves.toEqual([])
     })
 })
 
