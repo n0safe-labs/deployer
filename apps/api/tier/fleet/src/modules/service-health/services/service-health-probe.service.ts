@@ -8,6 +8,8 @@ import { performance } from 'node:perf_hooks'
 
 import { Context, Effect, Option } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     pinnedAddressLookup,
     resolveNotificationTarget,
@@ -384,8 +386,8 @@ export class ServiceHealthProbe extends Context.Service<
             | { readonly ok: false; readonly reason: string }
         > {
             const resolve = this.resolve
-            return Effect.tryPromise({
-                try: () =>
+            return fromAbortable(
+                () =>
                     resolveNotificationTarget(url.toString(), {
                         ...(resolve === undefined ? {} : { resolve }),
                         // A declared public host may deliberately be plain HTTP; the
@@ -393,8 +395,8 @@ export class ServiceHealthProbe extends Context.Service<
                         // route is always HTTPS.
                         allowInsecure: url.protocol === 'http:',
                     }),
-                catch: (cause) => cause,
-            }).pipe(
+                (cause) => cause
+            ).pipe(
                 Effect.timeoutOption(timeoutMs),
                 Effect.match({
                     onFailure: (cause) => ({

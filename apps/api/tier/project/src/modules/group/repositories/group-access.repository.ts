@@ -1,6 +1,8 @@
 import { asc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     groupGrants,
     groups,
@@ -122,8 +124,8 @@ export class GroupAccessRepository extends Context.Service<
         ): ReturnType<GroupAccessRepositoryShape['create']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                return yield* Effect.tryPromise({
-                    try: async () => {
+                return yield* fromAbortable(
+                    async () => {
                         const [row] = await db
                             .insert(groupGrants)
                             .values({
@@ -139,13 +141,13 @@ export class GroupAccessRepository extends Context.Service<
                         }
                         return row
                     },
-                    catch: (cause) =>
+                    (cause) =>
                         conflictFromUniqueViolation(driverCause(cause)) === null
                             ? new ProjectInfraFailure({ cause })
                             : new ProjectConflict({
                                   reason: 'This subject already has a grant on that group.',
-                              }),
-                })
+                              })
+                )
             })
         }
 
