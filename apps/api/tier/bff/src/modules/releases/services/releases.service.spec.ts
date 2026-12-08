@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import type {
+    ReleaseDecisionResult,
     ReleaseDiagnosis,
     ReleaseQueueSnapshot,
     ReleaseTriggerInput,
@@ -660,5 +661,65 @@ describe('queue snapshot slots', () => {
         expect(snapshot.slots.globalMax).toBeNull()
         expect(snapshot.slots.perProject).toBeNull()
         expect(snapshot.notChecked).toContain('queue')
+    })
+})
+
+/**
+ * Break glass: the BFF forwards the reason and reshapes the runtime's decision exactly
+ * like approve/reject. Whether this caller may bypass the gate is the runtime's rule.
+ */
+describe('breakGlass', () => {
+    function makeBreakGlassService(
+        decide: () => Effect.Effect<unknown, Error> = () =>
+            Effect.succeed({
+                deployment: { status: 'queued' as const },
+                approval: { status: 'approved' as const },
+            })
+    ) {
+        const breakGlass = vi.fn(decide)
+        const effectFor = vi.fn(() => ({ breakGlass }))
+        const service = provideTo(new ReleasesService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(ReleasesClientsPort, {
+                    effectFor,
+                } as unknown as ReleasesClientsPort['Service'])
+            )
+        )
+        const handle = service as unknown as {
+            breakGlass: (
+                id: string,
+                reason: string
+            ) => Effect.Effect<ReleaseDecisionResult, unknown>
+        }
+        return { service: handle, breakGlass, effectFor }
+    }
+
+    it('forwards the id and the reason and answers with the decision', async () => {
+        const { service, breakGlass, effectFor } = makeBreakGlassService()
+
+        const answer = await Effect.runPromise(
+            service.breakGlass(RELEASE_ID, 'incident 4711')
+        )
+
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(breakGlass).toHaveBeenCalledWith({
+            params: { id: RELEASE_ID },
+            body: { reason: 'incident 4711' },
+        })
+        expect(answer).toEqual({
+            id: RELEASE_ID,
+            approvalStatus: 'approved',
+            releaseStatus: 'queued',
+        })
+    })
+
+    it('does not swallow the runtime refusing the break glass', async () => {
+        const { service } = makeBreakGlassService(() =>
+            Effect.fail(new Error('Break glass needs the owner role'))
+        )
+
+        await expect(
+            Effect.runPromise(service.breakGlass(RELEASE_ID, 'incident 4711'))
+        ).rejects.toThrow('Break glass needs the owner role')
     })
 })

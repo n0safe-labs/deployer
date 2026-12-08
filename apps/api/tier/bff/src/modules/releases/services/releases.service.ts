@@ -419,8 +419,13 @@ class ReleasesServiceImpl {
                       )
 
             // Approval people are named by their own reads; a failed one leaves the id unnamed.
+            // Every vote names its decider too, so the panel can show who answered and how.
             const people = yield* resolveEach(
-                [approval?.requestedBy, approval?.decidedBy].filter(
+                [
+                    approval?.requestedBy,
+                    approval?.decidedBy,
+                    ...(approval?.votes ?? []).map((vote) => vote.userId),
+                ].filter(
                     (value): value is string =>
                         typeof value === 'string' && value !== ''
                 ),
@@ -459,6 +464,19 @@ class ReleasesServiceImpl {
                                   approval.requestedBySystem,
                               requestedByYou: approval.requestedBy === userId,
                               requiredRole: approval.requiredRole,
+                              requiredApprovals: approval.requiredApprovals,
+                              approvals: approval.approvals,
+                              rejected: approval.rejected,
+                              // Caller-specific, so it is the runtime's answer, never re-derived.
+                              canBreakGlass:
+                                  approval.breakGlassAllowed === true,
+                              votes: approval.votes.map((vote) => ({
+                                  userId: vote.userId,
+                                  name: personName(vote.userId),
+                                  decision: vote.decision,
+                                  comment: vote.comment,
+                                  decidedAt: iso(vote.decidedAt),
+                              })),
                               decidedBy: approval.decidedBy,
                               decidedByName: personName(approval.decidedBy),
                               decidedAt:
@@ -886,6 +904,30 @@ class ReleasesServiceImpl {
         })
     }
 
+    /**
+     * Release without the approval gate, recording why.
+     *
+     * Whether this caller may break glass is the runtime's rule (a capability or the
+     * project owner) and so is the reason's audit trail; the BFF forwards both and
+     * shapes the answer exactly like approve/reject.
+     */
+    breakGlass(id: string, reason: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const decided = yield* deployments.breakGlass({
+                params: { id },
+                body: { reason },
+            })
+            const result: ReleaseDecisionResult = {
+                id,
+                approvalStatus: decided.approval.status,
+                releaseStatus: decided.deployment.status,
+            }
+            return result
+        })
+    }
+
     probe(id: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
@@ -963,6 +1005,8 @@ class ReleasesServiceImpl {
                               row.requestedBySystem),
                     requestedByYou: row.requestedBy === userId,
                     requiredRole: row.requiredRole,
+                    requiredApprovals: row.requiredApprovals,
+                    approvals: row.approvals,
                     createdAt: iso(row.createdAt),
                     expiresAt: iso(row.expiresAt),
                 })),

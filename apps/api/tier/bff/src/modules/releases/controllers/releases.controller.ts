@@ -204,6 +204,20 @@ export class ReleasesController {
             })
     }
 
+    @Implement(bffContract.releases.breakGlass)
+    breakGlass() {
+        return procedure(bffContract.releases.breakGlass)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.breakGlass(
+                    input.params.id,
+                    input.body.reason
+                )
+            })
+    }
+
     @Implement(bffContract.releases.probe)
     probe() {
         return procedure(bffContract.releases.probe)
