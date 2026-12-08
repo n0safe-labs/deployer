@@ -35,10 +35,15 @@ export const authzRoles = pgTable(
         name: text('name').notNull(),
         /** A code-owned role is upserted on boot; a custom one lives only here and is editable. */
         kind: text('kind').$type<'system' | 'custom'>().notNull(),
-        /** `platform`, `project`, `environment`, `service` or `node`. Scoped uniqueness: `viewer` exists twice. */
+        /** `platform`, `project`, `group`, `environment`, `service` or `node`. Scoped uniqueness: `viewer` exists twice. */
         scopeKind: text('scope_kind')
             .$type<
-                'platform' | 'project' | 'environment' | 'service' | 'node'
+                | 'platform'
+                | 'project'
+                | 'group'
+                | 'environment'
+                | 'service'
+                | 'node'
             >()
             .notNull(),
         /** Catalog permission strings. Validated against the vocabulary where they are written, not by the column. */
@@ -103,10 +108,16 @@ export const authzGrants = pgTable(
         permissions: jsonb('permissions').$type<readonly string[]>(),
         /** A deny on the lineage wins over every allow (`SEC-053`). */
         effect: text('effect').$type<'allow' | 'deny'>().notNull(),
+        /**
+         * What `scopeId` names: `platform`, `project`, `group`, `environment`, `service`, `node`, or
+         * `node_selector` (whose match lives in `scopeSelector`). Widened with `group` for the group
+         * tree; the CHECK on the table accepts the same vocabulary.
+         */
         scopeType: text('scope_type')
             .$type<
                 | 'platform'
                 | 'project'
+                | 'group'
                 | 'environment'
                 | 'service'
                 | 'node'

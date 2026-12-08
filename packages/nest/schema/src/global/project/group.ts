@@ -96,6 +96,43 @@ export const groupSettings = pgTable(
 )
 
 /**
+ * Who may act on a group: one user or one role, at one of four levels. The subject is either an
+ * identity user id or a role name. A grant is held on one group and applies to that group and
+ * every group below it, up to the project root; effective access is the highest role that reaches.
+ */
+export const groupGrants = pgTable(
+    'group_grants',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        groupId: uuid('group_id')
+            .notNull()
+            .references(() => groups.id, { onDelete: 'cascade' }),
+        subjectType: text('subject_type', { enum: ['user', 'role'] })
+            .notNull(),
+        subjectId: text('subject_id').notNull(),
+        role: text('role', {
+            enum: ['viewer', 'developer', 'maintainer', 'owner'],
+        }).notNull(),
+        createdBy: text('created_by').notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        index('group_grants_group_idx').on(table.groupId),
+        uniqueIndex('group_grants_subject_idx').on(
+            table.groupId,
+            table.subjectType,
+            table.subjectId
+        ),
+    ]
+)
+export type GroupGrantRow = typeof groupGrants.$inferSelect
+
+/**
  * A narrowing of the choices below a group, for one key (never widens; restrictions intersect down
  * the tree). Kept apart from `group_settings` so a group can narrow a key without setting a value.
  * `allow` is `{ kind: 'values', values: string[] }` or `{ kind: 'range', min?, max? }`.

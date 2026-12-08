@@ -286,6 +286,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     group_environments: 'project',
     group_service_environments: 'project',
     group_blueprints: 'project',
+    group_grants: 'project',
     group_dependencies: 'project',
     service_settings: 'project',
     network_policies: 'project',
