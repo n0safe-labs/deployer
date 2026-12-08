@@ -26,3 +26,20 @@ export class ServiceManifestInvalidError extends domainError(
         return this.reason
     }
 }
+
+/**
+ * The manifest diff changed between preview and apply.
+ *
+ * The project service refuses an `expectedPlanHash` that no longer matches the
+ * diff it just computed. The BFF names that refusal as its own conflict so the
+ * screen shows one stable sentence ("preview again") instead of the owner's
+ * internal wording.
+ */
+export class ServiceManifestStaleError extends domainError(
+    'ServiceManifestStaleError',
+    'conflict'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return this.reason
+    }
+}

@@ -425,6 +425,20 @@ export class ServicesController {
             })
     }
 
+    @Implement(contract.previewManifest)
+    previewManifest() {
+        return procedure(contract.previewManifest)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.previewManifestForService(
+                    input.params.serviceId,
+                    input.body.text
+                )
+            })
+    }
+
     @Implement(contract.applyManifest)
     applyManifest() {
         return procedure(contract.applyManifest)
@@ -434,7 +448,8 @@ export class ServicesController {
                 const history = yield* ServiceHistoryService
                 return yield* history.applyManifestForService(
                     input.params.serviceId,
-                    input.body.text
+                    input.body.text,
+                    input.body.expectedPlanHash
                 )
             })
     }

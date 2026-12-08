@@ -1,6 +1,10 @@
+import { ORPCError } from '@orpc/client'
 import { Context, Effect } from 'effect'
 
-import { deployerManifestSchema } from '@deployer/project-contracts'
+import {
+    deployerManifestSchema,
+    type DeployerManifest,
+} from '@deployer/project-contracts'
 
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
@@ -10,6 +14,7 @@ import { attempt, newOutcomes } from '../../settings/read-outcome'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
     ServiceManifestInvalidError,
+    ServiceManifestStaleError,
     ServiceRevisionMissingError,
 } from '../services.errors'
 
@@ -34,6 +39,43 @@ const projectClient = () =>
         const projects = yield* ProjectReadsPort
         return projects.effect
     })
+
+/**
+ * The YAML an operator edited, as the project service's manifest input.
+ *
+ * Preview and apply MUST accept exactly the same text: a preview that parsed a
+ * manifest apply then refuses (or parses it differently) is a diff approval
+ * that cannot be honoured. One helper is what keeps the two paths aligned.
+ */
+function manifestFromText(
+    body: string
+): Effect.Effect<DeployerManifest, ServiceManifestInvalidError> {
+    return Effect.suspend(() => {
+        let parsed: unknown
+        try {
+            parsed = Bun.YAML.parse(body)
+        } catch (error) {
+            return Effect.fail(
+                new ServiceManifestInvalidError({
+                    reason: `That is not valid YAML: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                })
+            )
+        }
+        const manifest = deployerManifestSchema.safeParse(parsed)
+        if (!manifest.success) {
+            return Effect.fail(
+                new ServiceManifestInvalidError({
+                    reason:
+                        manifest.error.issues[0]?.message ??
+                        'That YAML is not a deployer manifest.',
+                })
+            )
+        }
+        return Effect.succeed(manifest.data)
+    })
+}
 
 /**
  * The service History tab: config revisions, drift, the project manifest and the
@@ -228,7 +270,15 @@ class ServiceHistoryServiceImpl {
         })
     }
 
-    applyManifestForService(serviceId: string, body: string) {
+    /**
+     * The diff an edited manifest would cause, with no effects.
+     *
+     * NO environment/branch/PR/env-var input: apply re-plans the same manifest
+     * with no such input either, so anything added here would change the plan
+     * hash the apply is asked to approve. The project service's plan contract
+     * treats an absent environment as "the file itself", never production.
+     */
+    previewManifestForService(serviceId: string, body: string) {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
@@ -239,32 +289,76 @@ class ServiceHistoryServiceImpl {
                 })
             }
 
-            let parsed: unknown
-            try {
-                parsed = Bun.YAML.parse(body)
-            } catch (error) {
-                return yield* new ServiceManifestInvalidError({
-                    reason: `That is not valid YAML: ${
-                        error instanceof Error ? error.message : String(error)
-                    }`,
-                })
+            const manifest = yield* manifestFromText(body)
+            const project = yield* projectClient()
+            const plan = yield* project.manifest.plan({
+                params: { projectId: service.projectId },
+                body: { manifest },
+            })
+            // A DIFF, deliberately: `resolvedConfig`, `dynamicEnvironment` and
+            // `preview` would carry literal environment values into a screen
+            // that only needs to show what applying would change.
+            return {
+                manifestHash: plan.manifestHash,
+                planHash: plan.planHash,
+                noop: plan.noop,
+                summary: plan.summary,
+                changes: plan.changes,
+                issues: plan.issues,
             }
-            const manifest = deployerManifestSchema.safeParse(parsed)
-            if (!manifest.success) {
-                return yield* new ServiceManifestInvalidError({
-                    reason:
-                        manifest.error.issues[0]?.message ??
-                        'That YAML is not a deployer manifest.',
+        })
+    }
+
+    applyManifestForService(
+        serviceId: string,
+        body: string,
+        expectedPlanHash?: string
+    ) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId: '',
+                    serviceId,
                 })
             }
 
+            const manifest = yield* manifestFromText(body)
+
             const project = yield* projectClient()
-            const applied = yield* project.manifest.apply({
-                params: { projectId: service.projectId },
-                // This screen only carries YAML; it was never told which
-                // environment to apply for, so it must not pick one.
-                body: { manifest: manifest.data },
-            })
+            const applied = yield* project.manifest
+                .apply({
+                    params: { projectId: service.projectId },
+                    // This screen only carries YAML; it was never told which
+                    // environment to apply for, so it must not pick one.
+                    body: {
+                        manifest,
+                        ...(expectedPlanHash === undefined
+                            ? {}
+                            : { expectedPlanHash }),
+                    },
+                })
+                .pipe(
+                    /**
+                     * The owner's stale-plan refusal becomes a BFF error so the
+                     * screen gets a stable, typed conflict instead of the
+                     * project service's wording. Only `CONFLICT` is claimed;
+                     * every other failure (not found, forbidden, transport) is
+                     * re-failed untouched.
+                     */
+                    Effect.catchIf(
+                        (error) =>
+                            error instanceof ORPCError &&
+                            error.code === 'CONFLICT',
+                        () =>
+                            Effect.fail(
+                                new ServiceManifestStaleError({
+                                    reason: 'The manifest changed since it was previewed. Preview it again and re-approve the new diff.',
+                                })
+                            )
+                    )
+                )
             return {
                 appliedAt: applied.appliedAt,
                 applied: applied.applied.length,

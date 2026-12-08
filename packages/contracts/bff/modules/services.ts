@@ -4,6 +4,9 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { createPaginationMetaSchema } from '@deployer/orpc-utils/standard'
 import {
+    manifestChangeSchema,
+    manifestIssueSchema,
+    manifestPlanSummarySchema,
     serviceListConfigSchemas,
     serviceSettingsExplainSchema,
     serviceSettingsImpactSchema,
@@ -541,6 +544,28 @@ export type ServiceHistoryManifestApply = z.output<
     typeof serviceHistoryManifestApplySchema
 >
 
+/**
+ * The diff a manifest would cause, as the approval screen reads it.
+ *
+ * Deliberately a DIFF, not a full plan: `resolvedConfig`,
+ * `dynamicEnvironment` and `preview` are omitted because they carry literal
+ * configuration values the manifest screen has no need to show. `planHash` is
+ * returned so `applyManifest` can refuse a plan that changed underneath the
+ * operator.
+ */
+export const serviceHistoryManifestPreviewSchema = z.object({
+    manifestHash: z.string(),
+    planHash: z.string(),
+    /** True when applying would write nothing. */
+    noop: z.boolean(),
+    summary: manifestPlanSummarySchema,
+    changes: z.array(manifestChangeSchema),
+    issues: z.array(manifestIssueSchema),
+})
+export type ServiceHistoryManifestPreview = z.output<
+    typeof serviceHistoryManifestPreviewSchema
+>
+
 export const serviceDeployHookViewSchema = z.object({
     enabled: z.boolean(),
     /** Leading characters of the live token, for telling hooks apart. Never the token. */
@@ -667,9 +692,38 @@ export const serviceHistoryManifestApplyContract = serviceManifestApplyOps
                 (p) =>
                     p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`
             )
-            .body(z.object({ text: z.string().min(1) }))
+            .body(
+                z.object({
+                    text: z.string().min(1),
+                    /**
+                     * The `planHash` the operator approved. When present, the
+                     * project service refuses a diff that no longer hashes to
+                     * it instead of applying a plan nobody reviewed.
+                     */
+                    expectedPlanHash: z.string().min(1).optional(),
+                })
+            )
     )
     .output(serviceHistoryManifestApplySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceManifestPreviewOps = standard.zod(
+    serviceHistoryManifestPreviewSchema,
+    'serviceHistoryManifestPreview'
+)
+export const serviceHistoryManifestPreviewContract = serviceManifestPreviewOps
+    .create()
+    .summary('Diff an edited manifest (no effects)')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/history/manifest/plan`
+            )
+            .body(z.object({ text: z.string().min(1) }))
+    )
+    .output(serviceHistoryManifestPreviewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -752,6 +806,7 @@ export const servicesContract = oc.router({
     restoreRevision: serviceHistoryRestoreContract,
     historyDrift: serviceHistoryDriftContract,
     manifest: serviceHistoryManifestContract,
+    previewManifest: serviceHistoryManifestPreviewContract,
     applyManifest: serviceHistoryManifestApplyContract,
     deployHook: serviceDeployHookStatusContract,
     createDeployHook: serviceDeployHookCreateContract,
