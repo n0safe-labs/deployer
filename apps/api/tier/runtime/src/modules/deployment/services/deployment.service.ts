@@ -130,6 +130,7 @@ import {
     buildReleaseManifest,
     copyReleaseManifestForRetry,
     copyReleaseManifestForRollback,
+    hashEnvironmentVariables,
     resolveBuildInputs,
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
@@ -4109,17 +4110,78 @@ export class DeploymentServiceImpl {
                     ? targetContext.storageBinding
                     : null
 
+            // PROJ-089/DEPLOY-009: a rollback replays an earlier release, but it is
+            // still a new attempt, so it passes the same approval and release-freeze
+            // gates as a fresh deploy before any row or job is written.
+            const rollbackDeploymentId = randomUUID()
+            const rollbackSettings = runtimeConfigurationSeed.settings ?? {}
+            const approvalGate = await this.approvalGateFor({
+                projectId: runtimeConfigurationSeed.projectId,
+                requesterId: userId,
+                actorPlatformRole,
+                environmentName:
+                    sourceEnvironment?.name ?? fromDeployment.environment,
+                isProduction: sourceLegacyEnvironment === 'production',
+                environmentRequireApproval:
+                    sourceEnvironment?.requireApproval ?? null,
+                projectRequireApprovalForProduction:
+                    resolvedRuntimeConfiguration.effective.deployment
+                        .requireApprovalForProduction,
+                settings: rollbackSettings,
+            })
+            const freezeInput = {
+                value: rollbackSettings['releases.freezeWindows'],
+                now: new Date(),
+                deploymentId: rollbackDeploymentId,
+                actorId: userId,
+            }
+            let freeze = evaluateFreezePolicy(freezeInput)
+            if (
+                freeze.decision !== 'allow' &&
+                approvalGate.breakGlassCapability !== null
+            ) {
+                freeze = evaluateFreezePolicy({
+                    ...freezeInput,
+                    breakGlassCapability: approvalGate.breakGlassCapability,
+                })
+            }
+            if (freeze.decision === 'block') {
+                throw new DeploymentRefused({
+                    code: freeze.code ?? 'freeze_window',
+                    reason:
+                        freeze.reason ??
+                        'Rollback is blocked by a release freeze window',
+                })
+            }
+            const freezeUntil =
+                freeze.decision === 'queue' ? (freeze.until ?? null) : null
+            const rollbackRequiresApproval = approvalGate.required
+
             await this.assertProjectDeploymentCapacity(
                 runtimeConfigurationSeed.projectId,
                 fromDeployment.serviceId
             )
 
-            const rollbackDeploymentId = randomUUID()
             const rollbackRecordId = randomUUID()
             const projectId =
                 await this.deploymentRepository.getServiceProjectId(
                     fromDeployment.serviceId
                 )
+            // Apply-env writes the service's environment BEFORE it asks for this
+            // replay, so copying the target's sealed hashes would freeze the
+            // pre-apply values. Hash the environment the replay will actually
+            // receive, so `redeployStatus` compares like with like and the badge
+            // clears once the rollback succeeds.
+            const rollbackManifest = {
+                ...copyReleaseManifestForRollback({
+                    manifest: targetManifest,
+                    deploymentId: rollbackDeploymentId,
+                    parentDeploymentId: fromDeploymentId,
+                }),
+                environmentVariables: hashEnvironmentVariables(
+                    resolvedRuntimeConfiguration.effective.environment
+                ),
+            }
             const created =
                 await this.deploymentRepository.createRollbackAttempt({
                     deployment: {
@@ -4131,16 +4193,30 @@ export class DeploymentServiceImpl {
                         sourceType: targetDeployment.sourceType,
                         sourceConfig:
                             targetDeployment.sourceConfig ?? undefined,
-                        releaseManifest: copyReleaseManifestForRollback({
-                            manifest: targetManifest,
-                            deploymentId: rollbackDeploymentId,
-                            parentDeploymentId: fromDeploymentId,
-                        }),
+                        releaseManifest: rollbackManifest,
+                        status: rollbackRequiresApproval
+                            ? 'awaiting_approval'
+                            : 'queued',
                         metadata: {
                             rollbackFrom: fromDeploymentId,
                             targetDeploymentId,
                             ...(reason ? { rollbackReason: reason } : {}),
+                            ...(freezeUntil !== null ? { freezeUntil } : {}),
+                            ...(rollbackRequiresApproval
+                                ? { approvalRequired: true }
+                                : {}),
                         },
+                        ...(freeze.auditEvent
+                            ? {
+                                  auditEvents: [
+                                      {
+                                          scope: 'freeze' as const,
+                                          reason: freeze.auditEvent.reason,
+                                          actorId: freeze.auditEvent.actorId,
+                                      },
+                                  ],
+                              }
+                            : {}),
                     },
                     rollback: {
                         id: rollbackRecordId,
@@ -4178,6 +4254,15 @@ export class DeploymentServiceImpl {
                         }),
                         maxAttempts:
                             deploymentRetryPolicyFor('rollback').maxAttempts,
+                        ...(rollbackRequiresApproval
+                            ? {
+                                  availableAt: new Date(
+                                      APPROVAL_JOB_HOLD_AVAILABLE_AT
+                                  ),
+                              }
+                            : freezeUntil !== null
+                              ? { availableAt: new Date(freezeUntil) }
+                              : {}),
                         metadata: {
                             reason: 'deployment_rollback',
                             source: 'deployment.rollback',
@@ -4188,11 +4273,56 @@ export class DeploymentServiceImpl {
             const rollbackRecord = created.rollback
             const rollbackJob = created.job
 
+            if (freezeUntil !== null) {
+                await this.deploymentRepository.insertLog(rollback.id, {
+                    level: 'info',
+                    message: `Rollback queued by release freeze window '${freeze.window?.name ?? 'release freeze'}' until ${freezeUntil}`,
+                    phase: 'queued',
+                    step: 'freeze_window',
+                    stage: 'approval',
+                    correlationId: rollbackDeploymentId,
+                    metadata: {
+                        structured: true,
+                        freezeWindow: freeze.window?.name,
+                        freezeUntil,
+                    },
+                })
+            }
+
             await this.emitLifecycleQueued(
                 rollback,
                 fromDeployment.status,
-                'Rollback deployment queued'
+                rollbackRequiresApproval
+                    ? 'Rollback deployment awaiting approval'
+                    : freezeUntil !== null
+                      ? `Rollback deployment queued until the release freeze window ends (${freezeUntil})`
+                      : 'Rollback deployment queued'
             )
+
+            if (rollbackRequiresApproval) {
+                const approval = await this.deploymentRepository.createApproval(
+                    {
+                        deploymentId: rollback.id,
+                        requestedBy: userId,
+                        requestedBySystem:
+                            userId === null ? 'system:preview-wake' : null,
+                        requiredRole: approvalGate.requiredRole,
+                        requiredApprovals: approvalGate.approvers,
+                        expiresAt: approvalExpiryFrom(),
+                    }
+                )
+                if (approval === null) {
+                    throw new RuntimeConflict({
+                        reason: `Deployment '${rollback.id}' already has an approval request`,
+                    })
+                }
+                await this.recordApprovalEvent(
+                    rollback.serviceId,
+                    rollback.id,
+                    approval
+                )
+            }
+
             // The row and its job were written by ONE transaction; the lifecycle only announces it.
             await this.host.runUnwrapped(
                 this.queue.announceStoredJob(rollbackJob)

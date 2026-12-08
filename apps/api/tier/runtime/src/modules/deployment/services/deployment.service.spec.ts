@@ -56,6 +56,7 @@ import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deplo
 import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
 
+import { APPROVAL_JOB_HOLD_AVAILABLE_AT } from './deployment-approval.policy'
 import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
@@ -2747,6 +2748,30 @@ describe('DeploymentService', () => {
     // ========================================
 
     describe('rollbackDeployment', () => {
+        const rollbackApprovalFixture = {
+            id: 'approval-rollback-1',
+            deploymentId: 'deploy-rollback-1',
+            status: 'pending' as const,
+            requestedBy: 'user-1',
+            requestedBySystem: null,
+            requiredRole: 'maintainer' as const,
+            requiredApprovals: 1,
+            approvals: 0,
+            rejected: false,
+            votes: [] as {
+                userId: string
+                decision: 'approved' | 'rejected' | 'break_glass'
+                comment: string | null
+                decidedAt: string
+            }[],
+            decidedBy: null,
+            decidedAt: null,
+            comment: null,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            createdAt: now,
+            updatedAt: now,
+        }
+
         it('queues a manifest-driven rollback that targets the sealed release (DEPLOY-074)', async () => {
             mockRepository.findById.mockImplementation((id: string) => {
                 if (id === 'deploy-1') return Promise.resolve(mockDeployment)
@@ -3017,6 +3042,295 @@ describe('DeploymentService', () => {
             ).rejects.toThrow(RuntimeConflict)
             expect(mockRepository.create).not.toHaveBeenCalled()
             expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
+        })
+
+        it('parks a rollback when the environment requires approval', async () => {
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(null)
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: true,
+            })
+            mockRepository.createApproval.mockResolvedValue({
+                ...rollbackApprovalFixture,
+            })
+
+            const created = await service.rollbackDeployment(
+                'deploy-1',
+                'deploy-2',
+                'user-1'
+            )
+
+            expect(created.id).toBe('deploy-rollback-1')
+            const attempt = mockRepository.createRollbackAttempt.mock
+                .calls[0]![0] as {
+                deployment: {
+                    status: string
+                    metadata: Record<string, unknown>
+                }
+                job: { availableAt?: Date }
+            }
+            expect(attempt.deployment.status).toBe('awaiting_approval')
+            expect(attempt.deployment.metadata).toEqual(
+                expect.objectContaining({ approvalRequired: true })
+            )
+            expect(attempt.job.availableAt).toEqual(
+                new Date(APPROVAL_JOB_HOLD_AVAILABLE_AT)
+            )
+            expect(mockRepository.createApproval).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    deploymentId: 'deploy-rollback-1',
+                    requestedBy: 'user-1',
+                    requestedBySystem: null,
+                    requiredRole: 'maintainer',
+                    requiredApprovals: 1,
+                })
+            )
+        })
+
+        it('uses the configured approver count for a rollback', async () => {
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(null)
+            })
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.approvers': 2,
+                },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: true,
+            })
+            mockRepository.countEligibleApprovers.mockResolvedValue(3)
+            mockRepository.createApproval.mockResolvedValue({
+                ...rollbackApprovalFixture,
+                requiredApprovals: 2,
+            })
+
+            await service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
+
+            expect(mockRepository.createApproval).toHaveBeenCalledWith(
+                expect.objectContaining({ requiredApprovals: 2 })
+            )
+        })
+
+        it('refuses a rollback blocked by a release freeze window', async () => {
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(null)
+            })
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.freezeWindows': JSON.stringify([
+                        {
+                            id: 'f',
+                            name: 'Freeze',
+                            days: [],
+                            from: '00:00',
+                            to: '00:00',
+                            timezone: 'UTC',
+                            action: 'block',
+                            enabled: true,
+                        },
+                    ]),
+                },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+            // A deployer is not the owner, so it holds no break-glass capability.
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await expect(
+                service.rollbackDeployment('deploy-1', 'deploy-2', 'user-2')
+            ).rejects.toMatchObject({ code: 'freeze_window' })
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
+        })
+
+        it('queues a rollback until the active freeze window ends', async () => {
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(null)
+            })
+            const current = new Date()
+            const minutes = current.getUTCHours() * 60 + current.getUTCMinutes()
+            const day = current.getUTCDay()
+            const clock = (value: number) =>
+                `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+            const window =
+                minutes < 5 || minutes > 1434
+                    ? {
+                          days: [minutes < 5 ? (day + 6) % 7 : day],
+                          from: '23:55',
+                          to: '00:05',
+                      }
+                    : {
+                          days: [day],
+                          from: clock(minutes - 5),
+                          to: clock(minutes + 5),
+                      }
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.freezeWindows': JSON.stringify([
+                        {
+                            name: 'Release train',
+                            ...window,
+                            timezone: 'UTC',
+                            action: 'queue',
+                            enabled: true,
+                        },
+                    ]),
+                },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                requireApproval: false,
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await service.rollbackDeployment('deploy-1', 'deploy-2', 'user-2')
+
+            const attempt = mockRepository.createRollbackAttempt.mock
+                .calls[0]![0] as {
+                deployment: {
+                    status: string
+                    metadata: Record<string, unknown>
+                }
+                job: { availableAt?: Date }
+            }
+            expect(attempt.deployment.status).toBe('queued')
+            const freezeUntil = attempt.deployment.metadata.freezeUntil
+            expect(freezeUntil).toEqual(expect.any(String))
+            expect(attempt.job.availableAt).toEqual(
+                new Date(String(freezeUntil))
+            )
+        })
+
+        it('lets the project owner bypass an active freeze window with break glass', async () => {
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(null)
+            })
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: {
+                    'releases.freezeWindows': JSON.stringify([
+                        {
+                            id: 'f',
+                            name: 'Freeze',
+                            days: [],
+                            from: '00:00',
+                            to: '00:00',
+                            timezone: 'UTC',
+                            action: 'block',
+                            enabled: true,
+                        },
+                    ]),
+                },
+            })
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+            )
+
+            const created = await service.rollbackDeployment(
+                'deploy-1',
+                'deploy-2',
+                'user-1'
+            )
+
+            expect(created.id).toBe('deploy-rollback-1')
+            const attempt = mockRepository.createRollbackAttempt.mock
+                .calls[0]![0] as {
+                deployment: { auditEvents?: { scope: string }[] }
+            }
+            expect(attempt.deployment.auditEvents).toEqual([
+                expect.objectContaining({ scope: 'freeze' }),
+            ])
+        })
+
+        it('seals the currently resolved environment into the replay manifest', async () => {
+            const targetManifest = {
+                ...mockSealedManifest,
+                environmentVariables: {
+                    OLD: { ref: 'env:OLD', hash: 'old-hash' },
+                },
+            }
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve({
+                        ...mockSuccessDeployment,
+                        releaseManifest: targetManifest,
+                    })
+                return Promise.resolve(null)
+            })
+            const configuration = defaultResolvedRuntimeConfiguration()
+            configuration.effective.environment = { NEW: 'new-value' }
+            mockRuntimeConfigurationAccessor.resolveForDeployment.mockReturnValue(
+                Effect.succeed(configuration)
+            )
+
+            await service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
+
+            const attempt = mockRepository.createRollbackAttempt.mock
+                .calls[0]![0] as {
+                deployment: {
+                    releaseManifest: {
+                        environmentVariables: Record<string, unknown>
+                        planHash: string
+                        plan: Record<string, unknown>
+                    }
+                }
+            }
+            expect(
+                attempt.deployment.releaseManifest.environmentVariables
+            ).toEqual(hashEnvironmentVariables({ NEW: 'new-value' }))
+            expect(
+                attempt.deployment.releaseManifest.environmentVariables
+            ).not.toHaveProperty('OLD')
+            // The replayed plan is still the target's sealed plan.
+            expect(attempt.deployment.releaseManifest.planHash).toBe(
+                'sealed-plan-hash'
+            )
+            expect(attempt.deployment.releaseManifest.plan).toEqual(
+                expect.objectContaining({
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                })
+            )
         })
     })
 
