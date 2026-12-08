@@ -1,6 +1,6 @@
-import { build } from "@n0safe-labs/pkg-build/config";
+import { build } from '@n0safe-labs/pkg-build/config'
 
-import { bundleTs6Island } from "./src/plugins/bundle-ts6-island";
+import { bundleTs6Island } from './src/plugins/bundle-ts6-island'
 
 /**
  * Build configuration for `@n0safe-labs/config-eslint`.
@@ -23,18 +23,18 @@ import { bundleTs6Island } from "./src/plugins/bundle-ts6-island";
  * where the bundle's map is dead weight.
  */
 export default build({
-  root: "src",
-  entries: [
-    "index.ts",
-    "library.ts",
-    "nextjs.ts",
-    "nestjs.ts",
-    "react.ts",
-    "mdx.ts",
-  ],
-  formats: ["esm"],
-  flat: true,
-  target: "node",
-  splitting: false,
-  plugins: [bundleTs6Island],
-});
+    root: 'src',
+    entries: [
+        'index.ts',
+        'library.ts',
+        'nextjs.ts',
+        'nestjs.ts',
+        'react.ts',
+        'mdx.ts',
+    ],
+    formats: ['esm'],
+    flat: true,
+    target: 'node',
+    splitting: false,
+    plugins: [bundleTs6Island],
+})
