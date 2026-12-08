@@ -250,14 +250,18 @@ export function compilePreviewPolicy(service: ManifestService): {
     if (fixed.length === deps.length) {
         const first = fixed[0]
         if (!first) return { policy: null, mixed: false }
-        const target =
+        const backendResolution: NonNullable<
+            TopologyServiceRecord['preview']
+        >['backendResolution'] =
             first.mode === 'staging'
-                ? ('staging' as const)
-                : ((first.environment ?? 'production') as 'production')
+                ? { mode: 'fixed', targetEnvironment: 'staging' }
+                : first.environment === undefined
+                  ? // `shared` without an explicit environment means the
+                    // consumer's own environment; it is never production.
+                    { mode: 'shared' }
+                  : { mode: 'fixed', targetEnvironment: first.environment }
         return {
-            policy: {
-                backendResolution: { mode: 'fixed', targetEnvironment: target },
-            },
+            policy: { backendResolution },
             mixed: false,
         }
     }
@@ -269,9 +273,17 @@ export function compilePreviewPolicy(service: ManifestService): {
 
 function buildPreviewView(
     manifest: DeployerManifest,
-    input: { environment: string; pullRequestNumber?: number; branch?: string }
+    input: {
+        environment?: string | null
+        pullRequestNumber?: number
+        branch?: string
+    }
 ): ManifestPreviewView | null {
     if (manifest.preview?.strategy === 'disabled') return null
+    // A preview is resolved FOR an environment. With none requested there is
+    // nothing to resolve against, so the plan reports no preview view.
+    const environment = input.environment
+    if (environment === undefined || environment === null) return null
 
     const services = new Map(
         manifest.services.map((service) => {
@@ -309,7 +321,7 @@ function buildPreviewView(
             deps,
             contracts: {},
             input: {
-                environment: input.environment,
+                environment,
                 pullRequestNumber: input.pullRequestNumber,
                 branch: input.branch,
             },
@@ -568,7 +580,12 @@ export function diffManifest(
     manifest: DeployerManifest,
     context: {
         projectId: string
-        environment: string
+        /**
+         * The environment the caller explicitly planned/applied for. Absent
+         * means the diff is environment-agnostic (generate, drift, config-repo):
+         * nothing is resolved to an environment and no default is invented.
+         */
+        environment?: string | null
         pullRequestNumber?: number
         branch?: string
         environmentVariables?: Record<string, string>

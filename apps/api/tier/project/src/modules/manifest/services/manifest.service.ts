@@ -31,7 +31,11 @@ import {
 } from './manifest-diff'
 
 /** The state a plan/apply/drift reads, loaded through the existing services. */
-function loadState(projectId: string, actor: Actor, environment: string) {
+function loadState(
+    projectId: string,
+    actor: Actor,
+    environment: string | null
+) {
     return Effect.gen(function* () {
         const projects = yield* ProjectService
         const services = yield* ServiceService
@@ -136,13 +140,16 @@ function loadState(projectId: string, actor: Actor, environment: string) {
 
 function settingsEnv(
     settings: Record<string, unknown> | null | undefined,
-    environment: string
+    environment: string | null
 ): Record<string, string> {
     if (!settings) return {}
+    const defaults =
+        (settings.defaultEnvironmentVariables as
+            Record<string, string> | undefined) ?? {}
+    if (environment === null) return { ...defaults }
     const scoped = settings[`${environment}EnvironmentVariables`]
     return {
-        ...((settings.defaultEnvironmentVariables as
-            Record<string, string> | undefined) ?? {}),
+        ...defaults,
         ...((scoped as Record<string, string> | undefined) ?? {}),
     }
 }
@@ -158,11 +165,15 @@ function describeIssues(issues: ManifestPlan['issues']): string {
 export class ManifestServiceImpl {
     plan(projectId: string, actor: Actor, input: ManifestPlanInput) {
         return Effect.gen(function* () {
+            // An omitted environment is a real answer, not a missing one: the
+            // screen applies a YAML file without naming an environment, so the
+            // plan is environment-agnostic (only defaults, no scoped overlay).
+            const environment = input.environment ?? null
             const manifest = deployerManifestSchema.parse(input.manifest)
-            const state = yield* loadState(projectId, actor, input.environment)
+            const state = yield* loadState(projectId, actor, environment)
             return diffManifest(state, manifest, {
                 projectId,
-                environment: input.environment,
+                environment,
                 pullRequestNumber: input.pullRequestNumber,
                 branch: input.branch,
                 environmentVariables: input.environmentVariables,
@@ -173,11 +184,14 @@ export class ManifestServiceImpl {
 
     apply(projectId: string, actor: Actor, input: ManifestApplyInput) {
         return Effect.gen(function* () {
+            // Same contract as plan: no environment means the file itself is
+            // environment-agnostic; never invent production.
+            const environment = input.environment ?? null
             const manifest = deployerManifestSchema.parse(input.manifest)
-            const state = yield* loadState(projectId, actor, input.environment)
+            const state = yield* loadState(projectId, actor, environment)
             const diff = diffManifest(state, manifest, {
                 projectId,
-                environment: input.environment,
+                environment,
                 pullRequestNumber: input.pullRequestNumber,
                 branch: input.branch,
                 environmentVariables: input.environmentVariables,
@@ -243,7 +257,9 @@ export class ManifestServiceImpl {
         query: { envValues: 'placeholder' | 'literal' }
     ) {
         return Effect.gen(function* () {
-            const state = yield* loadState(projectId, actor, 'production')
+            // Generation reads live state; it has no requested environment, so
+            // it must not scope values or previews to one.
+            const state = yield* loadState(projectId, actor, null)
             const generated = generateManifest(state, query.envValues)
             return {
                 manifest: generated.manifest,
@@ -255,7 +271,9 @@ export class ManifestServiceImpl {
 
     drift(projectId: string, actor: Actor) {
         return Effect.gen(function* () {
-            const state = yield* loadState(projectId, actor, 'production')
+            // Drift compares the applied file with live state; no environment
+            // was requested, so none is assumed.
+            const state = yield* loadState(projectId, actor, null)
             const lock = state.project.lock
             if (!lock) {
                 return {
@@ -287,7 +305,6 @@ export class ManifestServiceImpl {
             }
             const diff = diffManifest(state, parsed.data, {
                 projectId,
-                environment: 'production',
                 lock,
             })
             const changes = diff.view.changes

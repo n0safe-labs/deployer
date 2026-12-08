@@ -15,8 +15,9 @@ import {
  * The `live` scope resolvers (`AUTHZ-017`): a project/environment/service is found in this service's own table, its
  * lineage names the parent project, and a missing row is `ScopeNotFound` (a concealed 404) rather than a 500.
  *
- * The database is a one-row stand-in: the store issues exactly `select().from().where().limit(1)` and the resolver only
- * reads the row it gets back, so the chain is the whole contract this spec needs to prove.
+ * The database is a one-row stand-in: the store issues `select().from().where().limit(1)` for the row and
+ * `select().from().where().orderBy()` for the service's saved patches (FEAT-046), so the chain is the whole contract this
+ * spec needs to prove.
  */
 const dbWith = (row: unknown): DatabaseShape => ({
     db: {
@@ -24,6 +25,7 @@ const dbWith = (row: unknown): DatabaseShape => ({
             from: () => ({
                 where: () => ({
                     limit: () => Promise.resolve(row === null ? [] : [row]),
+                    orderBy: () => Promise.resolve([]),
                 }),
             }),
         }),

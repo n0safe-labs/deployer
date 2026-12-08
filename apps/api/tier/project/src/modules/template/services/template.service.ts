@@ -32,9 +32,14 @@ import type {
     TemplateVersionMigrationPreviewResult,
 } from '@deployer/contracts-entities'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
-import type {
-    TemplateInstallInput,
-    TemplateListInput,
+import {
+    compareTemplateVersions,
+    templateConfigViewOf,
+    templateVersionConfigManifestSchema,
+    templateVersionDescriptorOf,
+    type TemplateInstallInput,
+    type TemplateListInput,
+    type TemplateVersionConfigManifest,
 } from '@deployer/project-contracts/modules/template/index'
 import {
     databaseContract,
@@ -74,9 +79,9 @@ import {
 } from '../template.errors'
 
 import {
-    TEMPLATE_CATALOGUE,
     TEMPLATE_CATALOGUE_BY_KEY,
     TEMPLATE_CATALOGUE_REVISION,
+    TEMPLATE_CATALOGUE_VERSIONS,
 } from './template-catalogue'
 import {
     buildCompatibilityMatrix,
@@ -90,6 +95,7 @@ import {
     validateTemplateSet,
     validateTemplateStructural,
 } from './template-rules'
+import { TEMPLATE_VERSION_MANIFESTS } from './template-version-manifests'
 
 import type { ContractRouterClient } from '@orpc/contract'
 
@@ -236,6 +242,34 @@ function requirementsOf(config: unknown): TemplateRequirements | undefined {
     return database.success ? database.data.requires : undefined
 }
 
+/**
+ * The manifests the version view returns: the built-in steps for this kind plus
+ * any a stored row persisted at `metadata.versionManifest`, deduped by id and
+ * ordered by `fromVersion` (the timeline, oldest step first).
+ */
+function versionManifestsOf(
+    template: DeploymentTemplate,
+    rows: readonly DeploymentTemplate[]
+): TemplateVersionConfigManifest[] {
+    const manifests = new Map<string, TemplateVersionConfigManifest>()
+    for (const manifest of TEMPLATE_VERSION_MANIFESTS) {
+        if (manifest.kind !== template.kind) continue
+        manifests.set(manifest.id, manifest)
+    }
+    for (const row of rows) {
+        const candidate = row.metadata?.versionManifest
+        if (candidate === undefined) continue
+        const parsed = templateVersionConfigManifestSchema.safeParse(candidate)
+        if (!parsed.success) continue
+        if (parsed.data.kind !== template.kind) continue
+        if (manifests.has(parsed.data.id)) continue
+        manifests.set(parsed.data.id, parsed.data)
+    }
+    return [...manifests.values()].sort((left, right) =>
+        compareTemplateVersions(left.fromVersion, right.fromVersion)
+    )
+}
+
 /** The first real issue names the typed refusal an apply raises. */
 function migrationFailure(
     issues: readonly TemplateValidationIssue[]
@@ -300,6 +334,41 @@ export class TemplateServiceImpl {
         })
     }
 
+    /**
+     * The version timeline, the config manifests and the config form view of one
+     * stored template id.
+     *
+     * `versions` is every stored row of the same key and kind, newest first; the
+     * selected row supplies the config view. A row that predates the metadata
+     * convention still yields a descriptor (the contract reads it defensively),
+     * so a half-migrated catalogue renders instead of failing the screen.
+     */
+    versionView(input: { readonly params: { readonly id: string } }) {
+        return Effect.gen(function* () {
+            const store = yield* TemplateStore
+            const template = yield* store.findById(input.params.id)
+            if (template === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Template',
+                        id: input.params.id,
+                    })
+                )
+            const rows = yield* store.findVersionsByKey(template.key)
+            const versions = rows
+                .filter((row) => row.kind === template.kind)
+                .map(templateVersionDescriptorOf)
+                .sort((left, right) =>
+                    compareTemplateVersions(right.version, left.version)
+                )
+            return {
+                versions,
+                manifests: versionManifestsOf(template, rows),
+                config: templateConfigViewOf(template),
+            }
+        })
+    }
+
     getTemplateByKey(key: string) {
         return Effect.gen(function* () {
             const store = yield* TemplateStore
@@ -317,8 +386,11 @@ export class TemplateServiceImpl {
     createTemplate(input: TemplateCreateInput, createdBy: string) {
         return Effect.gen(function* () {
             const store = yield* TemplateStore
-            const existing = yield* store.findByKey(input.key)
-            if (existing !== null && existing.version === input.version) {
+            const existing = yield* store.findByKeyAndVersion(
+                input.key,
+                input.version
+            )
+            if (existing !== null) {
                 return yield* Effect.fail(
                     new ProjectInvalid({
                         reason: `Template "${input.key}" already exists at version ${input.version}`,
@@ -365,25 +437,29 @@ export class TemplateServiceImpl {
         })
     }
 
-    /** Insert the built-in catalogue once. Called at boot; a second call is a no-op. */
+    /**
+     * Reconcile the built-in catalogue when its published revision moved.
+     *
+     * The stored revision is the gate: a boot at the same revision does no work.
+     * A lower revision inserts missing rows AND updates existing system rows
+     * whose config/metadata changed, which is how a live 1.0.0 row becomes the
+     * legacy shape. An operator row (`isSystem = false`) is never touched.
+     */
     seedCatalogue() {
         return Effect.gen(function* () {
             const store = yield* TemplateStore
-            const keys = TEMPLATE_CATALOGUE.map((entry) => entry.template.key)
-            const existing = yield* store.findCatalogueKeys(keys, '1.0.0')
-            const missing = TEMPLATE_CATALOGUE.filter(
-                (entry) => !existing.has(entry.template.key)
-            )
-            if (missing.length === 0) return { inserted: 0 }
-            const metadata = Object.fromEntries(
-                missing.map((entry) => [entry.template.key, entry.metadata])
-            )
-            const inserted = yield* store.seedCatalogue(
-                missing.map((entry) => entry.template),
-                metadata,
+            const stored = yield* store.getCatalogueRevision()
+            if (stored >= TEMPLATE_CATALOGUE_REVISION) {
+                return { inserted: 0, updated: 0 }
+            }
+            const result = yield* store.reconcileCatalogue(
+                TEMPLATE_CATALOGUE_VERSIONS.map((entry) => ({
+                    template: entry.template,
+                    metadata: entry.metadata,
+                })),
                 TEMPLATE_CATALOGUE_REVISION
             )
-            return { inserted }
+            return { inserted: result.inserted, updated: result.updated }
         })
     }
 
@@ -849,10 +925,36 @@ export class TemplateServiceImpl {
                         id: input.templateId,
                     })
                 )
-            if (!isInstallable(template)) {
+            // A caller may pick a version; the row it names is resolved by
+            // (key, version), never by assuming the id row's version is the one
+            // meant. The selected row is then the source for the config, the
+            // provenance, the installability flag and the idempotency check.
+            let selected = template
+            if (input.version !== undefined) {
+                const resolved = yield* store.findByKeyAndVersion(
+                    template.key,
+                    input.version
+                )
+                if (resolved === null)
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'TemplateVersion',
+                            id: `${template.key}@${input.version}`,
+                        })
+                    )
+                selected = resolved
+            }
+            if (!isInstallable(selected)) {
                 return yield* Effect.fail(
                     new ProjectInvalid({
-                        reason: `Templates of kind "${template.kind}" configure an existing service and cannot be installed on their own`,
+                        reason: `Templates of kind "${selected.kind}" configure an existing service and cannot be installed on their own`,
+                    })
+                )
+            }
+            if (!templateVersionDescriptorOf(selected).installable) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Template "${selected.key}" version ${selected.version} is not installable`,
                     })
                 )
             }
@@ -865,7 +967,7 @@ export class TemplateServiceImpl {
                     input.idempotencyKey
                 )
                 if (existing !== null) {
-                    if (existing.templateId !== input.templateId)
+                    if (existing.templateId !== selected.id)
                         return yield* Effect.fail(
                             new ProjectConflict({
                                 reason: `The install key ${input.idempotencyKey} already belongs to another template`,
@@ -908,15 +1010,15 @@ export class TemplateServiceImpl {
                 }
             }
 
-            const declared = yield* installConfig(template)
+            const declared = yield* installConfig(selected)
 
             // A row that stopped satisfying the catalogue's semantic rules must not
             // become a real service; the validation screen and the install agree.
-            const validation = validateTemplate(validationInputOf(template))
+            const validation = validateTemplate(validationInputOf(selected))
             if (!validation.valid)
                 return yield* Effect.fail(
                     new ProjectInvalid({
-                        reason: `Template "${template.key}" failed validation: ${validation.issues
+                        reason: `Template "${selected.key}" failed validation: ${validation.issues
                             .filter((entry) => entry.severity === 'error')
                             .map((entry) => entry.message)
                             .join('; ')}`,
@@ -925,15 +1027,15 @@ export class TemplateServiceImpl {
 
             // Server-sourced facts only: the install contract carries no caller
             // `target`. Requirements the platform cannot verify are `unknown`.
-            const requirements = requirementsOf(template.config)
+            const requirements = requirementsOf(selected.config)
             const compatibility = validateCompatibility(
-                { templateId: template.id },
+                { templateId: selected.id },
                 requirements
             )
             if (compatibility.status === 'incompatible')
                 return yield* Effect.fail(
                     new TemplateIncompatible({
-                        reason: `Template "${template.key}" cannot run on the target node: ${compatibility.reasons.join('; ')}`,
+                        reason: `Template "${selected.key}" cannot run on the target node: ${compatibility.reasons.join('; ')}`,
                     })
                 )
             if (
@@ -941,7 +1043,7 @@ export class TemplateServiceImpl {
                 requirements !== undefined
             ) {
                 yield* Effect.logWarning(
-                    `template ${template.key}: compatibility is unknown (${compatibility.warnings.join('; ')})`
+                    `template ${selected.key}: compatibility is unknown (${compatibility.warnings.join('; ')})`
                 )
             }
 
@@ -963,7 +1065,7 @@ export class TemplateServiceImpl {
                       name:
                           input.projectName ??
                           input.name ??
-                          `${template.name} install`,
+                          `${selected.name} install`,
                       ownerId: requesterId,
                   })
                 : yield* projects.findById(requestedProjectId)
@@ -975,7 +1077,7 @@ export class TemplateServiceImpl {
                     })
                 )
 
-            const name = input.name ?? template.key
+            const name = input.name ?? selected.key
             const env: Record<string, string> = {
                 ...(declared.kind === 'app' ? declared.config.env : {}),
                 ...input.env,
@@ -999,8 +1101,8 @@ export class TemplateServiceImpl {
                           port: declared.config.port,
                           environmentVariables: env,
                           metadata: {
-                              templateId: template.id,
-                              templateKey: template.key,
+                              templateId: selected.id,
+                              templateKey: selected.key,
                               engine: declared.config.engine,
                           },
                       }
@@ -1045,8 +1147,8 @@ export class TemplateServiceImpl {
                               declared.config.generatedSecrets
                           ),
                           metadata: {
-                              templateId: template.id,
-                              templateKey: template.key,
+                              templateId: selected.id,
+                              templateKey: selected.key,
                           },
                       }
 
@@ -1087,7 +1189,7 @@ export class TemplateServiceImpl {
                             isEnabled: true,
                         })
                         const installation = yield* store.createInstallation({
-                            template,
+                            template: selected,
                             install: input,
                             projectId: project.id,
                             environmentId: environment.id,
@@ -1214,7 +1316,7 @@ export class TemplateServiceImpl {
                     }).pipe(
                         Effect.catch((failure) =>
                             Effect.logError(
-                                `template ${template.key}: interrupted install could not be compensated: ${failure.publicMessage()}`
+                                `template ${selected.key}: interrupted install could not be compensated: ${failure.publicMessage()}`
                             )
                         ),
                         Effect.ignore

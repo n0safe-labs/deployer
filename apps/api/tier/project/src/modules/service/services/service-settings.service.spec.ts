@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { ProjectForbidden } from '@/modules/project/domain/project.errors'
+
 import { DatabasePort } from '@project/core/database/database.port'
 
 import { ServiceSettingsRepository } from '../repositories/service-settings.repository'
@@ -33,11 +35,15 @@ type Patch = {
     unset: readonly string[]
 }
 
-function harness(initial: ServiceSettingsContext) {
+function harness(
+    initial: ServiceSettingsContext,
+    options: { role?: string | null } = {}
+) {
     let context = initial
     const patches: Patch[] = []
     const repository = {
         read: () => Effect.succeed(context),
+        roleOf: () => Effect.succeed(options.role ?? null),
         apply: (_serviceId: string, _envKind: string | null, patch: Patch) =>
             Effect.sync(() => {
                 patches.push(patch)
@@ -67,13 +73,19 @@ function harness(initial: ServiceSettingsContext) {
         Effect.runPromise(effect)
     return {
         patches,
-        read: (environmentKind?: string) =>
+        read: (
+            options: { environmentKind?: string; requesterId?: string } = {}
+        ) =>
             run(
                 new ServiceSettingsService.live()
-                    .read(
-                        'svc',
-                        environmentKind === undefined ? {} : { environmentKind }
-                    )
+                    .read('svc', {
+                        ...(options.environmentKind === undefined
+                            ? {}
+                            : { environmentKind: options.environmentKind }),
+                        ...(options.requesterId === undefined
+                            ? {}
+                            : { requesterId: options.requesterId }),
+                    })
                     .pipe(
                         Effect.provideService(
                             ServiceSettingsRepository,
@@ -87,12 +99,16 @@ function harness(initial: ServiceSettingsContext) {
         preview: (options: {
             set?: Record<string, unknown>
             unset?: string[]
+            environmentKind?: string
         }) =>
             run(
                 new ServiceSettingsService.live()
                     .preview('svc', {
                         set: options.set ?? {},
                         unset: options.unset ?? [],
+                        ...(options.environmentKind === undefined
+                            ? {}
+                            : { environmentKind: options.environmentKind }),
                     })
                     .pipe(
                         Effect.provideService(
@@ -120,12 +136,16 @@ function harness(initial: ServiceSettingsContext) {
             set?: Record<string, unknown>
             unset?: string[]
             expectedEtag?: string
+            requesterId?: string
         }) =>
             run(
                 new ServiceSettingsService.live()
                     .patch('svc', {
                         set: options.set ?? {},
                         unset: options.unset ?? [],
+                        ...(options.requesterId === undefined
+                            ? {}
+                            : { requesterId: options.requesterId }),
                         ...(options.expectedEtag === undefined
                             ? {}
                             : { expectedEtag: options.expectedEtag }),
@@ -229,8 +249,8 @@ describe('ServiceSettingsService', () => {
             })
         )
 
-        const production = await service.read('production')
-        const staging = await service.read('staging')
+        const production = await service.read({ environmentKind: 'production' })
+        const staging = await service.read({ environmentKind: 'staging' })
 
         expect(
             production.values.find((entry) => entry.key === 'runtime.replicas')
@@ -267,8 +287,8 @@ describe('ServiceSettingsService', () => {
             })
         )
 
-        const production = await service.read('production')
-        const staging = await service.read('staging')
+        const production = await service.read({ environmentKind: 'production' })
+        const staging = await service.read({ environmentKind: 'staging' })
 
         expect(
             production.values.find((entry) => entry.key === 'runtime.replicas')
@@ -355,10 +375,23 @@ describe('ServiceSettingsService', () => {
         const report = await service.preview({ set: { 'runtime.replicas': 3 } })
 
         expect(report.items[0]?.severity).toBe('scale')
-        // No requester role reaches this layer, so production adds the approval gate.
-        expect(report.items.map((item) => item.severity)).toContain('approval')
+        // No environment selected is not production: no approval gate is assumed.
+        expect(report.items.map((item) => item.severity)).not.toContain(
+            'approval'
+        )
         expect(report.readyToSave).toBe(true)
         expect(report.blocked).toEqual([])
+    })
+
+    it('adds the approval gate only when production is explicitly selected', async () => {
+        const service = harness(baseContext())
+
+        const report = await service.preview({
+            set: { 'runtime.replicas': 3 },
+            environmentKind: 'production',
+        })
+
+        expect(report.items.map((item) => item.severity)).toContain('approval')
     })
 
     it('blocks a preview that fails validation', async () => {
@@ -454,5 +487,88 @@ describe('ServiceSettingsService', () => {
             })
         ).rejects.toThrow(/changed since you loaded/)
         expect(service.patches).toHaveLength(0)
+    })
+
+    describe('promotion policy', () => {
+        const enabledPolicy = baseContext({
+            values: [
+                {
+                    key: 'promotion.enabled',
+                    envKind: null,
+                    value: true,
+                    version: 1,
+                },
+            ],
+        })
+
+        it('reports promotion as disabled with no stored policy', async () => {
+            const service = harness(baseContext())
+
+            const view = await service.read({ requesterId: 'someone' })
+
+            expect(view.promotion?.enabled).toBe(false)
+            expect(view.promotion?.canPromote).toBe(false)
+            expect(view.promotion?.disabledReason).toContain(
+                'Promotion is disabled'
+            )
+            expect(
+                view.values.find((entry) => entry.key === 'promotion.enabled')
+                    ?.disabledReason
+            ).toBe('Only a project owner can change the promotion policy.')
+        })
+
+        it('lets an owner promote once the policy is enabled', async () => {
+            const service = harness(enabledPolicy, { role: 'owner' })
+
+            const view = await service.read({ requesterId: 'owner-user' })
+
+            expect(view.promotion?.viewerRole).toBe('owner')
+            expect(view.promotion?.canPromote).toBe(true)
+            expect(view.promotion?.disabledReason).toBeUndefined()
+        })
+
+        it('refuses a deployer the default role list names', async () => {
+            const service = harness(enabledPolicy, { role: 'deployer' })
+
+            const view = await service.read({ requesterId: 'deployer-user' })
+
+            expect(view.promotion?.canPromote).toBe(false)
+            expect(view.promotion?.disabledReason).toContain(
+                'The deployer role cannot promote this service.'
+            )
+            expect(view.promotion?.disabledReason).toContain(
+                'Allowed roles: owner, maintainer.'
+            )
+        })
+
+        it('refuses a non-owner who writes a promotion key', async () => {
+            const service = harness(baseContext(), { role: 'deployer' })
+
+            const attempt = service.patch({
+                set: { 'promotion.enabled': true },
+                requesterId: 'deployer-user',
+            })
+
+            await expect(attempt).rejects.toBeInstanceOf(ProjectForbidden)
+            await expect(attempt).rejects.toThrow(
+                'Only a project owner can change the promotion policy.'
+            )
+            expect(service.patches).toHaveLength(0)
+        })
+
+        it('lets the owner enable promotion and returns the new gate', async () => {
+            const service = harness(baseContext(), { role: 'owner' })
+
+            const view = await service.patch({
+                set: { 'promotion.enabled': true },
+                requesterId: 'owner-user',
+            })
+
+            expect(service.patches).toEqual([
+                { set: { 'promotion.enabled': true }, unset: [] },
+            ])
+            expect(view.promotion?.enabled).toBe(true)
+            expect(view.promotion?.canPromote).toBe(true)
+        })
     })
 })

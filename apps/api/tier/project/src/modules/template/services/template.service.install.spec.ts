@@ -10,6 +10,7 @@ import { ServiceClient } from '@deployer/shared/server'
 import {
     ProjectConflict,
     ProjectInvalid,
+    ResourceNotFound,
 } from '@/modules/project/domain/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ProjectService } from '@/modules/project/services/project.service'
@@ -120,6 +121,7 @@ function harness(
 ) {
     const store = {
         findById: vi.fn(() => Effect.succeed(template())),
+        findByKeyAndVersion: vi.fn(() => Effect.succeed(null)),
         findInstallationByIdempotencyKey: vi.fn(() => Effect.succeed(null)),
         createInstallation: vi.fn(() => Effect.succeed(installation)),
         deleteInstallation: vi.fn(() => Effect.void),
@@ -144,7 +146,9 @@ function harness(
         ...options.services,
     }
     const serviceService = {
-        createService: vi.fn(() => Effect.succeed({ id: serviceId })),
+        createService: vi.fn((_input: unknown, _createdBy: string) =>
+            Effect.succeed({ id: serviceId })
+        ),
         ...options.serviceService,
     }
     const access = {
@@ -496,6 +500,158 @@ describe('TemplateService install peers', () => {
                 engine: 'postgres',
             }),
             expect.anything()
+        )
+    })
+
+    it('resolves a selected version by key and records it on the install', async () => {
+        const versionTemplateId = '99999999-9999-4999-8999-999999999999'
+        const selectedVersion = template({
+            id: versionTemplateId,
+            version: '1.1.0',
+            metadata: {
+                versionInfo: {
+                    releasedAt: '2026-04-01T00:00:00.000Z',
+                    changelog: null,
+                    breaking: false,
+                    deprecated: false,
+                    installable: true,
+                },
+            },
+        })
+        const h = harness({
+            store: {
+                findByKeyAndVersion: vi.fn(() =>
+                    Effect.succeed(selectedVersion)
+                ),
+            },
+        })
+        const service = new TemplateServiceImpl()
+
+        await h.run(
+            service.install({ ...installInput, version: '1.1.0' }, 'user-1')
+        )
+
+        expect(h.store.findByKeyAndVersion).toHaveBeenCalledWith(
+            'postgres',
+            '1.1.0'
+        )
+        expect(h.store.createInstallation).toHaveBeenCalledWith(
+            expect.objectContaining({ template: selectedVersion })
+        )
+        expect(h.runtime.create).toHaveBeenCalledWith(
+            expect.objectContaining({ serviceId }),
+            expect.anything()
+        )
+    })
+
+    it('refuses a version that does not exist for the key', async () => {
+        const h = harness()
+        const service = new TemplateServiceImpl()
+
+        await expect(
+            h.run(
+                service.install({ ...installInput, version: '9.9.9' }, 'user-1')
+            )
+        ).rejects.toBeInstanceOf(ResourceNotFound)
+        expect(h.store.createInstallation).not.toHaveBeenCalled()
+    })
+
+    it('refuses a version whose descriptor is not installable', async () => {
+        const legacy = template({
+            id: '99999999-9999-4999-8999-999999999999',
+            version: '1.0.0',
+            metadata: {
+                versionInfo: {
+                    releasedAt: '2025-11-01T00:00:00.000Z',
+                    changelog: null,
+                    breaking: false,
+                    deprecated: true,
+                    installable: false,
+                },
+            },
+        })
+        const h = harness({
+            store: {
+                findByKeyAndVersion: vi.fn(() => Effect.succeed(legacy)),
+            },
+        })
+        const service = new TemplateServiceImpl()
+
+        await expect(
+            h.run(
+                service.install({ ...installInput, version: '1.0.0' }, 'user-1')
+            )
+        ).rejects.toBeInstanceOf(ProjectInvalid)
+        expect(h.store.createInstallation).not.toHaveBeenCalled()
+    })
+
+    it('merges template defaults, operator overrides and generated secrets', async () => {
+        const h = harness({
+            store: {
+                findById: vi.fn(() =>
+                    Effect.succeed(
+                        template({
+                            kind: 'app',
+                            key: 'n8n',
+                            config: {
+                                image: 'n8nio/n8n:1.0',
+                                port: 5678,
+                                command: [],
+                                args: [],
+                                env: {
+                                    N8N_DIAGNOSTICS_ENABLED: 'false',
+                                    KEEP_DEFAULT: 'yes',
+                                },
+                                generatedSecrets: {
+                                    N8N_ENCRYPTION_KEY: 'hex32',
+                                },
+                                mounts: [],
+                            },
+                        })
+                    )
+                ),
+            },
+        })
+        const service = new TemplateServiceImpl()
+
+        await h.run(
+            service.install(
+                {
+                    ...installInput,
+                    env: {
+                        N8N_DIAGNOSTICS_ENABLED: 'true',
+                        OPERATOR_VALUE: 'set',
+                    },
+                },
+                'user-1'
+            )
+        )
+
+        const create = h.serviceService.createService.mock.calls[0]?.[0] as {
+            environmentVariables: Record<string, string>
+            secretEnvironmentVariables: string[]
+        }
+        expect(create.environmentVariables).toMatchObject({
+            N8N_DIAGNOSTICS_ENABLED: 'true',
+            KEEP_DEFAULT: 'yes',
+            OPERATOR_VALUE: 'set',
+        })
+        expect(create.environmentVariables.N8N_ENCRYPTION_KEY).toEqual(
+            expect.any(String)
+        )
+        expect(create.secretEnvironmentVariables).toEqual([
+            'N8N_ENCRYPTION_KEY',
+        ])
+        // The install keeps the operator's keys, not their values.
+        expect(h.store.createInstallation).toHaveBeenCalledWith(
+            expect.objectContaining({
+                install: expect.objectContaining({
+                    env: {
+                        N8N_DIAGNOSTICS_ENABLED: 'true',
+                        OPERATOR_VALUE: 'set',
+                    },
+                }),
+            })
         )
     })
 })

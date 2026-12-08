@@ -1,7 +1,11 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { services } from '@deployer/nest-schema/global/project/deployment'
+import {
+    projectCollaborators,
+    projects,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
 import {
     groupBlueprints,
     groupSettingAllows,
@@ -71,6 +75,14 @@ export type ServiceSettingsRepositoryShape = {
         serviceId: string,
         envKind: string | null
     ) => Effect.Effect<ServiceSettingsContext, unknown, DatabasePort>
+    /**
+     * The caller's project role: the owner column wins, a collaborator row answers next,
+     * and no membership is `null` (not a guess and not a platform role).
+     */
+    readonly roleOf: (
+        projectId: string,
+        userId: string
+    ) => Effect.Effect<string | null, unknown, DatabasePort>
     readonly apply: (
         serviceId: string,
         envKind: string | null,
@@ -253,6 +265,36 @@ export class ServiceSettingsRepository extends Context.Service<
                             0
                         ),
                     } satisfies ServiceSettingsContext
+                })
+            })
+        }
+
+        roleOf(
+            projectId: string,
+            userId: string
+        ): ReturnType<ServiceSettingsRepositoryShape['roleOf']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const [project] = await db
+                        .select({ ownerId: projects.ownerId })
+                        .from(projects)
+                        .where(eq(projects.id, projectId))
+                        .limit(1)
+                    if (project?.ownerId === userId) {
+                        return 'owner'
+                    }
+                    const [collaborator] = await db
+                        .select({ role: projectCollaborators.role })
+                        .from(projectCollaborators)
+                        .where(
+                            and(
+                                eq(projectCollaborators.projectId, projectId),
+                                eq(projectCollaborators.userId, userId)
+                            )
+                        )
+                        .limit(1)
+                    return collaborator === undefined ? null : collaborator.role
                 })
             })
         }

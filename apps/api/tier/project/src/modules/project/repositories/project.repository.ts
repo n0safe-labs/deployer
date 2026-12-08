@@ -14,7 +14,6 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { environmentRulesSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import {
@@ -60,16 +59,6 @@ import type {
     TemplateCreateInput,
     TemplateUpdateInput,
 } from './project.repository.types'
-
-/** The four environments every new project starts with (PROJ-060). */
-const DEFAULT_ENVIRONMENT_SEEDS = [
-    { name: 'production', type: 'production', kind: 'stable' },
-    { name: 'staging', type: 'staging', kind: 'stable' },
-    { name: 'preview', type: 'preview', kind: 'preview' },
-    { name: 'development', type: 'development', kind: 'stable' },
-] as const
-
-const defaultEnvironmentRules = environmentRulesSchema.parse({})
 
 /**
  * URL-safe identifier derived from an environment name (PROJ-050). One
@@ -258,29 +247,6 @@ export class ProjectStoreImpl {
                                 ownerId: created.ownerId,
                                 name: created.name,
                             })
-                        )
-                    )
-
-                    // A project without environments cannot be deployed to: the
-                    // deploy dialog says "no environments defined" and deployments
-                    // get a null environment id. Seed the four built-ins once, with
-                    // the same rows a manual create would produce.
-                    yield* database.use((tx) =>
-                        tx.insert(environments).values(
-                            DEFAULT_ENVIRONMENT_SEEDS.map((environment) => ({
-                                id: randomUUID(),
-                                projectId: created.id,
-                                name: environment.name,
-                                slug: environment.name,
-                                kind: environment.kind,
-                                type: environment.type,
-                                rules: defaultEnvironmentRules,
-                                status: 'pending' as const,
-                                isActive: true,
-                                createdBy: data.ownerId,
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            }))
                         )
                     )
                     return created

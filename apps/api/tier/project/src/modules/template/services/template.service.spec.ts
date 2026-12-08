@@ -78,6 +78,8 @@ describe('TemplateService version migrations', () => {
         applyVersionMigration: ReturnType<typeof vi.fn>
     }
     let current: DeploymentTemplate
+    let installationRow: typeof installation
+    let target: DeploymentTemplate
 
     const run = <A, E>(
         effect: Effect.Effect<A, E, TemplateStore | ProjectDb | DatabasePort>
@@ -105,22 +107,36 @@ describe('TemplateService version migrations', () => {
 
     beforeEach(() => {
         current = template()
+        installationRow = installation
+        target = template({
+            id: '99999999-9999-4999-8999-999999999999',
+            version: '2.0.0',
+        })
         store = {
             findById: vi.fn(() => Effect.succeed(current)),
-            findInstallationById: vi.fn(() => Effect.succeed(installation)),
+            findInstallationById: vi.fn(() => Effect.succeed(installationRow)),
+            // The store never rewrites the source row: it returns the TARGET row
+            // and re-points the installation to it.
             applyVersionMigration: vi.fn(
                 (input: {
                     nextVersion: string
                     config: Record<string, unknown>
                     installationId?: string
                 }) => {
-                    current = {
-                        ...current,
+                    target = {
+                        ...target,
                         version: input.nextVersion,
                         config: input.config as DeploymentTemplate['config'],
                     }
+                    if (input.installationId !== undefined) {
+                        installationRow = {
+                            ...installationRow,
+                            templateId: target.id,
+                            templateVersion: input.nextVersion,
+                        }
+                    }
                     return Effect.succeed({
-                        template: current,
+                        template: target,
                         installationsUpdated:
                             input.installationId === undefined ? 0 : 1,
                     })
@@ -304,10 +320,12 @@ describe('TemplateService version migrations', () => {
                 'app-data-mount-1.1.0-to-2.0.0',
             ],
         })
-        expect(current.version).toBe('2.0.0')
+        // The source row is immutable; the target row carries the new version.
+        expect(current.version).toBe('1.0.0')
+        expect(target.version).toBe('2.0.0')
     })
 
-    it('refuses a second apply against the same stale source version', async () => {
+    it('refuses a second apply once the installation points at the target row', async () => {
         const service = new TemplateServiceImpl()
         await run(
             service.applyVersionMigration({

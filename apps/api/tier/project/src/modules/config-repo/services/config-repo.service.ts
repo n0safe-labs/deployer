@@ -185,7 +185,6 @@ class ConfigRepoServiceImpl {
                 }
                 const diff = diffManifest(state, project.manifest, {
                     projectId,
-                    environment: 'production',
                     lock,
                 })
                 planned.push({

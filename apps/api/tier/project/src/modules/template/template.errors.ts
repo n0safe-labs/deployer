@@ -90,6 +90,20 @@ export class TemplateIncompatible extends domainError(
 }
 
 /**
+ * A registry manifest declared its source `untrusted` and the caller did not opt
+ * in. Importing it would persist untrusted config as an installable template, so
+ * the refusal is a policy gate (403), not a validation message.
+ */
+export class TemplateRegistryUntrusted extends domainError(
+    'TemplateRegistryUntrusted',
+    'forbidden'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+/**
  * The install's runtime step failed AND the managed database it may have created
  * could not be removed.
  *

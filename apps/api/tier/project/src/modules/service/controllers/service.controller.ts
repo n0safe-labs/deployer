@@ -515,10 +515,11 @@ export class ServiceController {
                     Service.can('read').on(input.params.serviceId)
                 )
             )
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const settings = yield* ServiceSettingsService
                 return yield* settings.read(input.params.serviceId, {
                     environmentKind: input.query?.environmentKind ?? null,
+                    requesterId: actorFromContext(context).userId,
                 })
             })
     }
@@ -532,12 +533,13 @@ export class ServiceController {
                     Service.can('update').on(input.params.serviceId)
                 )
             )
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const settings = yield* ServiceSettingsService
                 return yield* settings.patch(input.params.serviceId, {
                     set: input.body.set,
                     unset: input.body.unset,
                     environmentKind: input.body.environmentKind ?? null,
+                    requesterId: actorFromContext(context).userId,
                     ...(input.body.expectedEtag === undefined
                         ? {}
                         : { expectedEtag: input.body.expectedEtag }),

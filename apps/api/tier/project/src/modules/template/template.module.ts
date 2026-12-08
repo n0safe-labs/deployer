@@ -16,6 +16,7 @@ import { DatabasePort } from '@project/core/database/database.port'
 import { TemplateController } from './controllers/template.controller'
 import { TemplateStore } from './repositories/template.repository'
 import { TemplateCatalogueSeeder } from './services/template-catalogue.seeder'
+import { TemplateRegistryService } from './services/template-registry.service'
 import { TemplateService } from './services/template.service'
 
 /**
@@ -41,6 +42,10 @@ export class TemplateDomainModule extends createModuleContext(
             effectHostProvider(),
             { provide: TemplateStore, useValue: TemplateStore.live },
             { provide: TemplateService, useValue: TemplateService.live },
+            {
+                provide: TemplateRegistryService,
+                useClass: TemplateRegistryService.live,
+            },
             {
                 provide: TemplateCatalogueSeeder,
                 useValue: TemplateCatalogueSeeder.live,

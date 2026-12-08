@@ -11,6 +11,7 @@ import {
 } from '@/modules/project/domain/managed'
 
 import {
+    compilePreviewPolicy,
     diffManifest,
     generateManifest,
     hashManifest,
@@ -464,6 +465,30 @@ describe('diff', () => {
         expect(diff.view.preview?.strategy).toBe('per-branch')
         expect(diff.view.preview?.ttlHours).toBe(24)
         expect(diff.view.preview?.roots[0]?.nodes[0]?.service).toBe('api')
+    })
+
+    it('resolves no preview when no environment was requested', () => {
+        const manifest = parsed({
+            preview: { strategy: 'per-branch', ttlHours: 24 },
+            services: [{ ...API, dependsOn: ['db'] }, DB],
+        })
+        const diff = diffManifest(convergedState(manifest), manifest, {
+            projectId: context(manifest).projectId,
+            lock: lockFor(manifest),
+        })
+        expect(diff.view.preview).toBeNull()
+    })
+
+    it('never assumes production for a shared dependency without an environment', () => {
+        const manifest = parsed({
+            services: [{ ...API, dependsOn: ['db'] }, DB],
+        })
+        const service = manifest.services[0]
+        if (!service) throw new Error('expected the API service')
+        expect(compilePreviewPolicy(service)).toEqual({
+            policy: { backendResolution: { mode: 'shared' } },
+            mixed: false,
+        })
     })
 })
 

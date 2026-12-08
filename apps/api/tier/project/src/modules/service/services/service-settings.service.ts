@@ -1,5 +1,6 @@
 import { Context, Effect } from 'effect'
 
+import { capabilitiesOfRole } from '@deployer/auth/authz'
 import {
     ABSENT,
     availabilityOf,
@@ -24,10 +25,16 @@ import type { SettingSpec } from '@deployer/capabilities'
 import {
     SETTING_SPECS,
     SETTING_SPEC_BY_KEY,
+    PROMOTION_ROLE_VALUES,
+    evaluatePromotion,
+    resolvePromotionPolicy,
+    type PromotionRole,
+    type PromotionTargetKind,
 } from '@deployer/contracts-entities'
 
 import {
     ProjectConflict,
+    ProjectForbidden,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
 
@@ -60,11 +67,26 @@ export type ServiceSettingsView = {
     readonly values: ServiceSettingView[]
     readonly issues: ResolutionIssue[]
     readonly etag: string
+    /** The promotion gate as the server resolves it; the UI reads this, never the raw keys. */
+    readonly promotion?: ServicePromotionPolicyView
+}
+
+/** One caller's answer to "may I promote?", built from the resolved policy. */
+export type ServicePromotionPolicyView = {
+    readonly enabled: boolean
+    readonly allowedRoles: PromotionRole[]
+    readonly targetKinds: PromotionTargetKind[]
+    readonly viewerRole: PromotionRole | null
+    readonly canPromote: boolean
+    /** Why `canPromote` is false; absent when the caller may promote. */
+    readonly disabledReason?: string
 }
 
 export type ServiceSettingsReadOptions = {
     /** The environment KIND whose overrides apply (production, staging…). Null reads service scope. */
     readonly environmentKind?: string | null
+    /** The caller, so the view can answer `canPromote` for THIS account. */
+    readonly requesterId?: string | null
 }
 
 export type ServiceSettingsPatchOptions = ServiceSettingsReadOptions & {
@@ -122,6 +144,15 @@ export type ServiceSettingsServiceShape = {
 
 const specs: readonly SettingSpec[] = SETTING_SPECS
 
+const OWNER_ONLY_PROMOTION_REASON =
+    'Only a project owner can change the promotion policy.'
+
+/** A stored role is data: only a declared promotion role can answer the gate. */
+const asPromotionRole = (role: string | null): PromotionRole | null =>
+    role !== null && PROMOTION_ROLE_VALUES.some((value) => value === role)
+        ? (role as PromotionRole)
+        : null
+
 const etagOf = (context: ServiceSettingsContext): string =>
     `${String(context.maxVersion)}:${String(context.values.length)}`
 
@@ -134,8 +165,10 @@ const factsOf = (
     stack: context.blueprint?.stack ?? null,
     primitive: (context.blueprint?.primitive ??
         'api') as CapabilityFacts['primitive'],
+    // No environment selected must not evaluate as production; 'custom' is
+    // the neutral kind with no production-only capability assumptions.
     environmentKind: (environmentKind ??
-        'production') as CapabilityFacts['environmentKind'],
+        'custom') as CapabilityFacts['environmentKind'],
     swarm: (context.blueprint?.runnerKind ?? 'swarm') === 'swarm',
     tls: true,
     traefikVersion: '3.6',
@@ -238,7 +271,7 @@ function layersOf(
 function viewOf(
     context: ServiceSettingsContext,
     environmentKind: string | null
-): ServiceSettingsView {
+): { view: ServiceSettingsView; resolvedValues: Record<string, unknown> } {
     const facts = factsOf(context, environmentKind)
     const resolved = resolveSettings({
         specs,
@@ -307,7 +340,61 @@ function viewOf(
                 : { lockedBy: entry.lockedBy }),
         })
     }
-    return { values, issues: [...resolved.issues], etag: etagOf(context) }
+    return {
+        view: { values, issues: [...resolved.issues], etag: etagOf(context) },
+        resolvedValues,
+    }
+}
+
+/** The one promotion answer the UI gets: policy, viewer role and the decision. */
+function promotionViewOf(
+    values: Readonly<Record<string, unknown>>,
+    viewerRole: PromotionRole | null
+): ServicePromotionPolicyView {
+    const policy = resolvePromotionPolicy(values)
+    const decision = evaluatePromotion({
+        policy,
+        actor: {
+            role: viewerRole,
+            capabilities:
+                viewerRole === null ? [] : capabilitiesOfRole(viewerRole),
+        },
+    })
+    return {
+        enabled: policy.enabled,
+        allowedRoles: [...policy.allowedRoles],
+        targetKinds: [...policy.targetKinds],
+        viewerRole,
+        canPromote: decision.allowed,
+        ...(decision.allowed ? {} : { disabledReason: decision.reason }),
+    }
+}
+
+/**
+ * Add the promotion block and the owner-only note on the form's promotion rows.
+ *
+ * Only the project owner may write `promotion.*`, so a non-owner is told why instead of
+ * meeting a control that refuses at save time; a more specific availability reason wins.
+ */
+function viewWithPromotion(
+    context: ServiceSettingsContext,
+    environmentKind: string | null,
+    viewerRole: PromotionRole | null
+): ServiceSettingsView {
+    const { view, resolvedValues } = viewOf(context, environmentKind)
+    const values = view.values.map((entry) =>
+        viewerRole === 'owner' ||
+        !entry.visible ||
+        !entry.key.startsWith('promotion.') ||
+        entry.disabledReason !== undefined
+            ? entry
+            : { ...entry, disabledReason: OWNER_ONLY_PROMOTION_REASON }
+    )
+    return {
+        ...view,
+        values,
+        promotion: promotionViewOf(resolvedValues, viewerRole),
+    }
 }
 
 function enforcedFor(
@@ -411,6 +498,7 @@ export class ServiceSettingsService extends Context.Service<
             options: ServiceSettingsReadOptions = {}
         ): ReturnType<ServiceSettingsServiceShape['read']> {
             const environmentKind = options.environmentKind ?? null
+            const requesterId = options.requesterId ?? null
             return Effect.gen(function* () {
                 const repository = yield* ServiceSettingsRepository
                 const context = yield* repository.read(
@@ -424,7 +512,18 @@ export class ServiceSettingsService extends Context.Service<
                         })
                     )
                 }
-                return viewOf(context, environmentKind)
+                const rawRole =
+                    requesterId === null
+                        ? null
+                        : yield* repository.roleOf(
+                              context.service.projectId,
+                              requesterId
+                          )
+                return viewWithPromotion(
+                    context,
+                    environmentKind,
+                    asPromotionRole(rawRole)
+                )
             })
         }
 
@@ -599,6 +698,7 @@ export class ServiceSettingsService extends Context.Service<
             options: ServiceSettingsPatchOptions
         ): ReturnType<ServiceSettingsServiceShape['patch']> {
             const environmentKind = options.environmentKind ?? null
+            const requesterId = options.requesterId ?? null
             return Effect.gen(function* () {
                 const repository = yield* ServiceSettingsRepository
                 const context = yield* repository.read(
@@ -609,6 +709,28 @@ export class ServiceSettingsService extends Context.Service<
                     return yield* Effect.fail(
                         new ProjectInvalid({
                             reason: `Service '${serviceId}' was not found`,
+                        })
+                    )
+                }
+
+                const rawRole =
+                    requesterId === null
+                        ? null
+                        : yield* repository.roleOf(
+                              context.service.projectId,
+                              requesterId
+                          )
+                const viewerRole = asPromotionRole(rawRole)
+                // The policy is the owner's to set: refuse before any validation or write.
+                if (
+                    viewerRole !== 'owner' &&
+                    [...Object.keys(options.set), ...options.unset].some(
+                        (key) => key.startsWith('promotion.')
+                    )
+                ) {
+                    return yield* Effect.fail(
+                        new ProjectForbidden({
+                            reason: OWNER_ONLY_PROMOTION_REASON,
                         })
                     )
                 }
@@ -703,7 +825,7 @@ export class ServiceSettingsService extends Context.Service<
                 })
 
                 const after = yield* repository.read(serviceId, environmentKind)
-                return viewOf(after, environmentKind)
+                return viewWithPromotion(after, environmentKind, viewerRole)
             })
         }
     }

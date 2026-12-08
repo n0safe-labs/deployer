@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type {
-    TemplateInstallInput,
-    TemplateListInput,
-} from '@deployer/project-contracts/modules/template/index'
 import type {
     DeploymentTemplate,
     TemplateCreateInput,
@@ -20,6 +16,11 @@ import {
     templateCatalogueState,
     templateInstallations,
 } from '@deployer/nest-schema/global/project/template'
+import type {
+    TemplateInstallInput,
+    TemplateListInput,
+} from '@deployer/project-contracts/modules/template/index'
+import { compareTemplateVersions } from '@deployer/project-contracts/modules/template/versioning'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import {
@@ -33,6 +34,81 @@ import { ProjectDb } from '@project/core/database/project-db'
 
 type TemplateRow = typeof deploymentTemplates.$inferSelect
 type InstallationRow = typeof templateInstallations.$inferSelect
+
+/** A published row: the template body plus the metadata JSON stored beside it. */
+export type CatalogueVersionRow = {
+    readonly template: TemplateCreateInput
+    readonly metadata: Record<string, unknown>
+}
+
+/** `key@version`, the identity the unique index enforces. */
+function versionRef(key: string, version: string): string {
+    return `${key}@${version}`
+}
+
+/**
+ * Compare a stored config with a published one after both pass the entity schema.
+ * The schema normalises key order and defaults, so a row the seeder wrote and a
+ * row the catalogue wrote compare equal instead of looking changed forever.
+ */
+function canonicalConfig(config: unknown): string {
+    const parsed = templateConfigSchema.safeParse(config)
+    return JSON.stringify(parsed.success ? parsed.data : config)
+}
+
+function canonicalJson(value: unknown): string {
+    return JSON.stringify(sortedJson(value ?? null))
+}
+
+/** JSONB does not preserve key order; compare metadata with sorted keys. */
+function sortedJson(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(sortedJson)
+    if (typeof value === 'object' && value !== null) {
+        const record = value as Record<string, unknown>
+        return Object.fromEntries(
+            Object.keys(record)
+                .sort()
+                .map((key) => [key, sortedJson(record[key])])
+        )
+    }
+    return value
+}
+
+/** The row values for a published catalogue version. */
+function catalogueInsertValues(row: CatalogueVersionRow, now: Date) {
+    return {
+        id: randomUUID(),
+        key: row.template.key,
+        name: row.template.name,
+        description: row.template.description ?? null,
+        kind: row.template.kind,
+        scope: row.template.scope,
+        version: row.template.version,
+        status: row.template.status,
+        isSystem: true,
+        metadata:
+            row.metadata as (typeof deploymentTemplates.$inferInsert)['metadata'],
+        config: row.template.config as Record<string, unknown>,
+        createdBy: null,
+        createdAt: now,
+        updatedAt: now,
+    }
+}
+
+/** The update values a catalogue row changed to (id and creation stay put). */
+function catalogueUpdateValues(row: CatalogueVersionRow, now: Date) {
+    return {
+        name: row.template.name,
+        description: row.template.description ?? null,
+        kind: row.template.kind,
+        scope: row.template.scope,
+        status: row.template.status,
+        metadata:
+            row.metadata as (typeof deploymentTemplates.$inferInsert)['metadata'],
+        config: row.template.config as Record<string, unknown>,
+        updatedAt: now,
+    }
+}
 
 export type TemplateStoreShape = TemplateStoreImpl
 
@@ -134,19 +210,110 @@ export class TemplateStoreImpl {
         })
     }
 
+    /**
+     * The representative row of a key: the HIGHEST stored version.
+     *
+     * Several rows share a key once a version history exists, so an `updatedAt`
+     * sort would return whichever row was touched last. The catalogue and the
+     * detail read want the current version, which is the highest semver.
+     */
     findByKey(key: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select()
+                    .from(deploymentTemplates)
+                    .where(eq(deploymentTemplates.key, key))
+                const row = rows.reduce<TemplateRow | undefined>(
+                    (highest, candidate) =>
+                        highest === undefined ||
+                        compareTemplateVersions(
+                            candidate.version,
+                            highest.version
+                        ) > 0
+                            ? candidate
+                            : highest,
+                    undefined
+                )
+                return row === undefined ? null : toDeploymentTemplate(row)
+            })
+        })
+    }
+
+    /** One exact row of a key. The precheck/install resolver must never guess. */
+    findByKeyAndVersion(key: string, version: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
                 const [row] = await db
                     .select()
                     .from(deploymentTemplates)
-                    .where(eq(deploymentTemplates.key, key))
-                    .orderBy(desc(deploymentTemplates.updatedAt))
+                    .where(
+                        and(
+                            eq(deploymentTemplates.key, key),
+                            eq(deploymentTemplates.version, version)
+                        )
+                    )
                     .limit(1)
                 return row === undefined ? null : toDeploymentTemplate(row)
             })
         })
+    }
+
+    /** Every stored row of a key, newest first by semver. */
+    findVersionsByKey(key: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select()
+                    .from(deploymentTemplates)
+                    .where(eq(deploymentTemplates.key, key))
+                return rows
+                    .sort((left, right) =>
+                        compareTemplateVersions(right.version, left.version)
+                    )
+                    .map(toDeploymentTemplate)
+            })
+        })
+    }
+
+    /** The exact rows a manifest/import names, for a conflict preflight. */
+    findVersionsByKeys(
+        refs: readonly { readonly key: string; readonly version: string }[]
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                if (refs.length === 0) return []
+                const rows = await db
+                    .select()
+                    .from(deploymentTemplates)
+                    .where(
+                        or(
+                            ...refs.map((ref) =>
+                                and(
+                                    eq(deploymentTemplates.key, ref.key),
+                                    eq(deploymentTemplates.version, ref.version)
+                                )
+                            )
+                        )
+                    )
+                return rows.map(toDeploymentTemplate)
+            })
+        })
+    }
+
+    /**
+     * The stored rows a catalogue reconcile compares against, read as entities.
+     * The reconcile itself reads raw rows so a legacy config that no longer
+     * parses is UPDATED instead of failing the boot.
+     */
+    findCatalogueVersions(
+        refs: readonly { readonly key: string; readonly version: string }[]
+    ) {
+        return this.findVersionsByKeys(refs)
     }
 
     create(
@@ -234,80 +401,236 @@ export class TemplateStoreImpl {
         })
     }
 
-    /** Insert the catalogue once. A key/version that already exists is left alone. */
-    seedCatalogue(
-        templates: readonly TemplateCreateInput[],
-        metadataByKey: Readonly<Record<string, Record<string, unknown>>>,
-        revision: number
-    ) {
+    /** The stored catalogue revision; 0 when the seeder never wrote one. */
+    getCatalogueRevision() {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                if (templates.length === 0) return 0
-                const inserted = await db
-                    .insert(deploymentTemplates)
-                    .values(
-                        templates.map((template) => ({
-                            id: randomUUID(),
-                            key: template.key,
-                            name: template.name,
-                            description: template.description ?? null,
-                            kind: template.kind,
-                            scope: template.scope,
-                            version: template.version,
-                            status: template.status,
-                            isSystem: true,
-                            metadata: metadataByKey[template.key] ?? null,
-                            config: template.config,
-                            createdBy: null,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        }))
+                const [row] = await db
+                    .select({ revision: templateCatalogueState.revision })
+                    .from(templateCatalogueState)
+                    .where(eq(templateCatalogueState.key, 'catalogue'))
+                    .limit(1)
+                return row?.revision ?? 0
+            })
+        })
+    }
+
+    /**
+     * Reconcile the published catalogue with the stored rows.
+     *
+     * ── INSERT, UPDATE, NEVER ADOPT ─────────────────────────────────────────
+     * A missing `(key, version)` row is inserted. An existing SYSTEM row is
+     * updated in place when its config or metadata differs from the published
+     * row (the id is preserved, so installations keep pointing at it). A row
+     * with `isSystem = false` is never touched: an operator row that happens to
+     * share a key/version is theirs.
+     */
+    reconcileCatalogue(rows: readonly CatalogueVersionRow[], revision: number) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const now = new Date()
+                const refs = rows.map((row) =>
+                    and(
+                        eq(deploymentTemplates.key, row.template.key),
+                        eq(deploymentTemplates.version, row.template.version)
                     )
-                    .onConflictDoNothing({
-                        target: [
-                            deploymentTemplates.key,
-                            deploymentTemplates.version,
-                        ],
-                    })
-                    .returning({ id: deploymentTemplates.id })
+                )
+                const existingRows =
+                    refs.length === 0
+                        ? []
+                        : await db
+                              .select()
+                              .from(deploymentTemplates)
+                              .where(or(...refs))
+                const byRef = new Map(
+                    existingRows.map((row) => [
+                        versionRef(row.key, row.version),
+                        row,
+                    ])
+                )
+
+                let updated = 0
+                let skipped = 0
+                const missing: CatalogueVersionRow[] = []
+                for (const row of rows) {
+                    const existing = byRef.get(
+                        versionRef(row.template.key, row.template.version)
+                    )
+                    if (existing === undefined) {
+                        missing.push(row)
+                        continue
+                    }
+                    if (!existing.isSystem) {
+                        skipped += 1
+                        continue
+                    }
+                    if (existing.kind !== row.template.kind) {
+                        // A key/version is unique, so a different kind is not this
+                        // published row; never rewrite it into another kind.
+                        skipped += 1
+                        continue
+                    }
+                    const configChanged =
+                        canonicalConfig(existing.config) !==
+                        canonicalConfig(row.template.config)
+                    const metadataChanged =
+                        canonicalJson(existing.metadata) !==
+                        canonicalJson(row.metadata)
+                    if (!configChanged && !metadataChanged) {
+                        skipped += 1
+                        continue
+                    }
+                    await db
+                        .update(deploymentTemplates)
+                        .set({
+                            config: row.template.config as Record<
+                                string,
+                                unknown
+                            >,
+                            metadata:
+                                row.metadata as (typeof deploymentTemplates.$inferInsert)['metadata'],
+                            updatedAt: now,
+                        })
+                        .where(eq(deploymentTemplates.id, existing.id))
+                    updated += 1
+                }
+
+                let inserted = 0
+                if (missing.length > 0) {
+                    const written = await db
+                        .insert(deploymentTemplates)
+                        .values(
+                            missing.map((row) =>
+                                catalogueInsertValues(row, now)
+                            )
+                        )
+                        .onConflictDoNothing({
+                            target: [
+                                deploymentTemplates.key,
+                                deploymentTemplates.version,
+                            ],
+                        })
+                        .returning({ id: deploymentTemplates.id })
+                    inserted = written.length
+                    skipped += missing.length - inserted
+                }
 
                 await db
                     .insert(templateCatalogueState)
                     .values({
                         key: 'catalogue',
                         revision,
-                        updatedAt: new Date(),
+                        updatedAt: now,
                     })
                     .onConflictDoUpdate({
                         target: templateCatalogueState.key,
-                        set: { revision, updatedAt: new Date() },
+                        set: { revision, updatedAt: now },
                     })
-                return inserted.length
+                return { inserted, updated, skipped }
             })
         })
     }
 
     /**
-     * Find the template versions the catalogue wants by key, so a seeder can
-     * skip the insert entirely once they exist.
+     * The rows an imported registry wrote, identified by the metadata marker.
+     * No dedicated column: the registry is provenance inside the metadata JSON.
      */
-    findCatalogueKeys(keys: readonly string[], version: string) {
+    listRegistryRows() {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                if (keys.length === 0) return new Set<string>()
                 const rows = await db
-                    .select({ key: deploymentTemplates.key })
+                    .select()
                     .from(deploymentTemplates)
                     .where(
-                        and(
-                            inArray(deploymentTemplates.key, [...keys]),
-                            eq(deploymentTemplates.version, version),
-                            eq(deploymentTemplates.isSystem, true)
+                        sql`${deploymentTemplates.metadata} -> 'registry' is not null`
+                    )
+                return rows.map(toDeploymentTemplate)
+            })
+        })
+    }
+
+    /**
+     * Write a registry manifest's rows: insert a missing `(key, version)`, update
+     * one that already exists (the importer has already refused operator rows).
+     */
+    upsertRegistryVersions(rows: readonly CatalogueVersionRow[]) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                if (rows.length === 0) return { inserted: 0, updated: 0 }
+                const now = new Date()
+                const existingRows = await db
+                    .select({
+                        id: deploymentTemplates.id,
+                        key: deploymentTemplates.key,
+                        version: deploymentTemplates.version,
+                    })
+                    .from(deploymentTemplates)
+                    .where(
+                        or(
+                            ...rows.map((row) =>
+                                and(
+                                    eq(
+                                        deploymentTemplates.key,
+                                        row.template.key
+                                    ),
+                                    eq(
+                                        deploymentTemplates.version,
+                                        row.template.version
+                                    )
+                                )
+                            )
                         )
                     )
-                return new Set(rows.map((row) => row.key))
+                const byRef = new Map(
+                    existingRows.map((row) => [
+                        versionRef(row.key, row.version),
+                        row,
+                    ])
+                )
+                const missing = rows.filter(
+                    (row) =>
+                        !byRef.has(
+                            versionRef(row.template.key, row.template.version)
+                        )
+                )
+                let inserted = 0
+                if (missing.length > 0) {
+                    const written = await db
+                        .insert(deploymentTemplates)
+                        .values(
+                            missing.map((row) => ({
+                                ...catalogueInsertValues(row, now),
+                                isSystem: row.template.isSystem,
+                                createdBy: null,
+                            }))
+                        )
+                        .onConflictDoNothing({
+                            target: [
+                                deploymentTemplates.key,
+                                deploymentTemplates.version,
+                            ],
+                        })
+                        .returning({ id: deploymentTemplates.id })
+                    inserted = written.length
+                }
+
+                let updated = 0
+                for (const row of rows) {
+                    const existing = byRef.get(
+                        versionRef(row.template.key, row.template.version)
+                    )
+                    if (existing === undefined) continue
+                    await db
+                        .update(deploymentTemplates)
+                        .set(catalogueUpdateValues(row, now))
+                        .where(eq(deploymentTemplates.id, existing.id))
+                    updated += 1
+                }
+                return { inserted, updated }
             })
         })
     }
@@ -339,6 +662,10 @@ export class TemplateStoreImpl {
                         metadata: {
                             environment: input.install.environment,
                             templateKind: input.template.kind,
+                            // Provenance, not values: the override values are
+                            // already in the service env, and recording them
+                            // again would duplicate a secret in a second row.
+                            envOverrideKeys: Object.keys(input.install.env),
                             ...(input.install.idempotencyKey === undefined
                                 ? {}
                                 : {
@@ -453,10 +780,19 @@ export class TemplateStoreImpl {
     }
 
     /**
-     * Write a migration's result in ONE transaction: the template row and the
-     * installation provenance rows move together. A version that is no longer
-     * the expected one is a conflict, so two callers cannot apply the same step
-     * twice or overwrite a concurrent edit.
+     * Apply a migration by moving provenance to a TARGET row, never by rewriting
+     * the source row.
+     *
+     * ── WHY THE ROW IS IMMUTABLE ────────────────────────────────────────────
+     * A catalogue row is shared by every install of that key/version. Rewriting
+     * it in place changes what a sibling install reads and strands the config the
+     * migration started from. The target row is the migrated version: reuse it
+     * when it already exists (e.g. the published 2.0.0 catalogue row), otherwise
+     * insert it with the migrated config. Installations then re-point to that
+     * row, so both versions stay readable and the source keeps its provenance.
+     *
+     * Everything runs in ONE transaction: the target insert, the installation
+     * re-points, and the source check that fails a stale apply.
      */
     applyVersionMigration(input: {
         templateId: string
@@ -472,6 +808,18 @@ export class TemplateStoreImpl {
             return yield* database.transaction(
                 Effect.gen(function* () {
                     const outcome = yield* database.use(async (db) => {
+                        const [source] = await db
+                            .select()
+                            .from(deploymentTemplates)
+                            .where(eq(deploymentTemplates.id, input.templateId))
+                            .limit(1)
+                        if (source === undefined) {
+                            return { kind: 'template-missing' as const }
+                        }
+                        if (source.version !== input.expectedVersion) {
+                            return { kind: 'template-version' as const }
+                        }
+
                         const installationRows =
                             input.installationId === undefined
                                 ? await db
@@ -525,34 +873,89 @@ export class TemplateStoreImpl {
                             }
                         }
 
-                        const [row] = await db
-                            .update(deploymentTemplates)
-                            .set({
-                                version: input.nextVersion,
-                                config: input.config,
-                                updatedAt: now,
-                            })
+                        const [existingTarget] = await db
+                            .select()
+                            .from(deploymentTemplates)
                             .where(
                                 and(
-                                    eq(
-                                        deploymentTemplates.id,
-                                        input.templateId
-                                    ),
+                                    eq(deploymentTemplates.key, source.key),
                                     eq(
                                         deploymentTemplates.version,
-                                        input.expectedVersion
+                                        input.nextVersion
                                     )
                                 )
                             )
-                            .returning()
-                        if (row === undefined) {
-                            return { kind: 'template-version' as const }
+                            .limit(1)
+                        if (
+                            existingTarget !== undefined &&
+                            existingTarget.kind !== source.kind
+                        ) {
+                            return {
+                                kind: 'target-kind' as const,
+                                targetKind: existingTarget.kind,
+                            }
                         }
+
+                        let target = existingTarget
+                        if (target === undefined) {
+                            const inserted = await db
+                                .insert(deploymentTemplates)
+                                .values({
+                                    id: randomUUID(),
+                                    key: source.key,
+                                    name: source.name,
+                                    description: source.description,
+                                    kind: source.kind,
+                                    scope: source.scope,
+                                    version: input.nextVersion,
+                                    status: source.status,
+                                    isSystem: source.isSystem,
+                                    metadata: source.metadata,
+                                    config: input.config,
+                                    createdBy: source.createdBy,
+                                    createdAt: now,
+                                    updatedAt: now,
+                                })
+                                .onConflictDoNothing({
+                                    target: [
+                                        deploymentTemplates.key,
+                                        deploymentTemplates.version,
+                                    ],
+                                })
+                                .returning()
+                            target = inserted[0]
+                            if (target === undefined) {
+                                // A concurrent apply inserted it first; the
+                                // unique (key, version) index decides, so re-read.
+                                const [reread] = await db
+                                    .select()
+                                    .from(deploymentTemplates)
+                                    .where(
+                                        and(
+                                            eq(
+                                                deploymentTemplates.key,
+                                                source.key
+                                            ),
+                                            eq(
+                                                deploymentTemplates.version,
+                                                input.nextVersion
+                                            )
+                                        )
+                                    )
+                                    .limit(1)
+                                target = reread
+                            }
+                        }
+                        if (target === undefined) {
+                            return { kind: 'target-conflict' as const }
+                        }
+                        const targetRow = target
 
                         for (const installation of installationRows) {
                             await db
                                 .update(templateInstallations)
                                 .set({
+                                    templateId: targetRow.id,
                                     templateVersion: input.nextVersion,
                                     metadata: {
                                         ...(installation.metadata ?? {}),
@@ -577,11 +980,26 @@ export class TemplateStoreImpl {
 
                         return {
                             kind: 'ok' as const,
-                            template: toDeploymentTemplate(row),
+                            template: toDeploymentTemplate(targetRow),
                             installationsUpdated: installationRows.length,
                         }
                     })
 
+                    if (outcome.kind === 'template-missing') {
+                        return yield* Effect.fail(
+                            new ResourceNotFound({
+                                entity: 'Template',
+                                id: input.templateId,
+                            })
+                        )
+                    }
+                    if (outcome.kind === 'template-version') {
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `Template ${input.templateId} is no longer at ${input.expectedVersion}; reload it and preview the migration again`,
+                            })
+                        )
+                    }
                     if (outcome.kind === 'installation-missing') {
                         return yield* Effect.fail(
                             new ResourceNotFound({
@@ -597,10 +1015,17 @@ export class TemplateStoreImpl {
                             })
                         )
                     }
-                    if (outcome.kind === 'template-version') {
+                    if (outcome.kind === 'target-kind') {
                         return yield* Effect.fail(
                             new ProjectConflict({
-                                reason: `Template ${input.templateId} is no longer at ${input.expectedVersion}; reload it and preview the migration again`,
+                                reason: `The stored ${input.nextVersion} row is a ${outcome.targetKind}, not the ${input.expectedVersion} row's kind; the version history is inconsistent`,
+                            })
+                        )
+                    }
+                    if (outcome.kind === 'target-conflict') {
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `The ${input.nextVersion} target row for template ${input.templateId} could not be created or read; retry the apply`,
                             })
                         )
                     }

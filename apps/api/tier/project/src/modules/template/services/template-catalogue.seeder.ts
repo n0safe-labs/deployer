@@ -3,13 +3,15 @@ import { Cause, Context, Effect } from 'effect'
 import { TemplateService } from './template.service'
 
 /**
- * Seeds the built-in catalogue once, at boot (FEAT-002).
+ * Reconciles the built-in catalogue at boot (FEAT-002).
  *
- * A failed seed is REPORTED and fails boot: the catalogue is the feature's whole
- * data set, and an empty list reads as "no templates" rather than "the schema
- * is not migrated". The common cause is a missing table (`relation
- * "deployment_templates" does not exist`), i.e. the global migrations have not
- * been applied to this database.
+ * The service reads the stored catalogue revision and only works when it is
+ * behind the published one; the store then inserts missing rows and updates
+ * existing system rows in place. A failed reconcile is REPORTED and fails boot:
+ * the catalogue is the feature's whole data set, and an empty list reads as "no
+ * templates" rather than "the schema is not migrated". The common cause is a
+ * missing table (`relation "deployment_templates" does not exist`), i.e. the
+ * global migrations have not been applied to this database.
  */
 export class TemplateCatalogueSeeder extends Context.Service<
     TemplateCatalogueSeeder,
@@ -20,9 +22,9 @@ export class TemplateCatalogueSeeder extends Context.Service<
             Effect.gen(function* () {
                 const templates = yield* TemplateService
                 const result = yield* templates.seedCatalogue()
-                if (result.inserted > 0) {
+                if (result.inserted > 0 || result.updated > 0) {
                     yield* Effect.logInfo(
-                        `template catalogue seeded: ${String(result.inserted)} entries`
+                        `template catalogue reconciled: ${String(result.inserted)} inserted, ${String(result.updated)} updated`
                     )
                 }
             }).pipe(

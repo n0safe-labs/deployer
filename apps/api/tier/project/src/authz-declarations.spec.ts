@@ -73,7 +73,8 @@ describe('project authz declarations', () => {
     })
 
     it('declares on the template catalogue too', () => {
-        expect(template.declared).toHaveLength(18)
+        // The catalogue gained three versioning/registry procedures (18 → 21).
+        expect(template.declared).toHaveLength(21)
         expect(template.delegated).toEqual([])
         expect(template.publicSurface).toEqual([])
     })

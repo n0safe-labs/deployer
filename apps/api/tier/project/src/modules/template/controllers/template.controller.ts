@@ -1,13 +1,13 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import {
     accessRequired,
     accessSelf,
     defineResource,
     procedure,
 } from '@deployer/nest-effect'
+import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { ProjectForbidden } from '@/modules/project/domain/project.errors'
@@ -17,7 +17,10 @@ import {
     isPlatformAdmin,
 } from '@project/core/utils/actor.utils'
 
+import { TemplateRegistryService } from '../services/template-registry.service'
 import { TemplateService } from '../services/template.service'
+
+import type { Middleware } from '@orpc/server'
 
 /**
  * The template surface (FEAT-001), served by the project service and delegated
@@ -41,6 +44,27 @@ const INSTALL_REASON =
     'the service checks project membership on the install target, or creates the project for the caller'
 
 const Settings = defineResource('settings', { scope: 'platform' })
+
+/**
+ * `accessRequired` types the platform requirement's input as an object, while an
+ * inputless list procedure carries `undefined`. Re-type only the input so the
+ * middleware's context (and therefore `context.auth`) stays intact; the runtime
+ * middleware is unchanged.
+ */
+type InputlessMiddleware<M> =
+    M extends Middleware<
+        infer TContextIn,
+        infer TContextOut,
+        infer _TInput,
+        infer TOutput,
+        infer TErrorMap
+    >
+        ? Middleware<TContextIn, TContextOut, undefined, TOutput, TErrorMap>
+        : never
+
+function inputless<M>(middleware: M): InputlessMiddleware<M> {
+    return middleware as unknown as InputlessMiddleware<M>
+}
 
 function assertOperator(context: Parameters<typeof actorFromContext>[0]) {
     const actor = actorFromContext(context)
@@ -70,6 +94,48 @@ export class TemplateController {
             })
     }
 
+    // ── STATIC GETS BEFORE `/:id` ─────────────────────────────────────────────
+    // Registration order matters for one-segment GETs: `/version-migrations` and
+    // `/installations` must be declared before `findById` (`/:id`), or the
+    // parameter route shadows them. Multi-segment paths (`/:id/versions`,
+    // `/registry/manifests`) cannot collide.
+
+    @Implement(templateContract.listVersionMigrations)
+    listVersionMigrations() {
+        return procedure(templateContract.listVersionMigrations)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return templates.listVersionMigrations(input.query ?? {})
+            })
+    }
+
+    @Implement(templateContract.listInstallations)
+    listInstallations() {
+        return procedure(templateContract.listInstallations)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.listInstallations(input.query ?? {})
+            })
+    }
+
+    /**
+     * `/:id` is registered AFTER every static one-segment GET so it cannot
+     * shadow `/version-migrations` or `/installations`.
+     */
     @Implement(templateContract.findById)
     findById() {
         return procedure(templateContract.findById)
@@ -83,6 +149,22 @@ export class TemplateController {
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.getTemplateById(input.params.id)
+            })
+    }
+
+    @Implement(templateContract.versionView)
+    versionView() {
+        return procedure(templateContract.versionView)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.versionView(input)
             })
     }
 
@@ -264,22 +346,6 @@ export class TemplateController {
             })
     }
 
-    @Implement(templateContract.listVersionMigrations)
-    listVersionMigrations() {
-        return procedure(templateContract.listVersionMigrations)
-            .use(requireAuth())
-            .use(
-                accessSelf(
-                    SESSION_REASON,
-                    ({ context }) => context.auth.user.id
-                )
-            )
-            .effect(function* ({ input }) {
-                const templates = yield* TemplateService
-                return templates.listVersionMigrations(input.query ?? {})
-            })
-    }
-
     @Implement(templateContract.previewVersionMigration)
     previewVersionMigration() {
         return procedure(templateContract.previewVersionMigration)
@@ -331,19 +397,35 @@ export class TemplateController {
         )
     }
 
-    @Implement(templateContract.listInstallations)
-    listInstallations() {
-        return procedure(templateContract.listInstallations)
+    @Implement(templateContract.listRegistryManifests)
+    listRegistryManifests() {
+        return (
+            procedure(templateContract.listRegistryManifests)
+                .use(requireAuth())
+                // Registry sources configure every project; only an operator may read
+                // the policy and the imported sources.
+                //
+                // The list contract has no input, while accessRequired's default
+                // platform requirement is typed for an input object; `inputless`
+                // re-types only that input, so the gate and the declaration stay.
+                .use(inputless(accessRequired(Settings.can('manage'))))
+                .effect(function* ({ context }) {
+                    assertOperator(context)
+                    const registry = yield* TemplateRegistryService
+                    return yield* registry.listManifests()
+                })
+        )
+    }
+
+    @Implement(templateContract.importRegistryManifest)
+    importRegistryManifest() {
+        return procedure(templateContract.importRegistryManifest)
             .use(requireAuth())
-            .use(
-                accessSelf(
-                    SESSION_REASON,
-                    ({ context }) => context.auth.user.id
-                )
-            )
-            .effect(function* ({ input }) {
-                const templates = yield* TemplateService
-                return yield* templates.listInstallations(input.query ?? {})
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.importManifest(input)
             })
     }
 }
