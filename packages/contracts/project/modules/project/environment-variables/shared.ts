@@ -1,7 +1,10 @@
 import z from 'zod/v4'
 
 import { envVariableScopeSchema } from '@deployer/contracts-entities'
-import { environmentKindSchema } from '@deployer/contracts-common'
+import {
+    environmentKindSchema,
+    variableResolutionStatusSchema,
+} from '@deployer/contracts-common'
 import { standard } from '@deployer/orpc-utils'
 
 import { manifestEnvEntrySchema } from '../../manifest/schemas'
@@ -105,6 +108,102 @@ export type ResolvedEnvironment = z.infer<typeof resolvedEnvironmentSchema>
  */
 export const MASKED_ENV_VALUE = '***'
 
+/**
+ * The dynamic/template rule every write shape shares.
+ *
+ * The full reference GRAMMAR belongs to the resolver; this only refuses shapes
+ * that can never resolve, with a message written for the person editing the
+ * row. It is deliberately dependency-free (string scans only).
+ */
+function refineDynamicVariable(
+    variable: {
+        isDynamic?: boolean | undefined
+        template?: string | null | undefined
+    },
+    ctx: z.RefinementCtx
+): void {
+    const template = variable.template
+    if (variable.isDynamic === true) {
+        if (
+            template === undefined ||
+            template === null ||
+            template.trim() === ''
+        ) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['template'],
+                message:
+                    'a dynamic variable needs a template, e.g. "${DATABASE_URL}"',
+            })
+            return
+        }
+        if (!hasBalancedReferences(template)) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['template'],
+                message:
+                    'a reference starts with ${ and ends with }, and one is unclosed',
+            })
+            return
+        }
+        if (/\$\{\{?\s*\}\}?/.test(template)) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['template'],
+                message: 'a reference cannot be empty',
+            })
+        }
+        return
+    }
+    // `template: null` is the "clear it" signal for a fixed row; a non-empty
+    // string is a half-applied switch that would be stored but never resolved.
+    if (typeof template === 'string' && template !== '') {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['template'],
+            message:
+                'a fixed value cannot carry a template; set isDynamic to true',
+        })
+    }
+}
+
+/**
+ * Whether every reference brace is closed, in BOTH accepted spellings:
+ * `${ … }` (the editor's form) and `${{ … }}` (the build-arg form). Double
+ * braces are scanned first so `${{` is not counted again as a single `${`, and
+ * `}}` is not counted as two `}`. A closer with no opener is literal text.
+ */
+function hasBalancedReferences(template: string): boolean {
+    let doubleOpens = 0
+    let doubleCloses = 0
+    let singleOpens = 0
+    let singleCloses = 0
+    let index = 0
+    while (index < template.length) {
+        if (template.startsWith('${{', index)) {
+            doubleOpens += 1
+            index += 3
+            continue
+        }
+        if (template.startsWith('${', index)) {
+            singleOpens += 1
+            index += 2
+            continue
+        }
+        if (template.startsWith('}}', index)) {
+            doubleCloses += 1
+            index += 2
+            continue
+        }
+        if (template[index] === '}') singleCloses += 1
+        index += 1
+    }
+    return (
+        (doubleOpens === 0 || doubleOpens === doubleCloses) &&
+        (singleOpens === 0 || singleOpens === singleCloses)
+    )
+}
+
 /** One editable environment-layer variable (values are write-only for secrets). */
 export const environmentVariableInputSchema = z
     .object({
@@ -123,6 +222,10 @@ export const environmentVariableInputSchema = z
         /** PROJ-034: only preview environments receive this variable. */
         isPreview: z.boolean().default(false),
         description: z.string().max(2000).nullable().optional(),
+        /** Dynamic variables: `value` is ignored once a template resolves. */
+        isDynamic: z.boolean().default(false),
+        /** The `${ … }` template; null/absent for a fixed value. */
+        template: z.string().min(1).max(4096).nullable().optional(),
     })
     .strict()
     .superRefine((variable, ctx) => {
@@ -137,7 +240,11 @@ export const environmentVariableInputSchema = z
                         'a secret cannot be the mask sentinel; send null to keep the stored value',
                 })
             }
-            if (variable.value === '') {
+            // A dynamic row's literal `value` is unused — the template is the
+            // source — so `''` is its correct, and only, wire state. Refusing it
+            // would make a dynamic secret unsaveable; a blank FIXED secret is
+            // still refused because it would be stored and read back masked.
+            if (variable.value === '' && variable.isDynamic !== true) {
                 ctx.addIssue({
                     code: 'custom',
                     path: ['value'],
@@ -161,6 +268,7 @@ export const environmentVariableInputSchema = z
                     'a preview value cannot be the mask sentinel; send null to keep the stored value or an empty string to remove it',
             })
         }
+        refineDynamicVariable(variable, ctx)
     })
 export type EnvironmentVariableInput = z.infer<
     typeof environmentVariableInputSchema
@@ -177,6 +285,23 @@ export const updateEnvironmentVariablesInputSchema = z
     .strict()
 export type UpdateEnvironmentVariablesInput = z.infer<
     typeof updateEnvironmentVariablesInputSchema
+>
+
+/**
+ * One dependency a dynamic row's template reads.
+ *
+ * Mirrors the `environment_variables.references` jsonb column exactly, and is
+ * stored in first-appearance order so the editor can explain a resolved value
+ * without re-parsing the template.
+ */
+export const environmentVariableReferenceSchema = z.object({
+    type: z.enum(['project', 'service', 'environment', 'database']),
+    id: z.string(),
+    property: z.string(),
+    path: z.string().optional(),
+})
+export type EnvironmentVariableReference = z.infer<
+    typeof environmentVariableReferenceSchema
 >
 
 /** Read model of the environment layer (secrets masked). */
@@ -207,6 +332,25 @@ export const environmentVariableEntrySchema = z.object({
     hasPreviewValue: z.boolean(),
     /** Only preview environments receive this variable. */
     isPreview: z.boolean(),
+    // ── Dynamic variables ───────────────────────────────────────────────────
+    // A dynamic row resolves its `${ … }` (or `${{ … }}`) template server-side.
+    // The RESOLVED VALUE is never one of these fields: it is encrypted at rest
+    // and is usually the credential itself, so it stays on the server and only
+    // reaches a workload. The editor gets the template, the outcome and a mask
+    // instead — enough to say "failed, missing DB_PASS" without the secret.
+    isDynamic: z.boolean(),
+    /** The `${ … }` template; null for a fixed value. */
+    template: z.string().nullable(),
+    resolutionStatus: variableResolutionStatusSchema,
+    resolutionError: z.string().nullable(),
+    /** ISO timestamp of the last successful resolution, null when never resolved. */
+    lastResolved: z.string().nullable(),
+    /** The dependency list, in first-appearance order. */
+    references: z.array(environmentVariableReferenceSchema),
+    /** Display-only placeholder for a resolved value; NEVER the value itself. Null when unresolved or when the value is not readable. */
+    maskedResolved: z.string().nullable(),
+    /** A resolved value exists, whether or not it is readable. */
+    hasResolvedValue: z.boolean(),
 })
 export type EnvironmentVariableEntry = z.infer<
     typeof environmentVariableEntrySchema
@@ -238,9 +382,10 @@ export type ServiceEnvironmentResolveOutput = z.infer<
 
 /**
  * A new row. `value` is required: there is nothing to keep for a key that does
- * not exist yet. A secret still may not be the mask sentinel or empty — the same
- * trust-boundary rule as the bulk input, because either would be stored as the
- * value and then read back masked, hiding the corruption forever.
+ * not exist yet. A secret still may not be the mask sentinel, and a FIXED
+ * secret may not be empty — either would be stored as the value and then read
+ * back masked, hiding the corruption forever. A dynamic row is exempt from the
+ * empty rule: its literal is unused, the template is the source.
  */
 export const environmentVariableCreateInputSchema = z
     .object({
@@ -250,9 +395,14 @@ export const environmentVariableCreateInputSchema = z
         value: z.string(),
         isSecret: z.boolean().default(false),
         description: z.string().max(500).optional(),
+        /** Dynamic variables: `value` is ignored once a template resolves. */
+        isDynamic: z.boolean().default(false),
+        /** The `${ … }` template; null/absent for a fixed value. */
+        template: z.string().min(1).max(4096).nullable().optional(),
     })
     .strict()
     .superRefine((variable, ctx) => {
+        refineDynamicVariable(variable, ctx)
         if (!variable.isSecret) return
         if (variable.value === MASKED_ENV_VALUE) {
             ctx.addIssue({
@@ -262,7 +412,10 @@ export const environmentVariableCreateInputSchema = z
                     'a secret cannot be the mask sentinel; send the real value',
             })
         }
-        if (variable.value === '') {
+        // A dynamic row's literal `value` is unused — the template is the source
+        // — so `''` is its correct, and only, wire state. Refusing it would make
+        // a dynamic secret uncreatable; a blank FIXED secret is still refused.
+        if (variable.value === '' && variable.isDynamic !== true) {
             ctx.addIssue({
                 code: 'custom',
                 path: ['value'],
@@ -284,8 +437,39 @@ export const environmentVariableUpdateInputSchema = z
         value: z.string().optional(),
         isSecret: z.boolean().optional(),
         description: z.string().max(500).nullable().optional(),
+        /** Dynamic variables: `value` is ignored once a template resolves. */
+        isDynamic: z.boolean().optional(),
+        /** The `${ … }` template; null clears it for a fixed row. */
+        template: z.string().min(1).max(4096).nullable().optional(),
     })
     .strict()
+    .superRefine((variable, ctx) => {
+        refineDynamicVariable(variable, ctx)
+        // A patch may omit `isSecret`; the service owns the current row then.
+        // When the caller DOES say it is a secret, the trust boundary applies.
+        if (variable.isSecret === true && variable.value !== undefined) {
+            if (variable.value === MASKED_ENV_VALUE) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['value'],
+                    message:
+                        'a secret cannot be the mask sentinel; omit the value to keep the stored one',
+                })
+            }
+            // A dynamic row's literal `value` is unused — the template is the
+            // source — so `''` is its correct, and only, wire state. The
+            // exemption needs an EXPLICIT `isDynamic: true`: a partial patch may
+            // target an already-dynamic row, and only the service knows that.
+            if (variable.value === '' && variable.isDynamic !== true) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['value'],
+                    message:
+                        'a secret cannot be empty; send a value, or omit it to keep the stored one',
+                })
+            }
+        }
+    })
 export type EnvironmentVariableUpdateInput = z.infer<
     typeof environmentVariableUpdateInputSchema
 >
