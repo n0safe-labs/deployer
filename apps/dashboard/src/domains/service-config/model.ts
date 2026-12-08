@@ -6,6 +6,11 @@
  * manifest, the limits validation, the scaling simulation and the build plan.
  */
 
+import type {
+    ServiceRuntimeDriftItem,
+    ServiceRuntimeDriftKind,
+} from '@deployer/bff-contracts'
+
 import { textValue } from '@/lib/text'
 
 // ── types ────────────────────────────────────────────────────────────────────
@@ -1171,4 +1176,57 @@ export function summarizeChange(
     return rest > 0
         ? `Changed ${shown.join(', ')} and ${String(rest)} more`
         : `Changed ${list}`
+}
+
+// ── runtime drift ────────────────────────────────────────────────────────────
+
+/** How each kind of runtime drift row is named on screen. */
+export const RUNTIME_DRIFT_KIND_LABEL: Record<ServiceRuntimeDriftKind, string> =
+    {
+        environment: 'Environment variable',
+        config: 'Configuration',
+        image: 'Image',
+    }
+
+export interface RuntimeDriftSummary {
+    total: number
+    environment: number
+    config: number
+    image: number
+}
+
+/** Count the runtime drift rows per kind, so a panel can say what is waiting. */
+export function runtimeDriftSummary(
+    items: readonly ServiceRuntimeDriftItem[]
+): RuntimeDriftSummary {
+    const summary: RuntimeDriftSummary = {
+        total: items.length,
+        environment: 0,
+        config: 0,
+        image: 0,
+    }
+    for (const item of items) summary[item.kind] += 1
+    return summary
+}
+
+/** The environment keys that differ from the running release; what Apply changes. */
+export function runtimeEnvironmentKeys(
+    items: readonly ServiceRuntimeDriftItem[]
+): string[] {
+    return items
+        .filter((item) => item.kind === 'environment')
+        .map((item) => item.setting)
+}
+
+/** Total drift rows across both legs, for a tab badge. */
+export function driftCount(
+    drift:
+        | {
+              repository: readonly unknown[]
+              runtime: { items: readonly unknown[] }
+          }
+        | undefined
+): number {
+    if (drift === undefined) return 0
+    return drift.repository.length + drift.runtime.items.length
 }

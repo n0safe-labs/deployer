@@ -110,10 +110,15 @@ export function useApplyManifest(serviceId: string) {
     })
 }
 
-export function useDrift(serviceId: string) {
+export function useDrift(serviceId: string, environmentId?: string) {
     return useQuery({
         ...orpc.services.historyDrift.queryOptions({
-            input: { params: { serviceId } },
+            input: {
+                params: { serviceId },
+                // The query object is required; the environment is optional, and
+                // leaving it out is how the caller says "do not compare runtime".
+                query: environmentId ? { environmentId } : {},
+            },
         }),
         placeholderData: keepPreviousData,
     })

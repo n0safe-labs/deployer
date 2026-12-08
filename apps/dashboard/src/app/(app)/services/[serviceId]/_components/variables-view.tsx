@@ -36,7 +36,10 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { useDrift } from '@/domains/service-config/hooks'
+import { runtimeEnvironmentKeys } from '@/domains/service-config/model'
 import {
+    useApplyEnvironmentChanges,
     useDeleteVariable,
     useImportVariables,
     useSaveVariable,
@@ -56,7 +59,6 @@ import {
     type VariableScope,
 } from '@/domains/service-runtime/variables'
 import { useService, useServiceEnvironments } from '@/domains/services/hooks'
-import { AppLink } from '@/lib/app-link'
 
 const FALLBACK_ENVIRONMENTS = [
     { id: 'production', name: 'Production' },
@@ -559,6 +561,10 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
 
     const query = useServiceVariables(serviceId, environmentId)
     const remove = useDeleteVariable(serviceId)
+    const drift = useDrift(serviceId, environmentId)
+    const runtime = drift.data?.runtime
+    const affectedKeys = runtimeEnvironmentKeys(runtime?.items ?? [])
+    const apply = useApplyEnvironmentChanges(serviceId)
 
     const [filter, setFilter] = useState('')
     const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set())
@@ -568,6 +574,7 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
     } | null>(null)
     const [pasting, setPasting] = useState(false)
     const [deleting, setDeleting] = useState<ServiceVariable | null>(null)
+    const [applying, setApplying] = useState(false)
 
     const rows = useMemo(() => query.data ?? [], [query.data])
     const existingKeys = useMemo(
@@ -714,21 +721,50 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
 
     return (
         <>
-            <InlineAlert
-                tone="info"
-                title="Changes apply on the next release"
-                action={
-                    <Button asChild size="sm" variant="secondary">
-                        <AppLink href={`/services/${serviceId}/runtime`}>
-                            Runtime → Restart
-                        </AppLink>
-                    </Button>
-                }
-            >
-                The service reads these values when it starts. Restart it from
-                Runtime to apply saved changes now, or wait for the next
-                release.
-            </InlineAlert>
+            {drift.data?.denied.includes('runtime') ? (
+                <InlineAlert
+                    tone="danger"
+                    title="You may not read the running release"
+                >
+                    This caller was refused the running release. Ask an
+                    administrator for access.
+                </InlineAlert>
+            ) : runtime && runtime.needed === null ? (
+                <InlineAlert
+                    tone="info"
+                    title="The running release could not be compared"
+                >
+                    {runtime.reason ?? 'Runtime drift is unknown — not empty.'}
+                </InlineAlert>
+            ) : affectedKeys.length > 0 ? (
+                <InlineAlert
+                    tone="warn"
+                    title={`${String(affectedKeys.length)} saved ${affectedKeys.length === 1 ? 'variable differs' : 'variables differ'} from the running release`}
+                    action={
+                        <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => {
+                                setApplying(true)
+                            }}
+                        >
+                            Apply changes
+                        </Button>
+                    }
+                >
+                    Applying redeploys the release in force in {environmentName}{' '}
+                    with the saved values. No build runs, and nothing is rolled
+                    out automatically.
+                </InlineAlert>
+            ) : drift.data ? (
+                <InlineAlert
+                    tone="info"
+                    title="The running release has the saved variables"
+                >
+                    Changes are saved immediately, but they are only applied
+                    when you apply them. Nothing is rolled out automatically.
+                </InlineAlert>
+            ) : null}
 
             <Panel
                 title="Variables"
@@ -914,6 +950,19 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                           })
                         : undefined
                 }
+            />
+            <ConfirmDialog
+                open={applying}
+                onOpenChange={setApplying}
+                title={`Apply ${String(affectedKeys.length)} environment ${affectedKeys.length === 1 ? 'change' : 'changes'}?`}
+                consequence={`The release in force in ${environmentName} is redeployed with the saved values. No build runs, and the running service restarts.`}
+                confirmLabel="Apply changes"
+                destructive={false}
+                pending={apply.pending}
+                onConfirm={async () => {
+                    await apply.mutateAsync(environmentId)
+                    setApplying(false)
+                }}
             />
         </>
     )

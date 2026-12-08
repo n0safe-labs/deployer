@@ -18,7 +18,6 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
-    useDrift,
     useRestoreRevision,
     useRevisionDiff,
     useRevisions,
@@ -66,8 +65,6 @@ function HistoryTabs({
     serviceName: string
 }) {
     const { state, set } = useUrlState(HISTORY)
-    const drift = useDrift(serviceId)
-    const driftCount = drift.data?.items.length
 
     return (
         <>
@@ -80,12 +77,7 @@ function HistoryTabs({
                 options={[
                     { value: 'revisions', label: 'Revisions' },
                     { value: 'manifest', label: 'Manifest' },
-                    {
-                        value: 'drift',
-                        label: driftCount
-                            ? `Drift (${String(driftCount)})`
-                            : 'Drift',
-                    },
+                    { value: 'drift', label: 'Drift' },
                 ]}
             />
 

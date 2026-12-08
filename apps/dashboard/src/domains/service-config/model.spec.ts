@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { ServiceRuntimeDriftItem } from '@deployer/bff-contracts'
+
 import {
     buildPlan,
     builderFields,
@@ -7,12 +9,16 @@ import {
     checkManifest,
     collapseDiff,
     diffStats,
+    driftCount,
     lineDiff,
     matchNodes,
     median,
     normalizeBuilder,
     parseDecimal,
     revisionDiffLines,
+    runtimeDriftSummary,
+    runtimeEnvironmentKeys,
+    RUNTIME_DRIFT_KIND_LABEL,
     simulateScaling,
     summarizeChange,
     toManifest,
@@ -468,5 +474,66 @@ describe('summaries and numbers', () => {
         expect(median([3, 1, 2])).toBe(2)
         expect(median([4, 1, 2, 3])).toBe(2.5)
         expect(median([])).toBeNull()
+    })
+})
+
+describe('runtime drift', () => {
+    function item(
+        overrides: Partial<ServiceRuntimeDriftItem> &
+            Pick<ServiceRuntimeDriftItem, 'kind' | 'setting'>
+    ): ServiceRuntimeDriftItem {
+        return {
+            id: `${overrides.kind}:${overrides.setting}`,
+            declared: 'saved',
+            running: 'running',
+            note: 'The running release received another value.',
+            detectedAt: '2026-01-05T00:00:00.000Z',
+            ...overrides,
+        }
+    }
+
+    it('summarizes an empty item list as all zeros and no keys', () => {
+        expect(runtimeDriftSummary([])).toEqual({
+            total: 0,
+            environment: 0,
+            config: 0,
+            image: 0,
+        })
+        expect(runtimeEnvironmentKeys([])).toEqual([])
+    })
+
+    it('turns an environment row into an applyable key', () => {
+        const items = [item({ kind: 'environment', setting: 'API_TOKEN' })]
+        expect(runtimeEnvironmentKeys(items)).toEqual(['API_TOKEN'])
+        expect(runtimeDriftSummary(items)).toMatchObject({
+            total: 1,
+            environment: 1,
+        })
+    })
+
+    it('does not treat a configuration row as an environment key', () => {
+        const items = [item({ kind: 'config', setting: 'port' })]
+        expect(runtimeEnvironmentKeys(items)).toEqual([])
+        expect(runtimeDriftSummary(items).config).toBe(1)
+    })
+
+    it('counts image rows and labels each kind', () => {
+        const items = [item({ kind: 'image', setting: 'image' })]
+        expect(runtimeDriftSummary(items).image).toBe(1)
+        expect(RUNTIME_DRIFT_KIND_LABEL.image).toBe('Image')
+        expect(RUNTIME_DRIFT_KIND_LABEL.environment).toBe(
+            'Environment variable'
+        )
+    })
+
+    it('adds repository and runtime rows for a tab badge', () => {
+        expect(driftCount(undefined)).toBe(0)
+        expect(driftCount({ repository: [], runtime: { items: [] } })).toBe(0)
+        expect(
+            driftCount({
+                repository: [{}],
+                runtime: { items: [{}, {}] },
+            })
+        ).toBe(3)
     })
 })

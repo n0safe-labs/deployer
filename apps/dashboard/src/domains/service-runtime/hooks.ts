@@ -64,6 +64,30 @@ export function useServiceVariables(serviceId: string, environmentId: string) {
 
 const invalidateVariables = () => [orpc.services.key()]
 
+/**
+ * Apply the saved variables to the release in force in one environment.
+ *
+ * Saving a variable never does this: the operator chooses when the running
+ * service restarts with the new values, so a save cannot silently roll out.
+ */
+export function useApplyEnvironmentChanges(serviceId: string) {
+    return useMutationToast({
+        label: 'Apply environment changes',
+        success: (data) => data.message,
+        mutationFn: (environmentId: string) =>
+            orpcClient.serviceRuntime.applyEnvironmentChanges({
+                params: { serviceId },
+                body: { environmentId },
+            }),
+        invalidate: [
+            orpc.serviceRuntime.key(),
+            orpc.services.key(),
+            orpc.releases.key(),
+            orpc.board.key(),
+        ],
+    })
+}
+
 export function useSaveVariable(serviceId: string, environmentId: string) {
     return useMutationToast({
         label: 'Save variable',
