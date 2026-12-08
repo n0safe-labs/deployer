@@ -1,8 +1,14 @@
 'use client'
 
 import type {
+    ServiceHealthAlerting,
     ServiceHealthContainer,
     ServiceHealthDeployment,
+    ServiceHealthHistory,
+    ServiceHealthHistoryPoint,
+    ServiceHealthLastProbe,
+    ServiceHealthUptime,
+    ServiceHealthUptimeWindow,
     ServiceHealthView,
 } from '@deployer/bff-contracts'
 import {
@@ -16,12 +22,27 @@ import {
     NotChecked,
     Panel,
     ReadError,
+    Section,
     SkeletonCard,
+    StatusMark,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { MetricChart } from '@/components/charts/metric-chart'
 import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
+import {
+    alertingLabel,
+    configuredLabel,
+    httpStatusLabel,
+    latencyLabel,
+    latencySeries,
+    nonHistorySources,
+    probeCountLabel,
+    recentProbes,
+    uptimeTone,
+    uptimeValueLabel,
+} from '@/domains/service-config/service-health.model'
 
 import { ServiceFrame } from '../_components/service-frame'
 
@@ -107,6 +128,295 @@ const deploymentColumns: DataTableColumn<ServiceHealthDeployment>[] = [
     },
 ]
 
+const probeColumns: DataTableColumn<ServiceHealthHistoryPoint>[] = [
+    {
+        id: 'at',
+        header: 'When',
+        primary: true,
+        cell: (probe) => <Time value={probe.at} />,
+    },
+    {
+        id: 'status',
+        header: 'Status',
+        cell: (probe) => <HealthStatusMark status={probe.status} />,
+    },
+    {
+        id: 'latency',
+        header: 'Latency',
+        align: 'end',
+        cell: (probe) => latencyLabel(probe.latencyMs),
+    },
+    {
+        id: 'http',
+        header: 'HTTP',
+        align: 'end',
+        cell: (probe) => httpStatusLabel(probe.httpStatus),
+    },
+]
+
+function UptimeValue({ window }: { window: ServiceHealthUptimeWindow }) {
+    return (
+        <StatusMark tone={uptimeTone(window)} word={uptimeValueLabel(window)} />
+    )
+}
+
+function Uptime({ uptime }: { uptime: ServiceHealthUptime | null }) {
+    if (uptime === null) {
+        return (
+            <EmptyState
+                title="Uptime is unavailable"
+                hint="The probe history could not be read, so no window is measured."
+            />
+        )
+    }
+    return (
+        <KeyValueList
+            items={[
+                {
+                    label: '24 hours',
+                    value: <UptimeValue window={uptime.day} />,
+                },
+                {
+                    label: '7 days',
+                    value: <UptimeValue window={uptime.week} />,
+                },
+                {
+                    label: '30 days',
+                    value: <UptimeValue window={uptime.month} />,
+                },
+            ]}
+        />
+    )
+}
+
+function LatestProbe({
+    probe,
+    historyStored,
+}: {
+    probe: ServiceHealthLastProbe | null
+    historyStored: boolean
+}) {
+    if (!historyStored) {
+        return (
+            <EmptyState
+                title="Latest probe is unavailable"
+                hint="The probe store could not be read, so the last sample is unknown."
+            />
+        )
+    }
+    if (probe === null) {
+        return (
+            <EmptyState
+                title="No probe recorded yet"
+                hint="The probe runner records one sample per sweep; this tab never invents one."
+            />
+        )
+    }
+    return (
+        <KeyValueList
+            items={[
+                {
+                    label: 'Observed',
+                    value: <Time value={probe.observedAt} />,
+                },
+                {
+                    label: 'Status',
+                    value: <HealthStatusMark status={probe.status} />,
+                },
+                {
+                    label: 'Latency',
+                    value: latencyLabel(probe.latencyMs),
+                },
+                {
+                    label: 'HTTP status',
+                    value: httpStatusLabel(probe.httpStatus),
+                },
+                {
+                    label: 'Message',
+                    value: probe.message,
+                    hidden: probe.message === null,
+                },
+            ]}
+        />
+    )
+}
+
+function LatencyTrend({
+    history,
+    historyStored,
+}: {
+    history: ServiceHealthHistory | null
+    historyStored: boolean
+}) {
+    if (!historyStored) {
+        return (
+            <EmptyState
+                title="Latency history is unavailable"
+                hint="The probe store could not be read, so there is no trend to draw."
+            />
+        )
+    }
+
+    const series = latencySeries(history)
+    const samples = history?.points.length ?? 0
+    const measured = series.values.length
+
+    if (measured >= 2) {
+        return (
+            <MetricChart
+                title="Probe latency, last 24 hours"
+                series={[
+                    {
+                        id: 'latency',
+                        label: 'Latency',
+                        values: series.values,
+                        tone: 'live',
+                    },
+                ]}
+                times={series.times}
+                format={(value) => `${String(Math.round(value))} ms`}
+            />
+        )
+    }
+
+    const hint =
+        measured === 0
+            ? samples === 0
+                ? 'No probe was stored in the last 24 hours, so there is no trend to draw.'
+                : `${probeCountLabel(samples)} recorded, but none carried a latency reading.`
+            : `Only ${probeCountLabel(measured)} carried a latency reading; a trend needs at least 2.`
+
+    return <EmptyState title="Not enough probes to draw a trend" hint={hint} />
+}
+
+function RecentProbes({
+    history,
+    historyStored,
+}: {
+    history: ServiceHealthHistory | null
+    historyStored: boolean
+}) {
+    if (!historyStored) {
+        return (
+            <EmptyState
+                title="Probe history is unavailable"
+                hint="The probe store could not be read, so no samples are listed."
+            />
+        )
+    }
+    return (
+        <DataTable
+            caption="Recent probes of this service"
+            rows={recentProbes(history)}
+            getRowId={(probe) => probe.at}
+            columns={probeColumns}
+            maxHeight="none"
+            empty={<EmptyState title="No probe recorded yet" />}
+        />
+    )
+}
+
+function ProbesPanel({
+    historyStored,
+    history,
+    uptime,
+    lastProbe,
+}: {
+    historyStored: boolean
+    history: ServiceHealthHistory | null
+    uptime: ServiceHealthUptime | null
+    lastProbe: ServiceHealthLastProbe | null
+}) {
+    return (
+        <Panel
+            title="Probes"
+            description="What the probe runner stored for this service: uptime windows, the latest probe and the recent samples."
+            padded
+        >
+            <div className="space-y-6">
+                <Section title="Uptime" as="h3">
+                    <Uptime uptime={uptime} />
+                </Section>
+                <Section title="Latest probe" as="h3">
+                    <LatestProbe
+                        probe={lastProbe}
+                        historyStored={historyStored}
+                    />
+                </Section>
+                <Section title="Latency" as="h3">
+                    <LatencyTrend
+                        history={history}
+                        historyStored={historyStored}
+                    />
+                </Section>
+                <Section title="Recent probes" as="h3">
+                    <RecentProbes
+                        history={history}
+                        historyStored={historyStored}
+                    />
+                </Section>
+            </div>
+        </Panel>
+    )
+}
+
+function AlertsPanel({ alerting }: { alerting: ServiceHealthAlerting | null }) {
+    return (
+        <Panel
+            title="Alerts"
+            description="What the probe runner does when a check fails. The webhook URL and email address are never returned."
+        >
+            {alerting === null ? (
+                <EmptyState
+                    title="Alert configuration is not recorded for this service"
+                    hint="The probe runner creates it on its first sweep; alerts off and no configuration are different states."
+                />
+            ) : (
+                <div className="p-4">
+                    <KeyValueList
+                        items={[
+                            {
+                                label: 'Failure alerts',
+                                value: alertingLabel(alerting),
+                            },
+                            {
+                                label: 'Webhook',
+                                value: configuredLabel(
+                                    alerting.webhookConfigured
+                                ),
+                            },
+                            {
+                                label: 'Email',
+                                value: configuredLabel(
+                                    alerting.emailConfigured
+                                ),
+                            },
+                            {
+                                label: 'Last failure',
+                                value:
+                                    alerting.lastFailureAt === null ? (
+                                        'None recorded'
+                                    ) : (
+                                        <Time value={alerting.lastFailureAt} />
+                                    ),
+                            },
+                            {
+                                label: 'Last recovery',
+                                value:
+                                    alerting.lastRecoveryAt === null ? (
+                                        'None recorded'
+                                    ) : (
+                                        <Time value={alerting.lastRecoveryAt} />
+                                    ),
+                            },
+                        ]}
+                    />
+                </div>
+            )}
+        </Panel>
+    )
+}
+
 function HealthBody({
     view,
     retry,
@@ -115,10 +425,12 @@ function HealthBody({
     retry: () => void
 }) {
     const { check } = view
+    const notChecked = nonHistorySources(view.notChecked)
+    const denied = nonHistorySources(view.denied)
 
     return (
         <div className="space-y-6">
-            {view.denied.length > 0 ? (
+            {denied.length > 0 ? (
                 <InlineAlert
                     tone="warn"
                     title="Some of this service is not readable by you"
@@ -127,7 +439,7 @@ function HealthBody({
                     with access to the service to see it.
                 </InlineAlert>
             ) : null}
-            <NotChecked sources={view.notChecked} onRetry={retry} />
+            <NotChecked sources={notChecked} onRetry={retry} />
 
             <Panel
                 title="Health check"
@@ -189,14 +501,25 @@ function HealthBody({
                 />
             </Panel>
 
-            {view.historyStored ? null : (
-                <InlineAlert tone="info" title="Check history is not stored">
-                    This platform records the configured check and each
-                    container's current Docker health. It keeps no per-check
-                    results, latency or uptime, so there is no trend to draw
-                    here.
+            {!view.historyStored ? (
+                <InlineAlert
+                    tone="info"
+                    title="Check history could not be read"
+                >
+                    The probe store was unavailable, so uptime, the latest probe
+                    and alert configuration are left out. The container and
+                    deployment reads below were unaffected.
                 </InlineAlert>
-            )}
+            ) : null}
+
+            <ProbesPanel
+                historyStored={view.historyStored}
+                history={view.history}
+                uptime={view.uptime}
+                lastProbe={view.lastProbe}
+            />
+
+            <AlertsPanel alerting={view.alerting} />
 
             <Panel
                 title="Containers"

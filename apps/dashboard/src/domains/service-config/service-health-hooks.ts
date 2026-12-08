@@ -5,8 +5,8 @@
  *
  * Both answer from the BFF: the declared check/processes/ports from the service row, the
  * observed containers and deployment outcomes from the runtime. There is no sample fallback.
- * A source that did not answer is named in `notChecked` / `denied`, and history that the
- * platform does not store is reported as such by the payload, never drawn from a seed.
+ * A source that did not answer is named in `notChecked` / `denied`; `historyStored` says
+ * whether the probe store answered, and a failed read is never drawn from a seed.
  */
 
 import { keepPreviousData } from '@tanstack/react-query'
