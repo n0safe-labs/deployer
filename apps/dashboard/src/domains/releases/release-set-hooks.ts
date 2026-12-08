@@ -1,0 +1,86 @@
+'use client'
+
+import { keepPreviousData } from '@tanstack/react-query'
+
+import type {
+    ReleaseSetInput,
+    ReleaseSetListInput,
+    ReleaseSetRollbackResult,
+} from '@deployer/bff-contracts'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+/** Every release and release-set query: invalidating it refreshes the lists and every set. */
+const ALL = [orpc.releases.key()] as const
+
+/**
+ * The release-set list, one filtered page. A new filter keeps the rows on screen while the
+ * next page loads.
+ */
+export function useReleaseSets(input: ReleaseSetListInput) {
+    return useQuery({
+        ...orpc.releases.listSets.queryOptions({ input: { query: input } }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * One release set. While the set is queued or running it refreshes itself so the wave plan
+ * reaches its settled state without a manual Refresh; a settled set is never polled.
+ */
+export function useReleaseSet(id: string) {
+    return useQuery({
+        ...orpc.releases.getSet.queryOptions({
+            input: { params: { releaseSetId: id } },
+        }),
+        placeholderData: keepPreviousData,
+        refetchInterval: (query) => {
+            const status = query.state.data?.status
+            return status === 'queued' || status === 'running' ? 10_000 : false
+        },
+    })
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+
+/** Start a set from explicit services or one group; `onStarted` gets its id to open it. */
+export function useStartReleaseSet(
+    options: { onStarted?: (id: string) => void } = {}
+) {
+    return useMutationToast({
+        label: 'Start release set',
+        success: 'Release set started',
+        mutationFn: (input: ReleaseSetInput) =>
+            orpcClient.releases.createSet(input),
+        invalidate: ALL,
+        onSuccess: (started) => options.onStarted?.(started.id),
+    })
+}
+
+/**
+ * Roll every successful member of a set back in reverse wave order. A resolved answer can
+ * still be `partial` or `failed`: the caller reads `onRolledBack` for the typed outcome.
+ */
+export function useRollbackReleaseSet(
+    options: {
+        onRolledBack?: (result: ReleaseSetRollbackResult) => void
+    } = {}
+) {
+    return useMutationToast({
+        label: 'Roll back release set',
+        success: (result) =>
+            result.status === 'succeeded'
+                ? 'Release set rolled back'
+                : 'Rollback finished; read the result',
+        mutationFn: (input: { releaseSetId: string; reason?: string }) =>
+            orpcClient.releases.rollbackSet({
+                params: { releaseSetId: input.releaseSetId },
+                body:
+                    input.reason === undefined ? {} : { reason: input.reason },
+            }),
+        invalidate: ALL,
+        onSuccess: (result) => options.onRolledBack?.(result),
+    })
+}

@@ -27,6 +27,7 @@ export function ReleasesTabs({
                         ? {}
                         : { count: pendingApprovals }),
                 },
+                { href: '/releases/sets', label: 'Release sets' },
                 { href: '/releases/queue', label: 'Queue' },
                 { href: '/releases/previews', label: 'Previews' },
                 { href: '/releases/insights', label: 'Insights' },
