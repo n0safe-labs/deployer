@@ -87,6 +87,8 @@ export interface FreezeWindow {
     to: string
     timezone: string
     action: 'block' | 'queue'
+    /** Off keeps the window in the list, but it never applies to a release. */
+    enabled: boolean
 }
 
 export interface InboundWebhook {
@@ -133,6 +135,17 @@ export interface ReleasePolicy {
     approvalsRequired: number
     requireApproval: boolean
 }
+
+/** The group-setting keys the release policy persists to. */
+export const RELEASE_APPROVALS_SETTING = 'releases.approvals'
+export const RELEASE_APPROVERS_SETTING = 'releases.approvers'
+export const RELEASE_FREEZE_WINDOWS_SETTING = 'releases.freezeWindows'
+
+/** Enough approvers for a small team; the number control mirrors this. */
+export const MAX_RELEASE_APPROVERS = 10
+
+/** Enough recurring windows for a year of holidays; more means the setting is misused. */
+export const MAX_FREEZE_WINDOWS = 20
 
 export const RELEASE_MODES: readonly {
     value: ReleaseMode
@@ -456,6 +469,7 @@ export function newWindow(): FreezeWindow {
         to: '09:00',
         timezone: 'UTC',
         action: 'block',
+        enabled: true,
     }
 }
 
@@ -491,7 +505,10 @@ export function releasePolicyOf(source: SourceDecl): ReleasePolicy {
         ...policy,
         catchUp: policy.catchUp,
         fallback: policy.fallback,
-        windows: policy.windows,
+        windows: policy.windows.map((window) => ({
+            ...window,
+            enabled: window.enabled !== false,
+        })),
         approvalsRequired: policy.approvalsRequired,
         webhooks: policy.webhooks.map((hook) => ({
             ...hook,
@@ -704,6 +721,10 @@ function windowProblem(window: FreezeWindow): string | null {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(window.to))
         return 'a window ends at HH:MM'
     if (window.timezone.trim() === '') return 'a window needs a time zone'
+    if (window.action !== 'block' && window.action !== 'queue')
+        return 'a window blocks or queues the deployment'
+    if (typeof window.enabled !== 'boolean')
+        return 'a window is either on or off'
     return null
 }
 
@@ -762,16 +783,18 @@ export function releasePolicyProblems(
     if (policy.rules.length > 50) problems.push(`${who}: at most 50 rules.`)
     if (policy.webhooks.length > 20)
         problems.push(`${who}: at most 20 webhooks.`)
-    if (policy.windows.length > 20)
-        problems.push(`${who}: at most 20 deployment windows.`)
+    if (policy.windows.length > MAX_FREEZE_WINDOWS)
+        problems.push(
+            `${who}: at most ${String(MAX_FREEZE_WINDOWS)} deployment windows.`
+        )
     if (
         policy.requireApproval &&
         (!Number.isInteger(policy.approvalsRequired) ||
             policy.approvalsRequired < 1 ||
-            policy.approvalsRequired > 10)
+            policy.approvalsRequired > MAX_RELEASE_APPROVERS)
     ) {
         problems.push(
-            `${who}: approvals required is a whole number from 1 to 10.`
+            `${who}: approvals required is a whole number from 1 to ${String(MAX_RELEASE_APPROVERS)}.`
         )
     }
 
@@ -946,10 +969,13 @@ export function describeReleasePolicy(
     source: SourceDecl
 ): string {
     const mode = MODE_WORD[policy.mode]
+    const activeWindows = policy.windows.filter(
+        (window) => window.enabled
+    ).length
     const windows =
-        policy.windows.length === 0
+        activeWindows === 0
             ? ''
-            : `, ${String(policy.windows.length)} deployment window${policy.windows.length === 1 ? '' : 's'}`
+            : `, ${String(activeWindows)} deployment window${activeWindows === 1 ? '' : 's'}`
     if (policy.mode === 'push' && policy.branch.trim() !== '') {
         return `On every push to ${policy.branch.trim()}${policy.requireApproval ? ', after approval' : ''}${windows}`
     }
@@ -971,4 +997,418 @@ export function describeReleasePolicy(
             ? ' when the tag gets a new image'
             : ''
     return `${mode.charAt(0).toUpperCase()}${mode.slice(1)}${image}${windows}`
+}
+
+/*
+ * The group settings boundary.
+ *
+ * A release policy is edited per service, but approvals and freeze windows are saved on the
+ * group, where every service below inherits them. The three keys are a boolean, a count and a
+ * JSON STRING (the settings endpoint stores raw JSON per key), so the pure functions below
+ * translate in both directions and validate only what the group actually saved.
+ */
+
+type JsonRecord = Record<string, unknown>
+
+const SAVED_RELEASE_PREFIX = 'The saved release settings'
+
+/** A clock value the draft edits, `HH:MM`. Persisted values may also carry seconds. */
+const SAVED_CLOCK_PATTERN = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/
+
+interface StoredWindowEntry {
+    /** The record key the window came from, when the value was keyed by id. */
+    readonly fallbackId: string
+    readonly raw: unknown
+    /** 1-based place in the list, used when the window has no usable name. */
+    readonly position: number
+}
+
+function isJsonRecord(value: unknown): value is JsonRecord {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function textOf(value: unknown): string {
+    return typeof value === 'string' ? value.trim() : ''
+}
+
+function parseJsonText(text: string): unknown {
+    try {
+        return JSON.parse(text) as unknown
+    } catch {
+        return undefined
+    }
+}
+
+/** Whether `Intl` accepts the zone; the backend runs the same check when it saves a window. */
+function isKnownTimeZone(timezone: string): boolean {
+    try {
+        Intl.DateTimeFormat('en-US', { timeZone: timezone })
+        return true
+    } catch {
+        return false
+    }
+}
+
+/** A saved time as the draft edits it, `HH:MM`; seconds become zero when they are present. */
+function clockOf(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    if (!SAVED_CLOCK_PATTERN.test(trimmed)) return null
+    return trimmed.slice(0, 5)
+}
+
+/** Days are 0 (Sunday) to 6 (Saturday), unique. Absent means every day. */
+function daysOf(value: unknown): number[] | null {
+    if (value === undefined) return []
+    if (!Array.isArray(value)) return null
+    const days: number[] = []
+    for (const day of value) {
+        if (
+            typeof day !== 'number' ||
+            !Number.isInteger(day) ||
+            day < 0 ||
+            day > 6 ||
+            days.includes(day)
+        )
+            return null
+        days.push(day)
+    }
+    return days
+}
+
+/** The windows behind a saved value: JSON text, an array, or a record keyed by id. */
+function storedWindowEntries(value: unknown): StoredWindowEntry[] | null {
+    let setting = value
+    if (typeof setting === 'string') {
+        setting = parseJsonText(setting)
+        if (setting === undefined) return null
+    }
+    if (Array.isArray(setting)) {
+        return setting.map((raw, index) => ({
+            fallbackId: `win_${String(index + 1)}`,
+            raw,
+            position: index + 1,
+        }))
+    }
+    if (isJsonRecord(setting)) {
+        return Object.entries(setting).map(([key, raw], index) => ({
+            fallbackId:
+                key.trim() === '' ? `win_${String(index + 1)}` : key.trim(),
+            raw,
+            position: index + 1,
+        }))
+    }
+    return null
+}
+
+function storedWindowRecord(entry: StoredWindowEntry): JsonRecord | null {
+    let raw = entry.raw
+    if (typeof raw === 'string') {
+        raw = parseJsonText(raw)
+        if (raw === undefined) return null
+    }
+    return isJsonRecord(raw) ? raw : null
+}
+
+/** One saved window in the draft shape, or null when it is not usable as saved. */
+function storedFreezeWindow(entry: StoredWindowEntry): FreezeWindow | null {
+    const record = storedWindowRecord(entry)
+    if (record === null) return null
+    const name = textOf(record.name)
+    const days = daysOf(record.days)
+    const from = clockOf(record.from)
+    const to = clockOf(record.to)
+    const timezone = textOf(record.timezone)
+    const enabled = record.enabled
+    if (
+        name === '' ||
+        days === null ||
+        from === null ||
+        to === null ||
+        timezone === '' ||
+        !isKnownTimeZone(timezone)
+    )
+        return null
+    let action: FreezeWindow['action'] = 'block'
+    if (record.action === 'queue') action = 'queue'
+    else if (record.action !== 'block') return null
+    if (enabled !== undefined && typeof enabled !== 'boolean') return null
+    const windowId = textOf(record.id)
+    return {
+        id: windowId === '' ? entry.fallbackId : windowId,
+        name,
+        days,
+        from,
+        to,
+        timezone,
+        action,
+        enabled: typeof enabled === 'boolean' ? enabled : true,
+    }
+}
+
+function storedFreezeWindows(value: unknown): FreezeWindow[] | null {
+    const entries = storedWindowEntries(value)
+    if (entries === null) return null
+    const windows: FreezeWindow[] = []
+    const ids = new Set<string>()
+    for (const entry of entries.slice(0, MAX_FREEZE_WINDOWS)) {
+        const window = storedFreezeWindow(entry)
+        if (window === null || ids.has(window.id)) continue
+        ids.add(window.id)
+        windows.push(window)
+    }
+    return windows
+}
+
+/** The integer an approvers value names, ignoring its range; null when it is not a whole number. */
+function approverInteger(value: unknown): number | null {
+    const parsed =
+        typeof value === 'number'
+            ? value
+            : typeof value === 'string' && value.trim() !== ''
+              ? Number(value.trim())
+              : Number.NaN
+    return Number.isInteger(parsed) ? parsed : null
+}
+
+function clampedApprovers(value: number): number {
+    if (!Number.isFinite(value)) return 1
+    return Math.min(MAX_RELEASE_APPROVERS, Math.max(1, Math.trunc(value)))
+}
+
+/** The approver count as saved, when it is a whole number the setting accepts. */
+function savedApproversOf(value: unknown): number | null {
+    const integer = approverInteger(value)
+    return integer !== null && integer >= 1 && integer <= MAX_RELEASE_APPROVERS
+        ? integer
+        : null
+}
+
+/**
+ * The three values to write to the group, in the shape the settings endpoint takes.
+ *
+ * Approvers are clamped to 1..10 so a stale draft cannot store a number the endpoint refuses;
+ * the windows are stored as the JSON string the key expects, with only the saved fields.
+ */
+export function releaseSettingsFromPolicy(
+    policy: ReleasePolicy
+): Record<string, unknown> {
+    return {
+        [RELEASE_APPROVALS_SETTING]: policy.requireApproval,
+        [RELEASE_APPROVERS_SETTING]: clampedApprovers(policy.approvalsRequired),
+        [RELEASE_FREEZE_WINDOWS_SETTING]: JSON.stringify(
+            policy.windows.map((window) => ({
+                id: window.id,
+                name: window.name,
+                days: [...window.days],
+                from: window.from,
+                to: window.to,
+                timezone: window.timezone,
+                action: window.action,
+                enabled: window.enabled,
+            }))
+        ),
+    }
+}
+
+/**
+ * Read the group's saved release settings over a policy.
+ *
+ * Only the three keys are read. A value that is not usable leaves the policy field alone; the
+ * editor shows why through `releaseSettingsProblems`. An absent approver count means the
+ * default of one. Every call returns a new policy, even when it changes nothing.
+ */
+export function releaseSettingsIntoPolicy(
+    policy: ReleasePolicy,
+    settings: Readonly<Record<string, unknown>>
+): ReleasePolicy {
+    const approvals = settings[RELEASE_APPROVALS_SETTING]
+    const approvers = settings[RELEASE_APPROVERS_SETTING]
+    const freezeWindows = settings[RELEASE_FREEZE_WINDOWS_SETTING]
+
+    const savedApprovers =
+        approvers === undefined || approvers === null
+            ? 1
+            : savedApproversOf(approvers)
+    const savedWindows =
+        freezeWindows === undefined || freezeWindows === null
+            ? null
+            : storedFreezeWindows(freezeWindows)
+
+    return {
+        ...policy,
+        requireApproval:
+            typeof approvals === 'boolean' ? approvals : policy.requireApproval,
+        approvalsRequired: savedApprovers ?? policy.approvalsRequired,
+        windows: savedWindows ?? policy.windows,
+    }
+}
+
+/** A neutral policy, so the saved summary can be read without a source to default from. */
+function emptyReleasePolicy(): ReleasePolicy {
+    return {
+        mode: 'manual',
+        branch: '',
+        tag: '',
+        schedule: '0 3 * * *',
+        timezone: 'UTC',
+        catchUp: 'skip',
+        rules: [],
+        fallback: 'skip',
+        webhooks: [],
+        scripts: { before: '', after: '', onFailure: '' },
+        windows: [],
+        concurrency: 'queue',
+        approvalsRequired: 1,
+        requireApproval: false,
+    }
+}
+
+function savedWindowProblems(
+    entry: StoredWindowEntry,
+    ids: Set<string>
+): string[] {
+    const fallback = `window ${String(entry.position)}`
+    const record = storedWindowRecord(entry)
+    if (record === null)
+        return [
+            `${SAVED_RELEASE_PREFIX}: ${fallback} is not a deployment window.`,
+        ]
+
+    const problems: string[] = []
+    const name = textOf(record.name)
+    const label = name === '' ? fallback : `“${name}”`
+
+    if (name === '')
+        problems.push(`${SAVED_RELEASE_PREFIX}: ${fallback} needs a name.`)
+
+    const rawDays = record.days
+    if (rawDays !== undefined) {
+        if (!Array.isArray(rawDays)) {
+            problems.push(
+                `${SAVED_RELEASE_PREFIX}: ${label} days are whole numbers from 0 (Sunday) to 6 (Saturday).`
+            )
+        } else {
+            const seen = new Set<number>()
+            for (const day of rawDays) {
+                if (
+                    typeof day !== 'number' ||
+                    !Number.isInteger(day) ||
+                    day < 0 ||
+                    day > 6
+                ) {
+                    problems.push(
+                        `${SAVED_RELEASE_PREFIX}: ${label} has a day that is not 0 (Sunday) to 6 (Saturday).`
+                    )
+                    break
+                }
+                if (seen.has(day)) {
+                    problems.push(
+                        `${SAVED_RELEASE_PREFIX}: ${label} lists day ${String(day)} twice.`
+                    )
+                    break
+                }
+                seen.add(day)
+            }
+        }
+    }
+
+    if (clockOf(record.from) === null)
+        problems.push(`${SAVED_RELEASE_PREFIX}: ${label} starts at HH:MM.`)
+    if (clockOf(record.to) === null)
+        problems.push(`${SAVED_RELEASE_PREFIX}: ${label} ends at HH:MM.`)
+
+    const timezone = textOf(record.timezone)
+    if (timezone === '')
+        problems.push(`${SAVED_RELEASE_PREFIX}: ${label} needs a time zone.`)
+    else if (!isKnownTimeZone(timezone))
+        problems.push(
+            `${SAVED_RELEASE_PREFIX}: ${label} uses “${timezone}”, which is not a time zone this browser knows.`
+        )
+
+    if (record.action !== 'block' && record.action !== 'queue')
+        problems.push(
+            `${SAVED_RELEASE_PREFIX}: ${label} is either blocked or queued inside the window.`
+        )
+    if (record.enabled !== undefined && typeof record.enabled !== 'boolean')
+        problems.push(`${SAVED_RELEASE_PREFIX}: ${label} is either on or off.`)
+
+    const windowId = textOf(record.id)
+    if (windowId === '') return problems
+    if (ids.has(windowId))
+        problems.push(
+            `${SAVED_RELEASE_PREFIX}: the window id “${windowId}” is used more than once.`
+        )
+    else if (problems.length === 0) ids.add(windowId)
+
+    return problems
+}
+
+/**
+ * Everything wrong with the three saved release keys, written for the person who has to fix
+ * them. A key that is absent is a default, not a problem; windows are validated one by one so
+ * a single bad window does not hide the rest.
+ */
+export function releaseSettingsProblems(
+    settings: Readonly<Record<string, unknown>>
+): string[] {
+    const problems: string[] = []
+
+    const approvals = settings[RELEASE_APPROVALS_SETTING]
+    if (approvals !== undefined && typeof approvals !== 'boolean')
+        problems.push(`${SAVED_RELEASE_PREFIX}: approvals is either on or off.`)
+
+    const approvers = settings[RELEASE_APPROVERS_SETTING]
+    if (approvers !== undefined && approvers !== null) {
+        const integer = approverInteger(approvers)
+        if (integer === null)
+            problems.push(
+                `${SAVED_RELEASE_PREFIX}: approvers is a whole number.`
+            )
+        else if (integer < 1 || integer > MAX_RELEASE_APPROVERS)
+            problems.push(
+                `${SAVED_RELEASE_PREFIX}: approvers is a whole number from 1 to ${String(MAX_RELEASE_APPROVERS)}.`
+            )
+    }
+
+    const freezeWindows = settings[RELEASE_FREEZE_WINDOWS_SETTING]
+    if (freezeWindows !== undefined && freezeWindows !== null) {
+        const entries = storedWindowEntries(freezeWindows)
+        if (entries === null) {
+            problems.push(
+                `${SAVED_RELEASE_PREFIX}: the deployment windows are not a list or valid JSON.`
+            )
+        } else {
+            if (entries.length > MAX_FREEZE_WINDOWS)
+                problems.push(
+                    `${SAVED_RELEASE_PREFIX}: at most ${String(MAX_FREEZE_WINDOWS)} deployment windows.`
+                )
+            const ids = new Set<string>()
+            for (const entry of entries) {
+                problems.push(...savedWindowProblems(entry, ids))
+            }
+        }
+    }
+
+    return problems
+}
+
+export interface SavedReleaseSettings {
+    approvals: boolean
+    approvers: number
+    windows: FreezeWindow[]
+    problems: string[]
+}
+
+/** What the group already saved, in the shape the editor displays beside the draft. */
+export function savedReleaseSettingsOf(
+    settings: Readonly<Record<string, unknown>>
+): SavedReleaseSettings {
+    const policy = releaseSettingsIntoPolicy(emptyReleasePolicy(), settings)
+    return {
+        approvals: policy.requireApproval,
+        approvers: policy.approvalsRequired,
+        windows: policy.windows,
+        problems: releaseSettingsProblems(settings),
+    }
 }

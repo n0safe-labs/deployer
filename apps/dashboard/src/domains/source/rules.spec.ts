@@ -2,13 +2,23 @@ import { describe, expect, it } from 'vitest'
 
 import { emptySource } from './model'
 import {
+    MAX_FREEZE_WINDOWS,
+    MAX_RELEASE_APPROVERS,
+    RELEASE_APPROVALS_SETTING,
+    RELEASE_APPROVERS_SETTING,
+    RELEASE_FREEZE_WINDOWS_SETTING,
     cronProblem,
     defaultReleasePolicy,
     describeReleasePolicy,
     newRule,
     newWebhook,
+    newWindow,
     releaseModesFor,
     releasePolicyProblems,
+    releaseSettingsFromPolicy,
+    releaseSettingsIntoPolicy,
+    releaseSettingsProblems,
+    savedReleaseSettingsOf,
     withReleasePolicy,
 } from './rules'
 
@@ -170,6 +180,7 @@ describe('release policy', () => {
             to: '09:00',
             timezone: 'UTC',
             action: 'block' as const,
+            enabled: true,
         }
         expect(
             releasePolicyProblems({ ...policy, windows: [window] }, GIT).some(
@@ -195,5 +206,297 @@ describe('release policy', () => {
         expect(cronProblem('99 3 * * *')).not.toBeNull()
         expect(cronProblem('*/0 3 * * *')).not.toBeNull()
         expect(cronProblem('0 3 * * * *')).not.toBeNull()
+    })
+
+    it('round-trips the release settings through the group keys', () => {
+        const policy = {
+            ...defaultReleasePolicy(GIT),
+            requireApproval: true,
+            approvalsRequired: 3,
+            windows: [
+                {
+                    ...newWindow(),
+                    id: 'year-end',
+                    name: 'Year-end freeze',
+                    days: [5, 6],
+                    from: '17:00',
+                    to: '09:00',
+                    timezone: 'Europe/Paris',
+                    action: 'block' as const,
+                    enabled: true,
+                },
+                {
+                    ...newWindow(),
+                    id: 'release-train',
+                    name: 'Release train',
+                    days: [],
+                    from: '09:00',
+                    to: '11:00',
+                    timezone: 'UTC',
+                    action: 'queue' as const,
+                    enabled: false,
+                },
+            ],
+        }
+        const settings = releaseSettingsFromPolicy(policy)
+        const restored = releaseSettingsIntoPolicy(
+            defaultReleasePolicy(GIT),
+            settings
+        )
+        expect(restored.requireApproval).toBe(true)
+        expect(restored.approvalsRequired).toBe(3)
+        expect(restored.windows).toEqual(policy.windows)
+        expect(releaseSettingsProblems(settings)).toEqual([])
+    })
+
+    it('reads the legacy approval and window shapes', () => {
+        const base = defaultReleasePolicy(GIT)
+        const window = {
+            id: 'w',
+            name: 'Freeze',
+            days: [1],
+            from: '17:00',
+            to: '09:00',
+            timezone: 'UTC',
+            action: 'queue',
+            enabled: true,
+        }
+
+        const missingApprovers = releaseSettingsIntoPolicy(base, {
+            [RELEASE_APPROVALS_SETTING]: true,
+        })
+        expect(missingApprovers.requireApproval).toBe(true)
+        expect(missingApprovers.approvalsRequired).toBe(1)
+
+        expect(
+            releaseSettingsIntoPolicy(base, {
+                [RELEASE_APPROVALS_SETTING]: true,
+                [RELEASE_APPROVERS_SETTING]: '4',
+            }).approvalsRequired
+        ).toBe(4)
+
+        const fromText = releaseSettingsIntoPolicy(base, {
+            [RELEASE_FREEZE_WINDOWS_SETTING]: JSON.stringify([window]),
+        })
+        const fromArray = releaseSettingsIntoPolicy(base, {
+            [RELEASE_FREEZE_WINDOWS_SETTING]: [window],
+        })
+        const fromRecord = releaseSettingsIntoPolicy(base, {
+            [RELEASE_FREEZE_WINDOWS_SETTING]: { w: JSON.stringify(window) },
+        })
+        const fromRecordObject = releaseSettingsIntoPolicy(base, {
+            [RELEASE_FREEZE_WINDOWS_SETTING]: { w: window },
+        })
+        expect(fromText.windows).toHaveLength(1)
+        expect(fromText.windows).toEqual(fromArray.windows)
+        expect(fromText.windows).toEqual(fromRecord.windows)
+        expect(fromText.windows).toEqual(fromRecordObject.windows)
+        expect(fromText.windows[0]).toEqual(window)
+    })
+
+    it('normalises saved times with seconds to the draft shape', () => {
+        const window = {
+            ...newWindow(),
+            id: 'w',
+            from: '17:00:00',
+            to: '09:00:30',
+        }
+        const settings = {
+            [RELEASE_FREEZE_WINDOWS_SETTING]: JSON.stringify([window]),
+        }
+        const restored = releaseSettingsIntoPolicy(
+            defaultReleasePolicy(GIT),
+            settings
+        )
+        expect(restored.windows[0]?.from).toBe('17:00')
+        expect(restored.windows[0]?.to).toBe('09:00')
+        expect(releaseSettingsProblems(settings)).toEqual([])
+    })
+
+    it('names every invalid saved release setting without throwing', () => {
+        const window = {
+            id: 'w1',
+            name: 'Freeze',
+            days: [1],
+            from: '17:00',
+            to: '09:00',
+            timezone: 'UTC',
+            action: 'block',
+            enabled: true,
+        }
+        const problemsOf = (settings: Record<string, unknown>) => {
+            const problems = releaseSettingsProblems(settings)
+            expect(
+                problems.every((problem) =>
+                    problem.startsWith('The saved release settings: ')
+                )
+            ).toBe(true)
+            return problems
+        }
+
+        expect(
+            problemsOf({ [RELEASE_APPROVALS_SETTING]: 'yes' }).length
+        ).toBeGreaterThan(0)
+        expect(
+            problemsOf({
+                [RELEASE_APPROVALS_SETTING]: true,
+                [RELEASE_APPROVERS_SETTING]: 0,
+            }).some((problem) => problem.includes('1 to 10'))
+        ).toBe(true)
+        expect(
+            problemsOf({
+                [RELEASE_APPROVALS_SETTING]: true,
+                [RELEASE_APPROVERS_SETTING]: 11,
+            }).some((problem) => problem.includes('1 to 10'))
+        ).toBe(true)
+        expect(
+            problemsOf({
+                [RELEASE_APPROVALS_SETTING]: false,
+                [RELEASE_APPROVERS_SETTING]: 0,
+            }).some((problem) => problem.includes('1 to 10'))
+        ).toBe(true)
+        expect(
+            problemsOf({ [RELEASE_APPROVERS_SETTING]: 11 }).some((problem) =>
+                problem.includes('1 to 10')
+            )
+        ).toBe(true)
+        expect(
+            problemsOf({ [RELEASE_APPROVERS_SETTING]: 'many' }).some(
+                (problem) => problem.includes('whole number')
+            )
+        ).toBe(true)
+        expect(
+            problemsOf({ [RELEASE_FREEZE_WINDOWS_SETTING]: '{' }).some(
+                (problem) => problem.includes('valid JSON')
+            )
+        ).toBe(true)
+
+        const badWindows = [
+            { ...window, id: 'tz', timezone: 'Mars/Olympus' },
+            { ...window, id: 'from', from: '25:00' },
+            { ...window, id: 'day', days: [7] },
+            { ...window, id: 'dup-day', days: [1, 1] },
+            { ...window, id: 'action', action: 'drop' },
+            { ...window, id: 'enabled', enabled: 'yes' },
+        ]
+        for (const bad of badWindows) {
+            const settings = { [RELEASE_FREEZE_WINDOWS_SETTING]: [bad] }
+            expect(problemsOf(settings).length).toBeGreaterThan(0)
+            expect(() =>
+                releaseSettingsIntoPolicy(defaultReleasePolicy(GIT), settings)
+            ).not.toThrow()
+        }
+
+        expect(
+            problemsOf({
+                [RELEASE_FREEZE_WINDOWS_SETTING]: [
+                    window,
+                    { ...window, name: 'Second shift' },
+                ],
+            }).some((problem) => problem.includes('more than once'))
+        ).toBe(true)
+
+        const withoutId = {
+            name: window.name,
+            days: window.days,
+            from: window.from,
+            to: window.to,
+            timezone: window.timezone,
+            action: window.action,
+            enabled: window.enabled,
+        }
+        const idlessSettings = {
+            [RELEASE_FREEZE_WINDOWS_SETTING]: [withoutId],
+        }
+        expect(problemsOf(idlessSettings)).toEqual([])
+        expect(
+            releaseSettingsIntoPolicy(defaultReleasePolicy(GIT), idlessSettings)
+                .windows[0]?.id
+        ).toBe('win_1')
+
+        const tooMany = Array.from(
+            { length: MAX_FREEZE_WINDOWS + 1 },
+            (_, index) => ({ ...window, id: `w${String(index)}` })
+        )
+        expect(
+            problemsOf({
+                [RELEASE_FREEZE_WINDOWS_SETTING]: tooMany,
+            }).some((problem) => problem.includes('at most 20'))
+        ).toBe(true)
+
+        const kept = releaseSettingsIntoPolicy(
+            { ...defaultReleasePolicy(GIT), approvalsRequired: 5 },
+            {
+                [RELEASE_APPROVALS_SETTING]: 'yes',
+                [RELEASE_APPROVERS_SETTING]: 0,
+            }
+        )
+        expect(kept.requireApproval).toBe(false)
+        expect(kept.approvalsRequired).toBe(5)
+    })
+
+    it('keeps a disabled window out of the active summary', () => {
+        const active = { ...newWindow(), id: 'active', name: 'Freeze' }
+        const paused = {
+            ...newWindow(),
+            id: 'paused',
+            name: 'Past freeze',
+            enabled: false,
+        }
+        const policy = {
+            ...defaultReleasePolicy(GIT),
+            windows: [active, paused],
+        }
+        expect(describeReleasePolicy(policy, GIT)).toContain(
+            '1 deployment window'
+        )
+        expect(releasePolicyProblems(policy, GIT)).toEqual([])
+        const restored = releaseSettingsIntoPolicy(
+            defaultReleasePolicy(GIT),
+            releaseSettingsFromPolicy(policy)
+        )
+        expect(restored.windows).toEqual([active, paused])
+    })
+
+    it('clamps the approver count on the way to the group', () => {
+        const base = defaultReleasePolicy(GIT)
+        expect(
+            releaseSettingsFromPolicy({
+                ...base,
+                approvalsRequired: 0,
+            })[RELEASE_APPROVERS_SETTING]
+        ).toBe(1)
+        expect(
+            releaseSettingsFromPolicy({
+                ...base,
+                approvalsRequired: 42,
+            })[RELEASE_APPROVERS_SETTING]
+        ).toBe(MAX_RELEASE_APPROVERS)
+        expect(
+            releaseSettingsFromPolicy({
+                ...base,
+                approvalsRequired: 2.9,
+            })[RELEASE_APPROVERS_SETTING]
+        ).toBe(2)
+    })
+
+    it('summarises the saved settings for the editor', () => {
+        const window = {
+            ...newWindow(),
+            id: 'w',
+            name: 'Freeze',
+            enabled: false,
+        }
+        const summary = savedReleaseSettingsOf({
+            [RELEASE_APPROVALS_SETTING]: true,
+            [RELEASE_APPROVERS_SETTING]: '2',
+            [RELEASE_FREEZE_WINDOWS_SETTING]: JSON.stringify([window]),
+        })
+        expect(summary).toMatchObject({
+            approvals: true,
+            approvers: 2,
+            problems: [],
+        })
+        expect(summary.windows).toEqual([window])
     })
 })

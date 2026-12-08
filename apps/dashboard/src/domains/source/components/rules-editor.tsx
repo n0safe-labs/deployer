@@ -28,7 +28,10 @@ import {
     newWindow,
     releaseModesFor,
     releasePolicyProblems,
+    releaseSettingsFromPolicy,
+    releaseSettingsProblems,
     ruleEventsFor,
+    savedReleaseSettingsOf,
     type DeployRule,
     type FreezeWindow,
     type InboundWebhook,
@@ -59,6 +62,10 @@ function lines(text: string): string[] {
         .filter((line) => line !== '')
 }
 
+function plural(count: number, one: string, many: string): string {
+    return `${String(count)} ${count === 1 ? one : many}`
+}
+
 /**
  * The release rules of one component: when a release starts, what it deploys to, and
  * what it runs around the deploy.
@@ -75,6 +82,8 @@ export function ReleasePolicyEditor({
     environments = [],
     stateful = false,
     runnerKind,
+    savedSettings,
+    onSaveSettings,
 }: {
     source: SourceDecl
     policy: ReleasePolicy
@@ -82,6 +91,8 @@ export function ReleasePolicyEditor({
     environments?: readonly string[]
     stateful?: boolean
     runnerKind?: RunnerKind
+    savedSettings?: Readonly<Record<string, unknown>>
+    onSaveSettings?: (set: Record<string, unknown>) => void
 }) {
     const modes = releaseModesFor(source)
     const events = ruleEventsFor(source)
@@ -90,6 +101,15 @@ export function ReleasePolicyEditor({
         stateful,
         ...(runnerKind === undefined ? {} : { runnerKind }),
     })
+    const saved =
+        savedSettings === undefined
+            ? null
+            : savedReleaseSettingsOf(savedSettings)
+    const settingsToSave = releaseSettingsFromPolicy(policy)
+    const saveProblems =
+        savedSettings === undefined
+            ? []
+            : releaseSettingsProblems(settingsToSave)
     const set = (patch: Partial<ReleasePolicy>) => {
         onChange({ ...policy, ...patch })
     }
@@ -356,6 +376,41 @@ export function ReleasePolicyEditor({
                     </Field>
                 ) : null}
             </div>
+
+            {saved === null ? null : (
+                <div className="space-y-3">
+                    <p className="text-muted-foreground text-sm">
+                        Saved for this group: approvals{' '}
+                        {saved.approvals ? 'on' : 'off'},{' '}
+                        {plural(saved.approvers, 'approver', 'approvers')},{' '}
+                        {plural(saved.windows.length, 'window', 'windows')}.
+                    </p>
+                    {saved.problems.length === 0 ? null : (
+                        <InlineAlert
+                            tone="warn"
+                            title="The saved release settings need attention"
+                        >
+                            <ul className="list-disc space-y-1 pl-5">
+                                {saved.problems.map((problem) => (
+                                    <li key={problem}>{problem}</li>
+                                ))}
+                            </ul>
+                        </InlineAlert>
+                    )}
+                    <Button
+                        size="sm"
+                        disabled={
+                            onSaveSettings === undefined ||
+                            saveProblems.length > 0
+                        }
+                        onClick={() => {
+                            onSaveSettings?.(settingsToSave)
+                        }}
+                    >
+                        Save release settings
+                    </Button>
+                </div>
+            )}
 
             <Disclosure
                 title="Deploy scripts"
@@ -1117,7 +1172,8 @@ function WindowList({
                     <p className="text-sm font-medium">Deployment windows</p>
                     <p className="text-muted-foreground text-sm">
                         A window blocks or queues a deployment inside it. An
-                        empty day list means every day.
+                        empty day list means every day. Off keeps a window but
+                        never applies it.
                     </p>
                 </div>
                 <Button
@@ -1151,7 +1207,15 @@ function WindowList({
                                 autoComplete="off"
                             />
                         </Field>
-                        <div className="flex items-end pb-1">
+                        <div className="flex items-end gap-4 pb-1">
+                            <Checkbox
+                                checked={window.enabled}
+                                onCheckedChange={(checked) => {
+                                    onUpdate(window.id, { enabled: checked })
+                                }}
+                                label="Enabled"
+                                description="Off keeps it but never applies it."
+                            />
                             <Button
                                 size="sm"
                                 variant="quiet"
