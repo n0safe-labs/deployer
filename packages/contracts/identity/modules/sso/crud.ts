@@ -127,6 +127,7 @@ export const ssoPublicProvidersContract = providerOps
     .path('/sso/public/providers')
     .output(z.object({ items: z.array(ssoPublicProviderSchema) }))
     .tags('SSO')
+    .errors(() => [])
     .meta(
         access({
             public: true,

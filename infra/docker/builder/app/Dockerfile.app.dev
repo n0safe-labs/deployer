@@ -194,7 +194,10 @@ RUN bun --bun tooling/dependency-builder/src/strip-applications.ts /app
 COPY apps ./apps
 COPY packages ./packages
 COPY tooling ./tooling
-COPY vendor ./vendor
+# The vendor tree is a local-only checkout of the published @n0safe-labs packages.
+# The image resolves them from the lockfile/registry, so leave it out of the
+# build context: its manifests would otherwise look like workspaces the frozen
+# lockfile does not contain.
 
 # A git baseline, so Turbo hashes what git tracks and not ignored files.
 # Without it Turbo walks the filesystem and hashes per-process temp files

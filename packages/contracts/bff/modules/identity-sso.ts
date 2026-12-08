@@ -189,6 +189,7 @@ export const ssoPublicProvidersContract = providerOps
     .path('/identity-sso/public/providers')
     .output(z.object({ items: z.array(ssoPublicProviderSchema) }))
     .tags('SSO')
+    .errors(() => [])
     .build()
 
 const tokenOps = standard.zod(scimTokenSchema, 'scimToken')

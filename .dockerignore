@@ -125,3 +125,8 @@ test-url.js
 
 # Project specific
 analyze/
+
+# Local-only published-package checkout; the image uses the lockfile/registry.
+# Only the pkg-build launcher is copied before install, so keep that one file.
+vendor/**
+!vendor/tooling/bin-pkg-build/bin
