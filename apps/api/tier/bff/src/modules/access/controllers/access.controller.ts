@@ -168,6 +168,8 @@ export class AccessController {
                     label: input.label,
                     rank: input.rank,
                     description: input.description,
+                    scope: input.scope,
+                    resourceId: input.resourceId,
                     permissions: input.permissions,
                 })
             })
@@ -192,6 +194,61 @@ export class AccessController {
             .effect(function* ({ input }) {
                 const roles = yield* AccessRolesService
                 return yield* roles.remove(input.params.id)
+            })
+    }
+
+    @Implement(access.roles.assignments)
+    listRoleAssignments() {
+        return procedure(access.roles.assignments)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.assignments(input.query ?? {})
+            })
+    }
+
+    @Implement(access.roles.assign)
+    assignRole() {
+        return procedure(access.roles.assign)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.assign(input)
+            })
+    }
+
+    @Implement(access.roles.unassign)
+    unassignRole() {
+        return procedure(access.roles.unassign)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.unassign(input.params.id)
+            })
+    }
+
+    @Implement(access.roles.effective)
+    roleEffective() {
+        return procedure(access.roles.effective)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const roles = yield* AccessRolesService
+                return yield* roles.effective(input.query)
+            })
+    }
+
+    @Implement(access.roles.scopeOptions)
+    roleScopeOptions() {
+        return procedure(access.roles.scopeOptions)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const roles = yield* AccessRolesService
+                return yield* roles.scopeOptions()
             })
     }
 

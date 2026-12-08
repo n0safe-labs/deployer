@@ -79,6 +79,59 @@ export function useRoleCatalogue() {
     })
 }
 
+export interface RoleAssignmentFilters {
+    subjectId?: string | undefined
+    roleId?: string | undefined
+}
+
+export function useRoleAssignments(filters: RoleAssignmentFilters = {}) {
+    return useQuery({
+        ...orpc.access.roles.assignments.queryOptions({
+            input: {
+                query: {
+                    ...(filters.subjectId === undefined
+                        ? {}
+                        : { subjectId: filters.subjectId }),
+                    ...(filters.roleId === undefined
+                        ? {}
+                        : { roleId: filters.roleId }),
+                },
+            },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useRoleScopeOptions() {
+    return useQuery({
+        ...orpc.access.roles.scopeOptions.queryOptions(),
+        // The project/environment/node tree changes when another screen edits it; this
+        // page reads it once per focus rather than polling the services.
+        staleTime: 60_000,
+    })
+}
+
+export function useRoleEffective(input: {
+    subjectId: string
+    scope: 'global' | 'project' | 'environment' | 'node'
+    scopeId?: string | undefined
+}) {
+    return useQuery({
+        ...orpc.access.roles.effective.queryOptions({
+            input: {
+                query: {
+                    subjectId: input.subjectId,
+                    scope: input.scope,
+                    ...(input.scopeId === undefined
+                        ? {}
+                        : { scopeId: input.scopeId }),
+                },
+            },
+        }),
+        enabled: input.subjectId !== '',
+    })
+}
+
 export function useInvitations() {
     return useQuery({
         ...orpc.access.invitations.list.queryOptions(),
@@ -251,6 +304,26 @@ export function useDeleteRole(onDone?: () => void) {
         ...orpc.access.roles.delete.mutationOptions(),
         label: 'Delete role',
         success: 'Role deleted',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useAssignRole(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.roles.assign.mutationOptions(),
+        label: 'Assign role',
+        success: 'Role assigned',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useUnassignRole(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.roles.unassign.mutationOptions(),
+        label: 'Remove assignment',
+        success: 'Assignment removed',
         invalidate: ACCESS_SCOPE(),
         onSuccess: () => onDone?.(),
     })

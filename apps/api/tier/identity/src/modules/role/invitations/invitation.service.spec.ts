@@ -69,7 +69,7 @@ describe('InvitationService', () => {
         revoke: vi.fn(),
         accept: vi.fn(),
     }
-    const roles = { isKnownPlatformRole: vi.fn() }
+    const roles = { isKnownPlatformRole: vi.fn(), platformRole: vi.fn() }
     const audit = { record: vi.fn(() => Effect.void) }
 
     beforeEach(() => {
@@ -95,6 +95,22 @@ describe('InvitationService', () => {
             })
         )
         roles.isKnownPlatformRole.mockImplementation(() => Effect.succeed(true))
+        roles.platformRole.mockImplementation((name: string) =>
+            Effect.succeed({
+                id: `role-${name}`,
+                name,
+                scope: 'platform',
+                resourceId: null,
+                rank: 0,
+                label: name,
+                description: null,
+                color: null,
+                isSystem: true,
+                permissions: [],
+                assignedCount: 0,
+                source: 'builtin',
+            })
+        )
         audit.record.mockImplementation(() => Effect.void)
     })
 
@@ -208,8 +224,8 @@ describe('InvitationService', () => {
     })
 
     it('refuses a role the catalogue does not know, and an email already taken', async () => {
-        roles.isKnownPlatformRole.mockImplementationOnce(() =>
-            Effect.succeed(false)
+        roles.platformRole.mockImplementationOnce(() =>
+            Effect.succeed(null)
         )
         const unknown = await Effect.runPromise(
             Effect.flip(run(Actor.user('a1', 'admin'), (i) => i.create(body)))

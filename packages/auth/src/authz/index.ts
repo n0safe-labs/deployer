@@ -48,6 +48,22 @@ export {
     type SystemRoleSeedRow,
 } from './custom-roles'
 export {
+    ROLE_SCOPES,
+    assignmentScopeApplies,
+    effectivePermissions,
+    isPermissionAllowedAtScope,
+    isRoleScope,
+    normalizeRoleScope,
+    permissionsAllowedAtScope,
+    permissionsRefusedAtScope,
+    roleScopeOfKind,
+    scopeKindOfRoleScope,
+    type AssignmentScope,
+    type EffectivePermissions,
+    type RoleScope,
+    type ScopedRoleGrant,
+} from './custom-role-scope'
+export {
     generateAuthzSeed,
     renderSeedReport,
     type SeedGrant,

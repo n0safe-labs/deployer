@@ -8,6 +8,7 @@ import { RoleController } from './controllers/role.controller'
 import { InvitationController } from './invitations/controllers/invitation.controller'
 import { InvitationRepository } from './invitations/invitation.repository'
 import { InvitationService } from './invitations/invitation.service'
+import { ProjectAccessService } from './project-access.service'
 import { RoleRepository } from './role.repository'
 import { RoleService } from './role.service'
 
@@ -36,6 +37,10 @@ export class RoleDomainModule extends createModuleContext(
                 inject: [InvitationRepository],
             },
             { provide: RoleRepository, useClass: RoleRepository.live },
+            {
+                provide: ProjectAccessService,
+                useClass: ProjectAccessService.live,
+            },
             {
                 provide: InvitationRepository,
                 useClass: InvitationRepository.live,

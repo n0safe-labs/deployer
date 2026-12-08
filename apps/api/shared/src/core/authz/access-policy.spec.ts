@@ -63,6 +63,99 @@ describe('roleTableStore', () => {
         expect(superAdmin.sources).toEqual([])
     })
 
+    it('answers a custom project assignment at the project scope (FEAT-112)', async () => {
+        installRoleSnapshot(
+            10,
+            [
+                {
+                    name: 'release-manager',
+                    permissions: ['service:deploy'],
+                    scope: 'project',
+                    resourceId: 'p-1',
+                },
+            ],
+            [
+                {
+                    id: 'g-1',
+                    subjectType: 'user',
+                    subjectId: 'u1',
+                    role: 'release-manager',
+                    scope: { kind: 'project', id: 'p-1' },
+                    effect: 'allow',
+                },
+            ]
+        )
+
+        const capability = await roleTableStore().capabilities(actor('user'), {
+            kind: 'project',
+            id: 'p-1',
+        })
+
+        expect(capability.permissions).toEqual(['service:deploy'])
+        expect(capability.sources).toEqual(['release-manager@project:p-1'])
+    })
+
+    it('never lets a project assignment grant a platform capability', async () => {
+        installRoleSnapshot(
+            10,
+            [
+                {
+                    name: 'bad-project-role',
+                    permissions: ['user:delete', 'service:deploy'],
+                    scope: 'project',
+                },
+            ],
+            [
+                {
+                    id: 'g-1',
+                    subjectType: 'user',
+                    subjectId: 'u1',
+                    role: 'bad-project-role',
+                    scope: { kind: 'project', id: 'p-1' },
+                    effect: 'allow',
+                },
+            ]
+        )
+
+        const capability = await roleTableStore().capabilities(actor('user'), {
+            kind: 'project',
+            id: 'p-1',
+        })
+
+        expect(capability.permissions).not.toContain('user:delete')
+        expect(capability.permissions).toContain('service:deploy')
+    })
+
+    it('applies a deny from an assignment over the built-in grant', async () => {
+        installRoleSnapshot(
+            10,
+            [
+                {
+                    name: 'no-deploy',
+                    permissions: ['service:deploy'],
+                    scope: 'project',
+                },
+            ],
+            [
+                {
+                    id: 'g-1',
+                    subjectType: 'user',
+                    subjectId: 'u1',
+                    role: 'no-deploy',
+                    scope: { kind: 'project', id: 'p-1' },
+                    effect: 'deny',
+                },
+            ]
+        )
+
+        const capability = await roleTableStore().capabilities(actor('user'), {
+            kind: 'project',
+            id: 'p-1',
+        })
+
+        expect(capability.permissions).not.toContain('service:deploy')
+    })
+
     it('grants nothing to a role the catalogue does not list', async () => {
         installRoleSnapshot(9, [
             { name: 'support', permissions: ['audit:read'] },
@@ -93,7 +186,14 @@ describe('roleTableStore', () => {
         const after = await readSnapshot()
         expect(after).toEqual({
             epoch: 11,
-            roles: [{ name: 'support', permissions: ['audit:read'] }],
+            roles: [
+                {
+                    name: 'support',
+                    permissions: ['audit:read'],
+                    resourceId: null,
+                },
+            ],
+            assignments: [],
         })
     })
 })

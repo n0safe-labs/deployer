@@ -7,18 +7,17 @@ import { IdentityReadsPort } from '@/clients/service-clients.ports'
 import type { Section } from '../shared/services/screen-read.service'
 
 /**
- * The platform role catalogue, as every Access screen reads it.
+ * The whole role catalogue, as every Access screen reads it.
  *
- * Platform scope only: invitations, API keys and people are all about platform roles. Needs the
- * caller to hold `role:read`; a caller without it gets a failure, which the screens fold under
- * `optional` into "roles not checked" and fall back to the slug.
+ * All scopes, because a custom project/environment role is also a label and a set of grants. The
+ * platform-only screens filter it themselves (`platformRoles`). Needs the caller to hold
+ * `role:read`; a caller without it gets a failure, which the screens fold under `optional` into
+ * "roles not checked" and fall back to the slug.
  */
 export function readRoleCatalogue() {
     return Effect.gen(function* () {
         const identity = yield* IdentityReadsPort
-        const page = yield* identity.effect.role.list({
-            query: { scope: 'platform' },
-        })
+        const page = yield* identity.effect.role.list({ query: {} })
         return page.data
     })
 }

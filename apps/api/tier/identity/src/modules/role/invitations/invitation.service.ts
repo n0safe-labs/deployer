@@ -5,9 +5,13 @@ import { Context, Effect, Option } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
-import { refuseRoleGrant } from '@deployer/auth/authz'
+import { platformRoleRank, refuseRoleGrant } from '@deployer/auth/authz'
+import { assertGrantable } from '@deployer/auth/permissions'
 import { INVITATION_TTL_HOURS } from '@deployer/identity-contracts'
-import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
+import {
+    permissionsOfRole,
+    roleHasPermission,
+} from '@deployer/shared/core/authz/role-catalog'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 import { actorFromCurrent } from '@identity/core/utils/actor.utils'
@@ -151,9 +155,32 @@ export class InvitationService extends Context.Service<
                 if (refusal !== null) return yield* refusal
 
                 const roles = yield* RoleService
-                if (!(yield* roles.isKnownPlatformRole(input.role))) {
+                const target = yield* roles.platformRole(input.role)
+                if (target === null) {
                     return yield* new InvitationInvalid({
                         reason: `"${input.role}" is not a platform role`,
+                    })
+                }
+                // An invitation is a grant (`SEC-054`): it may not hand out a custom role whose
+                // permissions the inviter does not hold, even when the rank comparison passes.
+                const grantRefusal = assertGrantable({
+                    grantor: {
+                        permissions: permissionsOfRole(actor.role),
+                        rank: platformRoleRank(actor.role),
+                        role: actor.role,
+                    },
+                    request: {
+                        effect: 'allow',
+                        target: { kind: 'role', role: input.role },
+                        permissions: target.permissions,
+                        scope: { kind: 'platform' },
+                        rank: target.rank,
+                        source: 'invite',
+                    },
+                })
+                if (grantRefusal !== null) {
+                    return yield* new InvitationForbidden({
+                        reason: grantRefusal.message,
                     })
                 }
 

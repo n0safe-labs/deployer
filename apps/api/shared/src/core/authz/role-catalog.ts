@@ -1,11 +1,16 @@
 import {
     SYSTEM_ROLES_TABLE,
     capabilitiesOfRole,
+    effectivePermissions,
     roleGrants,
     type Permission,
+    type Scope,
+    type ScopeKind,
+    type ScopedRoleGrant,
 } from '@deployer/auth/authz'
 import {
     declaredCatalogue,
+    type CatalogueAssignment,
     type PermissionCatalogue,
 } from '@deployer/auth/permissions'
 
@@ -26,25 +31,50 @@ import {
 export type CatalogueRole = {
     readonly name: string
     readonly permissions: readonly string[]
+    /** The scope the role was declared for; absent means platform (the legacy shape). */
+    readonly scope?: ScopeKind
+    readonly resourceId?: string | null
+}
+
+type SnapshotRole = {
+    readonly permissions: ReadonlySet<string>
+    readonly scope?: ScopeKind
+    readonly resourceId?: string | null
 }
 
 type Snapshot = {
     readonly epoch: number
-    readonly permissions: ReadonlyMap<string, ReadonlySet<string>>
+    readonly roles: ReadonlyMap<string, SnapshotRole>
+    readonly assignments: readonly CatalogueAssignment[]
 }
 
 let snapshot: Snapshot | null = null
 
-/** Replace the snapshot with the catalogue as it is now. */
+/**
+ * Replace the snapshot with the catalogue as it is now.
+ *
+ * The assignments are optional so every existing caller (and the code fallback) keeps working:
+ * a process that has not read the assignment rows answers exactly as before, with no custom
+ * scoped grant.
+ */
 export function installRoleSnapshot(
     epoch: number,
-    roles: readonly CatalogueRole[]
+    roles: readonly CatalogueRole[],
+    assignments: readonly CatalogueAssignment[] = []
 ): void {
     snapshot = {
         epoch,
-        permissions: new Map(
-            roles.map((role) => [role.name, new Set(role.permissions)])
+        roles: new Map(
+            roles.map((role) => [
+                role.name,
+                {
+                    permissions: new Set(role.permissions),
+                    ...(role.scope === undefined ? {} : { scope: role.scope }),
+                    resourceId: role.resourceId ?? null,
+                },
+            ])
         ),
+        assignments,
     }
 }
 
@@ -63,17 +93,18 @@ export function roleSnapshotEpoch(): number | null {
  * epoch they were read at. Before the first read — or when the table was empty at boot — the declaration answers.
  */
 export function roleCatalogueSnapshot(): PermissionCatalogue {
-    if (snapshot === null || snapshot.permissions.size === 0) {
+    if (snapshot === null || snapshot.roles.size === 0) {
         return declaredCatalogue(snapshot?.epoch ?? 0)
     }
     return {
         epoch: snapshot.epoch,
-        roles: [...snapshot.permissions.entries()].map(
-            ([name, permissions]) => ({
-                name,
-                permissions: [...permissions],
-            })
-        ),
+        roles: [...snapshot.roles.entries()].map(([name, role]) => ({
+            name,
+            permissions: [...role.permissions],
+            ...(role.scope === undefined ? {} : { scope: role.scope }),
+            resourceId: role.resourceId ?? null,
+        })),
+        assignments: snapshot.assignments,
     }
 }
 
@@ -84,13 +115,13 @@ export function roleCatalogueSnapshot(): PermissionCatalogue {
  * them. The code table answers the same question when no snapshot exists.
  */
 export function roleNamesWithPermission(permission: Permission): string[] {
-    if (snapshot === null || snapshot.permissions.size === 0) {
+    if (snapshot === null || snapshot.roles.size === 0) {
         return Object.values(SYSTEM_ROLES_TABLE)
             .filter((role) => role.permissions.includes(permission))
             .map((role) => role.name)
     }
-    return [...snapshot.permissions.entries()]
-        .filter(([, permissions]) => permissions.has(permission))
+    return [...snapshot.roles.entries()]
+        .filter(([, role]) => role.permissions.has(permission))
         .map(([name]) => name)
 }
 
@@ -107,9 +138,11 @@ export function roleHasPermission(
     // An installed-but-EMPTY snapshot means the table had no rows when it was read — boot before the seed. That is "not
     // ready", not "every role grants nothing": falling back keeps sign-in working while the catalogue arrives. A snapshot
     // with rows is authoritative, and a role it does not list grants nothing (fail closed).
-    if (snapshot === null || snapshot.permissions.size === 0)
+    if (snapshot === null || snapshot.roles.size === 0)
         return roleGrants(role ?? '', permission)
-    return snapshot.permissions.get(role ?? '')?.has(permission) ?? false
+    return (
+        snapshot.roles.get(role ?? '')?.permissions.has(permission) ?? false
+    )
 }
 
 /**
@@ -123,11 +156,70 @@ export function roleHasPermission(
 export function permissionsOfRole(
     role: string | null | undefined
 ): readonly Permission[] {
-    if (snapshot === null || snapshot.permissions.size === 0)
+    if (snapshot === null || snapshot.roles.size === 0)
         return capabilitiesOfRole(role ?? '')
     return [
-        ...(snapshot.permissions.get(role ?? '') ?? []),
+        ...(snapshot.roles.get(role ?? '')?.permissions ?? []),
     ] as readonly Permission[]
+}
+
+/**
+ * The custom grants that apply to one actor at one scope, expanded through the role catalogue.
+ *
+ * The assignments are read from the SAME snapshot as the roles, so a grant and the role it
+ * names cannot disagree about what the role holds. A role the snapshot does not list contributes
+ * nothing (a deleted role fails closed), and a deny is carried explicitly so the merge can
+ * subtract it.
+ */
+export function scopedRoleGrants(
+    actorId: string
+): readonly ScopedRoleGrant[] {
+    const current = snapshot
+    if (current === null) return []
+    return current.assignments
+        .filter(
+            (assignment) =>
+                assignment.subjectType === 'user' &&
+                assignment.subjectId === actorId
+        )
+        .flatMap((assignment) => {
+            const role = current.roles.get(assignment.role)
+            if (role === undefined) return []
+            const roleScope =
+                role.scope === undefined
+                    ? undefined
+                    : role.scope === 'platform'
+                      ? ('global' as const)
+                      : role.scope === 'service'
+                        ? undefined
+                        : role.scope
+            return [
+                {
+                    id: assignment.id,
+                    role: assignment.role,
+                    ...(roleScope === undefined ? {} : { roleScope }),
+                    scope: assignment.scope,
+                    effect: assignment.effect,
+                    permissions: [...role.permissions],
+                },
+            ]
+        })
+}
+
+/**
+ * The least-privilege merge at one scope: built-in capabilities the caller resolved, plus the
+ * custom assignments that apply here, intersected with what the scope may hold.
+ */
+export function effectivePermissionsAtScope(
+    actorId: string,
+    scope: Scope,
+    builtIn: readonly Permission[] = []
+) {
+    return effectivePermissions({
+        requested: scope,
+        builtIn,
+        grants: scopedRoleGrants(actorId),
+    })
 }
 
 /**
@@ -138,8 +230,8 @@ export function permissionsOfRole(
  * every other helper here uses.
  */
 export function roleExists(role: string): boolean {
-    if (snapshot === null || snapshot.permissions.size === 0) {
+    if (snapshot === null || snapshot.roles.size === 0) {
         return Object.hasOwn(SYSTEM_ROLES_TABLE, role)
     }
-    return snapshot.permissions.has(role)
+    return snapshot.roles.has(role)
 }

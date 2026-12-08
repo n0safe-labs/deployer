@@ -1,8 +1,19 @@
 import { Context, Effect } from 'effect'
 
-import type { AccessRoles } from '@deployer/bff-contracts'
+import type {
+    AccessRoleAssignment,
+    AccessRoleEffective,
+    AccessRoleScopeOption,
+    AccessRoleScopeOptions,
+    AccessRoles,
+} from '@deployer/bff-contracts'
+import { nodesContract } from '@deployer/fleet-contracts'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { ServiceClients } from '@/clients/service-clients'
+import {
+    IdentityReadsPort,
+    ProjectReadsPort,
+} from '@/clients/service-clients.ports'
 
 import {
     optional,
@@ -11,7 +22,7 @@ import {
 import {
     buildCatalog,
     isGrantable,
-    platformRoles,
+    toAssignmentRow,
     toRoleBase,
     viewerOf,
 } from '../access.mapper'
@@ -23,6 +34,8 @@ export interface RoleDraft {
     label: string
     rank: number
     description: string | null
+    scope: 'global' | 'project' | 'environment' | 'node'
+    resourceId: string | null
     permissions: string[]
 }
 
@@ -31,7 +44,76 @@ export interface RolePatch {
     label?: string | undefined
     rank?: number | undefined
     description?: string | null | undefined
+    scope?: 'global' | 'project' | 'environment' | 'node' | undefined
+    resourceId?: string | null | undefined
     permissions?: string[] | undefined
+}
+
+/** The scope picker's choices, composed from the services that own them. */
+function readScopeOptions(
+    sections: Section[]
+): Effect.Effect<AccessRoleScopeOptions, never, ProjectReadsPort | ServiceClients> {
+    return Effect.gen(function* () {
+        const projects = yield* ProjectReadsPort
+        const clients = yield* ServiceClients
+
+        const page = yield* optional(
+            sections,
+            'projects',
+            projects.effect.project.list({
+                query: { limit: 50, offset: 0 },
+            })
+        )
+        const projectRows = page?.data ?? []
+
+        const environments = yield* Effect.all(
+            projectRows.map((project) =>
+                optional(
+                    sections,
+                    'environments',
+                    projects.effect.project.listEnvironments({
+                        params: { id: project.id },
+                        query: {},
+                    })
+                )
+            ),
+            { concurrency: 'unbounded' }
+        )
+
+        const fleet = clients.effectFor('fleet', nodesContract)
+        const nodes = yield* optional(
+            sections,
+            'nodes',
+            fleet.listServers({})
+        )
+
+        const options: AccessRoleScopeOption[] = [
+            ...projectRows.map((project) => ({
+                id: project.id,
+                label: project.name,
+                scope: 'project' as const,
+                parentId: null,
+            })),
+            ...environments.flatMap((environment) =>
+                environment === null
+                    ? []
+                    : environment.environments.map((row) => ({
+                          id: row.id,
+                          label: row.name,
+                          scope: 'environment' as const,
+                          parentId: row.projectId,
+                      }))
+            ),
+            ...(nodes?.items ?? []).map((node) => ({
+                id: node.nodeId,
+                label: node.displayName ?? node.serverUrl,
+                scope: 'node' as const,
+                parentId: null,
+            })),
+        ]
+
+        return { options, notChecked: unreadSources(sections) }
+    })
 }
 
 /**
@@ -43,9 +125,9 @@ export interface RolePatch {
  * cannot claim a capability the server does not know. `grantable` on each permission already
  * accounts for what the caller holds, because the service refuses a grant its actor lacks.
  *
- * ── WHY A HOLDER COUNT CAN BE `null` ────────────────────────────────────────
- * Deleting a role is refused while an account holds it, so the count is the blast radius. Counting
- * needs `user:list`; without it the number is unknown, which is not zero.
+ * ── WHY HOLDS ARE A SERVER FACT ─────────────────────────────────────────────
+ * Identity reports the accounts holding a built-in role and the live assignments of a custom one,
+ * in the same read as the catalogue. The BFF does not run one count query per role.
  */
 class AccessRolesServiceImpl {
     list(viewerId: string, roleName: string | null) {
@@ -53,49 +135,86 @@ class AccessRolesServiceImpl {
             const identity = yield* IdentityReadsPort
             const sections: Section[] = []
 
-            const roles = yield* optional(
-                sections,
-                'roles',
-                readRoleCatalogue()
-            )
+            const [roles, assignments, viewerEffective, directory] =
+                yield* Effect.all(
+                    [
+                        optional(sections, 'roles', readRoleCatalogue()),
+                        optional(
+                            sections,
+                            'roles',
+                            identity.effect.role.assignments({ query: {} })
+                        ),
+                        optional(
+                            sections,
+                            'roles',
+                            identity.effect.role.effective({
+                                query: { subjectId: viewerId, scope: 'global' },
+                            })
+                        ),
+                        optional(
+                            sections,
+                            'accounts',
+                            identity.effect.user.list({
+                                query: { limit: 100, offset: 0 },
+                            })
+                        ),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
             if (roles === null) {
                 const unread: AccessRoles = {
                     roles: [],
                     catalog: [],
+                    assignments: [],
                     notChecked: unreadSources(sections),
                 }
                 return unread
             }
 
             const viewer = viewerOf(viewerId, roleName, roles)
-            const platform = platformRoles(roles)
-            const counts = yield* Effect.all(
-                platform.map((role) =>
-                    optional(
-                        sections,
-                        'accounts',
-                        identity.effect.user.count({
-                            query: {
-                                filter: {
-                                    role: {
-                                        operator: 'eq' as const,
-                                        value: role.name,
-                                    },
-                                },
-                            },
-                        })
-                    )
-                ),
-                { concurrency: 'unbounded' }
+            const capabilities = viewerEffective?.permissions ?? viewer.capabilities
+            const assignmentRows = assignments?.data ?? []
+            const people = new Map(
+                (directory?.data ?? []).map((entry) => [
+                    entry.id,
+                    `${entry.name} <${entry.email}>`,
+                ])
             )
 
             const answer: AccessRoles = {
-                roles: platform.map((role, index) => ({
-                    ...toRoleBase(role),
-                    holders: counts[index]?.count ?? null,
-                    grantable: isGrantable(role, viewer.rank),
-                })),
-                catalog: buildCatalog(new Set(viewer.capabilities)),
+                roles: roles
+                    .filter(
+                        (role) => role.scope === 'global' || !role.isSystem
+                    )
+                    .sort((left, right) => {
+                        const leftPlatform = left.scope === 'global'
+                        const rightPlatform = right.scope === 'global'
+                        if (leftPlatform !== rightPlatform) {
+                            return leftPlatform ? -1 : 1
+                        }
+                        return right.rank - left.rank
+                    })
+                    .map((role) => ({
+                        ...toRoleBase(role),
+                        holders: role.assignedCount,
+                        grantable: isGrantable(
+                            role,
+                            viewer.rank,
+                            capabilities
+                        ),
+                    })),
+                catalog: buildCatalog(new Set(capabilities)),
+                assignments: assignmentRows.map((row) =>
+                    toAssignmentRow(
+                        {
+                            ...row,
+                            roleScope: row.roleScope,
+                            scope: row.scope,
+                        },
+                        people.get(row.subjectId) ?? row.subjectId,
+                        null
+                    )
+                ),
                 notChecked: unreadSources(sections),
             }
             return answer
@@ -107,11 +226,11 @@ class AccessRolesServiceImpl {
             const identity = yield* IdentityReadsPort
             const created = yield* identity.effect.role.create({
                 name: draft.name,
-                scope: 'platform' as const,
+                scope: draft.scope,
+                resourceId: draft.resourceId,
                 rank: draft.rank,
                 label: draft.label,
                 description: draft.description,
-                color: null,
                 permissions: draft.permissions,
             })
             return toRoleBase(created)
@@ -131,6 +250,12 @@ class AccessRolesServiceImpl {
                     ...(patch.description === undefined
                         ? {}
                         : { description: patch.description }),
+                    ...(patch.scope === undefined
+                        ? {}
+                        : { scope: patch.scope }),
+                    ...(patch.resourceId === undefined
+                        ? {}
+                        : { resourceId: patch.resourceId }),
                     ...(patch.permissions === undefined
                         ? {}
                         : { permissions: patch.permissions }),
@@ -146,6 +271,68 @@ class AccessRolesServiceImpl {
             yield* identity.effect.role.delete({ params: { id } })
             return { deleted: true as const }
         })
+    }
+
+    assignments(query: { subjectId?: string; roleId?: string }) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const rows = yield* identity.effect.role.assignments({ query })
+            return {
+                assignments: rows.data.map((row): AccessRoleAssignment =>
+                    toAssignmentRow(row, row.subjectId)
+                ),
+            }
+        })
+    }
+
+    assign(input: {
+        subjectType: 'user' | 'organization'
+        subjectId: string
+        roleId: string
+        scope: 'global' | 'project' | 'environment' | 'node'
+        scopeId: string | null
+    }) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const row = yield* identity.effect.role.assign(input)
+            return toAssignmentRow(row, row.subjectId)
+        })
+    }
+
+    unassign(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.role.unassign({ params: { id } })
+            return { revoked: true as const }
+        })
+    }
+
+    effective(query: {
+        subjectId: string
+        scope: 'global' | 'project' | 'environment' | 'node'
+        scopeId?: string | undefined
+    }): Effect.Effect<AccessRoleEffective, unknown, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.role.effective({
+                query: {
+                    subjectId: query.subjectId,
+                    scope: query.scope,
+                    ...(query.scopeId === undefined
+                        ? {}
+                        : { scopeId: query.scopeId }),
+                },
+            })
+        })
+    }
+
+    scopeOptions(): Effect.Effect<
+        AccessRoleScopeOptions,
+        never,
+        ProjectReadsPort | ServiceClients
+    > {
+        const sections: Section[] = []
+        return readScopeOptions(sections)
     }
 }
 

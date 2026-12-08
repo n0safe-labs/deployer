@@ -1,5 +1,11 @@
 import { isSystemOnly } from './catalog'
 import {
+    isPermissionAllowedAtScope,
+    normalizeRoleScope,
+    roleScopeOfKind,
+    type RoleScope,
+} from './custom-role-scope'
+import {
     SYSTEM_ROLES,
     SYSTEM_ROLES_TABLE,
     isPermission,
@@ -15,8 +21,14 @@ import {
  * subset of yours. A role name never enters the comparison.
  */
 
-/** The scopes a custom role may target. A custom role is platform-wide or project-wide; the rest are seeded. */
-export type CustomRoleScope = Extract<ScopeKind, 'platform' | 'project'>
+/**
+ * The scopes a custom role may target.
+ *
+ * `platform` and `global` are aliases: the catalogue stores `platform`, the role editor says
+ * `global`. `service` stays out of the custom model: FEAT-112 asks for project, environment and
+ * node scoping, and a service-scoped role without a service picker is a control that cannot work.
+ */
+export type CustomRoleScope = 'global' | 'platform' | RoleScope
 
 /** Cap on custom roles per scope, so a tenant cannot turn the grants table into a denial-of-service. */
 export const CUSTOM_ROLE_LIMIT = 50
@@ -55,6 +67,17 @@ export type CustomRoleRefusal =
           readonly ok: false
           readonly reason: 'not-held'
           readonly permission: Permission
+      }
+    | {
+          readonly ok: false
+          readonly reason: 'scope-not-allowed'
+          readonly scope: CustomRoleScope
+          readonly permission: Permission
+      }
+    | {
+          readonly ok: false
+          readonly reason: 'unknown-scope'
+          readonly scope: string
       }
     | {
           readonly ok: false
@@ -126,16 +149,24 @@ export function checkCustomRole(input: {
     if (draft.name in SYSTEM_ROLES)
         return { ok: false, reason: 'system-role-name', name: draft.name }
 
+    // `platform` and `global` are the same level; compare the normalised form so a legacy
+    // `platform` role cannot be duplicated by a new `global` one.
+    const scope = normalizeRoleScope(draft.scope)
+    if (scope === null)
+        return { ok: false, reason: 'unknown-scope', scope: draft.scope }
+
     if (
         existing.some(
-            (role) => role.name === draft.name && role.scopeKind === draft.scope
+            (role) =>
+                role.name === draft.name &&
+                roleScopeOfKind(role.scopeKind) === scope
         )
     )
         return { ok: false, reason: 'duplicate-role', name: draft.name }
 
     if (
-        existing.filter((role) => role.scopeKind === draft.scope).length >=
-        limit
+        existing.filter((role) => roleScopeOfKind(role.scopeKind) === scope)
+            .length >= limit
     ) {
         return { ok: false, reason: 'role-limit', limit }
     }
@@ -145,6 +176,13 @@ export function checkCustomRole(input: {
             return { ok: false, reason: 'unknown-permission', permission }
         if (isSystemOnly(permission))
             return { ok: false, reason: 'system-only', permission }
+        if (!isPermissionAllowedAtScope(permission, scope))
+            return {
+                ok: false,
+                reason: 'scope-not-allowed',
+                scope: draft.scope,
+                permission,
+            }
         if (!actorPermissions.includes(permission))
             return { ok: false, reason: 'not-held', permission }
     }

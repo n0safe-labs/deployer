@@ -1,29 +1,73 @@
 import z from 'zod/v4'
 
-/** The scopes a role can be declared for. Mirrors `authz`'s `ScopeKind`. */
+/**
+ * The scopes a custom role can be declared for (`FEAT-112`).
+ *
+ * `global` is the platform level; the other three name the resource the grant is bounded to.
+ */
 export const roleScopeSchema = z.enum([
-    'platform',
+    'global',
     'project',
     'environment',
-    'service',
     'node',
 ])
 
+export type RoleScope = z.output<typeof roleScopeSchema>
+
 /**
- * One role, as the `roles` table stores it.
+ * One role, as the tables store it.
  *
  * `permissions` are catalog strings (`"service:deploy"`): the vocabulary is code, a role is data.
+ * `resourceId` binds a role to one project/environment/node; null means assignable anywhere at its
+ * scope. `assignedCount` is the live custom assignments plus the accounts holding a built-in role.
  */
 export const roleSchema = z.object({
     id: z.string(),
     name: z.string(),
     scope: roleScopeSchema,
+    resourceId: z.string().nullable(),
     rank: z.number().int(),
     label: z.string(),
     description: z.string().nullable(),
     color: z.string().nullable(),
     isSystem: z.boolean(),
     permissions: z.array(z.string()),
+    assignedCount: z.number().int().nonnegative().default(0),
 })
 
 export type Role = z.infer<typeof roleSchema>
+
+/** A live assignment of a custom role to a user (or an organization subject). */
+export const roleAssignmentSchema = z.object({
+    id: z.string(),
+    subjectType: z.enum(['user', 'organization']),
+    subjectId: z.string(),
+    roleId: z.string(),
+    roleName: z.string(),
+    roleLabel: z.string(),
+    /** The role's declared scope; the assignment scope must match it. */
+    roleScope: roleScopeSchema,
+    /** The resource the role itself is bound to, when it is. */
+    resourceId: z.string().nullable(),
+    /** The scope the grant applies at. */
+    scope: roleScopeSchema,
+    scopeId: z.string().nullable(),
+    effect: z.enum(['allow', 'deny']),
+    createdAt: z.string(),
+})
+
+export type RoleAssignment = z.infer<typeof roleAssignmentSchema>
+
+/** What a subject can actually do at one scope, and which grants produced it. */
+export const roleEffectiveSchema = z.object({
+    subjectId: z.string(),
+    scope: roleScopeSchema,
+    scopeId: z.string().nullable(),
+    builtIn: z.array(z.string()),
+    custom: z.array(z.string()),
+    permissions: z.array(z.string()),
+    denied: z.array(z.string()),
+    sources: z.array(z.string()),
+})
+
+export type RoleEffective = z.infer<typeof roleEffectiveSchema>

@@ -2,7 +2,10 @@
 
 import { useMemo, useState } from 'react'
 
-import type { AccessRole } from '@deployer/bff-contracts'
+import type {
+    AccessRole,
+    AccessRoleAssignment,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -18,57 +21,58 @@ import {
 import {
     useAccessCapabilities,
     useDeleteRole,
+    useRoleAssignments,
     useRoleCatalogue,
+    useRoleScopeOptions,
+    useUnassignRole,
 } from '@/domains/access/hooks'
+import {
+    describeScope,
+    matrixRows,
+    roleScopeLabel,
+} from '@/domains/access/role-model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
+import { AssignmentEditor } from './assignment-editor'
+import { EffectivePreview } from './effective-preview'
 import { RoleEditor } from './role-editor'
 
 const MATRIX = { q: param.string() }
-
-interface MatrixRow {
-    key: string
-    label: string
-    group: string
-    description: string
-}
 
 export default function RolesPage() {
     const query = useRoleCatalogue()
     const data = query.data
     const caps = useAccessCapabilities()
     const blocked = useStepUpBlocked()
+    const scopeOptionsQuery = useRoleScopeOptions()
+    const assignmentsQuery = useRoleAssignments()
     const { state, set } = useUrlState(MATRIX)
     const [editing, setEditing] = useState<AccessRole | 'new' | null>(null)
     const [deleting, setDeleting] = useState<AccessRole | null>(null)
+    const [assigning, setAssigning] = useState<string | null>(null)
+    const [effective, setEffective] = useState<AccessRoleAssignment | null>(
+        null
+    )
+    const [unassigning, setUnassigning] =
+        useState<AccessRoleAssignment | null>(null)
     const remove = useDeleteRole(() => {
         setDeleting(null)
     })
+    const unassign = useUnassignRole(() => {
+        setUnassigning(null)
+    })
     const canWrite = caps.can('role:write')
+    const canAssign = caps.can('role:assign')
+    const scopeOptions = scopeOptionsQuery.data?.options ?? []
 
-    const rows = useMemo<MatrixRow[]>(() => {
-        const needle = state.q.trim().toLowerCase()
-        return (data?.catalog ?? [])
-            .flatMap((group) =>
-                group.permissions.map((entry) => ({
-                    key: entry.key,
-                    label: entry.label,
-                    group: group.label,
-                    description: entry.description,
-                }))
-            )
-            .filter(
-                (row) =>
-                    needle === '' ||
-                    row.key.toLowerCase().includes(needle) ||
-                    row.label.toLowerCase().includes(needle) ||
-                    row.description.toLowerCase().includes(needle)
-            )
-    }, [data, state.q])
+    const rows = useMemo<ReturnType<typeof matrixRows>>(
+        () => matrixRows(data?.catalog ?? [], state.q),
+        [data, state.q]
+    )
 
     if (caps.known && !caps.can('role:read')) {
         return (
@@ -81,29 +85,53 @@ export default function RolesPage() {
 
     const roles = data?.roles ?? []
     const unread = query.isError && !data
+    const notChecked = [
+        ...new Set([
+            ...(data?.notChecked ?? []),
+            ...(scopeOptionsQuery.data?.notChecked ?? []),
+        ]),
+    ]
 
     return (
         <>
             <StepUpNotice quiet />
-            {data && data.notChecked.length > 0 ? (
+            {notChecked.length > 0 ? (
                 <NotChecked
-                    sources={data.notChecked}
-                    onRetry={() => void query.refetch()}
+                    sources={notChecked}
+                    onRetry={() => {
+                        void query.refetch()
+                        void scopeOptionsQuery.refetch()
+                    }}
                 >
-                    A holder count that could not be read shows as not counted.
+                    A holder count or a scope resource that could not be read
+                    is named above; the rest of the page is still usable.
                 </NotChecked>
             ) : null}
             <DataTable
-                caption="Platform roles"
+                caption="Roles"
                 rows={roles}
                 getRowId={(row) => row.id}
-                minWidth={680}
+                minWidth={760}
                 columns={[
                     {
                         id: 'label',
                         header: 'Role',
                         primary: true,
-                        cell: (row) => row.label,
+                        cell: (row) => (
+                            <span className="block">
+                                <span className="block">{row.label}</span>
+                                <span className="text-muted-foreground block font-mono text-xs">
+                                    {row.name}
+                                </span>
+                            </span>
+                        ),
+                    },
+                    {
+                        id: 'scope',
+                        header: 'Scope',
+                        cell: (row) => (
+                            <Badge>{roleScopeLabel(row.scope)}</Badge>
+                        ),
                     },
                     {
                         id: 'kind',
@@ -123,20 +151,22 @@ export default function RolesPage() {
                     },
                     {
                         id: 'holders',
-                        header: 'People',
+                        header: 'Assigned',
                         align: 'end',
                         cell: (row) =>
                             row.holders === null ? (
                                 <span className="text-muted-foreground">
                                     Not counted
                                 </span>
-                            ) : (
+                            ) : row.scope === 'global' ? (
                                 <AppLink
                                     href={`/access/users?role=${encodeURIComponent(row.name)}`}
                                     className="hover:underline"
                                 >
                                     {String(row.holders)}
                                 </AppLink>
+                            ) : (
+                                String(row.holders)
                             ),
                     },
                     {
@@ -150,20 +180,33 @@ export default function RolesPage() {
                 toolbar={
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-muted-foreground">
-                            Built-in roles are re-seeded from code, so they
-                            can’t be edited here.
+                            Built-in roles are re-seeded from code. A custom
+                            role is scoped to the platform, a project, an
+                            environment or a node.
                         </p>
-                        {canWrite ? (
-                            <Button
-                                variant="primary"
-                                disabled={blocked}
-                                onClick={() => {
-                                    setEditing('new')
-                                }}
-                            >
-                                New role
-                            </Button>
-                        ) : null}
+                        <div className="flex flex-wrap gap-2">
+                            {canAssign ? (
+                                <Button
+                                    disabled={blocked}
+                                    onClick={() => {
+                                        setAssigning('')
+                                    }}
+                                >
+                                    Assign a role
+                                </Button>
+                            ) : null}
+                            {canWrite ? (
+                                <Button
+                                    variant="primary"
+                                    disabled={blocked}
+                                    onClick={() => {
+                                        setEditing('new')
+                                    }}
+                                >
+                                    New role
+                                </Button>
+                            ) : null}
+                        </div>
                     </div>
                 }
                 loading={query.isPending}
@@ -177,8 +220,8 @@ export default function RolesPage() {
                 }
                 empty={
                     <EmptyState
-                        title="No platform roles"
-                        hint="The catalogue answered no platform role. Built-in roles are seeded with the install; you can add a custom one."
+                        title="No roles"
+                        hint="The catalogue answered no role. Built-in roles are seeded with the install; you can add a custom one."
                         action={
                             canWrite ? (
                                 <Button
@@ -195,8 +238,25 @@ export default function RolesPage() {
                 }
                 rowActions={(row) =>
                     row.isSystem || !canWrite
-                        ? []
+                        ? canAssign && !row.isSystem
+                            ? [
+                                  {
+                                      label: 'Assign role',
+                                      disabled: blocked,
+                                      onSelect: () => {
+                                          setAssigning(row.id)
+                                      },
+                                  },
+                              ]
+                            : []
                         : [
+                              {
+                                  label: 'Assign role',
+                                  disabled: blocked,
+                                  onSelect: () => {
+                                      setAssigning(row.id)
+                                  },
+                              },
                               {
                                   label: 'Edit role',
                                   disabled: blocked,
@@ -235,13 +295,20 @@ export default function RolesPage() {
                                     <span className="text-muted-foreground block font-mono text-xs">
                                         {row.key}
                                     </span>
+                                    <span className="text-muted-foreground block text-xs">
+                                        {row.scopes
+                                            .map((scope) =>
+                                                roleScopeLabel(scope)
+                                            )
+                                            .join(' · ')}
+                                    </span>
                                 </span>
                             ),
                         },
                         ...roles.map((role) => ({
                             id: `role-${role.id}`,
                             header: role.label,
-                            cell: (row: MatrixRow) =>
+                            cell: (row: (typeof rows)[number]) =>
                                 role.permissions.includes(row.key) ? (
                                     <StatusMark tone="live" word="Granted" />
                                 ) : (
@@ -281,12 +348,134 @@ export default function RolesPage() {
                 />
             ) : null}
 
+            <DataTable
+                caption="Role assignments"
+                rows={assignmentsQuery.data?.assignments ?? []}
+                getRowId={(row) => row.id}
+                minWidth={680}
+                columns={[
+                    {
+                        id: 'subject',
+                        header: 'Person',
+                        primary: true,
+                        cell: (row) => row.subjectLabel ?? row.subjectId,
+                    },
+                    {
+                        id: 'role',
+                        header: 'Role',
+                        cell: (row) => row.roleLabel,
+                    },
+                    {
+                        id: 'scope',
+                        header: 'Scope',
+                        cell: (row) =>
+                            describeScope(
+                                row.scope,
+                                row.scopeId,
+                                scopeOptions
+                            ),
+                    },
+                    {
+                        id: 'effect',
+                        header: 'Effect',
+                        cell: (row) =>
+                            row.effect === 'allow' ? (
+                                <StatusMark tone="live" word="Allow" />
+                            ) : (
+                                <StatusMark tone="fault" word="Deny" />
+                            ),
+                    },
+                ]}
+                toolbar={
+                    <p className="text-muted-foreground">
+                        An assignment adds the role’s capabilities at its
+                        scope. The person’s built-in role is unchanged.
+                    </p>
+                }
+                loading={assignmentsQuery.isPending}
+                error={
+                    assignmentsQuery.isError ? (
+                        <ReadError
+                            what="the role assignments"
+                            onRetry={() => void assignmentsQuery.refetch()}
+                        />
+                    ) : undefined
+                }
+                empty={
+                    <EmptyState
+                        title="No assignments"
+                        hint="No custom role is assigned to a person yet. Use “Assign a role” to start."
+                        action={
+                            canAssign ? (
+                                <Button
+                                    onClick={() => {
+                                        setAssigning('')
+                                    }}
+                                >
+                                    Assign a role
+                                </Button>
+                            ) : undefined
+                        }
+                    />
+                }
+                rowActions={(row) =>
+                    canAssign
+                        ? [
+                              {
+                                  label: 'Preview access',
+                                  onSelect: () => {
+                                      setEffective(row)
+                                  },
+                              },
+                              {
+                                  label: 'Remove assignment',
+                                  tone: 'danger',
+                                  separatorBefore: true,
+                                  disabled: blocked,
+                                  onSelect: () => {
+                                      setUnassigning(row)
+                                  },
+                              },
+                          ]
+                        : [
+                              {
+                                  label: 'Preview access',
+                                  onSelect: () => {
+                                      setEffective(row)
+                                  },
+                              },
+                          ]
+                }
+                rowActionsLabel={(row) =>
+                    `Actions for the assignment of ${row.roleLabel}`
+                }
+            />
+
             {editing !== null && data ? (
                 <RoleEditor
                     role={editing === 'new' ? null : editing}
                     catalog={data.catalog}
+                    scopeOptions={scopeOptions}
                     onClose={() => {
                         setEditing(null)
+                    }}
+                />
+            ) : null}
+            {assigning !== null ? (
+                <AssignmentEditor
+                    roles={roles}
+                    scopeOptions={scopeOptions}
+                    initialRoleId={assigning}
+                    onClose={() => {
+                        setAssigning(null)
+                    }}
+                />
+            ) : null}
+            {effective !== null ? (
+                <EffectivePreview
+                    assignment={effective}
+                    onClose={() => {
+                        setEffective(null)
                     }}
                 />
             ) : null}
@@ -296,7 +485,7 @@ export default function RolesPage() {
                     if (!open) setDeleting(null)
                 }}
                 title={`Delete the role ${deleting?.label ?? ''}?`}
-                consequence="The role is removed from the catalogue. The server refuses while anyone still holds it. This cannot be undone."
+                consequence="The role is removed from the catalogue. The server refuses while anyone still holds it or a live assignment names it. This cannot be undone."
                 confirmLabel="Delete role"
                 confirmPhrase={deleting?.name}
                 pending={remove.pending}
@@ -304,6 +493,23 @@ export default function RolesPage() {
                     deleting === null
                         ? undefined
                         : remove.mutateAsync({ params: { id: deleting.id } })
+                }
+            />
+            <ConfirmDialog
+                open={unassigning !== null}
+                onOpenChange={(open) => {
+                    if (!open) setUnassigning(null)
+                }}
+                title={`Remove ${unassigning?.roleLabel ?? ''} from this person?`}
+                consequence="The person immediately loses the role’s capabilities at this scope. Their built-in role is unchanged."
+                confirmLabel="Remove assignment"
+                pending={unassign.pending}
+                onConfirm={() =>
+                    unassigning === null
+                        ? undefined
+                        : unassign.mutateAsync({
+                              params: { id: unassigning.id },
+                          })
                 }
             />
         </>

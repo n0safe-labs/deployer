@@ -19,6 +19,8 @@ export const AUTH_AUDIT_ACTIONS = [
     'role-created',
     'role-updated',
     'role-deleted',
+    'role-assigned',
+    'role-unassigned',
     'ban',
     'unban',
     'password-changed',

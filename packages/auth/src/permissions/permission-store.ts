@@ -11,11 +11,36 @@ import type { Actor, CapabilitySet, Scope } from '../authz'
 export interface CatalogueRole {
     readonly name: string
     readonly permissions: readonly string[]
+    /** The scope the role was declared for, when the source knows it (`FEAT-112`). */
+    readonly scope?: 'platform' | 'project' | 'environment' | 'service' | 'node'
+    /** A custom role bound to one resource; null/absent means assignable anywhere at its scope. */
+    readonly resourceId?: string | null
+}
+
+/**
+ * One live custom-role assignment, as the capability snapshot carries it (`FEAT-112`).
+ *
+ * The assignment is a GRANT: it names the role (expanded through `roles`), the scope it applies
+ * at, and whether it allows or denies. Conditions are not carried — the loader skips a grant it
+ * cannot evaluate, which is the fail-closed direction.
+ */
+export interface CatalogueAssignment {
+    readonly id: string
+    readonly subjectType: 'user' | 'organization'
+    readonly subjectId: string
+    readonly role: string
+    readonly scope: {
+        readonly kind: 'platform' | 'project' | 'environment' | 'service' | 'node'
+        readonly id?: string
+    }
+    readonly effect: 'allow' | 'deny'
 }
 
 export interface PermissionCatalogue {
     readonly epoch: number
     readonly roles: readonly CatalogueRole[]
+    /** Live custom-role assignments; absent on a process that has not read identity yet. */
+    readonly assignments?: readonly CatalogueAssignment[]
     /**
      * Per-area rollout flags read with the snapshot (`AUTHZ-020`). Optional: a remote snapshot endpoint may send only
      * the policy, in which case the process keeps its current flags.
@@ -65,6 +90,9 @@ export function declaredCatalogue(epoch = 0): PermissionCatalogue {
         roles: Object.values(SYSTEM_ROLES_TABLE).map((role) => ({
             name: role.name,
             permissions: [...role.permissions],
+            scope: role.scope,
+            resourceId: null,
         })),
+        assignments: [],
     }
 }

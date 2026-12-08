@@ -1,6 +1,7 @@
 export {
     declaredCatalogue,
     permissionAreaOf,
+    type CatalogueAssignment,
     type CatalogueRole,
     type PermissionCatalogue,
     type PermissionStore,

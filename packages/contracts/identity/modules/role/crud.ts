@@ -2,7 +2,7 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
-import { roleSchema } from './schema'
+import { roleSchema, roleScopeSchema } from './schema'
 
 /** A role name is stored in `user.role`, so it is a stable slug, not a label. */
 export const roleNameSchema = z
@@ -16,9 +16,11 @@ export const roleNameSchema = z
 
 const roleBodySchema = z.object({
     name: roleNameSchema,
-    /** Custom roles are platform-scoped for now: project roles are an enum in the schema. */
-    scope: z.literal('platform'),
-    rank: z.coerce.number().int().min(-1).max(10),
+    /** `global` is the platform level; the rest bind the role to one resource kind. */
+    scope: roleScopeSchema.default('global'),
+    /** One project/environment/node id; null means "assignable anywhere at its scope". */
+    resourceId: z.string().min(1).max(128).nullable().default(null),
+    rank: z.coerce.number().int().min(-1).max(10).default(0),
     label: z.string().min(2).max(64),
     description: z.string().max(280).nullable().default(null),
     color: z.string().max(32).nullable().default(null),
@@ -31,9 +33,9 @@ const roleOps = standard.zod(roleSchema, 'role')
 /**
  * Create a custom role (`role:write`).
  *
- * The service caps it twice: the rank must be BELOW the creator's, and every permission must already be the creator's.
- * A role is configuration, but it is privilege configuration — "create a role" must never be a way to grant yourself
- * something.
+ * The service caps it twice: the rank must be BELOW the creator's, and every permission must
+ * already be the creator's AT THE ROLE'S SCOPE. A project role can never hold a platform-admin
+ * capability even when its creator does.
  */
 export const roleCreateContract = roleOps
     .create()
@@ -47,8 +49,9 @@ export const roleCreateContract = roleOps
 /**
  * Edit a custom role (`role:write`).
  *
- * The name is immutable: it is what `user.role` stores, so renaming would orphan every account holding it. A system role
- * cannot be edited at all — re-seed the code instead.
+ * The name is immutable: it is what `user.role` stores, so renaming would orphan every account
+ * holding it. A system role cannot be edited at all — re-seed the code instead. A role with live
+ * assignments cannot change its scope or resource until those assignments are moved.
  */
 export const roleUpdateContract = roleOps
     .patch()
@@ -56,7 +59,7 @@ export const roleUpdateContract = roleOps
     .input((b) =>
         b
             .params(z.object({ id: z.uuid() }))
-            .body(roleBodySchema.omit({ name: true, scope: true }).partial())
+            .body(roleBodySchema.omit({ name: true }).partial())
     )
     .output(roleSchema)
     .tags('Roles')
@@ -66,8 +69,9 @@ export const roleUpdateContract = roleOps
 /**
  * Delete a custom role (`role:write`).
  *
- * Refused while an account still holds it: deleting a role out from under a user would leave `user.role` naming a role
- * that no longer exists, and the next capability check would silently deny everything.
+ * Refused while an account or a live assignment still holds it: deleting a role out from under a
+ * user would leave a grant naming a role that no longer exists, and the next capability check
+ * would silently deny everything.
  */
 export const roleDeleteContract = roleOps
     .delete()

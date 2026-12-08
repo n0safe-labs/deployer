@@ -6,6 +6,7 @@ import type {
     AccessPermission,
     AccessPermissionGroup,
     AccessRole,
+    AccessRoleScopeOption,
 } from '@deployer/bff-contracts'
 import {
     Badge,
@@ -17,6 +18,7 @@ import {
     FormSheet,
     rules,
     SearchInput,
+    Select,
     Textarea,
     TextInput,
     useFormState,
@@ -28,6 +30,16 @@ import {
     useCreateRole,
     useUpdateRole,
 } from '@/domains/access/hooks'
+import {
+    illegalSelection,
+    optionsForScope,
+    permissionAllowedAtScope,
+    refusalExplanation,
+    roleScopeLabel,
+    ROLE_SCOPES,
+    scopeNeedsResource,
+    type RoleScope,
+} from '@/domains/access/role-model'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
@@ -58,19 +70,34 @@ function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
     return a.size === b.length && b.every((key) => a.has(key))
 }
 
+function scopeDescription(scope: RoleScope): string {
+    switch (scope) {
+        case 'global':
+            return 'Applies everywhere; only the capabilities you hold globally can be granted.'
+        case 'project':
+            return 'Applies to one project and its environments; platform capabilities are refused.'
+        case 'environment':
+            return 'Applies to one environment; project administration is refused.'
+        case 'node':
+            return 'Applies to one node; only node, cluster, registry and mesh capabilities are offered.'
+    }
+}
+
 /**
  * Create a custom role, or edit one. The name cannot change once the role exists: accounts store
- * it. A permission the caller does not hold, or that only the system may hold, cannot be added.
+ * it. A permission the caller does not hold, or that this scope cannot grant, cannot be added.
  * Editing sends only what changed, so a field the caller may not touch is never re-sent.
  */
 export function RoleEditor({
     role,
     catalog,
+    scopeOptions,
     onClose,
 }: {
     /** `null` creates a new role. */
     role: AccessRole | null
     catalog: readonly AccessPermissionGroup[]
+    scopeOptions: readonly AccessRoleScopeOption[]
     onClose: () => void
 }) {
     const caps = useAccessCapabilities()
@@ -80,6 +107,8 @@ export function RoleEditor({
     const creating = role === null
     // Until the name is typed by hand it follows the label, so most people never touch it.
     const [nameTouched, setNameTouched] = useState(false)
+    const [scope, setScope] = useState<RoleScope>(role?.scope ?? 'global')
+    const [resourceId, setResourceId] = useState(role?.resourceId ?? '')
     const [selected, setSelected] = useState<ReadonlySet<string>>(
         new Set(role?.permissions ?? [])
     )
@@ -112,14 +141,16 @@ export function RoleEditor({
         },
         validate: (values) => {
             const rank = Number(values.rank)
-            return values.rank.trim() === '' ||
+            const errors: Record<string, string> = {}
+            if (
+                values.rank.trim() === '' ||
                 !Number.isInteger(rank) ||
                 rank < -1 ||
                 rank > maxRank
-                ? {
-                      rank: `Enter a whole number from -1 to ${String(maxRank)}`,
-                  }
-                : {}
+            ) {
+                errors.rank = `Enter a whole number from -1 to ${String(maxRank)}`
+            }
+            return errors
         },
     })
 
@@ -129,6 +160,8 @@ export function RoleEditor({
         (form.values.label.trim() !== role.label ||
             Number(form.values.rank) !== role.rank ||
             note !== (role.description ?? '') ||
+            scope !== role.scope ||
+            resourceId !== (role.resourceId ?? '') ||
             !sameSet(selected, role.permissions))
 
     const query = search.trim()
@@ -139,6 +172,10 @@ export function RoleEditor({
             shown: group.permissions.filter((entry) => matches(entry, query)),
         }))
         .filter((group) => group.shown.length > 0)
+    const illegal = illegalSelection(catalog, selected, scope)
+    const availableForScope = optionsForScope(scope, scopeOptions)
+    const resourceMissing =
+        scopeNeedsResource(scope) && resourceId.trim() === ''
 
     const setMany = (keys: readonly string[], on: boolean) => {
         const next = new Set(selected)
@@ -155,12 +192,15 @@ export function RoleEditor({
         const rank = Number(values.rank)
         const permissions = [...selected]
         const description = values.description.trim()
+        const targetResource = resourceId.trim() === '' ? null : resourceId.trim()
         if (role === null) {
             create.mutate({
                 name: values.name,
                 label,
                 rank,
                 description: description === '' ? null : description,
+                scope,
+                resourceId: targetResource,
                 permissions,
             })
             return
@@ -173,7 +213,13 @@ export function RoleEditor({
                 ...(description === (role.description ?? '')
                     ? {}
                     : { description: description === '' ? null : description }),
-                ...(sameSet(selected, role.permissions) ? {} : { permissions }),
+                ...(scope === role.scope ? {} : { scope }),
+                ...(targetResource === role.resourceId
+                    ? {}
+                    : { resourceId: targetResource }),
+                ...(sameSet(selected, role.permissions)
+                    ? {}
+                    : { permissions }),
             },
         })
     })
@@ -190,14 +236,23 @@ export function RoleEditor({
             title={role === null ? 'New role' : `Edit role ${role.label}`}
             description={
                 role === null
-                    ? 'A role is a named set of capabilities. You can only grant what you hold yourself, at a rank below your own.'
+                    ? 'A role is a named set of capabilities at one scope. You can only grant what you hold yourself, at a rank below your own.'
                     : `Changes apply to everyone who holds ${role.name}. The name cannot change.`
             }
             submitLabel={creating ? 'Create role' : 'Save role'}
             onSubmit={submit}
             pending={create.pending || update.pending}
-            submitDisabled={blocked || (!creating && !changed)}
-            error={failure ? errorMessage(failure) : undefined}
+            submitDisabled={
+                blocked ||
+                (!creating && !changed) ||
+                illegal.length > 0 ||
+                resourceMissing
+            }
+            error={
+                failure
+                    ? refusalExplanation(failure) || errorMessage(failure)
+                    : undefined
+            }
         >
             <div className="space-y-4">
                 <StepUpNotice quiet />
@@ -244,6 +299,72 @@ export function RoleEditor({
                     </Field>
                 ) : null}
                 <Field
+                    label="Scope"
+                    required
+                    hint={scopeDescription(scope)}
+                >
+                    <Select
+                        aria-label="Scope"
+                        value={scope}
+                        onValueChange={(value) => {
+                            if (
+                                value === 'global' ||
+                                value === 'project' ||
+                                value === 'environment' ||
+                                value === 'node'
+                            ) {
+                                setScope(value)
+                                setResourceId('')
+                            }
+                        }}
+                        options={ROLE_SCOPES.map((value) => ({
+                            value,
+                            label: roleScopeLabel(value),
+                            description: scopeDescription(value),
+                        }))}
+                    />
+                </Field>
+                {scopeNeedsResource(scope) ? (
+                    <Field
+                        label={`${roleScopeLabel(scope)} resource`}
+                        required
+                        hint={
+                            availableForScope.length === 0
+                                ? `No ${roleScopeLabel(scope).toLowerCase()} was read. Enter its id, or reload once the service answers.`
+                                : 'The grant is limited to this resource.'
+                        }
+                    >
+                        {availableForScope.length > 0 ? (
+                            <Select
+                                aria-label={`${roleScopeLabel(scope)} resource`}
+                                value={resourceId}
+                                onValueChange={setResourceId}
+                                placeholder={`Choose a ${roleScopeLabel(scope).toLowerCase()}`}
+                                options={availableForScope.map((option) => ({
+                                    value: option.id,
+                                    label: option.label,
+                                }))}
+                            />
+                        ) : (
+                            <TextInput
+                                value={resourceId}
+                                onChange={(event) => {
+                                    setResourceId(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder={`${roleScopeLabel(scope).toLowerCase()} id`}
+                            />
+                        )}
+                    </Field>
+                ) : null}
+                {resourceMissing ? (
+                    <p className="text-fault text-sm">
+                        Choose the {roleScopeLabel(scope).toLowerCase()} this
+                        role applies to.
+                    </p>
+                ) : null}
+                <Field
                     label="Description"
                     hint="What the role is for. Shown in the roles list."
                     error={form.error('description')}
@@ -278,8 +399,8 @@ export function RoleEditor({
                             <p className="font-medium">Capabilities</p>
                             <p className="text-muted-foreground text-sm">
                                 {String(selected.size)} selected. A greyed
-                                capability is one you do not hold, or that only
-                                the system may grant.
+                                capability is one you do not hold, or that this
+                                scope cannot grant.
                             </p>
                         </div>
                         <SearchInput
@@ -296,6 +417,37 @@ export function RoleEditor({
                             }}
                         />
                     </div>
+                    {illegal.length > 0 ? (
+                        <div className="border-fault/40 bg-fault/5 rounded-lg border p-3 text-sm">
+                            <p className="font-medium">
+                                {String(illegal.length)} selected{' '}
+                                {illegal.length === 1
+                                    ? 'capability is'
+                                    : 'capabilities are'}{' '}
+                                not allowed at {roleScopeLabel(scope).toLowerCase()}{' '}
+                                scope.
+                            </p>
+                            <p className="text-muted-foreground">
+                                {illegal
+                                    .slice(0, 6)
+                                    .map((row) => row.key)
+                                    .join(', ')}
+                                {illegal.length > 6 ? '…' : ''}
+                            </p>
+                            <Button
+                                size="sm"
+                                className="mt-2"
+                                onClick={() => {
+                                    setMany(
+                                        illegal.map((row) => row.key),
+                                        false
+                                    )
+                                }}
+                            >
+                                Remove them
+                            </Button>
+                        </div>
+                    ) : null}
                     {groups.length === 0 ? (
                         <p className="text-muted-foreground text-sm">
                             {searching
@@ -308,7 +460,11 @@ export function RoleEditor({
                             selected.has(entry.key)
                         ).length
                         const grantable = group.shown
-                            .filter((entry) => entry.grantable)
+                            .filter(
+                                (entry) =>
+                                    entry.grantable &&
+                                    permissionAllowedAtScope(entry, scope)
+                            )
                             .map((entry) => entry.key)
                         const picked = group.shown
                             .filter((entry) => selected.has(entry.key))
@@ -346,12 +502,19 @@ export function RoleEditor({
                                     </div>
                                     {group.shown.map((entry) => {
                                         const checked = selected.has(entry.key)
+                                        const atScope =
+                                            permissionAllowedAtScope(
+                                                entry,
+                                                scope
+                                            )
                                         return (
                                             <Checkbox
                                                 key={entry.key}
                                                 checked={checked}
                                                 disabled={
-                                                    !entry.grantable && !checked
+                                                    (!entry.grantable ||
+                                                        !atScope) &&
+                                                    !checked
                                                 }
                                                 onCheckedChange={(next) => {
                                                     setMany([entry.key], next)
@@ -365,9 +528,12 @@ export function RoleEditor({
                                                     </span>
                                                 }
                                                 description={
-                                                    entry.grantable || checked
-                                                        ? `${entry.key}. ${entry.description}`
-                                                        : `${entry.key}. You can’t grant this: you don’t hold it, or only the system may.`
+                                                    !atScope
+                                                        ? `${entry.key}. Not available at ${roleScopeLabel(scope).toLowerCase()} scope.`
+                                                        : entry.grantable ||
+                                                            checked
+                                                          ? `${entry.key}. ${entry.description}`
+                                                          : `${entry.key}. You can’t grant this: you don’t hold it, or only the system may.`
                                                 }
                                             />
                                         )

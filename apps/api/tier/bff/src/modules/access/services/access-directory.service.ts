@@ -65,6 +65,7 @@ class AccessDirectoryServiceImpl {
 
             const [
                 roles,
+                viewerEffective,
                 accounts,
                 suspended,
                 superAdmins,
@@ -74,6 +75,13 @@ class AccessDirectoryServiceImpl {
             ] = yield* Effect.all(
                 [
                     optional(sections, 'roles', readRoleCatalogue()),
+                    optional(
+                        sections,
+                        'roles',
+                        identity.effect.role.effective({
+                            query: { subjectId: viewerId, scope: 'global' },
+                        })
+                    ),
                     optional(
                         sections,
                         'accounts',
@@ -137,8 +145,13 @@ class AccessDirectoryServiceImpl {
                 { concurrency: 'unbounded' }
             )
 
+            const viewer = viewerOf(viewerId, roleName, roles)
             const overview: AccessOverview = {
-                viewer: viewerOf(viewerId, roleName, roles),
+                viewer: {
+                    ...viewer,
+                    capabilities:
+                        viewerEffective?.permissions ?? viewer.capabilities,
+                },
                 stepUp:
                     stepUp === null
                         ? null

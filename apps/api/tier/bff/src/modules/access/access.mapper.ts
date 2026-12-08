@@ -1,14 +1,18 @@
 import {
     PERMISSIONS,
+    ROLE_SCOPES,
     capabilitiesOfRole,
     isPermission,
+    isPermissionAllowedAtScope,
     isSystemOnly,
+    type RoleScope,
 } from '@deployer/auth/authz'
 import type {
     AccessApiKey,
     AccessAuditEntry,
     AccessInvitation,
     AccessPermissionGroup,
+    AccessRoleAssignment,
     AccessRoleBase,
     AccessRoleOption,
     AccessSession,
@@ -42,29 +46,44 @@ export interface CatalogueRole {
     label: string
     description: string | null
     scope: string
+    resourceId?: string | null
     rank: number
     isSystem: boolean
     permissions: readonly string[]
+    assignedCount?: number
 }
 
-/** Platform roles, strongest first: the order of the matrix and the pickers. */
+/** Platform/global roles, strongest first: the order of the matrix and the pickers. */
 export function platformRoles(
     roles: readonly CatalogueRole[]
 ): CatalogueRole[] {
     return roles
-        .filter((role) => role.scope === 'platform')
+        .filter(
+            (role) => role.scope === 'platform' || role.scope === 'global'
+        )
         .sort((a, b) => b.rank - a.rank)
 }
 
 export function toRoleBase(role: CatalogueRole): AccessRoleBase {
+    const scope =
+        role.scope === 'platform'
+            ? 'global'
+            : role.scope === 'project' ||
+                role.scope === 'environment' ||
+                role.scope === 'node'
+              ? role.scope
+              : 'global'
     return {
         id: role.id,
         name: role.name,
         label: role.label,
         description: role.description,
         rank: role.rank,
+        scope,
+        resourceId: role.resourceId ?? null,
         isSystem: role.isSystem,
         permissions: [...role.permissions],
+        assignedCount: role.assignedCount ?? 0,
     }
 }
 
@@ -76,18 +95,69 @@ export function toRoleBase(role: CatalogueRole): AccessRoleBase {
  * rank grants nothing: fail closed.
  */
 export function isGrantable(
-    role: Pick<CatalogueRole, 'scope' | 'rank'>,
-    viewerRank: number | null
+    role: Pick<CatalogueRole, 'scope' | 'rank' | 'permissions'>,
+    viewerRank: number | null,
+    viewerCapabilities: readonly string[] = []
 ): boolean {
+    if (viewerRank === null || role.rank >= viewerRank) return false
+    const platformLevel = role.scope === 'platform' || role.scope === 'global'
+    // A scoped role is offered only when the caller's own set was read: the server also needs
+    // project manage access, which this screen cannot infer from the rank.
+    if (!platformLevel && viewerCapabilities.length === 0) return false
+    const held = new Set(viewerCapabilities)
     return (
-        viewerRank !== null &&
-        role.scope === 'platform' &&
-        role.rank < viewerRank
+        viewerCapabilities.length === 0 ||
+        role.permissions.every((permission) => held.has(permission))
     )
 }
 
 export function toRoleOption(role: CatalogueRole): AccessRoleOption {
     return { name: role.name, label: role.label, rank: role.rank }
+}
+
+/** One assignment row, with the labels the assignment table shows. */
+export function toAssignmentRow(
+    row: {
+        id: string
+        subjectType: 'user' | 'organization'
+        subjectId: string
+        roleId: string
+        roleName: string
+        roleLabel: string
+        roleScope: string
+        resourceId: string | null
+        scope: string
+        scopeId: string | null
+        effect: 'allow' | 'deny'
+        createdAt: DateLike
+    },
+    subjectLabel: string | null = null,
+    scopeLabel: string | null = null
+): AccessRoleAssignment {
+    const scopeOf = (value: string): AccessRoleAssignment['scope'] =>
+        value === 'platform'
+            ? 'global'
+            : value === 'project' ||
+                value === 'environment' ||
+                value === 'node'
+              ? value
+              : 'global'
+    return {
+        id: row.id,
+        subjectType: row.subjectType,
+        subjectId: row.subjectId,
+        subjectLabel,
+        roleId: row.roleId,
+        roleName: row.roleName,
+        roleLabel: row.roleLabel,
+        roleScope: scopeOf(row.roleScope),
+        resourceId: row.resourceId,
+        scope: scopeOf(row.scope),
+        scopeId: row.scopeId,
+        scopeLabel,
+        effect: row.effect,
+        createdAt: toIso(row.createdAt),
+    }
 }
 
 /** Label when the catalogue knows the slug, the slug itself otherwise. */
@@ -172,6 +242,9 @@ export function buildCatalog(
             label: `${resourceLabel(resource)}: ${humanize(action).toLowerCase()}`,
             description: definition.description,
             risk: definition.risk,
+            scopes: ROLE_SCOPES.filter((scope: RoleScope) =>
+                isPermissionAllowedAtScope(key, scope)
+            ),
             grantable: !isSystemOnly(key) && held.has(key),
         })
         groups.set(resource, group)
@@ -378,6 +451,8 @@ const VERBS: Readonly<Record<string, string>> = {
     'role-created': 'created role',
     'role-updated': 'changed role',
     'role-deleted': 'deleted role',
+    'role-assigned': 'assigned role',
+    'role-unassigned': 'unassigned role',
     ban: 'suspended',
     unban: 'reinstated',
     'password-changed': 'changed the password of',

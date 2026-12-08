@@ -8,8 +8,10 @@ import {
     platformRoles,
     redactDetail,
     roleLabelOf,
+    toAssignmentRow,
     toAuditEntry,
     toIso,
+    toRoleBase,
     userFilter,
     viewerOf,
     type CatalogueRole,
@@ -51,6 +53,57 @@ describe('roles', () => {
         expect(isGrantable(role('lead', 1, { scope: 'project' }), 9)).toBe(
             false
         )
+    })
+
+    it('maps the stored platform scope to global and keeps a resource binding', () => {
+        expect(toRoleBase(role('admin', 8))).toMatchObject({
+            scope: 'global',
+            resourceId: null,
+            assignedCount: 0,
+        })
+        expect(
+            toRoleBase(
+                role('release-manager', 0, {
+                    scope: 'project',
+                    resourceId: 'p1',
+                    assignedCount: 3,
+                })
+            )
+        ).toMatchObject({
+            scope: 'project',
+            resourceId: 'p1',
+            assignedCount: 3,
+        })
+    })
+
+    it('shapes an assignment with its labels and ISO timestamp', () => {
+        const assignment = toAssignmentRow(
+            {
+                id: 'a1',
+                subjectType: 'user',
+                subjectId: 'u1',
+                roleId: 'r1',
+                roleName: 'release-manager',
+                roleLabel: 'Release manager',
+                roleScope: 'project',
+                resourceId: 'p1',
+                scope: 'project',
+                scopeId: 'p1',
+                effect: 'allow',
+                createdAt: new Date('2026-12-08T00:00:00Z'),
+            },
+            'Ada',
+            'Project: Acme'
+        )
+
+        expect(assignment).toMatchObject({
+            id: 'a1',
+            roleScope: 'project',
+            scope: 'project',
+            subjectLabel: 'Ada',
+            scopeLabel: 'Project: Acme',
+            createdAt: '2026-12-08T00:00:00.000Z',
+        })
     })
 
     it('words a role by label, falls back to the slug, and says nothing for none', () => {
@@ -95,6 +148,9 @@ describe('buildCatalog', () => {
         expect(list?.grantable).toBe(true)
         expect(get?.grantable).toBe(false)
         expect(list?.action).toBe('list')
+        expect(user?.permissions.map((entry) => entry.scopes)).toContainEqual([
+            'global',
+        ])
     })
 })
 

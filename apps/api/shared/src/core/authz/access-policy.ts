@@ -15,7 +15,11 @@ import {
     parseAuthzModeRows,
     type AuthzAreaModes,
 } from './area-modes'
-import { permissionsOfRole, roleCatalogueSnapshot } from './role-catalog'
+import {
+    effectivePermissionsAtScope,
+    permissionsOfRole,
+    roleCatalogueSnapshot,
+} from './role-catalog'
 import { recordShadowDecision } from './shadow-report'
 
 /** The rollout settings the process last read: an area's mode and the kill switch. Mutable so a flip is live (`AUTHZ-020`). */
@@ -92,15 +96,27 @@ export function authzAreaSettings(): {
  */
 export function roleTableStore(): PermissionStore {
     return {
-        capabilities: (actor, scope) =>
-            Promise.resolve(
+        capabilities: (actor, scope) => {
+            const builtIn =
                 scope.kind === 'platform'
-                    ? {
-                          permissions: permissionsOfRole(actor.role),
-                          sources: [`role ${actor.role}`],
-                      }
-                    : { permissions: [], sources: [] }
-            ),
+                    ? permissionsOfRole(actor.role)
+                    : []
+            const effective = effectivePermissionsAtScope(
+                actor.id,
+                scope,
+                builtIn
+            )
+            const sources = [
+                ...(scope.kind === 'platform' && builtIn.length > 0
+                    ? [`role ${actor.role}`]
+                    : []),
+                ...effective.sources,
+            ]
+            return Promise.resolve({
+                permissions: effective.permissions,
+                sources,
+            })
+        },
         // The same snapshot the capabilities answer from, as the `PermissionStore` port carries it (`AUTHZ-019`).
         snapshot: () => Promise.resolve(roleCatalogueSnapshot()),
     }

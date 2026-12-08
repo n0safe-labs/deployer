@@ -70,7 +70,11 @@ export class RoleCatalogueRefresher extends Context.Service<
                 catch: (error) => error,
             }).pipe(
                 Effect.map((catalogue) => {
-                    installRoleSnapshot(catalogue.epoch, catalogue.roles)
+                    installRoleSnapshot(
+                        catalogue.epoch,
+                        catalogue.roles,
+                        catalogue.assignments
+                    )
                     // `AUTHZ-020`: the per-area flags are read on the same tick as the catalogue they govern.
                     installAuthzSettings(
                         catalogue.modes ?? {},

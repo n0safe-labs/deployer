@@ -34,6 +34,9 @@ export const accessSourceSchema = z.enum([
     'sessions',
     'security',
     'history',
+    'projects',
+    'environments',
+    'nodes',
 ])
 export type AccessSource = z.output<typeof accessSourceSchema>
 
@@ -170,6 +173,14 @@ export const accessRiskSchema = z.enum([
     'reveal',
 ])
 
+/** The scope a custom role is declared for; `global` is the platform level. */
+export const accessRoleScopeSchema = z.enum([
+    'global',
+    'project',
+    'environment',
+    'node',
+])
+
 export const accessPermissionSchema = z.object({
     key: z.string(),
     resource: z.string(),
@@ -177,6 +188,8 @@ export const accessPermissionSchema = z.object({
     label: z.string(),
     description: z.string(),
     risk: accessRiskSchema,
+    /** The scopes a role may grant it at; the editor greys it out elsewhere. */
+    scopes: z.array(accessRoleScopeSchema),
     /** The caller holds it and a custom role may carry it. */
     grantable: z.boolean(),
 })
@@ -195,22 +208,81 @@ export const accessRoleBaseSchema = z.object({
     label: z.string(),
     description: z.string().nullable(),
     rank: z.number(),
+    scope: accessRoleScopeSchema,
+    /** One resource a role is bound to; `null` means assignable anywhere at its scope. */
+    resourceId: z.string().nullable(),
     isSystem: z.boolean(),
     permissions: z.array(z.string()),
+    /** Live custom assignments plus accounts holding a built-in role. */
+    assignedCount: z.number().int().nonnegative(),
 })
 export type AccessRoleBase = z.output<typeof accessRoleBaseSchema>
 
 export const accessRoleSchema = accessRoleBaseSchema.extend({
-    /** How many accounts hold the role; `null` when it could not be counted. */
+    /** How many accounts/assignments hold the role; `null` when it could not be counted. */
     holders: z.number().nullable(),
-    /** The caller may assign this role (it ranks below their own). */
+    /** The caller may assign this role (it ranks below their own, or they hold its capabilities). */
     grantable: z.boolean(),
 })
 export type AccessRole = z.output<typeof accessRoleSchema>
 
+/** One live custom-role assignment, for the assignment table. */
+export const accessRoleAssignmentSchema = z.object({
+    id: z.string(),
+    subjectType: z.enum(['user', 'organization']),
+    subjectId: z.string(),
+    /** The account's display name/email, when the identity read could supply it. */
+    subjectLabel: z.string().nullable(),
+    roleId: z.string(),
+    roleName: z.string(),
+    roleLabel: z.string(),
+    roleScope: accessRoleScopeSchema,
+    resourceId: z.string().nullable(),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().nullable(),
+    /** The project/environment/node name, when the screen had one. */
+    scopeLabel: z.string().nullable(),
+    effect: z.enum(['allow', 'deny']),
+    createdAt: z.string(),
+})
+export type AccessRoleAssignment = z.output<typeof accessRoleAssignmentSchema>
+
+/** One choice for the scope picker. */
+export const accessRoleScopeOptionSchema = z.object({
+    id: z.string(),
+    label: z.string(),
+    scope: z.enum(['project', 'environment', 'node']),
+    /** The owning project of an environment, so the editor can show where it sits. */
+    parentId: z.string().nullable(),
+})
+export type AccessRoleScopeOption = z.output<typeof accessRoleScopeOptionSchema>
+
+export const accessRoleScopeOptionsSchema = z.object({
+    options: z.array(accessRoleScopeOptionSchema),
+    notChecked: z.array(accessSourceSchema),
+})
+export type AccessRoleScopeOptions = z.output<
+    typeof accessRoleScopeOptionsSchema
+>
+
+/** The effective permissions of one subject at one scope, with the grants that produced them. */
+export const accessRoleEffectiveSchema = z.object({
+    subjectId: z.string(),
+    scope: accessRoleScopeSchema,
+    scopeId: z.string().nullable(),
+    builtIn: z.array(z.string()),
+    custom: z.array(z.string()),
+    permissions: z.array(z.string()),
+    denied: z.array(z.string()),
+    sources: z.array(z.string()),
+})
+export type AccessRoleEffective = z.output<typeof accessRoleEffectiveSchema>
+
 export const accessRolesSchema = z.object({
     roles: z.array(accessRoleSchema),
     catalog: z.array(accessPermissionGroupSchema),
+    /** Live assignments; empty with `roles` in `notChecked` when unreadable. */
+    assignments: z.array(accessRoleAssignmentSchema),
     notChecked: z.array(accessSourceSchema),
 })
 export type AccessRoles = z.output<typeof accessRolesSchema>
@@ -477,8 +549,10 @@ export const accessRoleBodySchema = z.object({
         .max(32)
         .regex(/^[a-z][a-z0-9_-]*$/),
     label: z.string().min(2).max(64),
-    rank: z.coerce.number().int().min(-1).max(10),
+    rank: z.coerce.number().int().min(-1).max(10).default(0),
     description: z.string().max(280).nullable().default(null),
+    scope: accessRoleScopeSchema.default('global'),
+    resourceId: z.string().min(1).nullable().default(null),
     permissions: z.array(z.string().min(3)).max(200),
 })
 
@@ -504,12 +578,87 @@ export const accessRolesUpdateContract = rolesOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Delete a custom role nobody holds. A critical action. */
+/** Delete a custom role nobody holds or is assigned. A critical action. */
 export const accessRolesDeleteContract = rolesOps
     .delete()
     .path('/access/roles/{id}')
     .input((b) => b.params(idParams))
     .output(z.object({ deleted: z.literal(true) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const assignmentOps = standard.zod(
+    accessRoleAssignmentSchema,
+    'accessRoleAssignment'
+)
+
+/** Every live assignment, optionally narrowed to one subject or role. */
+export const accessRolesAssignmentsContract = assignmentOps
+    .list()
+    .path('/access/roles/assignments')
+    .input((b) =>
+        b.query(
+            z.object({
+                subjectId: z.string().optional(),
+                roleId: z.string().optional(),
+            })
+        )
+    )
+    .output(z.object({ assignments: z.array(accessRoleAssignmentSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Assign a custom role at a scope. A critical action. */
+export const accessRolesAssignContract = assignmentOps
+    .create()
+    .path('/access/roles/assignments')
+    .input((b) =>
+        b.body(
+            z.object({
+                subjectType: z.enum(['user', 'organization']).default('user'),
+                subjectId: z.string().min(1),
+                roleId: z.string().min(1),
+                scope: accessRoleScopeSchema,
+                scopeId: z.string().min(1).nullable().default(null),
+            })
+        )
+    )
+    .output(accessRoleAssignmentSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Revoke an assignment. A critical action. */
+export const accessRolesUnassignContract = assignmentOps
+    .delete()
+    .path('/access/roles/assignments/{id}')
+    .input((b) => b.params(idParams))
+    .output(z.object({ revoked: z.literal(true) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** The effective-permission preview for a person at a scope. */
+export const accessRolesEffectiveContract = assignmentOps
+    .list()
+    .path('/access/roles/effective')
+    .input((b) =>
+        b.query(
+            z.object({
+                subjectId: z.string().min(1),
+                scope: accessRoleScopeSchema,
+                scopeId: z.string().optional(),
+            })
+        )
+    )
+    .output(accessRoleEffectiveSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Projects, environments and nodes the editor can bind a scoped role to. */
+export const accessRolesScopeOptionsContract = assignmentOps
+    .list()
+    .path('/access/roles/scope-options')
+    .input(z.object({}).optional())
+    .output(accessRoleScopeOptionsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -646,6 +795,11 @@ export const accessContract = oc.router({
         create: accessRolesCreateContract,
         update: accessRolesUpdateContract,
         delete: accessRolesDeleteContract,
+        assignments: accessRolesAssignmentsContract,
+        assign: accessRolesAssignContract,
+        unassign: accessRolesUnassignContract,
+        effective: accessRolesEffectiveContract,
+        scopeOptions: accessRolesScopeOptionsContract,
     }),
     invitations: oc.router({
         list: accessInvitationsListContract,

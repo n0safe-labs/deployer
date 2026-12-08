@@ -42,23 +42,30 @@ export function scopeCapabilityStore(
             })
             if (scope.kind === 'platform') return platform
 
+            // The base store may still contribute at a resource scope: the role snapshot answers
+            // the caller's custom assignments there (`FEAT-112`). Union it with the owning
+            // service's answer instead of replacing one with the other.
+            const scopedBase = await base.capabilities(actor, scope)
             const query: ScopeCapabilityQuery = { actorId: actor.id, scope }
+            const resolved: CapabilitySet[] = []
             for (const source of sources()) {
-                const resolved = await source.capabilities(query)
-                if (resolved === null) continue
-                return {
-                    permissions: [
-                        ...new Set([
-                            ...platform.permissions,
-                            ...resolved.permissions,
-                        ]),
-                    ] as CapabilitySet['permissions'],
-                    sources: [...platform.sources, ...resolved.sources],
-                }
+                const answer = await source.capabilities(query)
+                if (answer !== null) resolved.push(answer)
             }
-            // No source claims the scope: a platform caller keeps its platform answer (superAdmin), everybody else has
-            // nothing for it.
-            return platform
+            return {
+                permissions: [
+                    ...new Set([
+                        ...platform.permissions,
+                        ...scopedBase.permissions,
+                        ...resolved.flatMap((answer) => answer.permissions),
+                    ]),
+                ] as CapabilitySet['permissions'],
+                sources: [
+                    ...platform.sources,
+                    ...scopedBase.sources,
+                    ...resolved.flatMap((answer) => answer.sources),
+                ],
+            }
         },
         // The port's snapshot is optional; forwarding it must stay optional too.
         // Capture the narrowed value: the closure loses the outer narrowing.

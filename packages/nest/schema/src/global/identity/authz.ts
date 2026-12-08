@@ -48,6 +48,14 @@ export const authzRoles = pgTable(
             .default([]),
         /** Hash of name + scope + permissions: a deploy that changes a system role is a visible row change. */
         contentHash: text('content_hash').notNull(),
+        /**
+         * The one resource a role is bound to (`FEAT-112`), or null when it may be assigned at
+         * any resource of its scope. Stored as text so a custom role is one row whatever the
+         * resource kind is; the assignment's `scope_id` is the authoritative target.
+         */
+        resourceId: text('resource_id'),
+        /** Position in the platform hierarchy; a custom role is assigned below its creator. */
+        rank: integer('rank').notNull().default(0),
         label: text('label'),
         description: text('description'),
         color: text('color'),
@@ -58,6 +66,12 @@ export const authzRoles = pgTable(
         uniqueIndex('authz_roles_scope_name_idx').on(
             table.scopeKind,
             table.name
+        ),
+        // One name across scopes: the capability snapshot resolves a role by name.
+        uniqueIndex('authz_roles_name_uidx').on(table.name),
+        index('authz_roles_scope_resource_idx').on(
+            table.scopeKind,
+            table.resourceId
         ),
         index('authz_roles_kind_idx').on(table.kind),
         // A role with no permission is a legal placeholder for a custom role being drafted.
@@ -72,8 +86,13 @@ export const authzGrants = pgTable(
     'authz_grants',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /**
+         * `organization` is an opaque future subject (`FEAT-112` asks for user/organization
+         * assignments); this product has no organization table after migrations 0029/0030, so
+         * such a grant is stored and listed but resolves nothing until a subject mapping lands.
+         */
         subjectType: text('subject_type')
-            .$type<'user' | 'group' | 'service' | 'system'>()
+            .$type<'user' | 'organization' | 'group' | 'service' | 'system'>()
             .notNull(),
         subjectId: text('subject_id').notNull(),
         /** A role grant … */
@@ -143,6 +162,9 @@ export const authzGrants = pgTable(
             .on(table.scopeType, table.scopeId)
             .where(sql`${table.revokedAt} is null`),
         index('authz_grants_role_idx').on(table.roleId),
+        index('authz_grants_role_live_idx')
+            .on(table.roleId)
+            .where(sql`${table.revokedAt} is null`),
     ]
 )
 

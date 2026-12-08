@@ -2,8 +2,12 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import {
+    roleAssignmentCreateContract,
+    roleAssignmentDeleteContract,
+    roleAssignmentsListContract,
     roleCreateContract,
     roleDeleteContract,
+    roleEffectiveContract,
     roleListContract,
     roleUpdateContract,
 } from '@deployer/identity-contracts'
@@ -35,7 +39,17 @@ export class RoleController {
             .use(accessRequired(Role.can('write')))
             .effect(function* ({ input }) {
                 const roles = yield* RoleService
-                return yield* roles.create(input)
+                const created = yield* roles.create({
+                    name: input.name,
+                    scope: input.scope,
+                    resourceId: input.resourceId,
+                    rank: input.rank,
+                    label: input.label,
+                    description: input.description,
+                    color: null,
+                    permissions: input.permissions,
+                })
+                return created
             })
     }
 
@@ -59,6 +73,56 @@ export class RoleController {
                 const roles = yield* RoleService
                 yield* roles.remove(input.params.id)
                 return { deleted: true as const }
+            })
+    }
+
+    @Implement(roleAssignmentsListContract)
+    assignments() {
+        return procedure(roleAssignmentsListContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                const data = yield* roles.assignments(input.query ?? {})
+                return { data }
+            })
+    }
+
+    @Implement(roleAssignmentCreateContract)
+    assign() {
+        return procedure(roleAssignmentCreateContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('assign')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                return yield* roles.assign(input)
+            })
+    }
+
+    @Implement(roleAssignmentDeleteContract)
+    unassign() {
+        return procedure(roleAssignmentDeleteContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('assign')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                yield* roles.unassign(input.params.id)
+                return { revoked: true as const }
+            })
+    }
+
+    @Implement(roleEffectiveContract)
+    effective() {
+        return procedure(roleEffectiveContract)
+            .use(requireAuth())
+            .use(accessRequired(Role.can('read')))
+            .effect(function* ({ input }) {
+                const roles = yield* RoleService
+                return yield* roles.effective({
+                    subjectId: input.query.subjectId,
+                    scope: input.query.scope,
+                    scopeId: input.query.scopeId ?? null,
+                })
             })
     }
 }
