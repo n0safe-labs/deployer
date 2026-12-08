@@ -19,7 +19,7 @@ on:
 jobs:
     # The job MUST be called `copilot-setup-steps` or Copilot will not pick it up.
     copilot-setup-steps:
-        runs-on: ubuntu-latest
+        runs-on: blacksmith-4vcpu-ubuntu-2604
         timeout-minutes: 15
         permissions:
             contents: read
@@ -63,7 +63,7 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: useblacksmith/checkout@v1
 
             - name: Set up Node.js
               uses: actions/setup-node@v4
@@ -75,8 +75,8 @@ jobs:
               with:
                   bun-version: ${{ env.BUN_VERSION }}
 
-            - name: Set up Docker Buildx
-              uses: docker/setup-buildx-action@v3
+            - name: Setup Blacksmith Builder
+              uses: useblacksmith/setup-docker-builder@v1
 
             - name: Cache Bun dependencies
               uses: actions/cache@v4
