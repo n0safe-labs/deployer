@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Deferred, Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Actor, Correlation, CurrentActor } from '@n0safe-labs/effect-core'
@@ -16,7 +16,11 @@ import {
     type PushFailure,
     type PushServiceShape,
 } from './push.service'
-import { WebPushTransport, type WebPushTransportShape } from './push.transport'
+import {
+    PushTransportError,
+    WebPushTransport,
+    type WebPushTransportShape,
+} from './push.transport'
 
 import type {
     StoredSubscription,
@@ -673,6 +677,94 @@ describe('PushService', () => {
             )
             expect(report.reason).not.toContain('SUPERSECRET')
             expect(repository.deactivate).not.toHaveBeenCalled()
+        })
+
+        it('never echoes a transport error carrying a secret body into the report', async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
+            repository.listByUser.mockReturnValue(
+                Effect.succeed([subscription()])
+            )
+            const transport: WebPushTransportShape = {
+                validate: () => Effect.void,
+                // A transport that hands back the provider's own Error instead of the
+                // documented PushTransportError; the service must still not copy it.
+                send: () =>
+                    Effect.fail(
+                        new Error(
+                            'SUPERSECRET push service body'
+                        ) as PushTransportError
+                    ),
+            }
+
+            const report = await send([owner.userId], transport)
+
+            expect(report).toMatchObject({ success: 0, failed: 1 })
+            expect(report.reason).toBe('push delivery failed')
+            expect(report.reason).not.toContain('SUPERSECRET')
+        })
+
+        it('delivers to at most four devices at a time, in parallel', async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
+            repository.listByUser.mockReturnValue(
+                Effect.succeed(
+                    Array.from({ length: 9 }, (_, index) =>
+                        subscription({
+                            id: `sub-${String(index)}`,
+                            endpoint: `https://fcm.googleapis.com/fcm/send/${String(index)}`,
+                        })
+                    )
+                )
+            )
+
+            const fourParked = Effect.runSync(Deferred.make<undefined>())
+            const release = Effect.runSync(Deferred.make<undefined>())
+            let inFlight = 0
+            let peakInFlight = 0
+
+            const transport: WebPushTransportShape = {
+                validate: () => Effect.void,
+                send: () =>
+                    Effect.gen(function* () {
+                        inFlight += 1
+                        peakInFlight = Math.max(peakInFlight, inFlight)
+                        if (inFlight === 4)
+                            yield* Deferred.succeed(fourParked, undefined)
+                        yield* Deferred.await(release)
+                        inFlight -= 1
+                        return { statusCode: 201 }
+                    }),
+            }
+
+            const report = await Effect.runPromise(
+                Effect.gen(function* () {
+                    const fiber = yield* Effect.forkChild(
+                        new PushService.live(repository, transport).sendToUsers(
+                            [owner.userId],
+                            { title: 'Service down', body: 'api is down' }
+                        )
+                    )
+                    // Bounded so a sequential fan-out fails here instead of hanging
+                    // until the suite timeout; the passing path never waits.
+                    yield* Deferred.await(fourParked).pipe(
+                        Effect.timeoutOrElse({
+                            duration: 2_000,
+                            orElse: () => Effect.succeed(undefined),
+                        })
+                    )
+                    // Four sends are parked inside the transport, so the remaining
+                    // five cannot have started: the fan-out is bounded, not a burst.
+                    expect(inFlight).toBe(4)
+                    yield* Deferred.succeed(release, undefined)
+                    return yield* Fiber.join(fiber)
+                }).pipe(
+                    Effect.provideService(PushRepository, repository),
+                    Effect.provideService(DatabasePort, { db: {} as never })
+                )
+            )
+
+            expect(peakInFlight).toBeLessThanOrEqual(4)
+            expect(peakInFlight).toBeGreaterThan(1)
+            expect(report).toMatchObject({ success: 9, failed: 0, total: 9 })
         })
 
         it('revalidates the stored endpoint before every send', async () => {

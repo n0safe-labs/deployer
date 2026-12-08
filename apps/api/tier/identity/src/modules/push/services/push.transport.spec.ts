@@ -179,6 +179,45 @@ describe('WebPushTransport send', () => {
         expect(aborted).toBe(true)
     })
 
+    it.each(['https://127.0.0.1/x', 'https://[::1]/x'])(
+        'refuses the literal loopback endpoint %s before any request',
+        async (endpoint) => {
+            const request = vi.fn((_input: PushHttpRequestInput) =>
+                Promise.resolve<PushHttpResponse>({ statusCode: 201 })
+            )
+            const transport = new WebPushTransport.live({
+                resolve: publicResolver,
+                request,
+            })
+
+            const error = await Effect.runPromise(
+                Effect.flip(transport.send({ ...delivery, endpoint }))
+            )
+
+            expect(error).toBeInstanceOf(PushTransportError)
+            expect(error.message).toContain('non-public')
+            expect(request).not.toHaveBeenCalled()
+        }
+    )
+
+    it('reduces a rejected request carrying a secret body to the generic failure', async () => {
+        const transport = new WebPushTransport.live({
+            resolve: publicResolver,
+            request: () =>
+                Promise.reject(new Error('SUPERSECRET push service body')),
+        })
+
+        const error = await Effect.runPromise(
+            Effect.flip(transport.send(delivery))
+        )
+
+        // The provider's rejection is attacker-influenced read-back; the transport may
+        // only surface its own sentence, never the cause's message.
+        expect(error).toBeInstanceOf(PushTransportError)
+        expect(error.message).toBe('push delivery failed')
+        expect(error.message).not.toContain('SUPERSECRET')
+    })
+
     it('never includes the push service body in a non-2xx failure', async () => {
         const transport = new WebPushTransport.live({
             resolve: publicResolver,
