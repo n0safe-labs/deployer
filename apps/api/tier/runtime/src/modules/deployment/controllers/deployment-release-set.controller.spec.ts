@@ -123,7 +123,7 @@ describe('DeploymentReleaseSetController', () => {
                 input: {
                     serviceIds: [ID],
                     environment: 'production',
-                    idempotencyKey: 'key-12345678',
+                    idempotencyKey: 'release-set-controller-run-a',
                 },
                 context,
             },
@@ -135,7 +135,7 @@ describe('DeploymentReleaseSetController', () => {
             {
                 serviceIds: [ID],
                 environment: 'production',
-                idempotencyKey: 'key-12345678',
+                idempotencyKey: 'release-set-controller-run-a',
             },
             'user-1',
             'admin'

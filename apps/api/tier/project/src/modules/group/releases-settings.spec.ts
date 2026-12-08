@@ -11,6 +11,7 @@ import {
     parseFreezeWindowsSetting,
     releaseSettingsPatch,
 } from './releases-settings'
+
 import type { FreezeWindowSetting } from './releases-settings'
 
 const validWindow: FreezeWindowSetting = {
@@ -120,12 +121,15 @@ describe('parseFreezeWindowsSetting', () => {
         const windows = Array.from(
             { length: MAX_FREEZE_WINDOWS + 1 },
             (_, index) =>
-                windowValue({ id: `window-${index}`, name: `Window ${index}` })
+                windowValue({
+                    id: `window-${String(index)}`,
+                    name: `Window ${String(index)}`,
+                })
         )
         const parsed = parseFreezeWindowsSetting(windows)
 
         expect(parsed.problems.join(' ')).toContain(
-            `at most ${MAX_FREEZE_WINDOWS}`
+            `at most ${String(MAX_FREEZE_WINDOWS)}`
         )
     })
 
