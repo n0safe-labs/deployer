@@ -11,13 +11,16 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * timeout, retries, start period, expected status/text, command), its process list, its port
  * mappings and its desired replicas. The runtime reports each container's Docker status,
  * Docker health, restart count, start time and port bindings. The runtime also lists the
- * deployments of the service, which is the only outcome record the platform keeps.
+ * deployments of the service, and the probe store records each check result (see below).
  *
- * ── WHAT IS NOT ────────────────────────────────────────────────────────────
- * There is no per-check result store, no latency series and no uptime history. `historyStored`
- * says so in the payload, so a screen renders "not stored" instead of inventing a probe. The
- * health service's own `/health` check is the PLATFORM's readiness, not this service's, so it
- * is not folded in here.
+ * ── WHAT IS STORED ─────────────────────────────────────────────────────────
+ * The platform stores every probe result the fleet probe runner records: status, message,
+ * latency and (when the check reported it) the HTTP status. This module exposes a bounded
+ * 24-hour history, day/week/month uptime, the latest probe and the service's alert settings.
+ * `historyStored` says whether that read succeeded: false means the history could not be read
+ * or is not stored, true with zero points means the store answered but has no samples. A screen
+ * renders that distinction instead of inventing a probe. The health service's own `/health`
+ * check is the PLATFORM's readiness, not this service's, so it is not folded in here.
  *
  * ── WHY A CONTAINER IS NOT ATTRIBUTED TO A DECLARED PROCESS ────────────────
  * A container carries its service id, never the Procfile process that started it. The runtime
@@ -32,6 +35,20 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 export const serviceHealthSourceSchema = z.enum(['containers', 'deployments'])
 export type ServiceHealthSource = z.output<typeof serviceHealthSourceSchema>
+
+/**
+ * Where a screen's evidence came from. `history` is the per-check result store, so a
+ * failed history read is named next to the container and deployment reads instead of
+ * being mistaken for "no probe has ever run".
+ */
+export const serviceHealthEvidenceSourceSchema = z.enum([
+    'containers',
+    'deployments',
+    'history',
+])
+export type ServiceHealthEvidenceSource = z.output<
+    typeof serviceHealthEvidenceSourceSchema
+>
 
 const serviceIdSchema = z.uuid()
 
@@ -82,7 +99,7 @@ export type ServiceHealthContainer = z.output<
     typeof serviceHealthContainerSchema
 >
 
-/** One finished or in-flight deployment of the service; the platform's only outcome record. */
+/** One finished or in-flight deployment of the service; the rollout outcome record. */
 export const serviceHealthDeploymentSchema = z.object({
     id: z.uuid(),
     status: z.enum([
@@ -109,6 +126,84 @@ export type ServiceHealthDeployment = z.output<
 
 // ─── Health tab ─────────────────────────────────────────────────────────────
 
+/** One stored probe result's verdict. */
+export const serviceHealthProbeStatusSchema = z.enum([
+    'healthy',
+    'unhealthy',
+    'unknown',
+    'starting',
+])
+export type ServiceHealthProbeStatus = z.output<
+    typeof serviceHealthProbeStatusSchema
+>
+
+/** One stored probe sample, already reduced to the safe fields the screen renders. */
+export const serviceHealthHistoryPointSchema = z.object({
+    at: z.iso.datetime(),
+    status: serviceHealthProbeStatusSchema,
+    latencyMs: z.number().int().nonnegative().nullable(),
+    httpStatus: z.number().int().nullable(),
+})
+export type ServiceHealthHistoryPoint = z.output<
+    typeof serviceHealthHistoryPointSchema
+>
+
+/** The bounded 24-hour sample series; points are oldest first. */
+export const serviceHealthHistorySchema = z.object({
+    windowSeconds: z.number().int().positive(),
+    points: z.array(serviceHealthHistoryPointSchema),
+    /** True when the window holds more samples than the bounded series carries. */
+    truncated: z.boolean(),
+})
+export type ServiceHealthHistory = z.output<typeof serviceHealthHistorySchema>
+
+/**
+ * One uptime window. `percentage` is null unless enough samples exist to mean something:
+ * the count still travels, so a screen can say "two samples, not enough" instead of
+ * rendering a number that looks like a measurement.
+ */
+export const serviceHealthUptimeWindowSchema = z.object({
+    percentage: z.number().min(0).max(100).nullable(),
+    samples: z.number().int().nonnegative(),
+    state: z.enum(['known', 'unknown']),
+})
+export type ServiceHealthUptimeWindow = z.output<
+    typeof serviceHealthUptimeWindowSchema
+>
+
+export const serviceHealthUptimeSchema = z.object({
+    day: serviceHealthUptimeWindowSchema,
+    week: serviceHealthUptimeWindowSchema,
+    month: serviceHealthUptimeWindowSchema,
+})
+export type ServiceHealthUptime = z.output<typeof serviceHealthUptimeSchema>
+
+/** The latest stored probe, at any age; null when the service has never been probed. */
+export const serviceHealthLastProbeSchema = z.object({
+    observedAt: z.iso.datetime(),
+    status: serviceHealthProbeStatusSchema,
+    latencyMs: z.number().int().nonnegative().nullable(),
+    httpStatus: z.number().int().nullable(),
+    /** The stored safe message, never a provider response body. */
+    message: z.string().nullable(),
+})
+export type ServiceHealthLastProbe = z.output<
+    typeof serviceHealthLastProbeSchema
+>
+
+/**
+ * The service's alert settings. The webhook URL and email address are never returned,
+ * only whether each one is configured.
+ */
+export const serviceHealthAlertingSchema = z.object({
+    enabled: z.boolean(),
+    webhookConfigured: z.boolean(),
+    emailConfigured: z.boolean(),
+    lastFailureAt: z.iso.datetime().nullable(),
+    lastRecoveryAt: z.iso.datetime().nullable(),
+})
+export type ServiceHealthAlerting = z.output<typeof serviceHealthAlertingSchema>
+
 export const serviceHealthViewSchema = z.object({
     serviceId: z.uuid(),
     check: serviceHealthCheckConfigSchema,
@@ -116,12 +211,22 @@ export const serviceHealthViewSchema = z.object({
     /** Newest first. Empty when the runtime records no deployment for the service. */
     deployments: z.array(serviceHealthDeploymentSchema),
     /**
-     * False today: the platform stores no per-check result, latency or uptime series. A screen
-     * reads this instead of assuming an empty chart means "all fine".
+     * True when the history store was read. False means the per-check read failed or the
+     * store is not available, so the four history blocks below are null and `notChecked`
+     * names `history`. True with empty points/zero samples means the store answered and
+     * has no samples — the honest empty answer, never a fabricated probe.
      */
     historyStored: z.boolean(),
-    notChecked: z.array(serviceHealthSourceSchema),
-    denied: z.array(serviceHealthSourceSchema),
+    /** Null only when `historyStored` is false. Empty points when nothing was probed. */
+    history: serviceHealthHistorySchema.nullable(),
+    /** Null only when `historyStored` is false. Windows with 0 samples are `unknown`. */
+    uptime: serviceHealthUptimeSchema.nullable(),
+    /** Null when `historyStored` is false or the service has never been probed. */
+    lastProbe: serviceHealthLastProbeSchema.nullable(),
+    /** Null when `historyStored` is false or the service stores no alert configuration. */
+    alerting: serviceHealthAlertingSchema.nullable(),
+    notChecked: z.array(serviceHealthEvidenceSourceSchema),
+    denied: z.array(serviceHealthEvidenceSourceSchema),
     generatedAt: z.string(),
 })
 export type ServiceHealthView = z.output<typeof serviceHealthViewSchema>

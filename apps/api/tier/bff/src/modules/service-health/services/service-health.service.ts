@@ -13,6 +13,7 @@ import { dockerContract } from '@deployer/runtime-contracts'
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ServiceHealthHistoryRepository } from '../repositories/service-health-history.repository'
 import { ServiceHealthClientsPort } from '../service-health.ports'
 
 /** Every container of one service, in one page. The runtime caps a page at 500. */
@@ -101,6 +102,14 @@ function toDeployment(run: {
  * first is retryable and named; the second is a real answer. `attempt` keeps the error channel
  * open-free while recording which of the two happened.
  *
+ * ── WHY A FAILED HISTORY READ DOES NOT FAIL THE TAB ─────────────────────────
+ * Probe history is one block of the page, next to the declared check and the live
+ * containers. If the store is unavailable, the containers and deployments are still real
+ * evidence; the payload answers `historyStored: false`, null history blocks and `history`
+ * in `notChecked` instead of turning the whole tab into an error. A successful read with
+ * zero samples is different: `historyStored: true`, empty points and `unknown` uptime, so
+ * the screen never fabricates a probe or a percentage.
+ *
  * ── WHY FLEET NODE HEALTH IS NOT ATTACHED ───────────────────────────────────
  * The fleet contract exposes node health, but a container row carries its service id and no
  * node id, and a deployment row carries no node id either. Attaching a node's verdict to this
@@ -118,8 +127,10 @@ class ServiceHealthServiceImpl {
                 })
             }
 
-            const outcomes = newOutcomes<'containers' | 'deployments'>()
-            const [page, deploymentsPage] = yield* Effect.all(
+            const outcomes = newOutcomes<
+                'containers' | 'deployments' | 'history'
+            >()
+            const [page, deploymentsPage, history] = yield* Effect.all(
                 [
                     attempt(
                         outcomes,
@@ -160,6 +171,15 @@ class ServiceHealthServiceImpl {
                             },
                         })
                     ),
+                    attempt(
+                        outcomes,
+                        'history',
+                        Effect.gen(function* () {
+                            const repository =
+                                yield* ServiceHealthHistoryRepository
+                            return yield* repository.read(serviceId)
+                        })
+                    ),
                 ] as const,
                 { concurrency: 'unbounded' }
             )
@@ -184,8 +204,12 @@ class ServiceHealthServiceImpl {
                 check,
                 containers: (page?.data ?? []).map(toHealthContainer),
                 deployments: (deploymentsPage?.data ?? []).map(toDeployment),
-                // No per-check result, latency or uptime store exists on the platform.
-                historyStored: false,
+                // The store answered (even with zero samples) vs the read failed.
+                historyStored: history !== null,
+                history: history?.history ?? null,
+                uptime: history?.uptime ?? null,
+                lastProbe: history?.lastProbe ?? null,
+                alerting: history?.alerting ?? null,
                 notChecked: [...outcomes.notChecked].sort(),
                 denied: [...outcomes.denied].sort(),
                 generatedAt: new Date().toISOString(),
