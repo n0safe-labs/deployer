@@ -270,8 +270,35 @@ export function databaseConnectionString(input: {
     readonly username: string
     readonly password: string
 }): string {
+    return databaseConnectionUrl(input, encodeURIComponent(input.password))
+}
+
+/**
+ * The same URI with a literal `<password>` placeholder and no secret. The
+ * connection helper is a READ, so it must not decrypt the sealed password; this
+ * template and the real string share one builder, so they cannot drift.
+ */
+export function databaseConnectionTemplate(input: {
+    readonly engine: ManagedDatabaseEngine
+    readonly host: string
+    readonly port: number
+    readonly databaseName: string
+    readonly username: string
+}): string {
+    return databaseConnectionUrl(input, '<password>')
+}
+
+function databaseConnectionUrl(
+    input: {
+        readonly engine: ManagedDatabaseEngine
+        readonly host: string
+        readonly port: number
+        readonly databaseName: string
+        readonly username: string
+    },
+    password: string
+): string {
     const user = encodeURIComponent(input.username)
-    const password = encodeURIComponent(input.password)
     const host = `${input.host}:${String(input.port)}`
     switch (input.engine) {
         case 'postgres':

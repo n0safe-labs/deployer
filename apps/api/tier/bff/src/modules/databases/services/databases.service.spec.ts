@@ -129,6 +129,88 @@ describe('the managed-database forwarding surface', () => {
         })
     })
 
+    it('forwards the import, its history and the connection helper unchanged', async () => {
+        const execution = {
+            id: DATABASE_ID,
+            databaseId: DATABASE_ID,
+            engine: 'postgres' as const,
+            filename: 'orders.sql',
+            sizeBytes: 128,
+            mode: 'append' as const,
+            status: 'succeeded' as const,
+            startedAt: new Date('2026-12-08T12:00:00.000Z'),
+            finishedAt: new Date('2026-12-08T12:00:01.000Z'),
+            error: null,
+        }
+        const history = { data: [execution] }
+        const helper = {
+            engine: 'postgres' as const,
+            host: 'db',
+            port: 5432,
+            database: 'app',
+            username: 'app',
+            publicPort: null,
+            urlTemplate: 'postgresql://app:<password>@db:5432/app',
+            envSnippet:
+                "DATABASE_URL='postgresql://app:<password>@db:5432/app'",
+            commands: [
+                {
+                    id: 'psql',
+                    label: 'psql',
+                    command: 'psql "$DATABASE_URL"',
+                },
+            ],
+            note: 'Replace <password>.',
+        }
+        const runtime = {
+            importDump: vi.fn(() => Effect.succeed(execution)),
+            importExecutionList: vi.fn(() => Effect.succeed(history)),
+            connectionHelper: vi.fn(() => Effect.succeed(helper)),
+        }
+        const { service, effectFor } = makeService(runtime)
+
+        const body = {
+            filename: 'orders.sql',
+            content: 'Q1JFQVRFIFRBQkxF',
+            replace: false,
+            confirm: false,
+        }
+        await expect(
+            Effect.runPromise(
+                service.importDump({
+                    params: { id: DATABASE_ID },
+                    body,
+                })
+            )
+        ).resolves.toBe(execution)
+        await expect(
+            Effect.runPromise(
+                service.importExecutionList({
+                    params: { id: DATABASE_ID },
+                    query: { limit: 20 },
+                })
+            )
+        ).resolves.toBe(history)
+        await expect(
+            Effect.runPromise(
+                service.connectionHelper({
+                    params: { id: DATABASE_ID },
+                })
+            )
+        ).resolves.toBe(helper)
+
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(runtime.importDump).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body,
+        })
+        expect(runtime.importExecutionList).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            query: { limit: 20 },
+        })
+        expect(JSON.stringify(helper)).not.toMatch(/"password"\s*:/)
+    })
+
     it('forwards backup scheduling and execution reads unchanged', async () => {
         const schedules = { data: [] }
         const executions = { data: [] }

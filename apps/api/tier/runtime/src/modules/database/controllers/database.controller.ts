@@ -222,6 +222,22 @@ export class DatabaseController {
             })
     }
 
+    @Implement(databaseContract.connectionHelper)
+    connectionHelper() {
+        return procedure(databaseContract.connectionHelper)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseListAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const databases = yield* ManagedDatabaseService
+                return yield* databases.connectionHelper(input.params.id)
+            })
+    }
+
     // ── Backups ─────────────────────────────────────────────────────────────
 
     @Implement(databaseContract.backupScheduleList)

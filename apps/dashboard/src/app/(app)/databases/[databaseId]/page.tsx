@@ -35,6 +35,7 @@ import { useUrlState } from '@/lib/use-url-state'
 import { BackupsTab } from './_components/backups-tab'
 import { ConnectionTab } from './_components/connection-tab'
 import { HaTab } from './_components/ha-tab'
+import { ImportDumpSheet } from './_components/import-dump-sheet'
 import { OverviewTab } from './_components/overview-tab'
 import { PitrTab } from './_components/pitr-tab'
 
@@ -87,6 +88,7 @@ export default function DatabasePage() {
         router.push('/databases')
     })
     const [action, setAction] = useState<Action | null>(null)
+    const [importOpen, setImportOpen] = useState(false)
     const [refreshing, setRefreshing] = useState(false)
 
     const refresh = async (): Promise<void> => {
@@ -185,6 +187,13 @@ export default function DatabasePage() {
             },
         },
         {
+            label: 'Import dump…',
+            disabled: database.status === 'removing',
+            onSelect: () => {
+                setImportOpen(true)
+            },
+        },
+        {
             label: 'Delete database…',
             tone: 'danger' as const,
             separatorBefore: true,
@@ -264,6 +273,12 @@ export default function DatabasePage() {
             ) : null}
             {state.tab === 'pitr' ? <PitrTab database={database} /> : null}
             {state.tab === 'ha' ? <HaTab database={database} /> : null}
+
+            <ImportDumpSheet
+                database={database}
+                open={importOpen}
+                onOpenChange={setImportOpen}
+            />
 
             {actionCopy === null ? null : (
                 <ConfirmDialog

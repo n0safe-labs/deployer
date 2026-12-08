@@ -14,7 +14,10 @@ import {
     Panel,
 } from '@deployer/ui/dashboard'
 
-import { useRevealConnectionString } from '@/domains/databases/hooks'
+import {
+    useDatabaseConnectionHelper,
+    useRevealConnectionString,
+} from '@/domains/databases/hooks'
 
 /** The exact fields the runtime's `connectionString` procedure returns. */
 interface RevealedConnection {
@@ -25,6 +28,69 @@ interface RevealedConnection {
     username: string
     password: string
     publicPort: number | null
+}
+
+/**
+ * The read-only helper. It carries a `<password>` placeholder, so unlike the
+ * reveal it is safe to cache and to leave on screen: the secret never enters
+ * this response.
+ */
+function ConnectionHelperPanel({ databaseId }: { databaseId: string }) {
+    const helper = useDatabaseConnectionHelper(databaseId)
+
+    if (helper.isPending) {
+        return (
+            <Panel title="Copy-ready commands" padded>
+                <p className="text-muted-foreground text-sm" role="status">
+                    Building the commands…
+                </p>
+            </Panel>
+        )
+    }
+
+    if (helper.data === undefined) {
+        return (
+            <Panel title="Copy-ready commands" padded>
+                <InlineAlert tone="warn" title="The helper could not be read">
+                    {errorMessage(helper.error)}
+                </InlineAlert>
+            </Panel>
+        )
+    }
+
+    return (
+        <Panel
+            title="Copy-ready commands"
+            padded
+            description="The URL and .env block carry a placeholder instead of the password. Fill it from the one-time reveal above, or with the password your operator keeps. Commands read the environment, so the secret never appears in shell history."
+        >
+            <div className="space-y-4">
+                <CodeBlock
+                    code={helper.data.envSnippet}
+                    label=".env snippet"
+                    lang="shell"
+                    wrap
+                    maxHeight="none"
+                />
+                {helper.data.commands.map((command) => (
+                    <CodeBlock
+                        key={command.id}
+                        code={command.command}
+                        label={command.label}
+                        lang="shell"
+                        wrap
+                        maxHeight="none"
+                    />
+                ))}
+                <p className="text-muted-foreground text-sm">
+                    {helper.data.note}
+                    {helper.data.publicPort === null
+                        ? ' The host is the internal overlay name; this database has no published port.'
+                        : ` The published port is ${String(helper.data.publicPort)}, reachable on a cluster node while its window is open.`}
+                </p>
+            </div>
+        </Panel>
+    )
 }
 
 /**
@@ -65,40 +131,43 @@ export function ConnectionTab({
 
     if (connection === null) {
         return (
-            <Panel
-                title="Connection"
-                padded
-                description="The runtime keeps the password sealed. Revealing it is an explicit call; the result is shown here only and is not stored by this screen."
-            >
-                {reveal.isError ? (
-                    <InlineAlert
-                        tone="danger"
-                        title="The connection string was not revealed"
-                    >
-                        {errorMessage(reveal.error)}
-                    </InlineAlert>
-                ) : null}
-                <EmptyState
-                    title="The connection string is hidden"
-                    hint={`Reveal the host, port, database, username and password for ${databaseName}. Treat the URL as a secret: it contains the password.`}
-                    action={
-                        <Button
-                            variant="primary"
-                            loading={reveal.pending}
-                            onClick={() => {
-                                reveal.mutate(databaseId, {
-                                    onSuccess: (data) => {
-                                        setConnection(data)
-                                    },
-                                })
-                            }}
+            <div className="space-y-6">
+                <Panel
+                    title="Connection"
+                    padded
+                    description="The runtime keeps the password sealed. Revealing it is an explicit call; the result is shown here only and is not stored by this screen."
+                >
+                    {reveal.isError ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="The connection string was not revealed"
                         >
-                            <Eye aria-hidden />
-                            Reveal connection string
-                        </Button>
-                    }
-                />
-            </Panel>
+                            {errorMessage(reveal.error)}
+                        </InlineAlert>
+                    ) : null}
+                    <EmptyState
+                        title="The connection string is hidden"
+                        hint={`Reveal the host, port, database, username and password for ${databaseName}. Treat the URL as a secret: it contains the password.`}
+                        action={
+                            <Button
+                                variant="primary"
+                                loading={reveal.pending}
+                                onClick={() => {
+                                    reveal.mutate(databaseId, {
+                                        onSuccess: (data) => {
+                                            setConnection(data)
+                                        },
+                                    })
+                                }}
+                            >
+                                <Eye aria-hidden />
+                                Reveal connection string
+                            </Button>
+                        }
+                    />
+                </Panel>
+                <ConnectionHelperPanel databaseId={databaseId} />
+            </div>
         )
     }
 
@@ -184,6 +253,8 @@ export function ConnectionTab({
                     it or opening another database clears it.
                 </p>
             </Panel>
+
+            <ConnectionHelperPanel databaseId={databaseId} />
         </div>
     )
 }

@@ -15,6 +15,7 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../core/runtime.errors'
+import { buildDatabaseConnectionHelper } from '../database-connection.rules'
 import {
     MANAGED_DATABASE_OVERLAY,
     buildManagedDatabaseSpec,
@@ -289,6 +290,32 @@ export class ManagedDatabaseServiceImpl {
                 password: row.password,
                 publicPort,
             }
+        })
+    }
+
+    /**
+     * Copy-ready commands and a `.env` snippet. This is a READ: it never selects
+     * the sealed password, so the URL carries a `<password>` placeholder and the
+     * one-shot reveal stays the only secret-reveal path.
+     */
+    connectionHelper(id: string) {
+        return Effect.gen(function* () {
+            const store = yield* ManagedDatabaseStore
+            const row = yield* store.findById(id)
+            if (row === null)
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Managed database "${id}" was not found`,
+                    })
+                )
+            return buildDatabaseConnectionHelper({
+                engine: row.engine,
+                host: managedDatabaseTargetServiceName(row),
+                port: row.port,
+                databaseName: row.databaseName,
+                username: row.username,
+                publicPort: activePublicPort(row),
+            })
         })
     }
 

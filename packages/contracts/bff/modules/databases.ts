@@ -28,6 +28,9 @@ export {
     databaseStopContract,
     databaseRestartContract,
     databaseConnectionStringContract,
+    databaseImportContract,
+    databaseImportExecutionListContract,
+    databaseConnectionHelperContract,
     databaseBackupScheduleListContract,
     databaseBackupScheduleCreateContract,
     databaseBackupScheduleDeleteContract,
@@ -48,6 +51,13 @@ export {
 
 export type {
     DatabaseListInput,
+    DatabaseImportInput,
+    DatabaseImportExecution,
+    DatabaseImportExecutionList,
+    DatabaseImportMode,
+    DatabaseImportStatus,
+    DatabaseConnectionHelper,
+    DatabaseConnectionHelperCommand,
     DatabasePitrBaseBackup,
     DatabasePitrBaseBackupStatus,
     DatabasePitrConfig,
@@ -76,3 +86,5 @@ export type {
     DatabaseHaStatusResponse,
     DatabaseHaTopology,
 } from '@deployer/runtime-contracts'
+
+export { DATABASE_IMPORT_MAX_BYTES } from '@deployer/runtime-contracts'

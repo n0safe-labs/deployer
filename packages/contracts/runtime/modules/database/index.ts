@@ -16,12 +16,18 @@ import {
     type ComputeInputSchema,
 } from '@deployer/orpc-utils'
 
+import { databaseConnectionHelperSchema } from './connection-helper'
 import {
     databaseHaEnableInputSchema,
     databaseHaFailoverInputSchema,
     databaseHaFailoverResultSchema,
     databaseHaStatusResponseSchema,
 } from './ha'
+import {
+    databaseImportExecutionListSchema,
+    databaseImportExecutionSchema,
+    databaseImportInputSchema,
+} from './import'
 import {
     databasePitrBaseBackupResponseSchema,
     databasePitrEnableInputSchema,
@@ -33,7 +39,9 @@ import {
     databasePitrWalStatusResponseSchema,
 } from './pitr'
 
+export * from './connection-helper'
 export * from './ha'
+export * from './import'
 export * from './pitr'
 
 const databaseOps = standard.zod(managedDatabaseSchema, 'managedDatabase')
@@ -72,6 +80,18 @@ const haStatusOps = standard.zod(
 const haFailoverOps = standard.zod(
     databaseHaFailoverResultSchema,
     'databaseHaFailover'
+)
+const importExecutionOps = standard.zod(
+    databaseImportExecutionSchema,
+    'databaseImportExecution'
+)
+const importExecutionListOps = standard.zod(
+    databaseImportExecutionListSchema,
+    'databaseImportExecutionList'
+)
+const connectionHelperOps = standard.zod(
+    databaseConnectionHelperSchema,
+    'databaseConnectionHelper'
 )
 
 export const databaseListConfigSchemas = createFilterConfig(databaseOps)
@@ -141,9 +161,7 @@ export const databaseDeleteContract = databaseOps
 export const databaseStartContract = databaseOps
     .create()
     .input((b) =>
-        b
-            .params((p) => p`/${p('id', z.uuid())}/start`)
-            .body(z.object({}))
+        b.params((p) => p`/${p('id', z.uuid())}/start`).body(z.object({}))
     )
     .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -152,9 +170,7 @@ export const databaseStartContract = databaseOps
 export const databaseStopContract = databaseOps
     .create()
     .input((b) =>
-        b
-            .params((p) => p`/${p('id', z.uuid())}/stop`)
-            .body(z.object({}))
+        b.params((p) => p`/${p('id', z.uuid())}/stop`).body(z.object({}))
     )
     .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -163,9 +179,7 @@ export const databaseStopContract = databaseOps
 export const databaseRestartContract = databaseOps
     .create()
     .input((b) =>
-        b
-            .params((p) => p`/${p('id', z.uuid())}/restart`)
-            .body(z.object({}))
+        b.params((p) => p`/${p('id', z.uuid())}/restart`).body(z.object({}))
     )
     .output(managedDatabaseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -193,6 +207,53 @@ export const databaseConnectionStringContract = databaseOps
             publicPort: z.number().int().nullable(),
         })
     )
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * POST /databases/:id/import — load a text SQL dump (or a mongodump archive)
+ * into the existing database. Refused for Redis, a stopped database, an
+ * oversized or non-text payload, and an unconfirmed replacement. A failed
+ * append import is recorded as `failed`; it is returned, not thrown, so the
+ * screen can show the history row.
+ */
+export const databaseImportContract = importExecutionOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/import`)
+            .body(databaseImportInputSchema)
+    )
+    .output(databaseImportExecutionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** GET /databases/:id/imports — the safe import ledger, newest first. */
+export const databaseImportExecutionListContract = importExecutionListOps
+    .list()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/imports`)
+            .query(
+                z
+                    .object({
+                        limit: z.number().int().min(1).max(100).default(20),
+                    })
+                    .default({ limit: 20 })
+            )
+    )
+    .output(databaseImportExecutionListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * GET /databases/:id/connection-helper — copy-ready commands and a `.env`
+ * snippet with a `<password>` placeholder. Never reads the sealed password.
+ */
+export const databaseConnectionHelperContract = connectionHelperOps
+    .read()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/connection-helper`))
+    .output(databaseConnectionHelperSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -293,9 +354,7 @@ export const databasePitrDisableContract = pitrStatusOps
 export const databasePitrBaseBackupContract = pitrBaseBackupOps
     .create()
     .input((b) =>
-        b
-            .params((p) => p`/${p('id', z.uuid())}/pitr/base`)
-            .body(z.object({}))
+        b.params((p) => p`/${p('id', z.uuid())}/pitr/base`).body(z.object({}))
     )
     .output(databasePitrBaseBackupResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -366,9 +425,7 @@ export const databaseHaEnableContract = haStatusOps
 export const databaseHaDisableContract = haStatusOps
     .create()
     .input((b) =>
-        b
-            .params((p) => p`/${p('id', z.uuid())}/ha/disable`)
-            .body(z.object({}))
+        b.params((p) => p`/${p('id', z.uuid())}/ha/disable`).body(z.object({}))
     )
     .output(databaseHaStatusResponseSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -401,6 +458,9 @@ export const databaseContract = oc
         stop: databaseStopContract,
         restart: databaseRestartContract,
         connectionString: databaseConnectionStringContract,
+        importDump: databaseImportContract,
+        importExecutionList: databaseImportExecutionListContract,
+        connectionHelper: databaseConnectionHelperContract,
         backupScheduleList: databaseBackupScheduleListContract,
         backupScheduleCreate: databaseBackupScheduleCreateContract,
         backupScheduleDelete: databaseBackupScheduleDeleteContract,

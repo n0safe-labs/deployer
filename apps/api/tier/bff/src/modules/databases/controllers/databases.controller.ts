@@ -116,6 +116,39 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.connectionHelper)
+    connectionHelper() {
+        return procedure(contract.connectionHelper)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.connectionHelper(input)
+            })
+    }
+
+    @Implement(contract.importDump)
+    importDump() {
+        return procedure(contract.importDump)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.importDump(input)
+            })
+    }
+
+    @Implement(contract.importExecutionList)
+    importExecutionList() {
+        return procedure(contract.importExecutionList)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.importExecutionList(input)
+            })
+    }
+
     @Implement(contract.backupScheduleList)
     backupScheduleList() {
         return procedure(contract.backupScheduleList)

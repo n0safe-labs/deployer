@@ -14,12 +14,14 @@ import { BackupDestinationModule } from '../../core/backup/backup-destination.mo
 import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 
+import { DatabaseImportController } from './controllers/database-import.controller'
 import { DatabaseController } from './controllers/database.controller'
 import { HaController } from './controllers/ha.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
 import { PlatformDbBackupConfig } from './platform-db-backup.config'
 import { PlatformDbBackupConfigPort } from './platform-db-backup.ports'
+import { DatabaseImportStore } from './repositories/database-import.repository'
 import { HaStore } from './repositories/ha.repository'
 import { ManagedDatabaseStore } from './repositories/managed-database.repository'
 import { PitrStore } from './repositories/pitr.repository'
@@ -27,6 +29,7 @@ import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
+import { DatabaseImportService } from './services/database-import.service'
 import { HaReconciler } from './services/ha-reconciler.service'
 import { HaService } from './services/ha.service'
 import { ManagedDatabaseService } from './services/managed-database.service'
@@ -56,6 +59,7 @@ export class DatabaseDomainModule extends createModuleContext({
     ],
     controllers: [
         DatabaseController,
+        DatabaseImportController,
         PitrController,
         HaController,
         PlatformDbBackupController,
@@ -76,6 +80,10 @@ export class DatabaseDomainModule extends createModuleContext({
             useValue: HaStore.live,
         },
         {
+            provide: DatabaseImportStore,
+            useClass: DatabaseImportStore.live,
+        },
+        {
             provide: ManagedDatabaseService,
             useValue: ManagedDatabaseService.live,
         },
@@ -91,6 +99,10 @@ export class DatabaseDomainModule extends createModuleContext({
         {
             provide: PitrService,
             useClass: PitrService.live,
+        },
+        {
+            provide: DatabaseImportService,
+            useClass: DatabaseImportService.live,
         },
         {
             provide: PitrScheduler,

@@ -89,6 +89,29 @@ class DatabasesServiceImpl {
         })
     }
 
+    /** A dump import; the runtime owns every refusal and the safe ledger row. */
+    importDump(input: DatabaseInput<'importDump'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.importDump(input)
+        })
+    }
+
+    importExecutionList(input: DatabaseInput<'importExecutionList'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.importExecutionList(input)
+        })
+    }
+
+    /** Read-only commands with a `<password>` placeholder; never a secret. */
+    connectionHelper(input: DatabaseInput<'connectionHelper'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.connectionHelper(input)
+        })
+    }
+
     backupScheduleList(input: DatabaseInput<'backupScheduleList'>) {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()

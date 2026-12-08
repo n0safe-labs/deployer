@@ -258,6 +258,75 @@ export function useRevealConnectionString() {
     })
 }
 
+/**
+ * Copy-ready commands and a `.env` snippet. The runtime builds them with a
+ * `<password>` placeholder, so this read never carries the secret and is safe
+ * to cache like any other screen read.
+ */
+export function useDatabaseConnectionHelper(databaseId: string) {
+    return useQuery({
+        ...orpc.databases.connectionHelper.queryOptions({
+            input: { params: { id: databaseId } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: databaseId !== '',
+    })
+}
+
+// ── dump import ─────────────────────────────────────────────────────────────
+
+export function useDatabaseImports(databaseId: string, enabled = true) {
+    return useQuery({
+        ...orpc.databases.importExecutionList.queryOptions({
+            input: { params: { id: databaseId }, query: { limit: 20 } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: enabled && databaseId !== '',
+    })
+}
+
+export interface ImportDatabaseDumpInput {
+    filename: string
+    /** Base64 of the file bytes; the sheet reads the file and encodes it. */
+    content: string
+    replace: boolean
+    confirm: boolean
+}
+
+/**
+ * A failed import is recorded and returned with `status: "failed"`; the person
+ * sees that as an error, while the invalidation still surfaces the history row.
+ */
+export function useImportDatabaseDump(databaseId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Import dump',
+        success: (execution) =>
+            execution.status === 'succeeded'
+                ? `Imported ${String(execution.sizeBytes)} bytes`
+                : 'The import is running',
+        mutationFn: async (input: ImportDatabaseDumpInput) => {
+            const execution = await orpcClient.databases.importDump({
+                params: { id: databaseId },
+                body: input,
+            })
+            if (execution.status === 'failed') {
+                throw new Error(
+                    execution.error ??
+                        'The runtime recorded the import as failed without a reason'
+                )
+            }
+            return execution
+        },
+        invalidate: DATABASES,
+        onError: () => {
+            void queryClient.invalidateQueries({
+                queryKey: orpc.databases.key(),
+            })
+        },
+    })
+}
+
 // ── backups ─────────────────────────────────────────────────────────────────
 
 export function useDatabaseBackupSchedules(databaseId: string) {
