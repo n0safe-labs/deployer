@@ -64,24 +64,6 @@ export interface PollingViolation {
  */
 export const LEGACY_REFETCH_INTERVAL_SITES = {
     'src/domains/access/hooks.ts': 1,
-    'src/domains/backups/hooks.ts': 1,
-    'src/domains/board/hooks.ts': 1,
-    'src/domains/containers/hooks.ts': 3,
-    'src/domains/email/hooks.ts': 1,
-    'src/domains/fleet/hooks.ts': 7,
-    'src/domains/fleet/provision-hooks.ts': 1,
-    'src/domains/fleet/swarm-hooks.ts': 5,
-    'src/domains/inbox/hooks.ts': 3,
-    'src/domains/log-drains/hooks.ts': 2,
-    'src/domains/network/hooks.ts': 2,
-    'src/domains/on-call/hooks.ts': 1,
-    'src/domains/platform-metrics/hooks.ts': 1,
-    'src/domains/releases/hooks.ts': 6,
-    'src/domains/service-config/observability-hooks.ts': 1,
-    'src/domains/settings/hooks.ts': 2,
-    'src/domains/swarm/hooks.ts': 1,
-    'src/domains/topology/internal-hooks.ts': 1,
-    'src/domains/upgrade/hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 /**
@@ -101,6 +83,57 @@ const DEFAULT_BASELINE: PollingBaseline = {
 
 function normalizePath(file: string): string {
     return file.replace(/\\/g, '/').replace(/^\.\//, '')
+}
+
+/**
+ * Comments blanked out, offsets and newlines preserved.
+ *
+ * The README and the `live-orpc` documentation name the token to explain why it
+ * is banned; counting documentation as a live poll makes the guard report its
+ * own rule. Strings are kept because an option key can only be read in code.
+ */
+function blankComments(source: string): string {
+    let out = ''
+    let quote: string | null = null
+    for (let i = 0; i < source.length; i += 1) {
+        const char = source[i] ?? ''
+        const next = source[i + 1] ?? ''
+        if (quote !== null) {
+            out += char
+            if (char === '\\') {
+                out += next
+                i += 1
+            } else if (char === quote) quote = null
+            continue
+        }
+        if (char === '"' || char === "'" || char === '`') {
+            quote = char
+            out += char
+            continue
+        }
+        if (char === '/' && next === '/') {
+            while (i < source.length && source[i] !== '\n') {
+                out += ' '
+                i += 1
+            }
+            out += '\n'
+            continue
+        }
+        if (char === '/' && next === '*') {
+            while (
+                i < source.length &&
+                !(source[i] === '*' && source[i + 1] === '/')
+            ) {
+                out += source[i] === '\n' ? '\n' : ' '
+                i += 1
+            }
+            out += '  '
+            i += 1
+            continue
+        }
+        out += char
+    }
+    return out
 }
 
 function lineOf(source: string, index: number): number {
@@ -160,7 +193,7 @@ export function findPollingViolations(
         if (TEST_FILE.test(file)) continue
         const seen = new Map<PollingToken, readonly number[]>()
         for (const token of TOKENS) {
-            const lines = tokenLines(source.content, token)
+            const lines = tokenLines(blankComments(source.content), token)
             if (lines.length > 0) seen.set(token, lines)
         }
         if (seen.size > 0) counts.set(file, seen)

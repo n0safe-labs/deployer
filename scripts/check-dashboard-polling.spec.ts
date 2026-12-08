@@ -82,6 +82,24 @@ describe('findPollingViolations', () => {
         })
     })
 
+    it('ignores the token in documentation comments', () => {
+        const violations = findPollingViolations(
+            [
+                source(
+                    'src/lib/live-orpc.ts',
+                    '// Both replace `refetchInterval`: the server pushes.\nexport const live = true\n'
+                ),
+                source(
+                    'src/lib/README.md.ts',
+                    '/* Never add refetchInterval to a screen. */\nexport const doc = true\n'
+                ),
+            ],
+            baseline()
+        )
+
+        expect(violations).toEqual([])
+    })
+
     it('does not treat refetchIntervalInBackground as a poll', () => {
         const violations = findPollingViolations(
             [
