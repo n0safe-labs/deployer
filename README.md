@@ -23,8 +23,10 @@ bun run dev          # Docker-orchestrated full stack
 bun run dev:local    # local Turbo dev (Postgres/Redis still needed)
 ```
 
-The first boot opens the setup flow at `http://localhost:3016`; the dashboard is
-on `http://localhost:3100`.
+In the compose dev stack, the first boot opens the setup flow at
+`http://setup.deployer.localhost`; the dashboard is on
+`http://web.deployer.localhost`. Everything is served through a loopback-only
+Traefik, so no app port is exposed to the LAN.
 
 ## Validate
 

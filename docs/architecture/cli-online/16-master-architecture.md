@@ -664,7 +664,7 @@ ReleaseResolver.resolve({ imageSource, manifestUrl?, releaseVersion?, channel? }
 | `DEPLOYER_ORCHESTRATOR_URL`     | n/a (internal)     | `http://svc-orchestrator:3100`        | no      |
 | `DEPLOYER_ORCHESTRATOR_SOCKET`  | n/a                | UDS path                              | no      |
 | `DEPLOYER_CONTROL_TOKEN_FILE`   | n/a                | `${DEPLOYER_STATE_DIR}/control-token` | yes     |
-| `DEPLOYER_API_URL`              | public API         | `http://localhost:3007`               | no      |
+| `DEPLOYER_API_URL`              | public API         | `http://api.deployer.localhost`       | no      |
 | `DEPLOYER_TOKEN`/`_FILE`        | optional CI        | optional                              | yes     |
 
 ### 11.3 Precedence
@@ -820,7 +820,7 @@ cutover. `RemoteInitializationService` remains the enrollment executor, but its
   dashboard `/device` approval page.
 - Credentials are origin-scoped, `0600`/`0700`, atomic writes, symlink refusal.
 - Precedence: `--api` > `DEPLOYER_API_URL` > saved profile > compiled online
-  default; local dev `http://localhost:3007`.
+  default; compose dev `http://api.deployer.localhost` (native `http://127.0.0.1:3007`).
 - Typed oRPC client through `ServiceClientRegistry` / `createEffectClient`.
 - Raw `fetch` is limited to Better Auth endpoints with no platform contract.
 - `whoami`/version use `auth.session` + `system.info`.

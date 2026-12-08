@@ -3,6 +3,11 @@
 > **Status:** canonical
 > **Answers:** how to reach the platform in dev and prod now that
 > `*.deployer.localhost` is gone, and how Traefik resolves its backends.
+>
+> **Current note (compose dev):** the `*.deployer.localhost` hostnames are back
+> behind a loopback-only Traefik, and the app containers publish no host ports.
+> See [`cli-online/12-local-dev-env.md`](cli-online/12-local-dev-env.md) for the
+> live topology; the port list in §6.2 describes the older monolith.
 
 ## 6.1 The problem with `*.deployer.localhost`
 

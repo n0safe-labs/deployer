@@ -41,7 +41,7 @@ reported on stderr before the first request.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `DEPLOYER_API_URL` | no | `http://127.0.0.1:3007` | BFF origin. Set it to the platform's public API origin in production, e.g. `https://api.example.com`. A base path is allowed. |
+| `DEPLOYER_API_URL` | no | `http://api.deployer.localhost` | BFF origin. Set it to the platform's public API origin in production, e.g. `https://api.example.com`. A base path is allowed. A `native` stack uses `http://127.0.0.1:3007`. |
 | `DEPLOYER_API_TOKEN` | **yes** | — | A bearer token or a `dk_…` API key. Sent as `Authorization: Bearer …`; a `dk_` key is also sent as `x-api-key` because that is the header Better Auth's API-key plugin reads. |
 | `DEPLOYER_PROJECT_ID` | no | — | Default project for `services.list`, `deployments.list` and `domains.list` when the tool call omits `projectId`. |
 

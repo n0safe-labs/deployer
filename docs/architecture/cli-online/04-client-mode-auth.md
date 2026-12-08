@@ -30,9 +30,10 @@
   written `0600` in a `0700` directory. `--api`/`DEPLOYER_API_URL` select the API; they
   never cause a credential saved for another origin to be sent to the new one.
 - **Precedence is exact:** `--api` > `DEPLOYER_API_URL` > selected profile's saved
-  `apiUrl` > compiled `DEFAULT_API_URL` (online). Local dev sets
-  `DEPLOYER_API_URL=http://localhost:3007`, the BFF's published port; online builds
-  carry the hosted origin, never `http://localhost:3001`.
+  `apiUrl` > compiled `DEFAULT_API_URL` (online). Local compose dev sets
+  `DEPLOYER_API_URL=http://api.deployer.localhost`, the loopback ingress; a native
+  stack uses `http://127.0.0.1:3007`. Online builds carry the hosted origin, never
+  `http://localhost:3001`.
 - **Every client command uses a typed oRPC client.** `createORPCClient` over
   `OpenAPILink`, wrapped by the existing `@deployer/service-client`
   `ServiceClientRegistry`, and `createEffectClient` via `bindEffect` inside Effect
@@ -146,7 +147,7 @@
 | "every command maps to existing procedures" | §11.3                                                                     | Several commands have no procedure                             | Add contracts (`system`, `auth`, `platformHealth`, `platformEvents`, project list); do not raw-path. |
 | `--json`/`--quiet`                          | §11.5                                                                     | None implemented                                               | Add the output contract in §4.8.                                                                     |
 | `logout`                                    | §11.3                                                                     | None                                                           | Add it.                                                                                              |
-| Local default                               | §11.2/local dev                                                           | `apiBase` defaults to `http://localhost:3001`                  | Default `http://localhost:3007` in dev; compiled online default otherwise.                           |
+| Local default                               | §11.2/local dev                                                           | `apiBase` defaults to `http://localhost:3001`                  | Default `http://api.deployer.localhost` in compose dev (native uses `http://127.0.0.1:3007`); compiled online default otherwise. |
 
 ---
 
@@ -260,8 +261,8 @@ export type CredentialFile = {
 
 #### Why profiles
 
-One CLI binary is used against several APIs: a local dev stack
-(`http://localhost:3007`), a staging platform, and production. A single `apiUrl` field
+One CLI binary is used against several APIs: a local compose stack
+(`http://api.deployer.localhost`), a staging platform, and production. A single `apiUrl` field
 forces the operator to re-login or hand-edit the file. Profiles make the credential
 explicit and prevent a local token from being sent to production.
 
@@ -316,8 +317,8 @@ Profile selection after the origin is known:
 - an explicit `--profile`/`DEPLOYER_PROFILE` must have `apiUrl === origin`; a mismatch
   is a configuration error (exit `1`), not a silent re-login;
 - otherwise, if exactly one profile has `apiUrl === origin`, use it (this is what makes
-  `DEPLOYER_API_URL=http://localhost:3007` find the `local` profile without also
-  setting `DEPLOYER_PROFILE`);
+  `DEPLOYER_API_URL=http://api.deployer.localhost` find the `local` profile without
+  also setting `DEPLOYER_PROFILE`);
 - otherwise use `file.defaultProfile`; if that also does not match, there is no
   credential.
 
@@ -349,12 +350,14 @@ violates this: it prefers the env URL and still sends the saved credential.
 | Mode      | `DEPLOYER_API_URL`      | Profile           | `DEFAULT_API_URL`                          |
 | --------- | ----------------------- | ----------------- | ------------------------------------------ |
 | Online    | unset                   | `online`          | baked into the release (hosted API origin) |
-| Local dev | `http://localhost:3007` | `local`           | not used                                   |
+| Local dev | `http://api.deployer.localhost` | `local`           | not used                                   |
 | CI        | pinned by the pipeline  | `ci` or `default` | not used                                   |
 | Tests     | fake server URL         | `test`            | not used                                   |
 
-`http://localhost:3007` is the BFF's published dev port
-(`infra/docker/compose/docker-compose.dev.yml:15`, `107`; `apps/api/tier/bff/src/main.ts:26`).
+`http://api.deployer.localhost` is the BFF's compose-dev origin through the
+loopback ingress (`infra/docker/compose/docker-compose.dev.yml:15`,
+`common/traefik/docker-compose.config.yml`); the BFF no longer publishes a
+direct host port. A `native` Turbo stack keeps `http://127.0.0.1:3007`.
 The current `http://localhost:3001` default (`apps/cli/src/api.ts:19`) is the old API
 port and must be deleted.
 
@@ -1434,7 +1437,7 @@ UI) so login does not depend on the dashboard being enabled. That is a decision 
 
 | Variable                          | Default                                      | Local dev                   | Online                   | Precedence / notes                                                                                                    |
 | --------------------------------- | -------------------------------------------- | --------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `DEPLOYER_API_URL`                | unset                                        | `http://localhost:3007`     | unset (compiled default) | #2 after `--api`; selects the origin, never reuses another origin's token.                                            |
+| `DEPLOYER_API_URL`                | unset                                        | `http://api.deployer.localhost` | unset (compiled default) | #2 after `--api`; selects the origin, never reuses another origin's token.                                            |
 | `DEPLOYER_PROFILE`                | unset (`file.defaultProfile`)                | `local`                     | `online`                 | Profile selector after `--profile`; if unset, the unique profile for the resolved origin, else `file.defaultProfile`. |
 | `DEPLOYER_TOKEN`                  | unset                                        | —                           | —                        | CI API key (`dk_…`). Wins over the stored token for the resolved origin; never persisted, never logged.               |
 | `DEPLOYER_CREDENTIALS_PATH`       | `$XDG_CONFIG_HOME/deployer/credentials.json` | same                        | same                     | Tests/CI only; still `0600`; symlink refused.                                                                         |
@@ -1466,22 +1469,23 @@ Credential for that origin:
 ### Local dev
 
 ```bash
-DEPLOYER_API_URL=http://localhost:3007 \
+DEPLOYER_API_URL=http://api.deployer.localhost \
 DEPLOYER_PROFILE=local \
-  deployer login --api http://localhost:3007
+  deployer login --api http://api.deployer.localhost
 ```
 
 or, after one login:
 
 ```bash
-deployer login --profile local --api http://localhost:3007
+deployer login --profile local --api http://api.deployer.localhost
 DEPLOYER_PROFILE=local deployer projects list
 ```
 
-`http://localhost:3007` is the BFF's published dev port
-(`infra/docker/compose/docker-compose.dev.yml:15`, `107`). The browser uses
-`http://api.deployer.localhost`; the CLI on the host uses the loopback port because it
-does not need the ingress. Both hit the same BFF.
+`http://api.deployer.localhost` is the BFF's compose-dev origin through the
+loopback ingress (`infra/docker/compose/docker-compose.dev.yml:15`,
+`common/traefik/docker-compose.config.yml`). The BFF publishes no direct host
+port, so the browser and the CLI use the same origin. A `native` Turbo stack
+keeps `http://127.0.0.1:3007`.
 
 ### Online
 
@@ -1559,8 +1563,8 @@ If `DEFAULT_API_URL` is absent (dev build), `login` requires `--api` or
 
 ### 6. Local dev
 
-1. Compose publishes the BFF on `127.0.0.1:3007` (reachable as `localhost:3007`).
-2. `DEPLOYER_API_URL=http://localhost:3007 deployer login --profile local`.
+1. Compose publishes the ingress on `127.0.0.1:80`; the BFF is reached as `api.deployer.localhost`.
+2. `DEPLOYER_API_URL=http://api.deployer.localhost deployer login --profile local`.
 3. Device flow hits the local BFF; the approval page is the local dashboard
    (`http://web.deployer.localhost/device`) or the hosted UI in local mode.
 4. Subsequent commands use the `local` profile; the online profile is untouched.
@@ -1569,7 +1573,7 @@ If `DEFAULT_API_URL` is absent (dev build), `login` requires `--api` or
 
 ### 7. Multiple profiles
 
-1. `deployer login --profile local --api http://localhost:3007`.
+1. `deployer login --profile local --api http://api.deployer.localhost`.
 2. `deployer login --profile staging --api https://staging.example.com`.
 3. `deployer projects list --profile staging` uses staging; `--profile local` uses
    local.
@@ -2002,6 +2006,6 @@ No compatibility shims. A command either has a contract or it does not ship.
 - `apps/api/tier/bff/src/orpc/openapi.ts` — static `1.0.0` (19).
 - `apps/api/tier/bff/src/modules/fleet/controllers/fleet.controller.ts` —
   `requireAuth` + `accessDelegated` (23-33).
-- `infra/docker/compose/docker-compose.dev.yml` — BFF `127.0.0.1:3007` (15, 107).
+- `infra/docker/compose/docker-compose.dev.yml` — loopback ingress; no BFF host port.
 - `apps/api/tier/node-agent/src/boot/service-clients.spec.ts` — fake `OpenAPIHandler`
     - `ServiceClientRegistry` pattern (20-120).
