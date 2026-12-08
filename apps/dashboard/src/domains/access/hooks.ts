@@ -113,7 +113,7 @@ export function useRoleScopeOptions() {
 
 export function useRoleEffective(input: {
     subjectId: string
-    scope: 'global' | 'project' | 'environment' | 'node'
+    scope: 'global' | 'project' | 'group' | 'environment' | 'node'
     scopeId?: string | undefined
 }) {
     return useQuery({

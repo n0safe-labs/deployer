@@ -6,8 +6,13 @@
  * `grantable` fields arrive from the BFF and this module only renders them.
  */
 
-export type RoleScope = 'global' | 'project' | 'environment' | 'node'
+export type RoleScope = 'global' | 'project' | 'group' | 'environment' | 'node'
 
+/**
+ * The scopes the editor's picker offers. It mirrors the server's `/access/roles/scope-options`,
+ * which lists projects, environments and nodes only: a `group` role is managed from the group's
+ * Access tab, not here, so the picker does not offer it.
+ */
 export const ROLE_SCOPES: readonly RoleScope[] = [
     'global',
     'project',
@@ -18,6 +23,7 @@ export const ROLE_SCOPES: readonly RoleScope[] = [
 export const ROLE_SCOPE_LABELS: Readonly<Record<RoleScope, string>> = {
     global: 'Global',
     project: 'Project',
+    group: 'Group',
     environment: 'Environment',
     node: 'Node',
 }
@@ -26,6 +32,7 @@ export function roleScopeLabel(scope: string): string {
     switch (scope) {
         case 'global':
         case 'project':
+        case 'group':
         case 'environment':
         case 'node':
             return ROLE_SCOPE_LABELS[scope]
@@ -34,7 +41,7 @@ export function roleScopeLabel(scope: string): string {
     }
 }
 
-/** Global roles apply everywhere; the other three need one resource. */
+/** Global roles apply everywhere; every resource scope, group included, needs one resource. */
 export function scopeNeedsResource(scope: RoleScope): boolean {
     return scope !== 'global'
 }

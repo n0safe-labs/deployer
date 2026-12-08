@@ -7,51 +7,34 @@ import {
     EmptyState,
     Field,
     InlineAlert,
+    ReadError,
     Select,
+    SkeletonRows,
 } from '@deployer/ui/dashboard'
 
 import { AppLink } from '@/lib/app-link'
 
-import {
-    describeEnvKinds,
-    effectiveAccess,
-    grantsFor,
-    type GroupGrant,
-    type PermissionSource,
-} from '../../access'
-import { groupById, pathOfGroup } from '../../path'
-import { groupHref } from '../path-crumbs'
+import { useGroupEffectiveAccess } from '../../access-store'
+import { groupById } from '../../path'
+import type { TreeState } from '../../types'
+
+import { PermissionList } from './permission-list'
+import { grantSource, groupRoleLabel, type GrantEntry } from './types'
 
 import type { useAccessData } from './use-access-data'
-import type { TreeState } from '../../types'
 
 type AccessData = ReturnType<typeof useAccessData>
 
-function sourceLine(state: TreeState, source: PermissionSource) {
-    const from = source.grant.inherited
-        ? `inherited from ${groupById(state, source.grant.fromGroupId)?.name ?? 'a group above'}`
-        : 'set here'
-    return {
-        from,
-        limit:
-            source.envKinds === null
-                ? null
-                : `only in ${describeEnvKinds(source.envKinds).toLowerCase()}`,
-    }
-}
-
-/** "What can this person do here?": pick someone, see each permission, the grant it comes from and any environment limit. */
+/** "What can this person do here?": the authoritative effective role, its grants and permissions. */
 export function PersonView({
     state,
     groupId,
-    grants,
     data,
     readOnly,
     onGive,
 }: {
     state: TreeState
     groupId: string
-    grants: readonly GroupGrant[]
     data: AccessData
     readOnly: boolean
     onGive: () => void
@@ -59,24 +42,16 @@ export function PersonView({
     const [personId, setPersonId] = useState('')
     const group = groupById(state, groupId)
     const groupName = group?.name ?? 'this group'
-    const person = data.people.find((entry) => entry.id === personId)
-    const access =
-        person === undefined
-            ? null
-            : effectiveAccess(grants, data.roles, state, groupId, person.id)
-    const teamGrantsReach = grantsFor(grants, state, groupId).some(
-        (entry) => entry.grant.subject.kind === 'team'
+    const person = data.peopleById.get(personId)
+    const effective = useGroupEffectiveAccess(
+        groupId,
+        personId === '' ? undefined : personId
     )
 
-    const byResource = new Map<
-        string,
-        NonNullable<typeof access>['permissions']
-    >()
-    for (const entry of access?.permissions ?? [])
-        byResource.set(entry.resource, [
-            ...(byResource.get(entry.resource) ?? []),
-            entry,
-        ])
+    const peopleFailed =
+        data.peopleQuery.isError && data.peopleQuery.data === undefined
+    const access = person === undefined ? undefined : effective.data
+    const failed = effective.isError && effective.data === undefined
 
     return (
         <section
@@ -91,8 +66,8 @@ export function PersonView({
                     What can this person do here?
                 </h3>
                 <p className="text-muted-foreground text-sm">
-                    Pick a person to see what they can do in {groupName}, and
-                    which grant gives each permission.
+                    Pick a person to see their effective role in {groupName},
+                    the grants behind it and what they allow.
                 </p>
             </div>
             <div className="max-w-sm">
@@ -114,16 +89,35 @@ export function PersonView({
                     />
                 </Field>
             </div>
-            {teamGrantsReach && person !== undefined ? (
-                <InlineAlert tone="info">
-                    Access given to a team is not counted yet: team membership
-                    is not available. Only what was given to {person.label}{' '}
-                    directly is shown.
+            {peopleFailed ? (
+                <InlineAlert
+                    tone="warn"
+                    title="People not checked"
+                    action={
+                        <Button
+                            size="sm"
+                            onClick={() => void data.peopleQuery.refetch()}
+                        >
+                            Try again
+                        </Button>
+                    }
+                >
+                    Couldn’t read the people list, so no one can be picked.
+                    Listing people needs permission to see users.
                 </InlineAlert>
             ) : null}
             <div aria-live="polite">
-                {person === undefined || access === null ? null : access
-                      .permissions.length === 0 ? (
+                {person === undefined ? null : failed ? (
+                    <ReadError
+                        what="what this person can do"
+                        onRetry={() => void effective.refetch()}
+                    />
+                ) : effective.isPending ? (
+                    <div aria-busy="true">
+                        <SkeletonRows rows={2} />
+                    </div>
+                ) : access === undefined ? null : access.effectiveRole ===
+                  null ? (
                     <EmptyState
                         title="No access"
                         hint={`${person.label} has no grant that reaches ${groupName}, on this group or on a group above it.`}
@@ -137,97 +131,91 @@ export function PersonView({
                     />
                 ) : (
                     <div className="space-y-5">
-                        <p className="text-sm">
-                            {person.label} has{' '}
-                            {String(access.permissions.length)}{' '}
-                            {access.permissions.length === 1
-                                ? 'permission'
-                                : 'permissions'}{' '}
-                            in {groupName}.
-                        </p>
-                        {[...byResource.entries()].map(([resource, list]) => (
-                            <section
-                                key={resource}
-                                aria-label={data.info.resourceLabel(resource)}
+                        <div className="border-border bg-muted/40 flex flex-wrap items-baseline justify-between gap-2 rounded-lg border p-3">
+                            <div>
+                                <p className="text-muted-foreground text-xs">
+                                    Effective role
+                                </p>
+                                <p className="font-display text-lg font-semibold">
+                                    {groupRoleLabel(access.effectiveRole)}
+                                </p>
+                            </div>
+                            <p className="text-muted-foreground text-sm">
+                                in {groupName}
+                            </p>
+                        </div>
+
+                        <section aria-labelledby="access-person-sources">
+                            <h4
+                                id="access-person-sources"
+                                className="text-sm font-semibold"
                             >
-                                <h4 className="text-sm font-semibold">
-                                    {data.info.resourceLabel(resource)}
-                                </h4>
-                                <ul className="divide-border border-border mt-1 divide-y rounded-lg border">
-                                    {list.map((entry) => (
-                                        <li
-                                            key={entry.permission}
-                                            className="space-y-1 px-3 py-2 text-sm"
-                                        >
-                                            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                                                <span className="font-medium">
-                                                    {data.info.label(
-                                                        entry.permission
-                                                    )}
-                                                </span>
-                                                <span className="text-muted-foreground text-xs">
-                                                    {entry.envKinds === null
-                                                        ? 'All environments'
-                                                        : `Only in ${describeEnvKinds(entry.envKinds).toLowerCase()}`}
-                                                </span>
-                                            </div>
-                                            <ul className="text-muted-foreground text-xs">
-                                                {entry.sources.map((source) => {
-                                                    const line = sourceLine(
-                                                        state,
-                                                        source
-                                                    )
-                                                    return (
-                                                        <li
-                                                            key={
-                                                                source.grant
-                                                                    .grant.id
-                                                            }
-                                                        >
-                                                            {source.roleLabel},{' '}
-                                                            {line.from}
-                                                            {line.limit === null
-                                                                ? ''
-                                                                : `, ${line.limit}`}
-                                                            {source.grant
-                                                                .inherited ? (
-                                                                <>
-                                                                    {' '}
-                                                                    <AppLink
-                                                                        href={groupHref(
-                                                                            pathOfGroup(
-                                                                                state,
-                                                                                source
-                                                                                    .grant
-                                                                                    .fromGroupId
-                                                                            )
-                                                                        )}
-                                                                        className="text-live underline underline-offset-2"
-                                                                    >
-                                                                        Open{' '}
-                                                                        {groupById(
-                                                                            state,
-                                                                            source
-                                                                                .grant
-                                                                                .fromGroupId
-                                                                        )
-                                                                            ?.name ??
-                                                                            'group'}
-                                                                    </AppLink>
-                                                                </>
-                                                            ) : null}
-                                                        </li>
-                                                    )
-                                                })}
-                                            </ul>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </section>
-                        ))}
+                                Where it comes from
+                            </h4>
+                            <ul className="divide-border border-border mt-1 divide-y rounded-lg border">
+                                {access.entries.map((entry) => (
+                                    <EntryRow
+                                        key={entry.grantId}
+                                        entry={entry}
+                                        state={state}
+                                    />
+                                ))}
+                            </ul>
+                        </section>
+
+                        <section aria-labelledby="access-person-permissions">
+                            <h4
+                                id="access-person-permissions"
+                                className="text-sm font-semibold"
+                            >
+                                What they can do
+                            </h4>
+                            <div className="mt-1">
+                                <PermissionList
+                                    permissions={access.permissions}
+                                    info={data.info}
+                                    empty="This role holds no permissions."
+                                />
+                            </div>
+                        </section>
                     </div>
                 )}
             </div>
         </section>
+    )
+}
+
+function EntryRow({ entry, state }: { entry: GrantEntry; state: TreeState }) {
+    const source = grantSource(state, entry)
+    return (
+        <li className="space-y-1 px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-medium">
+                    {groupRoleLabel(entry.role)}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                    {entry.subjectType === 'role'
+                        ? `Through the ${entry.subjectId} role`
+                        : 'Given to this person'}
+                    {' · '}
+                    {entry.inherited
+                        ? `Inherited from ${source.name}`
+                        : 'Set here'}
+                </span>
+            </div>
+            {entry.inherited && entry.sourcePath !== '' ? (
+                <p className="text-muted-foreground text-xs">
+                    {entry.sourcePath}
+                </p>
+            ) : null}
+            {entry.inherited && source.href !== null ? (
+                <AppLink
+                    href={source.href}
+                    className="text-live text-xs underline underline-offset-2"
+                >
+                    Open {source.name}
+                </AppLink>
+            ) : null}
+        </li>
     )
 }

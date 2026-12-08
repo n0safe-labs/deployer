@@ -1,202 +1,272 @@
 'use client'
 
-import { useCallback, useSyncExternalStore } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { ENV_KINDS, type EnvKind } from './types'
+import {
+    groupRoleSchema,
+    type GroupGrantInput,
+    type GroupGrantView,
+    type GroupRole,
+} from '@deployer/bff-contracts/modules/group-access'
+import { toast } from '@deployer/ui/dashboard'
 
-import type { GrantSubject, GroupGrant } from './access'
+import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+
+import type { QueryKey } from '@tanstack/react-query'
 
 /**
- * Keeping group grants across a reload. PREVIEW.
+ * Group access through the BFF's `groupAccess` namespace.
  *
- * The platform has no group scope yet, so who has what on a group is kept in this browser (see
- * `docs/architecture/group-settings-and-access.md`, "Access is per group"). Same approach as
- * `domains/topology/persist.ts`: one key, a version, and a strict check on read: a record from an
- * older shape is dropped, never half-trusted. Nothing here is shared with other people or devices.
+ * `groupAccess.list` owns the grants set on one group; `groupAccess.effective` adds the ones
+ * inherited from above. A write invalidates both.
  */
+export { groupRoleSchema }
+export type { GroupGrantView, GroupRole }
 
-export const ACCESS_STORAGE_KEY = 'deployer:group-access:v1'
-export const ACCESS_STORAGE_VERSION = 1
-
-export function serializeGrants(grants: readonly GroupGrant[]): string {
-    return JSON.stringify({ version: ACCESS_STORAGE_VERSION, grants })
+interface GroupGrantList {
+    grants: GroupGrantView[]
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
+interface GrantListSnapshot {
+    key: QueryKey
+    data: GroupGrantList | undefined
 }
 
-function parseSubject(value: unknown): GrantSubject | null {
-    if (!isRecord(value)) return null
+/** The update and remove procedures answer with `groupAckSchema`. */
+interface GroupGrantAck {
+    ok: true
+}
+
+interface CreateContext {
+    key: QueryKey
+    previous: GroupGrantList | undefined
+    id: string
+}
+
+interface ListContext {
+    snapshots: GrantListSnapshot[]
+}
+
+interface UpdateVariables {
+    params: { grantId: string }
+    body: { role?: GroupRole }
+}
+
+interface RemoveVariables {
+    params: { grantId: string }
+}
+
+/** A temporary id for the optimistic row; the API's grant replaces it on the next read. */
+function optimisticId(): string {
     if (
-        (value.kind !== 'user' && value.kind !== 'team') ||
-        typeof value.id !== 'string' ||
-        value.id === '' ||
-        typeof value.label !== 'string'
-    )
-        return null
-    return {
-        kind: value.kind,
-        id: value.id,
-        label: value.label,
-        ...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
-    }
-}
-
-function parseEnvKinds(value: unknown): EnvKind[] | null | undefined {
-    if (value === null) return null
-    if (!Array.isArray(value)) return undefined
-    const kinds = value.filter((entry): entry is EnvKind =>
-        ENV_KINDS.some((kind) => kind === entry)
-    )
-    return kinds.length === value.length && kinds.length > 0 ? kinds : undefined
-}
-
-function parseGrant(value: unknown): GroupGrant | null {
-    if (!isRecord(value)) return null
-    const subject = parseSubject(value.subject)
-    const envKinds = parseEnvKinds(value.envKinds)
-    if (
-        subject === null ||
-        envKinds === undefined ||
-        typeof value.id !== 'string' ||
-        typeof value.groupId !== 'string' ||
-        typeof value.roleId !== 'string' ||
-        typeof value.applyToSubtree !== 'boolean' ||
-        typeof value.createdAt !== 'string'
+        typeof crypto !== 'undefined' &&
+        typeof crypto.randomUUID === 'function'
     ) {
-        return null
+        return crypto.randomUUID()
     }
-    return {
-        id: value.id,
-        groupId: value.groupId,
-        subject,
-        roleId: value.roleId,
-        applyToSubtree: value.applyToSubtree,
-        envKinds,
-        createdAt: value.createdAt,
-    }
+    return `optimistic-${Date.now().toString(36)}`
 }
 
-/** The saved grants, or an empty list when there are none or the record cannot be trusted. */
-export function parseGrants(text: string | null): GroupGrant[] {
-    if (text === null) return []
-    let parsed: unknown
-    try {
-        parsed = JSON.parse(text)
-    } catch {
-        return []
-    }
-    if (
-        !isRecord(parsed) ||
-        parsed.version !== ACCESS_STORAGE_VERSION ||
-        !Array.isArray(parsed.grants)
+function listKey(groupId: string): QueryKey {
+    return orpc.groupAccess.list.queryKey({ input: { params: { groupId } } })
+}
+
+/** The list, the inherited view and the person view all move when one grant changes. */
+function invalidateGroupAccess(queryClient: ReturnType<typeof useQueryClient>) {
+    void queryClient.invalidateQueries({ queryKey: orpc.groupAccess.list.key() })
+    void queryClient.invalidateQueries({
+        queryKey: orpc.groupAccess.effective.key(),
+    })
+}
+
+// ── reads ────────────────────────────────────────────────────────────────────
+
+/** The grants held directly on this group. */
+export function useGroupAccessGrants(groupId: string) {
+    return useQuery(
+        orpc.groupAccess.list.queryOptions({
+            input: { params: { groupId } },
+        })
     )
-        return []
-    const grants = parsed.grants.map(parseGrant)
-    // One bad entry means the record was not written by this version: drop all of it.
-    return grants.every((entry) => entry !== null) ? grants : []
 }
 
-// ── the browser store ────────────────────────────────────────────────────────
-
-interface Snapshot {
-    grants: readonly GroupGrant[]
-    /** `false` when the browser refused the write (private window, full storage): changes last until reload. */
-    saved: boolean
-}
-
-const EMPTY: Snapshot = { grants: [], saved: true }
-
-let current: Snapshot = EMPTY
-let loaded = false
-const listeners = new Set<() => void>()
-
-function load(): void {
-    if (loaded || typeof window === 'undefined') return
-    loaded = true
-    try {
-        current = {
-            grants: parseGrants(
-                window.localStorage.getItem(ACCESS_STORAGE_KEY)
-            ),
-            saved: true,
-        }
-    } catch {
-        current = { grants: [], saved: false }
-    }
-}
-
-function emit(): void {
-    for (const listener of listeners) listener()
-}
-
-function onStorage(event: StorageEvent): void {
-    if (event.key !== ACCESS_STORAGE_KEY) return
-    current = { grants: parseGrants(event.newValue), saved: true }
-    emit()
-}
-
-function subscribe(listener: () => void): () => void {
-    load()
-    listeners.add(listener)
-    if (listeners.size === 1) window.addEventListener('storage', onStorage)
-    return () => {
-        listeners.delete(listener)
-        if (listeners.size === 0)
-            window.removeEventListener('storage', onStorage)
-    }
-}
-
-function getSnapshot(): Snapshot {
-    load()
-    return current
-}
-
-function getServerSnapshot(): Snapshot {
-    return EMPTY
-}
-
-/** Replace the grants, from a list or from a function of the current list. Saves to the browser. */
-function replaceGrants(
-    next:
-        | readonly GroupGrant[]
-        | ((current: readonly GroupGrant[]) => readonly GroupGrant[])
-): void {
-    load()
-    const grants = typeof next === 'function' ? next(current.grants) : next
-    let saved = true
-    try {
-        window.localStorage.setItem(ACCESS_STORAGE_KEY, serializeGrants(grants))
-    } catch {
-        saved = false
-    }
-    current = { grants, saved }
-    emit()
-}
-
-export interface GroupAccessStore {
-    /** Every grant on every group. Filter with `grantsFor`. */
-    grants: readonly GroupGrant[]
-    /** `false` when the last write did not reach the browser's storage. */
-    saved: boolean
-    /** Replace the list, or pass a function that gets the current one (so an Undo cannot lose other changes). */
-    replace: (
-        next:
-            | readonly GroupGrant[]
-            | ((current: readonly GroupGrant[]) => readonly GroupGrant[])
-    ) => void
-}
-
-/** Group grants kept in this browser. Preview until the platform stores them. */
-export function useGroupAccess(): GroupAccessStore {
-    const snapshot = useSyncExternalStore(
-        subscribe,
-        getSnapshot,
-        getServerSnapshot
+/** What reaches this group: everyone when `userId` is omitted, one person otherwise. */
+export function useGroupEffectiveAccess(groupId: string, userId?: string) {
+    return useQuery(
+        orpc.groupAccess.effective.queryOptions({
+            input: {
+                params: { groupId },
+                query: userId === undefined || userId === '' ? {} : { userId },
+            },
+        })
     )
-    const replace = useCallback<GroupAccessStore['replace']>((next) => {
-        replaceGrants(next)
-    }, [])
-    return { grants: snapshot.grants, saved: snapshot.saved, replace }
+}
+
+// ── writes ───────────────────────────────────────────────────────────────────
+
+/**
+ * Give a person or a platform role a group role. The new row appears in the group's list cache
+ * before the request finishes; a failure puts the list back and says why.
+ */
+export function useGrantGroupAccess() {
+    const queryClient = useQueryClient()
+    return useMutation<
+        GroupGrantView,
+        Error,
+        GroupGrantInput,
+        CreateContext
+    >({
+        ...orpc.groupAccess.create.mutationOptions(),
+        onMutate: async (input) => {
+            const key = listKey(input.groupId)
+            await queryClient.cancelQueries({ queryKey: key })
+            const previous = queryClient.getQueryData<GroupGrantList>(key)
+            const now = new Date().toISOString()
+            const id = optimisticId()
+            const optimistic: GroupGrantView = {
+                id,
+                groupId: input.groupId,
+                subjectType: input.subjectType,
+                subjectId: input.subjectId,
+                role: input.role,
+                createdBy: 'pending',
+                createdAt: now,
+                updatedAt: now,
+            }
+            queryClient.setQueryData<GroupGrantList>(key, {
+                grants: [...(previous?.grants ?? []), optimistic],
+            })
+            return { key, previous, id }
+        },
+        onError: (error, _input, context) => {
+            if (context !== undefined) {
+                if (context.previous === undefined) {
+                    queryClient.setQueryData<GroupGrantList>(
+                        context.key,
+                        (current) =>
+                            current === undefined
+                                ? current
+                                : {
+                                      grants: current.grants.filter(
+                                          (grant) => grant.id !== context.id
+                                      ),
+                                  }
+                    )
+                } else {
+                    queryClient.setQueryData(context.key, context.previous)
+                }
+            }
+            toast.error(error.message)
+        },
+        onSuccess: (grant, _input, context) => {
+            if (context !== undefined) {
+                queryClient.setQueryData<GroupGrantList>(
+                    context.key,
+                    (current) =>
+                        current === undefined
+                            ? current
+                            : {
+                                  grants: current.grants.map((entry) =>
+                                      entry.id === context.id ? grant : entry
+                                  ),
+                              }
+                )
+            }
+            toast.success('Access granted')
+        },
+        onSettled: () => {
+            invalidateGroupAccess(queryClient)
+        },
+    })
+}
+
+/** Change the role on one direct grant. The table's role cell moves immediately. */
+export function useUpdateGroupAccess() {
+    const queryClient = useQueryClient()
+    return useMutation<GroupGrantAck, Error, UpdateVariables, ListContext>({
+        ...orpc.groupAccess.update.mutationOptions(),
+        onMutate: async (input) => {
+            await queryClient.cancelQueries({
+                queryKey: orpc.groupAccess.list.key(),
+            })
+            const snapshots: GrantListSnapshot[] = queryClient
+                .getQueriesData<GroupGrantList>({
+                    queryKey: orpc.groupAccess.list.key(),
+                })
+                .map(([key, data]) => ({ key, data }))
+            const role = input.body.role
+            if (role !== undefined) {
+                const updatedAt = new Date().toISOString()
+                queryClient.setQueriesData<GroupGrantList>(
+                    { queryKey: orpc.groupAccess.list.key() },
+                    (current) =>
+                        current === undefined
+                            ? current
+                            : {
+                                  grants: current.grants.map((grant) =>
+                                      grant.id === input.params.grantId
+                                          ? { ...grant, role, updatedAt }
+                                          : grant
+                                  ),
+                              }
+                )
+            }
+            return { snapshots }
+        },
+        onError: (error, _input, context) => {
+            for (const snapshot of context?.snapshots ?? []) {
+                queryClient.setQueryData(snapshot.key, snapshot.data)
+            }
+            toast.error(error.message)
+        },
+        onSuccess: () => {
+            toast.success('Access changed')
+        },
+        onSettled: () => {
+            invalidateGroupAccess(queryClient)
+        },
+    })
+}
+
+/** Remove one direct grant. The row disappears before the request finishes. */
+export function useRemoveGroupAccess() {
+    const queryClient = useQueryClient()
+    return useMutation<GroupGrantAck, Error, RemoveVariables, ListContext>({
+        ...orpc.groupAccess.remove.mutationOptions(),
+        onMutate: async (input) => {
+            await queryClient.cancelQueries({
+                queryKey: orpc.groupAccess.list.key(),
+            })
+            const snapshots: GrantListSnapshot[] = queryClient
+                .getQueriesData<GroupGrantList>({
+                    queryKey: orpc.groupAccess.list.key(),
+                })
+                .map(([key, data]) => ({ key, data }))
+            queryClient.setQueriesData<GroupGrantList>(
+                { queryKey: orpc.groupAccess.list.key() },
+                (current) =>
+                    current === undefined
+                        ? current
+                        : {
+                              grants: current.grants.filter(
+                                  (grant) => grant.id !== input.params.grantId
+                              ),
+                          }
+            )
+            return { snapshots }
+        },
+        onError: (error, _input, context) => {
+            for (const snapshot of context?.snapshots ?? []) {
+                queryClient.setQueryData(snapshot.key, snapshot.data)
+            }
+            toast.error(error.message)
+        },
+        onSuccess: () => {
+            toast.success('Access removed')
+        },
+        onSettled: () => {
+            invalidateGroupAccess(queryClient)
+        },
+    })
 }

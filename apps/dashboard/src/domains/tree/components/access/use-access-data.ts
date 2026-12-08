@@ -4,14 +4,13 @@ import { useMemo } from 'react'
 
 import { usePeople, useRoleCatalogue } from '@/domains/access/hooks'
 
-import { permissionResource } from '../../access'
-
-import type { AccessRole, GrantSubject } from '../../access'
+import { permissionResource } from './types'
 
 /**
- * What the Access panel reads from the platform: the roles and what each permission means (real),
- * and the people (real). Teams: there is no teams API yet, so none can be offered; the panel hides
- * the "Team" choice until `teams.available` is true (the one place to change when a teams hook lands).
+ * What the Access panel reads from the platform: people, the role catalogue for role subjects,
+ * and what each permission means. Group grants themselves come from `access-store.ts`.
+ *
+ * Teams do not exist in the API, so the panel offers people and platform roles only.
  */
 
 const PEOPLE_PAGE = {
@@ -39,6 +38,20 @@ export interface PermissionInfo {
 function sentenceCase(text: string): string {
     const spaced = text.replace(/[-_]/g, ' ')
     return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+/** Permissions grouped by resource, both lists sorted. */
+export function permissionsByResource(
+    permissions: readonly string[]
+): { resource: string; permissions: string[] }[] {
+    const map = new Map<string, string[]>()
+    for (const permission of [...permissions].sort()) {
+        const resource = permissionResource(permission)
+        map.set(resource, [...(map.get(resource) ?? []), permission])
+    }
+    return [...map.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([resource, list]) => ({ resource, permissions: list }))
 }
 
 export function permissionInfo(
@@ -71,41 +84,41 @@ export function permissionInfo(
     }
 }
 
-export interface PersonOption extends GrantSubject {
-    kind: 'user'
+export interface PersonOption {
+    id: string
+    label: string
     detail: string
     suspended: boolean
+}
+
+export interface RoleOption {
+    id: string
+    name: string
+    label: string
+    rank: number
 }
 
 export function useAccessData() {
     const rolesQuery = useRoleCatalogue()
     const peopleQuery = usePeople(PEOPLE_PAGE)
 
-    const roles = useMemo<AccessRole[]>(
+    const roles = useMemo<RoleOption[]>(
         () =>
-            (rolesQuery.data?.roles ?? []).map((role) => {
-                // The role list may carry a scope (project, service, ...); when it does not, the role is offered.
-                const scope = (role as unknown as Record<string, unknown>).scope
-                return {
-                    id: role.id,
-                    name: role.name,
-                    label: role.label,
-                    rank: role.rank,
-                    permissions: role.permissions,
-                    ...(typeof scope === 'string' ? { scope } : {}),
-                }
-            }),
+            (rolesQuery.data?.roles ?? []).map((role) => ({
+                id: role.id,
+                name: role.name,
+                label: role.label,
+                rank: role.rank,
+            })),
         [rolesQuery.data]
     )
     const info = useMemo(
         () => permissionInfo(rolesQuery.data?.catalog ?? []),
         [rolesQuery.data]
     )
-
     const people = useMemo<PersonOption[]>(
         () =>
             (peopleQuery.data?.items ?? []).map((user) => ({
-                kind: 'user' as const,
                 id: user.id,
                 label: user.name,
                 detail: user.email,
@@ -113,15 +126,24 @@ export function useAccessData() {
             })),
         [peopleQuery.data]
     )
+    const peopleById = useMemo(
+        () => new Map(people.map((person) => [person.id, person])),
+        [people]
+    )
+    const rolesByName = useMemo(
+        () => new Map(roles.map((role) => [role.name, role])),
+        [roles]
+    )
 
     return {
         roles,
         rolesQuery,
+        rolesByName,
         info,
         people,
         peopleQuery,
+        peopleById,
         /** More people exist than were loaded. */
         peoplePartial: (peopleQuery.data?.total ?? 0) > people.length,
-        teams: { available: false as boolean, items: [] as GrantSubject[] },
     }
 }

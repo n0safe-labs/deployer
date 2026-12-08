@@ -1,6 +1,6 @@
 'use client'
 
-import { permissionsByResource } from '../../access'
+import { permissionsByResource } from './use-access-data'
 
 import type { PermissionInfo } from './use-access-data'
 

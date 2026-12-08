@@ -76,6 +76,8 @@ function scopeDescription(scope: RoleScope): string {
             return 'Applies everywhere; only the capabilities you hold globally can be granted.'
         case 'project':
             return 'Applies to one project and its environments; platform capabilities are refused.'
+        case 'group':
+            return 'Applies to one group and everything below it; platform capabilities are refused.'
         case 'environment':
             return 'Applies to one environment; project administration is refused.'
         case 'node':
