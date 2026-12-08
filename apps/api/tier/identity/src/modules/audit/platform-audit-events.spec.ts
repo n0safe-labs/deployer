@@ -92,6 +92,32 @@ describe('platformAuditEventFromDomainEvent', () => {
         ).toMatchObject({ action: 'node-down', targetId: 'n1' })
     })
 
+    it('records a break-glass release with its actor, scope and reason', () => {
+        expect(
+            platformAuditEventFromDomainEvent(
+                event({
+                    aggregateId: 'deployment-9',
+                    eventType: 'deployment.break_glass',
+                    payload: {
+                        deploymentId: 'deployment-9',
+                        actorId: 'user-7',
+                        scope: 'approval',
+                        reason: 'incident 4711',
+                    },
+                })
+            )
+        ).toEqual({
+            action: 'deployment-break-glass',
+            actorId: 'user-7',
+            targetId: 'deployment-9',
+            detail: {
+                source: 'event',
+                scope: 'approval',
+                reason: 'incident 4711',
+            },
+        })
+    })
+
     it('does not invent an action for an unknown event', () => {
         expect(
             platformAuditEventFromDomainEvent(

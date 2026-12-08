@@ -16,6 +16,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
     'deployment-failed',
     'deployment-cancelled',
     'deployment-deleted',
+    'deployment-break-glass',
     'service-created',
     'service-updated',
     'service-deleted',
@@ -72,6 +73,11 @@ export function platformAuditEventFromDomainEvent(
     if (typeof serviceId === 'string') detail.serviceId = serviceId
     const status = payload.status
     if (typeof status === 'string') detail.status = status
+    // Break glass carries why it bypassed the gate, and which gate it bypassed.
+    const scope = payload.scope
+    if (typeof scope === 'string') detail.scope = scope
+    const reason = payload.reason
+    if (typeof reason === 'string') detail.reason = reason
 
     switch (event.eventType) {
         case 'deployment.created':
@@ -95,6 +101,13 @@ export function platformAuditEventFromDomainEvent(
         case 'deployment.deleted':
             return {
                 action: 'deployment-deleted',
+                actorId,
+                targetId: event.aggregateId,
+                detail,
+            }
+        case 'deployment.break_glass':
+            return {
+                action: 'deployment-break-glass',
                 actorId,
                 targetId: event.aggregateId,
                 detail,
