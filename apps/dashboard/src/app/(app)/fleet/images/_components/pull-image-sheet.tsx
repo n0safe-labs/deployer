@@ -50,7 +50,7 @@ export function PullImageSheet({
                 else close()
             }}
             title="Pull an image"
-            description="Fetch an image onto this node’s engine now, so a deploy does not wait for it."
+            description="Fetch an image onto this console node’s engine now, so a deploy does not wait for it."
             submitLabel="Pull image"
             pending={pull.pending}
             onSubmit={form.submit(async (values) => {

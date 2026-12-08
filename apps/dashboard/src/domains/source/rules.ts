@@ -142,22 +142,22 @@ export const RELEASE_MODES: readonly {
     {
         value: 'manual',
         label: 'Only when I start it',
-        hint: 'Nothing runs until someone presses Release.',
+        hint: 'Nothing runs until someone presses Deploy.',
     },
     {
         value: 'push',
         label: 'Every push to a branch',
-        hint: 'The platform builds and releases on each commit that changes the watched paths.',
+        hint: 'The platform builds and deploys on each commit that changes the watched paths.',
     },
     {
         value: 'tag',
         label: 'Every new tag or release',
-        hint: 'A tag (or a GitHub/GitLab release) matching the pattern starts a release.',
+        hint: 'A tag (or a GitHub/GitLab release) matching the pattern starts a deployment.',
     },
     {
         value: 'image',
         label: 'When the image tag changes',
-        hint: 'The platform watches the tag and releases when its digest changes.',
+        hint: 'The platform watches the tag and deploys when its digest changes.',
     },
     {
         value: 'rules',
@@ -167,12 +167,12 @@ export const RELEASE_MODES: readonly {
     {
         value: 'webhook',
         label: 'When a webhook calls in',
-        hint: 'CI or another system starts a release with an authenticated request.',
+        hint: 'CI or another system starts a deployment with an authenticated request.',
     },
     {
         value: 'schedule',
         label: 'On a schedule',
-        hint: 'A cron expression starts a release at fixed times.',
+        hint: 'A cron expression starts a deployment at fixed times.',
     },
 ]
 
@@ -284,8 +284,8 @@ export const CONCURRENCIES: readonly {
 }[] = [
     {
         value: 'allow',
-        label: 'Allow overlapping releases',
-        hint: 'The newest release starts even if the last is still running.',
+        label: 'Allow overlapping deployments',
+        hint: 'The newest deployment starts even if the last is still running.',
     },
     {
         value: 'queue',
@@ -295,7 +295,7 @@ export const CONCURRENCIES: readonly {
     {
         value: 'cancel',
         label: 'Cancel the running one',
-        hint: 'The newest release wins; the previous one is stopped.',
+        hint: 'The newest deployment wins; the previous one is stopped.',
     },
 ]
 
@@ -711,17 +711,19 @@ function windowProblem(window: FreezeWindow): string | null {
 export function releasePolicyProblems(
     policy: ReleasePolicy,
     source: SourceDecl,
-    options: string | ReleasePolicyCheckOptions = 'The release rules'
+    options: string | ReleasePolicyCheckOptions = 'The deployment rules'
 ): string[] {
     const check: ReleasePolicyCheckOptions =
         typeof options === 'string' ? { who: options } : options
-    const who = check.who ?? 'The release rules'
+    const who = check.who ?? 'The deployment rules'
     const problems: string[] = []
     const family = providerKind(source.provider).family
 
     if (policy.mode === 'push') {
         if (policy.branch.trim() === '')
-            problems.push(`${who}: a push release needs the branch to watch.`)
+            problems.push(
+                `${who}: a push deployment needs the branch to watch.`
+            )
         else {
             const problem = patternProblem(policy.branch)
             if (problem !== null) problems.push(`${who}: ${problem}.`)
@@ -730,7 +732,7 @@ export function releasePolicyProblems(
     if (policy.mode === 'tag') {
         if (policy.tag.trim() === '')
             problems.push(
-                `${who}: a tag release needs the tag pattern to watch.`
+                `${who}: a tag deployment needs the tag pattern to watch.`
             )
         else {
             const problem = patternProblem(policy.tag)
@@ -745,19 +747,23 @@ export function releasePolicyProblems(
         if (problem !== null) problems.push(`${who}: ${problem}.`)
     }
     if (policy.mode === 'webhook' && policy.webhooks.length === 0) {
-        problems.push(`${who}: a webhook release needs at least one webhook.`)
+        problems.push(
+            `${who}: a webhook deployment needs at least one webhook.`
+        )
     }
     if (
         policy.mode === 'rules' &&
         policy.rules.filter((rule) => rule.enabled).length === 0
     ) {
-        problems.push(`${who}: a rules release needs at least one active rule.`)
+        problems.push(
+            `${who}: a rules deployment needs at least one active rule.`
+        )
     }
     if (policy.rules.length > 50) problems.push(`${who}: at most 50 rules.`)
     if (policy.webhooks.length > 20)
         problems.push(`${who}: at most 20 webhooks.`)
     if (policy.windows.length > 20)
-        problems.push(`${who}: at most 20 release windows.`)
+        problems.push(`${who}: at most 20 deployment windows.`)
     if (
         policy.requireApproval &&
         (!Number.isInteger(policy.approvalsRequired) ||
@@ -943,7 +949,7 @@ export function describeReleasePolicy(
     const windows =
         policy.windows.length === 0
             ? ''
-            : `, ${String(policy.windows.length)} release window${policy.windows.length === 1 ? '' : 's'}`
+            : `, ${String(policy.windows.length)} deployment window${policy.windows.length === 1 ? '' : 's'}`
     if (policy.mode === 'push' && policy.branch.trim() !== '') {
         return `On every push to ${policy.branch.trim()}${policy.requireApproval ? ', after approval' : ''}${windows}`
     }

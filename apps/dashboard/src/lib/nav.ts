@@ -464,9 +464,11 @@ export const DEEP_LINKS: readonly DeepLink[] = [
     {
         group: 'Settings',
         href: '/settings/node',
-        label: 'This node',
+        label: 'Console node',
         icon: Server,
-        keywords: ['database', 'agent', 'web'],
+        description:
+            'The web app, mesh agent and bootstrap configuration of the node this console talks to',
+        keywords: ['database', 'agent', 'web', 'bootstrap', 'this node'],
     },
     {
         group: 'Settings',

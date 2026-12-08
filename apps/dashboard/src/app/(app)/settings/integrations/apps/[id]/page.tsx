@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation'
 
 import {
     EmptyState,
+    Missing,
     PageFrame,
     PageHeader,
     ReadError,
@@ -16,6 +17,7 @@ import {
 } from '@/domains/integrations/components/integration-overview'
 import { useGitProviders } from '@/domains/integrations/hooks'
 import { AppLink } from '@/lib/app-link'
+import { isNotFound } from '@/lib/orpc'
 
 /**
  * One git integration, in full: what it is, which accounts and repositories it reaches, and what
@@ -43,10 +45,21 @@ export default function GitIntegrationPage() {
         return (
             <PageFrame>
                 <PageHeader title="Integration" />
-                <ReadError
-                    what="this integration"
-                    onRetry={() => void query.refetch()}
-                />
+                {isNotFound(query.error) ? (
+                    <Missing
+                        what="integration with this id"
+                        hint="It was deleted, or the link is from before it existed."
+                        action={{
+                            label: 'Back to Git providers',
+                            href: '/settings/integrations',
+                        }}
+                    />
+                ) : (
+                    <ReadError
+                        what="this integration"
+                        onRetry={() => void query.refetch()}
+                    />
+                )}
             </PageFrame>
         )
     }

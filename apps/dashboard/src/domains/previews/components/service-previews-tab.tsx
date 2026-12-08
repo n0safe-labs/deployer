@@ -230,7 +230,7 @@ function ServicePreviews({
         },
         {
             id: 'release',
-            header: 'Release',
+            header: 'Deployment',
             hideBelow: 'sm',
             cell: (row) => (
                 <AppLink
@@ -312,7 +312,7 @@ function ServicePreviews({
             <Panel
                 title="Running previews"
                 meta={checked ? rows.length : undefined}
-                description={`Temporary deployments of ${serviceName}, backed by a release. Open one from its address or follow its release.`}
+                description={`Temporary deployments of ${serviceName}, backed by a deployment. Open one from its address or follow its deployment.`}
                 actions={
                     <Button asChild variant="secondary" size="sm">
                         <AppLink href="/releases/previews">

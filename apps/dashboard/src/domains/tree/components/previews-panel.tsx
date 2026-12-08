@@ -303,7 +303,7 @@ function ProjectPreviews({ projectId }: { projectId: string }) {
         },
         {
             id: 'release',
-            header: 'Release',
+            header: 'Deployment',
             hideBelow: 'sm',
             cell: (row) => (
                 <AppLink
@@ -355,7 +355,7 @@ function ProjectPreviews({ projectId }: { projectId: string }) {
             <Panel
                 title="Previews"
                 meta={checked ? rows.length : undefined}
-                description="Temporary deployments of this project’s services, backed by a release. Open one from its address or follow its release."
+                description="Temporary deployments of this project’s services, backed by a deployment. Open one from its address or follow its deployment."
                 actions={
                     <Button asChild variant="secondary" size="sm">
                         <AppLink href="/releases/previews">

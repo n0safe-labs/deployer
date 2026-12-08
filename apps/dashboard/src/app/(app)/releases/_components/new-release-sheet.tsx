@@ -207,9 +207,9 @@ export function NewReleaseSheet({
                 if (!next) close()
                 onOpenChange(next)
             }}
-            title="Start a release"
+            title="Start a deployment"
             description="Deploys the service from the source saved on it. Change that on the service page."
-            submitLabel="Start release"
+            submitLabel="Start deployment"
             pending={trigger.pending}
             submitDisabled={!projects.ready || blockedByCompose}
             onSubmit={form.submit((values) => {
@@ -235,7 +235,7 @@ export function NewReleaseSheet({
                         tone="warn"
                         title="The compose file changed since it was reviewed"
                     >
-                        A release waits until someone reviews how the service
+                        A deployment waits until someone reviews how the service
                         should follow{' '}
                         <span className="font-mono">{chosenCompose.path}</span>.{' '}
                         <AppLink
@@ -370,7 +370,7 @@ export function NewReleaseSheet({
                         </Field>
                         <Field
                             label="Commit"
-                            hint="Leave empty to release the latest commit."
+                            hint="Leave empty to deploy the latest commit."
                             error={form.error('commitSha')}
                             optional
                         >

@@ -219,6 +219,50 @@
     animation: deployer-sweep 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
+/*
+ * Route-change progress: a 2px motion-orange bar at the top edge while an internal navigation is
+ * in flight. Orange means in motion; the bar is aria-hidden because the route announces itself.
+ * A 35% segment travels across while running. On completion the segment disappears and the
+ * always-mounted finish element grows from the left while fading over 150 ms — transform and
+ * opacity only, so the bar never lays out or shifts the page.
+ */
+@keyframes navigation-progress-travel {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(300%);
+    }
+}
+
+.navigation-progress-run {
+    width: 35%;
+    transform: translateX(-100%);
+    opacity: 0;
+}
+
+[data-active] .navigation-progress-run {
+    animation: navigation-progress-travel 1.2s cubic-bezier(0.45, 0, 0.55, 1)
+        infinite;
+    opacity: 1;
+}
+
+.navigation-progress-finish {
+    width: 100%;
+    transform: scaleX(1);
+    transform-origin: left;
+    opacity: 0;
+    transition:
+        transform 150ms ease-out,
+        opacity 150ms linear;
+}
+
+[data-active] .navigation-progress-finish {
+    transform: scaleX(0);
+    opacity: 1;
+    transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     ::before,
@@ -233,6 +277,17 @@
         animation: none !important;
         transform: none !important;
         width: 100%;
+        opacity: 0.4;
+    }
+
+    /* A still, visible bar instead of a travelling segment; completion just fades out. */
+    .navigation-progress-run {
+        animation: none !important;
+        display: none;
+    }
+
+    [data-active] .navigation-progress-finish {
+        transform: none;
         opacity: 0.4;
     }
 }

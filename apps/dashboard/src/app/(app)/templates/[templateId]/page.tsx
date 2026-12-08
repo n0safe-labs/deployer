@@ -1,8 +1,9 @@
 'use client'
 
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import type { TemplateVersionDescriptor } from '@deployer/bff-contracts'
 import type {
     TemplateInstallation,
     TemplateNodeFacts,
@@ -13,12 +14,12 @@ import {
     Button,
     EmptyState,
     InlineAlert,
-    KeyValueList,
     Missing,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
+    Select,
     SkeletonCard,
     SkeletonRows,
     Stack,
@@ -33,18 +34,26 @@ import {
 } from '@/domains/templates/hooks'
 import {
     compatibilitySummary,
+    installationOverrideCount,
     installationStanding,
-    latestVersionForKind,
+    sourceVersionForInstallation,
     templateVersionStanding,
     toTemplateEntry,
+    upgradeTargetFor,
     validationSummary,
+    versionPickerOptions,
+    versionStandingView,
+    type TemplateEntry,
 } from '@/domains/templates/model'
 import { AppLink } from '@/lib/app-link'
 import { isNotFound } from '@/lib/orpc'
 
 import { InstallTemplateSheet } from './_components/install-template-sheet'
 import { TargetFactsPanel } from './_components/target-facts-panel'
+import { TemplateConfigPanel } from './_components/template-config-panel'
 import { UpgradeDialog } from './_components/upgrade-dialog'
+import { VersionChangesPanel } from './_components/version-changes-panel'
+import { VersionPanel } from './_components/version-panel'
 
 function hasFacts(facts: TemplateNodeFacts): boolean {
     return (
@@ -57,41 +66,89 @@ function hasFacts(facts: TemplateNodeFacts): boolean {
     )
 }
 
+function requirementsOf(entry: TemplateEntry | null): string | null {
+    if (entry?.requires == null) return null
+    const parts = [
+        ...entry.requires.architectures,
+        ...entry.requires.engineVersions.map((range) => `engine ${range}`),
+        ...entry.requires.images.map((image) => `image ${image}`),
+        ...entry.requires.operatingSystems,
+    ]
+    return parts.length === 0 ? null : parts.join(', ')
+}
+
 const INSTALLABLE = new Set(['app', 'database'])
 
 export default function TemplatePage() {
     const params = useParams<{ templateId: string }>()
     const templateId = params.templateId
+    const router = useRouter()
     const [facts, setFacts] = useState<TemplateNodeFacts>({})
     const target = hasFacts(facts) ? facts : undefined
     const query = useTemplateDetail(templateId, target)
     const detail = query.data
-    const row = detail?.template
-    const installations = detail?.installations ?? []
-    const transforms = detail?.migrations.transforms ?? []
-    const compatibility = detail?.compatibility ?? undefined
-    const installCompatibility = detail?.installCompatibility ?? undefined
-    const validation = detail?.validation ?? undefined
-    const compatibilitySource = detail?.compatibilitySource
-    const [installOpen, setInstallOpen] = useState(false)
-    const [selected, setSelected] = useState<TemplateInstallation | null>(null)
+    // The sheet and dialog carry the template that opened them. A version-picker
+    // navigation changes `templateId`, so the stored id no longer matches and the
+    // old open state is inert for the new route — no effect reset, and no window
+    // where the sheet or dialog renders against the wrong template.
+    const [installFor, setInstallFor] = useState<{
+        templateId: string
+        epoch: number
+    } | null>(null)
+    const installOpen = installFor?.templateId === templateId
+    const installEpoch =
+        installFor !== null && installFor.templateId === templateId
+            ? installFor.epoch
+            : 0
+    const openInstall = () => {
+        setInstallFor({
+            templateId,
+            epoch:
+                (installFor?.templateId === templateId ? installFor.epoch : 0) +
+                1,
+        })
+    }
+    const [upgradeFor, setUpgradeFor] = useState<{
+        templateId: string
+        plan: {
+            installation: TemplateInstallation
+            source: TemplateVersionDescriptor
+            target: TemplateVersionDescriptor
+        }
+    } | null>(null)
+    const upgrade =
+        upgradeFor?.templateId === templateId ? upgradeFor.plan : null
+    const setUpgrade = (
+        plan: {
+            installation: TemplateInstallation
+            source: TemplateVersionDescriptor
+            target: TemplateVersionDescriptor
+        } | null
+    ) => {
+        setUpgradeFor(plan === null ? null : { templateId, plan })
+    }
     const preview = usePreviewTemplateMigration()
     const apply = useApplyTemplateMigration(() => {
-        setSelected(null)
+        setUpgrade(null)
         preview.reset()
     })
 
-    if (query.isPending) {
-        return (
-            <PageFrame>
-                <PageHeader title="Template" />
-                <SkeletonCard lines={4} />
-                <SkeletonRows rows={4} />
-            </PageFrame>
-        )
+    const loading = (
+        <PageFrame>
+            <PageHeader title="Template" />
+            <SkeletonCard lines={4} />
+            <SkeletonRows rows={4} />
+        </PageFrame>
+    )
+
+    if (
+        query.isPending ||
+        (query.isPlaceholderData && detail?.template.id !== templateId)
+    ) {
+        return loading
     }
 
-    if (query.isError && row === undefined) {
+    if (query.isError && detail?.template.id !== templateId) {
         return (
             <PageFrame>
                 <PageHeader
@@ -126,46 +183,79 @@ export default function TemplatePage() {
         )
     }
 
-    if (row === undefined) return null
+    if (detail === undefined) return null
+    if (detail.template.id !== templateId) return loading
 
+    const row = detail.template
+    const versions = detail.versions
+    const latest = versions[0]?.version ?? null
+    const selectedVersion =
+        versions.find((version) => version.version === row.version) ?? null
+    const standing = versionStandingView(
+        templateVersionStanding(row.version, latest),
+        row.version,
+        latest
+    )
     const entry = toTemplateEntry(row)
-    const latest = latestVersionForKind(transforms, row.kind)
-    const standing = templateVersionStanding(row.version, latest)
+    const installable =
+        INSTALLABLE.has(row.kind) && (selectedVersion?.installable ?? true)
+    const installs = detail.installations
+    const transforms = detail.migrations.transforms
+    const compatibility = detail.compatibility ?? undefined
+    const installCompatibility = detail.installCompatibility ?? undefined
+    const validation = detail.validation ?? undefined
+    const compatibilitySource = detail.compatibilitySource
     const summary = compatibilitySummary(compatibility)
     const installSummary = compatibilitySummary(installCompatibility)
     const validationView = validationSummary(validation)
-    const installable = INSTALLABLE.has(row.kind)
-    const installs = installations
     const validationIssues = validation?.issues ?? []
     const compatibilityChecks = compatibility?.checks ?? []
 
+    const openVersion = (version: string) => {
+        const chosen = versions.find(
+            (versionRow) => versionRow.version === version
+        )
+        if (chosen === undefined) return
+        router.push(`/templates/${chosen.templateId}`)
+    }
+
     const startUpgrade = (installation: TemplateInstallation) => {
-        if (latest === null) return
-        setSelected(installation)
+        const pair = upgradeTargetFor(
+            versions,
+            transforms,
+            row.kind,
+            installation
+        )
+        if (pair === null) return
+        setUpgrade({
+            installation,
+            source: pair.source,
+            target: pair.target,
+        })
         preview.reset()
         preview.mutate({
-            templateId: row.id,
+            templateId: pair.source.templateId,
             installationId: installation.id,
             kind: row.kind,
             direction: 'up',
-            sourceVersion: installation.templateVersion,
-            targetVersion: latest,
-            sourceConfig: row.config,
+            sourceVersion: pair.source.version,
+            targetVersion: pair.target.version,
+            sourceConfig: pair.source.config,
             ...(target === undefined ? {} : { target }),
         })
     }
 
     const confirmUpgrade = () => {
-        if (selected === null || latest === null) return
+        if (upgrade === null) return
         apply.mutate({
-            templateId: row.id,
-            installationId: selected.id,
+            templateId: upgrade.source.templateId,
+            installationId: upgrade.installation.id,
             kind: row.kind,
             direction: 'up',
-            sourceVersion: selected.templateVersion,
-            targetVersion: latest,
-            sourceConfig: row.config,
-            expectedCurrentVersion: row.version,
+            sourceVersion: upgrade.source.version,
+            targetVersion: upgrade.target.version,
+            sourceConfig: upgrade.source.config,
+            expectedCurrentVersion: upgrade.source.version,
             dryRun: false,
             confirm: true,
             ...(target === undefined ? {} : { target }),
@@ -188,30 +278,26 @@ export default function TemplatePage() {
                 }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
-                        <Badge>{row.version}</Badge>
-                        <StatusMark
-                            tone={
-                                standing === 'current'
-                                    ? 'live'
-                                    : standing === 'outdated'
-                                      ? 'idle'
-                                      : 'idle'
-                            }
-                            word={
-                                standing === 'current'
-                                    ? 'Current version'
-                                    : standing === 'outdated'
-                                      ? `Update available: ${latest ?? ''}`
-                                      : standing === 'ahead'
-                                        ? 'Newer than the registry'
-                                        : 'Version unknown'
-                            }
-                        />
-                        {installable ? (
+                        {versions.length > 0 ? (
+                            <Select
+                                value={row.version}
+                                onValueChange={openVersion}
+                                options={versionPickerOptions(versions)}
+                                aria-label="Template version"
+                                className="w-44"
+                            />
+                        ) : (
+                            <Badge>v{row.version}</Badge>
+                        )}
+                        <StatusMark tone={standing.tone} word={standing.word} />
+                        {INSTALLABLE.has(row.kind) ? (
                             <Button
                                 variant="primary"
+                                disabled={
+                                    selectedVersion?.installable === false
+                                }
                                 onClick={() => {
-                                    setInstallOpen(true)
+                                    openInstall()
                                 }}
                             >
                                 Install template
@@ -221,10 +307,22 @@ export default function TemplatePage() {
                 }
             />
 
-            {!installable ? (
+            {!INSTALLABLE.has(row.kind) ? (
                 <InlineAlert tone="info" title="Not a standalone template">
                     The {row.kind} kind configures an existing service; only app
                     and database templates can be installed on their own.
+                </InlineAlert>
+            ) : null}
+
+            {INSTALLABLE.has(row.kind) &&
+            selectedVersion?.installable === false ? (
+                <InlineAlert
+                    tone="info"
+                    title="This version cannot be installed"
+                >
+                    {latest === null
+                        ? 'Legacy versions are kept so installations on them can still be compared and upgraded. Install the newest stored version instead.'
+                        : `Legacy versions are kept so installations on them can still be compared and upgraded. Install version ${latest} instead.`}
                 </InlineAlert>
             ) : null}
 
@@ -375,214 +473,207 @@ export default function TemplatePage() {
             <TargetFactsPanel facts={facts} onChange={setFacts} />
 
             <div className="grid gap-4 lg:grid-cols-2">
-                <Panel title="Provenance" padded>
-                    <KeyValueList
-                        items={[
-                            { label: 'Key', value: row.key, mono: true },
-                            { label: 'Kind', value: row.kind },
-                            {
-                                label: 'Version',
-                                value: (
-                                    <span className="flex items-center gap-2">
-                                        <span className="font-mono">
-                                            {row.version}
-                                        </span>
-                                        {latest === null ? null : (
-                                            <span className="text-muted-foreground">
-                                                latest {latest}
-                                            </span>
-                                        )}
-                                    </span>
-                                ),
-                            },
-                            {
-                                label: 'Source',
-                                value: row.isSystem
-                                    ? 'Platform catalogue'
-                                    : `Created by ${row.createdBy ?? 'an operator'}`,
-                            },
-                            {
-                                label: 'Created',
-                                value: <Time value={row.createdAt} />,
-                            },
-                            {
-                                label: 'Updated',
-                                value: <Time value={row.updatedAt} />,
-                            },
-                            {
-                                label: 'Requirements',
-                                value:
-                                    entry?.requires === null ||
-                                    entry?.requires === undefined
-                                        ? 'None declared'
-                                        : [
-                                              ...entry.requires.architectures,
-                                              ...entry.requires.engineVersions.map(
-                                                  (range) => `engine ${range}`
-                                              ),
-                                              ...entry.requires.images.map(
-                                                  (image) => `image ${image}`
-                                              ),
-                                              ...entry.requires
-                                                  .operatingSystems,
-                                          ].join(', ') || 'None declared',
-                                hidden: !installable,
-                            },
-                        ]}
-                    />
-                </Panel>
+                <VersionPanel
+                    row={row}
+                    version={selectedVersion}
+                    requirements={requirementsOf(entry)}
+                    notChecked={detail.notChecked.includes('versions')}
+                />
+                <TemplateConfigPanel config={detail.config} />
+            </div>
 
-                <Panel
-                    title="Installations"
-                    meta={installs.length > 0 ? installs.length : undefined}
-                    description="The real project/environment/service rows this template produced and the version each installation records."
-                    padded
-                >
-                    {detail?.notChecked.includes('installations') ? (
-                        <p className="text-muted-foreground">
-                            The installation history was not read.
-                        </p>
-                    ) : installs.length === 0 ? (
-                        <EmptyState
-                            title="Not installed yet"
-                            hint={
-                                installable
-                                    ? 'Installing creates a real project, environment and service from this template.'
-                                    : 'This kind configures an existing service and has no standalone install.'
-                            }
-                            action={
-                                installable ? (
-                                    <Button
-                                        onClick={() => {
-                                            setInstallOpen(true)
-                                        }}
-                                    >
-                                        Install template
-                                    </Button>
-                                ) : undefined
-                            }
-                        />
-                    ) : (
-                        <Stack gap={3}>
-                            {installs.map((installation) => {
-                                const installState = installationStanding(
-                                    installation,
-                                    row.version,
-                                    latest
-                                )
-                                return (
-                                    <div
-                                        key={installation.id}
-                                        className="border-border flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3"
-                                    >
-                                        <div className="min-w-0 space-y-1">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <span className="font-medium">
-                                                    {installation.name}
-                                                </span>
-                                                <Badge>
-                                                    {
-                                                        installation.templateVersion
-                                                    }
-                                                </Badge>
-                                                <StatusMark
-                                                    tone={
-                                                        installState ===
-                                                        'outdated'
-                                                            ? 'idle'
-                                                            : installState ===
-                                                                'current'
-                                                              ? 'live'
-                                                              : 'idle'
-                                                    }
-                                                    word={
-                                                        installState ===
-                                                        'outdated'
-                                                            ? latest === null
-                                                                ? 'Outdated'
-                                                                : `Upgrade to ${latest}`
-                                                            : installState ===
-                                                                'current'
-                                                              ? 'Current'
-                                                              : installState ===
-                                                                  'mismatch'
-                                                                ? 'Version mismatch'
-                                                                : 'Version unknown'
-                                                    }
-                                                />
-                                            </div>
-                                            <p className="text-muted-foreground text-sm">
-                                                Project{' '}
-                                                <span className="font-mono text-xs">
-                                                    {installation.projectId.slice(
-                                                        0,
-                                                        8
-                                                    )}
-                                                </span>
-                                                {installation.serviceId === null
-                                                    ? ''
-                                                    : ` · service ${installation.serviceId.slice(0, 8)}`}
-                                            </p>
-                                            <p className="text-muted-foreground text-sm">
-                                                Installed{' '}
-                                                <Time
-                                                    value={
-                                                        installation.createdAt
-                                                    }
-                                                />
-                                            </p>
-                                            {installState === 'mismatch' ? (
-                                                <p className="text-muted-foreground text-sm">
-                                                    This installation records a
-                                                    version the stored template
-                                                    no longer carries; its
-                                                    source config cannot be
-                                                    reconstructed, so no
-                                                    migration is offered.
-                                                </p>
-                                            ) : null}
+            <VersionChangesPanel
+                manifests={detail.versionManifests}
+                fromVersion={row.version}
+                latestVersion={latest}
+            />
+
+            <Panel
+                title="Installations"
+                meta={installs.length > 0 ? installs.length : undefined}
+                description="The real project/environment/service rows this template produced, the version each records, and whether a registered transform path can upgrade it."
+                padded
+            >
+                {detail.notChecked.includes('installations') ? (
+                    <p className="text-muted-foreground">
+                        The installation history was not read.
+                    </p>
+                ) : installs.length === 0 ? (
+                    <EmptyState
+                        title="Not installed yet"
+                        hint={
+                            installable
+                                ? 'Installing creates a real project, environment and service from this template.'
+                                : 'This kind configures an existing service and has no standalone install.'
+                        }
+                        action={
+                            installable ? (
+                                <Button
+                                    onClick={() => {
+                                        openInstall()
+                                    }}
+                                >
+                                    Install template
+                                </Button>
+                            ) : undefined
+                        }
+                    />
+                ) : (
+                    <Stack gap={3}>
+                        {installs.map((installation) => {
+                            const source = sourceVersionForInstallation(
+                                versions,
+                                installation
+                            )
+                            const installState: ReturnType<
+                                typeof installationStanding
+                            > =
+                                latest === null
+                                    ? 'unknown'
+                                    : source === null
+                                      ? 'mismatch'
+                                      : installationStanding(
+                                            installation,
+                                            source.version,
+                                            latest
+                                        )
+                            const pair = upgradeTargetFor(
+                                versions,
+                                transforms,
+                                row.kind,
+                                installation
+                            )
+                            const overrideCount =
+                                installationOverrideCount(installation)
+                            // Old provenance rows carry metadata without the
+                            // override keys; saying "defaults only" would be a
+                            // claim the row does not support.
+                            const recordsOverrides = Array.isArray(
+                                installation.metadata?.envOverrideKeys
+                            )
+                            const word =
+                                installState === 'current'
+                                    ? 'Current'
+                                    : installState === 'outdated'
+                                      ? pair === null
+                                          ? 'No upgrade path'
+                                          : `Upgrade to ${pair.target.version}`
+                                      : installState === 'mismatch'
+                                        ? 'Source version not in catalogue'
+                                        : 'Version not checked'
+                            return (
+                                <div
+                                    key={installation.id}
+                                    className="border-border flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3"
+                                >
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium">
+                                                {installation.name}
+                                            </span>
+                                            <Badge>
+                                                {installation.templateVersion}
+                                            </Badge>
+                                            <StatusMark
+                                                tone={
+                                                    installState === 'current'
+                                                        ? 'live'
+                                                        : 'idle'
+                                                }
+                                                word={word}
+                                            />
                                         </div>
+                                        <p className="text-muted-foreground text-sm">
+                                            Project{' '}
+                                            <span className="font-mono text-xs">
+                                                {installation.projectId.slice(
+                                                    0,
+                                                    8
+                                                )}
+                                            </span>
+                                            {installation.serviceId === null
+                                                ? ''
+                                                : ` · service ${installation.serviceId.slice(0, 8)}`}
+                                        </p>
+                                        <p className="text-muted-foreground text-sm">
+                                            Installed{' '}
+                                            <Time
+                                                value={installation.createdAt}
+                                            />
+                                        </p>
+                                        {recordsOverrides ? (
+                                            <p className="text-muted-foreground text-sm">
+                                                {overrideCount > 0
+                                                    ? `${String(overrideCount)} operator override${overrideCount === 1 ? '' : 's'}`
+                                                    : 'Template defaults only'}
+                                            </p>
+                                        ) : null}
+                                        {installState === 'mismatch' ? (
+                                            <p className="text-muted-foreground text-sm">
+                                                The recorded source row is not
+                                                in the catalogue; its config
+                                                cannot be reconstructed, so no
+                                                migration is offered.
+                                            </p>
+                                        ) : null}
                                         {installState === 'outdated' &&
-                                        latest !== null ? (
-                                            <Button
-                                                variant="secondary"
-                                                onClick={() => {
-                                                    startUpgrade(installation)
-                                                }}
-                                            >
-                                                Preview upgrade
-                                            </Button>
+                                        pair === null ? (
+                                            <p className="text-muted-foreground text-sm">
+                                                No registered transform path
+                                                connects the recorded version to
+                                                a newer stored row.
+                                            </p>
                                         ) : null}
                                     </div>
-                                )
-                            })}
-                        </Stack>
-                    )}
-                </Panel>
-            </div>
+                                    {pair !== null ? (
+                                        <Button
+                                            variant="secondary"
+                                            onClick={() => {
+                                                startUpgrade(installation)
+                                            }}
+                                        >
+                                            Preview upgrade
+                                        </Button>
+                                    ) : null}
+                                </div>
+                            )
+                        })}
+                    </Stack>
+                )}
+            </Panel>
 
             {installable ? (
                 <InstallTemplateSheet
+                    key={`${row.id}-${String(installEpoch)}`}
                     template={row}
+                    config={detail.config}
                     validation={validationView}
                     compatibility={installSummary}
                     open={installOpen}
-                    onOpenChange={setInstallOpen}
+                    onOpenChange={(next) => {
+                        if (next) openInstall()
+                        else setInstallFor(null)
+                    }}
                 />
             ) : null}
 
-            {selected !== null && latest !== null ? (
+            {upgrade !== null ? (
                 <UpgradeDialog
                     open
                     onOpenChange={(open) => {
                         if (open) return
-                        setSelected(null)
+                        setUpgrade(null)
                         preview.reset()
                         apply.reset()
                     }}
-                    template={row}
-                    installation={selected}
-                    targetVersion={latest}
+                    template={{
+                        ...row,
+                        version: upgrade.source.version,
+                        config: upgrade.source.config,
+                    }}
+                    installation={upgrade.installation}
+                    manifests={detail.versionManifests}
+                    targetVersion={upgrade.target.version}
                     preview={preview.data}
                     previewing={preview.isPending}
                     previewError={preview.error}

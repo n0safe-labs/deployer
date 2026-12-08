@@ -12,6 +12,7 @@ import {
     SearchInput,
     SegmentedControl,
     Select,
+    StaleMarker,
     StatusMark,
     Time,
     Badge,
@@ -96,6 +97,14 @@ export default function PeoplePage() {
                     be read.
                 </NotChecked>
             ) : null}
+
+            {query.isError && data !== undefined ? (
+                <StaleMarker
+                    since={query.errorUpdatedAt}
+                    onRetry={() => void query.refetch()}
+                />
+            ) : null}
+
             <DataTable
                 caption="People"
                 rows={data?.items ?? []}
@@ -213,7 +222,7 @@ export default function PeoplePage() {
                         ) : null}
                     </div>
                 }
-                loading={query.isPending}
+                pending={query.isPending || query.isFetching}
                 error={
                     query.isError && !data ? (
                         <ReadError

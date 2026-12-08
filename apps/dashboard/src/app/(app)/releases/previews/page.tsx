@@ -169,7 +169,7 @@ export default function PreviewsPage() {
         },
         {
             id: 'release',
-            header: 'Release',
+            header: 'Deployment',
             hideBelow: 'sm',
             cell: (row) => (
                 <AppLink
@@ -215,7 +215,7 @@ export default function PreviewsPage() {
     ]
 
     const rowActions = (row: ReleasePreview): ActionMenuItem[] => [
-        { label: 'Open release', href: `/releases/${row.releaseId}` },
+        { label: 'Open deployment', href: `/releases/${row.releaseId}` },
         {
             label: 'Extend by 24 hours',
             onSelect: () => {

@@ -15,6 +15,7 @@ import { useTreeUndoShortcut } from '@/domains/tree/store'
 
 import { CommandMenu } from './command-menu'
 import { ShellHeader } from './header'
+import { NavigationProgress } from './navigation-progress'
 import { Rail } from './rail'
 import { useGoToKeys } from './use-go-to-keys'
 
@@ -50,6 +51,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     return (
         <div className="min-h-dvh md:flex">
+            <NavigationProgress />
+
             <a
                 href="#main"
                 className="bg-card text-foreground border-border sr-only z-50 rounded-lg border px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"

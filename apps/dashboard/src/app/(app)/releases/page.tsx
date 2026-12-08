@@ -116,7 +116,7 @@ export default function ReleasesPage() {
         data === undefined
             ? null
             : data.notChecked.includes('releases')
-              ? 'releases'
+              ? 'deployments'
               : data.items.length === 0 && data.notChecked.includes('services')
                 ? 'service names, so the search could not run'
                 : null
@@ -136,7 +136,7 @@ export default function ReleasesPage() {
     const columns: DataTableColumn<ReleaseRow>[] = [
         {
             id: 'release',
-            header: 'Release',
+            header: 'Deployment',
             primary: true,
             cell: (row) => (
                 <div className="min-w-0">
@@ -252,11 +252,11 @@ export default function ReleasesPage() {
     ]
 
     const rowActions = (row: ReleaseRow): ActionMenuItem[] => [
-        { label: 'Open release', href: `/releases/${row.id}` },
+        { label: 'Open deployment', href: `/releases/${row.id}` },
         ...(row.canRetry
             ? [
                   {
-                      label: 'Retry release',
+                      label: 'Retry deployment',
                       onSelect: () => {
                           retryRelease.mutate({ id: row.id })
                       },
@@ -266,7 +266,7 @@ export default function ReleasesPage() {
         ...(row.canCancel
             ? [
                   {
-                      label: 'Cancel release',
+                      label: 'Cancel deployment',
                       tone: 'danger' as const,
                       separatorBefore: true,
                       onSelect: () => {
@@ -280,7 +280,7 @@ export default function ReleasesPage() {
     return (
         <PageFrame>
             <PageHeader
-                title="Releases"
+                title="Deployments"
                 description="Every attempt to put a service into an environment, newest first."
                 actions={
                     <>
@@ -298,7 +298,7 @@ export default function ReleasesPage() {
                                 setStarting(true)
                             }}
                         >
-                            New release
+                            New deployment
                         </Button>
                     </>
                 }
@@ -311,7 +311,7 @@ export default function ReleasesPage() {
             ) : null}
 
             <DataTable
-                caption="Releases"
+                caption="Deployments"
                 rows={data?.items ?? []}
                 getRowId={(row) => row.id}
                 columns={columns}
@@ -323,7 +323,7 @@ export default function ReleasesPage() {
                     <div className="flex flex-wrap items-center gap-3">
                         <SearchInput
                             className="max-w-xs"
-                            aria-label="Search releases by service name"
+                            aria-label="Search deployments by service name"
                             placeholder="Search by service name"
                             value={state.q}
                             onValueChange={(q) => {
@@ -375,14 +375,14 @@ export default function ReleasesPage() {
                             </Button>
                         )}
                         {data !== undefined && !rowsUnread ? (
-                            <Badge>{`${String(data.total)} ${data.total === 1 ? 'release' : 'releases'}`}</Badge>
+                            <Badge>{`${String(data.total)} ${data.total === 1 ? 'deployment' : 'deployments'}`}</Badge>
                         ) : null}
                     </div>
                 }
                 loading={query.isPending}
                 error={
                     query.isError && !data ? (
-                        <ReadError what="the releases" onRetry={retry} />
+                        <ReadError what="the deployments" onRetry={retry} />
                     ) : undefined
                 }
                 notChecked={
@@ -393,8 +393,8 @@ export default function ReleasesPage() {
                 empty={
                     filtered ? (
                         <EmptyState
-                            title="No releases match"
-                            hint="Change the filters, or clear them to see every release."
+                            title="No deployments match"
+                            hint="Change the filters, or clear them to see every deployment."
                             action={
                                 <Button onClick={clearFilters}>
                                     Clear filters
@@ -403,8 +403,8 @@ export default function ReleasesPage() {
                         />
                     ) : (
                         <EmptyState
-                            title="No releases yet"
-                            hint="A release appears here when you deploy a service. Open a project to ship its first one."
+                            title="No deployments yet"
+                            hint="A deployment appears here when you deploy a service. Open a project to ship its first one."
                             action={
                                 <Button asChild variant="primary">
                                     <AppLink href="/groups">
@@ -449,11 +449,11 @@ export default function ReleasesPage() {
                 }}
                 title={
                     cancelTarget === null
-                        ? 'Cancel release?'
-                        : `Cancel the release of ${releaseTitle(cancelTarget)}?`
+                        ? 'Cancel deployment?'
+                        : `Cancel the deployment of ${releaseTitle(cancelTarget)}?`
                 }
-                consequence="The release stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
-                confirmLabel="Cancel release"
+                consequence="The deployment stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
+                confirmLabel="Cancel deployment"
                 onConfirm={() =>
                     cancelTarget === null
                         ? undefined

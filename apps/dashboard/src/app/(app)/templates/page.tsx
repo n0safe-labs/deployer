@@ -1,6 +1,7 @@
 'use client'
 
 import { LayoutTemplate } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 
 import {
     Badge,
@@ -20,7 +21,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useTemplateCatalogue } from '@/domains/templates/hooks'
-import { templateVersionStanding } from '@/domains/templates/model'
+import { versionPickerOptions } from '@/domains/templates/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
@@ -37,17 +38,14 @@ const KIND_OPTIONS = [
 ] as const
 
 /**
- * The built-in catalogue. Every card is a real stored template the project
- * service validated; the version badge compares it with the newest version the
- * registered migrations reach, so an old row is visible before it is installed.
+ * The built-in catalogue. Every card is one stored key with its real version
+ * rows; the newest stored row is the badge, and the picker opens the chosen
+ * row's own URL. Nothing on this screen advertises a transform target.
  */
 export default function TemplatesPage() {
+    const router = useRouter()
     const { state, set, reset } = useUrlState(LIST)
     const templates = useTemplateCatalogue()
-
-    const latest = (kind: string): string | null =>
-        templates.data?.latestVersions.find((entry) => entry.kind === kind)
-            ?.version ?? null
 
     const rows = (templates.data?.data ?? []).filter((entry) => {
         if (state.kind !== 'all' && entry.kind !== state.kind) return false
@@ -133,23 +131,20 @@ export default function TemplatesPage() {
             ) : (
                 <Grid cols={3}>
                     {rows.map((entry) => {
-                        const latestVersion = latest(entry.kind)
-                        const standing = templateVersionStanding(
-                            entry.version,
-                            latestVersion
-                        )
+                        const versions = entry.versions
+                        const newest = versions[0]
                         return (
                             <Panel
                                 key={entry.id}
                                 title={
                                     <AppLink
-                                        href={`/templates/${entry.id}`}
+                                        href={`/templates/${newest?.templateId ?? entry.id}`}
                                         className="hover:underline"
                                     >
                                         {entry.name}
                                     </AppLink>
                                 }
-                                meta={<Badge>{entry.version}</Badge>}
+                                meta={<Badge>v{entry.latestVersion}</Badge>}
                                 description={entry.description}
                                 padded
                             >
@@ -175,16 +170,16 @@ export default function TemplatesPage() {
                                     <Cluster gap={2}>
                                         <StatusMark
                                             tone={
-                                                standing === 'outdated'
-                                                    ? 'idle'
-                                                    : 'live'
+                                                versions.length === 1
+                                                    ? 'live'
+                                                    : 'idle'
                                             }
                                             word={
-                                                standing === 'outdated'
-                                                    ? `Update to ${latestVersion ?? ''}`
-                                                    : standing === 'current'
-                                                      ? 'Current'
-                                                      : 'Version unknown'
+                                                versions.length === 0
+                                                    ? 'Version not checked'
+                                                    : versions.length === 1
+                                                      ? 'Latest'
+                                                      : `${String(versions.length)} versions`
                                             }
                                         />
                                         {entry.requires === null ? null : (
@@ -193,6 +188,26 @@ export default function TemplatesPage() {
                                             </span>
                                         )}
                                     </Cluster>
+                                    {versions.length > 0 ? (
+                                        <Select
+                                            value={entry.latestVersion}
+                                            onValueChange={(value) => {
+                                                const chosen = versions.find(
+                                                    (version) =>
+                                                        version.version ===
+                                                        value
+                                                )
+                                                if (chosen === undefined) return
+                                                router.push(
+                                                    `/templates/${chosen.templateId}`
+                                                )
+                                            }}
+                                            options={versionPickerOptions(
+                                                versions
+                                            )}
+                                            aria-label={`${entry.name} version`}
+                                        />
+                                    ) : null}
                                 </Stack>
                             </Panel>
                         )

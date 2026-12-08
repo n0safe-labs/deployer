@@ -19,8 +19,8 @@ export const REPORT_KINDS: readonly {
     },
     {
         value: 'deployments',
-        label: 'Releases',
-        hint: 'Every release with its outcome and duration.',
+        label: 'Deployments',
+        hint: 'Every deployment with its outcome and duration.',
     },
     {
         value: 'audit',
@@ -31,7 +31,7 @@ export const REPORT_KINDS: readonly {
 
 export const KIND_LABEL: Record<UsageReportKind, string> = {
     usage: 'Resource usage',
-    deployments: 'Releases',
+    deployments: 'Deployments',
     audit: 'Access audit',
 }
 

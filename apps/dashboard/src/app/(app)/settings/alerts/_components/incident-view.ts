@@ -7,7 +7,7 @@ import type { SortState } from '@deployer/ui/dashboard'
 /** The sources an incident read composes, in the operator's words. */
 const SOURCE_WORDS: Record<string, string> = {
     resource: 'the affected service',
-    deployments: 'the service’s releases',
+    deployments: 'the service’s deployments',
     audit: 'notes and acknowledgements',
     rollbacks: 'rollbacks',
     deliveries: 'notification deliveries',
@@ -57,7 +57,7 @@ export function entryMark(tone: InboxIncidentTimelineEntry['tone']): {
 
 const ENTRY_KIND_WORDS: Record<InboxIncidentTimelineEntry['kind'], string> = {
     alert: 'Alert',
-    deploy: 'Release',
+    deploy: 'Deployment',
     rollback: 'Rollback',
     note: 'Note',
     recovery: 'Recovery',

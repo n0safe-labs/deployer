@@ -89,6 +89,7 @@ export default function RoutesPage() {
     const selectedId = view.sel === '' || creating ? null : view.sel
     const selected = routes.data?.items.find((item) => item.id === selectedId)
     const editorKey = creating ? 'new' : (selected?.id ?? 'none')
+    const failed = routes.isError && routes.data === undefined
 
     return (
         <PageFrame>
@@ -107,7 +108,7 @@ export default function RoutesPage() {
                 }
             />
 
-            {routes.isError ? (
+            {failed ? (
                 <ReadError
                     what="the routes"
                     onRetry={() => void routes.refetch()}

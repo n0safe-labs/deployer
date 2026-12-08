@@ -130,6 +130,24 @@ export function buildStatusServiceRows(
         .sort((a, b) => compareText(a.name, b.name))
 }
 
+/**
+ * The stored `active` flag of every service, from ONE checks read.
+ *
+ * The checks payload carries `serviceActive` per row precisely so the preview does not
+ * issue a `services.get` per service. This is a plain pass over that list; a service
+ * missing from the list (a deleted row, or a failed read) is simply absent, which the
+ * hook reports as unread rather than inventing a state.
+ */
+export function activeByServiceId(
+    checks: readonly StatusPageCheckService[] | undefined
+): ReadonlyMap<string, boolean> {
+    const active = new Map<string, boolean>()
+    for (const check of checks ?? []) {
+        active.set(check.serviceId, check.serviceActive)
+    }
+    return active
+}
+
 export interface StatusServiceFilter {
     q: string
     state: ServiceFilter

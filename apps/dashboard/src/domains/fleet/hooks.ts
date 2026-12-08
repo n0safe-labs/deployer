@@ -9,6 +9,8 @@ import type {
     FleetNodeAction,
 } from '@deployer/bff-contracts'
 
+import { useConsoleNode } from '@/domains/console-node/hooks'
+import { requireConsoleNodeId } from '@/domains/console-node/model'
 import { liveOrpc } from '@/lib/live-orpc'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
@@ -56,7 +58,8 @@ export function useFleetAdmissions(
 
 export function useFleetMembership() {
     return useQuery({
-        ...orpc.fleet.membership.queryOptions(),
+        // No node selection: the contract keeps the whole input optional (scope/nodeIds empty).
+        ...orpc.fleet.membership.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -399,30 +402,45 @@ export function useContainerAction(action: FleetContainerAction) {
 }
 
 export function useRemoveVolume() {
+    const consoleNode = useConsoleNode()
     return useMutationToast({
         label: 'Remove volume',
         success: (data) => `Removed ${data.name}`,
-        mutationFn: (name: string) => orpcClient.fleet.removeVolume({ name }),
+        // The engine is the console node's; the BFF checks the named node (409 NODE_SCOPE_UNSUPPORTED).
+        mutationFn: (name: string) =>
+            orpcClient.fleet.removeVolume({
+                name,
+                nodeId: requireConsoleNodeId(consoleNode.resolution),
+            }),
         invalidate: FLEET,
     })
 }
 
 export function usePullImage() {
+    const consoleNode = useConsoleNode()
     return useMutationToast({
         label: 'Pull image',
         success: (data) => `Pulled ${data.reference}`,
         mutationFn: (reference: string) =>
-            orpcClient.fleet.pullImage({ reference }),
+            orpcClient.fleet.pullImage({
+                reference,
+                nodeId: requireConsoleNodeId(consoleNode.resolution),
+            }),
         invalidate: FLEET,
     })
 }
 
 export function usePruneImages() {
+    const consoleNode = useConsoleNode()
     return useMutationToast({
         label: 'Remove unused images',
         success: (data) =>
             `Removed ${String(data.deleted)} ${data.deleted === 1 ? 'image' : 'images'}`,
-        mutationFn: (all: boolean) => orpcClient.fleet.pruneImages({ all }),
+        mutationFn: (all: boolean) =>
+            orpcClient.fleet.pruneImages({
+                all,
+                nodeId: requireConsoleNodeId(consoleNode.resolution),
+            }),
         invalidate: FLEET,
     })
 }

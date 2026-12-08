@@ -30,24 +30,42 @@ export function useReleases(input: ReleaseListInput) {
 }
 
 /**
- * One release. The first read is what marks it in flight; after that the page reads it
- * again after an action or when the operator presses Refresh. The live log and usage
- * panels keep their own streams, so the detail itself is never polled.
+ * One release. While it is in flight the detail refreshes itself so the page reaches the
+ * settled state without a manual Refresh; a settled release is never polled. `settledAt`
+ * changes the moment this read first sees it settle, which is the page's reason to re-read
+ * derived data (its logs and its replicas) instead of keeping an in-flight snapshot.
  */
 export function useRelease(id: string) {
-    return useQuery({
+    const query = useQuery({
         ...orpc.releases.get.queryOptions({ input: { params: { id } } }),
         placeholderData: keepPreviousData,
+        refetchInterval: (query) =>
+            query.state.data?.inFlight === true ? 10_000 : false,
     })
+
+    const release = query.data
+    return {
+        ...query,
+        /**
+         * When the deployment settled according to this read, or null while it moves. The
+         * status is the fallback for a record whose end time was not written.
+         */
+        settledAt:
+            release === undefined || release.inFlight
+                ? null
+                : (release.finishedAt ?? release.status),
+    }
 }
 
 /**
  * The newest lines of a settled release's log. An in-flight release is followed through
- * `useReleaseLogStream`; once it settles the log will not grow, so this is one read.
+ * `useReleaseLogStream`; once it settles the log will not grow, so this is one read, enabled
+ * only after the release stops moving. Enabling it is what refreshes the panel on settle.
  */
 export function useReleaseLogs(
     id: string,
-    filter: { level?: 'debug' | 'info' | 'warn' | 'error'; phase?: string }
+    filter: { level?: 'debug' | 'info' | 'warn' | 'error'; phase?: string },
+    enabled = true
 ) {
     return useQuery({
         ...orpc.releases.logs.queryOptions({
@@ -64,6 +82,7 @@ export function useReleaseLogs(
                 },
             },
         }),
+        enabled,
         placeholderData: keepPreviousData,
     })
 }
@@ -124,8 +143,8 @@ export function useTriggerRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
     return useMutationToast({
-        label: 'Start release',
-        success: 'Release started',
+        label: 'Start deployment',
+        success: 'Deployment started',
         mutationFn: (input: {
             serviceId: string
             environmentId?: string
@@ -139,8 +158,8 @@ export function useTriggerRelease(
 
 export function useCancelRelease(options: { onDone?: () => void } = {}) {
     return useMutationToast({
-        label: 'Cancel release',
-        success: 'Release cancelled',
+        label: 'Cancel deployment',
+        success: 'Deployment cancelled',
         mutationFn: (input: { id: string; reason?: string }) =>
             orpcClient.releases.cancel({
                 params: { id: input.id },
@@ -156,8 +175,8 @@ export function useRetryRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
     return useMutationToast({
-        label: 'Retry release',
-        success: 'Release retried',
+        label: 'Retry deployment',
+        success: 'Deployment retried',
         mutationFn: (input: { id: string }) =>
             orpcClient.releases.retry({ params: { id: input.id } }),
         invalidate: ALL,
@@ -169,7 +188,7 @@ export function useRollbackRelease(
     options: { onStarted?: (id: string) => void } = {}
 ) {
     return useMutationToast({
-        label: 'Roll back release',
+        label: 'Roll back deployment',
         success: 'Rolled back',
         mutationFn: (input: {
             id: string
@@ -192,8 +211,8 @@ export function useRollbackRelease(
 
 export function useApproveRelease(options: { onDone?: () => void } = {}) {
     return useMutationToast({
-        label: 'Approve release',
-        success: 'Release approved',
+        label: 'Approve deployment',
+        success: 'Deployment approved',
         mutationFn: (input: { id: string; comment?: string }) =>
             orpcClient.releases.approve({
                 params: { id: input.id },
@@ -209,8 +228,8 @@ export function useApproveRelease(options: { onDone?: () => void } = {}) {
 
 export function useRejectRelease(options: { onDone?: () => void } = {}) {
     return useMutationToast({
-        label: 'Reject release',
-        success: 'Release rejected',
+        label: 'Reject deployment',
+        success: 'Deployment rejected',
         mutationFn: (input: { id: string; reason: string }) =>
             orpcClient.releases.reject({
                 params: { id: input.id },
@@ -321,7 +340,11 @@ export function useReleaseLogStream(
             // The log stream is endless while the release is in flight: a clean end is a
             // dropped connection, not completion, so TanStack retries it.
             isComplete: () => false,
-            retry: 3,
+            // SSE comments do not reset the client's inactivity watchdog, so a quiet build
+            // must be allowed a generous window before it is treated as a dead socket.
+            inactivityTimeoutMs: 600_000,
+            retry: Infinity,
+            retryDelay: (attempt) => Math.min(15_000, 1_000 * 2 ** attempt),
             refetchOnWindowFocus: false,
         }),
         select: (lines) => mergeReleaseLogLines([], lines),

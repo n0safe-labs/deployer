@@ -38,7 +38,7 @@ import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
 /**
- * Every certificate this node answers for, across all projects.
+ * Every certificate this console node answers for, across all projects.
  *
  * The rows are the fleet's real inventory: one TLS handshake per verified domain, refreshed daily
  * or on demand. The fleet exposes no upload, auto-renew, TLS-policy or ACME procedure, so this page
@@ -176,7 +176,7 @@ export default function NetworkCertificatesPage() {
                 </InlineAlert>
             ) : (
                 <DataTable
-                    caption="Certificates on this node"
+                    caption="Certificates on this console node"
                     rows={rows}
                     getRowId={(row) => row.id}
                     columns={[
@@ -377,7 +377,7 @@ export default function NetworkCertificatesPage() {
 
             <Panel
                 title="How the fleet validates a domain"
-                description="What a successful certificate check needs from this node."
+                description="What a successful certificate check needs from this console node."
                 padded
             >
                 <KeyValueList

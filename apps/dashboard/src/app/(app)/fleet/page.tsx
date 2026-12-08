@@ -23,9 +23,12 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
+import { ScopeChip } from '@/components/scope-chip'
 import { useFleetOverview } from '@/domains/fleet/hooks'
 import {
     formatCpu,
+    isLocalPresence,
+    LOCAL_BADGE,
     NODE_ACTION_COPY,
     presenceMark,
     schedulingMark,
@@ -102,7 +105,8 @@ export default function FleetPage() {
         <PageFrame>
             <PageHeader
                 title="Fleet"
-                description="The machines that run your services, who may join them, and the Docker engine on this one."
+                description="The machines that run your services, who may join them, and the Docker engine of the node this console runs on."
+                meta={<ScopeChip />}
                 actions={
                     <>
                         <Button
@@ -190,7 +194,12 @@ export default function FleetPage() {
                         id: 'presence',
                         header: 'Presence',
                         cell: (node) => (
-                            <StatusMark {...presenceMark(node.presence)} />
+                            <span className="flex flex-wrap items-center gap-2">
+                                <StatusMark {...presenceMark(node.presence)} />
+                                {isLocalPresence(node.presence) ? (
+                                    <Badge>{LOCAL_BADGE}</Badge>
+                                ) : null}
+                            </span>
                         ),
                     },
                     {
@@ -346,7 +355,7 @@ export default function FleetPage() {
 
             <Panel
                 title="Docker cleanup"
-                description="The policy that reclaims disk on this node's engine, and every recorded run."
+                description="The policy that reclaims disk on this console node's engine, and every recorded run."
                 actions={
                     <Button asChild variant="secondary">
                         <AppLink href="/fleet/cleanup">

@@ -8,6 +8,7 @@ import {
     Field,
     InlineAlert,
     KeyValueList,
+    Missing,
     PageFrame,
     PageHeader,
     Panel,
@@ -25,6 +26,7 @@ import {
     useTestEmail,
     useUpdateEmailSettings,
 } from '@/domains/email/hooks'
+import { isNotFound } from '@/lib/orpc'
 
 /**
  * Email delivery settings.
@@ -89,10 +91,21 @@ export default function EmailSettingsPage() {
             ) : null}
 
             {query.isError && data === undefined ? (
-                <ReadError
-                    what="the email settings"
-                    onRetry={() => void query.refetch()}
-                />
+                isNotFound(query.error) ? (
+                    <Missing
+                        what="email settings record"
+                        hint="The API answered that this platform has no email settings to read."
+                        action={{
+                            label: 'Back to settings',
+                            href: '/settings',
+                        }}
+                    />
+                ) : (
+                    <ReadError
+                        what="the email settings"
+                        onRetry={() => void query.refetch()}
+                    />
+                )
             ) : query.isPending && data === undefined ? (
                 <SkeletonRows rows={4} />
             ) : data === undefined ? null : (

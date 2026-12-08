@@ -3,10 +3,12 @@
 import { useMemo } from 'react'
 
 import { useReleaseInsights } from '@/domains/releases/hooks'
+import { useServiceSettings } from '@/domains/service-settings/hooks'
 import { orpc } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { activityDays } from './model'
+import { promotionGateOf } from './promotion-gate'
 
 /**
  * Hooks for the Board and the release page. Every read here is a real procedure; a screen that
@@ -27,6 +29,27 @@ export function useReleaseActivity(days = 14) {
 }
 
 // ─── Promotion ──────────────────────────────────────────────────────────────
+
+/**
+ * Whether this caller may promote into this service right now.
+ *
+ * The answer comes from the `promotion` block of the service settings read; the settings read
+ * is also the fail-closed input, so an in-flight, failed or incomplete read keeps the gate
+ * closed with a visible reason instead of guessing from the caller's role.
+ */
+export function usePromotionEligibility(serviceId: string) {
+    const settings = useServiceSettings(serviceId, null)
+    return {
+        ...promotionGateOf(
+            settings.data?.promotion,
+            settings.isPending,
+            settings.isError
+        ),
+        pending: settings.isPending,
+        failed: settings.isError,
+        refetch: settings.refetch,
+    }
+}
 
 /**
  * "Promote to…": starts a real release of the same service in another environment, replaying the

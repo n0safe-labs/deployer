@@ -18,9 +18,13 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
 const refreshAll = [orpc.inbox.key(), orpc.board.key()] as const
 
 /** The inbox queue for one view (open, snoozed or dismissed). */
-export function useInbox(state: InboxFilter) {
+export function useInbox(
+    state: InboxFilter,
+    options: { enabled?: boolean } = {}
+) {
     return useQuery({
         ...orpc.inbox.list.queryOptions({ input: { query: { state } } }),
+        enabled: options.enabled ?? true,
         placeholderData: keepPreviousData,
     })
 }

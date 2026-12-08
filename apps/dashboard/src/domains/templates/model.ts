@@ -1,3 +1,8 @@
+import type {
+    TemplateConfigView,
+    TemplateVersionConfigManifest,
+    TemplateVersionDescriptor,
+} from '@deployer/bff-contracts'
 import {
     appTemplateConfigSchema,
     databaseTemplateConfigSchema,
@@ -61,7 +66,12 @@ export interface TemplateEntry {
     kind: 'app' | 'database'
     /** `metadata.category`, when the row names one; otherwise the row's kind. */
     category: string
+    /** The representative row's version. `latestVersion` is the key-local newest. */
     version: string
+    /** The key's stored version rows, newest first; empty until the read attaches them. */
+    versions: TemplateVersionDescriptor[]
+    /** The newest stored version of this key, never a per-kind transform target. */
+    latestVersion: string
     /** `isSystem`: shipped with the platform. */
     official: boolean
     tags: string[]
@@ -159,6 +169,8 @@ export function toTemplateEntry(row: DeploymentTemplate): TemplateEntry | null {
             kind: 'database',
             category,
             version: row.version,
+            versions: [],
+            latestVersion: row.version,
             official: row.isSystem,
             tags: tagsOf(metadata),
             services: [
@@ -184,6 +196,8 @@ export function toTemplateEntry(row: DeploymentTemplate): TemplateEntry | null {
         kind: 'app',
         category,
         version: row.version,
+        versions: [],
+        latestVersion: row.version,
         official: row.isSystem,
         tags: tagsOf(metadata),
         services: [
@@ -216,6 +230,27 @@ export function compareVersions(left: string, right: string): number {
     return 0
 }
 
+/**
+ * Attach the key's stored version rows to an entry.
+ *
+ * The catalogue read groups a key's rows in `entries`; the representative row alone
+ * does not carry its timeline. Versions are sorted newest first so `versions[0]` is
+ * the one latest this key really has, and `latestVersion` follows it.
+ */
+export function withTemplateVersions(
+    entry: TemplateEntry,
+    versions: readonly TemplateVersionDescriptor[]
+): TemplateEntry {
+    const sorted = [...versions].sort((left, right) =>
+        compareVersions(right.version, left.version)
+    )
+    return {
+        ...entry,
+        versions: sorted,
+        latestVersion: sorted[0]?.version ?? entry.version,
+    }
+}
+
 /** The newest version the registered up-transforms reach for a kind. */
 export function latestVersionForKind(
     transforms: readonly TemplateVersionTransform[],
@@ -244,6 +279,235 @@ export function templateVersionStanding(
     const comparison = compareVersions(version, latest)
     if (comparison === 0) return 'current'
     return comparison < 0 ? 'outdated' : 'ahead'
+}
+
+export interface VersionStandingView {
+    tone: 'live' | 'fault' | 'idle' | 'motion'
+    word: string
+}
+
+/**
+ * The one presentation of a version standing. A card or header never invents its
+ * own words: current is the live tone, every other standing is idle (a warning or
+ * a gap in the read, not a failure).
+ */
+export function versionStandingView(
+    standing: VersionStanding,
+    version: string,
+    latest: string | null
+): VersionStandingView {
+    switch (standing) {
+        case 'current':
+            return {
+                tone: 'live',
+                word: latest === null ? 'Current' : `Latest ${latest}`,
+            }
+        case 'outdated':
+            return {
+                tone: 'idle',
+                word:
+                    latest === null
+                        ? 'Update available'
+                        : `Update available: ${latest}`,
+            }
+        case 'ahead':
+            return {
+                tone: 'idle',
+                word: `Newer than the catalogue: ${version}`,
+            }
+        case 'unknown':
+            return { tone: 'idle', word: 'Version not checked' }
+    }
+}
+
+/**
+ * The stored row an installation was created from. Its id is the exact row; the
+ * version is the fallback for provenance written before ids were recorded.
+ */
+export function sourceVersionForInstallation(
+    versions: readonly TemplateVersionDescriptor[],
+    installation: Pick<TemplateInstallation, 'templateId' | 'templateVersion'>
+): TemplateVersionDescriptor | null {
+    return (
+        versions.find(
+            (version) => version.templateId === installation.templateId
+        ) ??
+        versions.find(
+            (version) => version.version === installation.templateVersion
+        ) ??
+        null
+    )
+}
+
+export interface UpgradeTarget {
+    source: TemplateVersionDescriptor
+    target: TemplateVersionDescriptor
+}
+
+/**
+ * Whether a registered up-transform path connects two versions. A transform with
+ * no `kind` applies to every kind, which is how the owner resolves it too.
+ */
+function hasUpPath(
+    transforms: readonly TemplateVersionTransform[],
+    kind: string,
+    fromVersion: string,
+    toVersion: string
+): boolean {
+    if (fromVersion === toVersion) return true
+
+    const byFrom = new Map<string, string[]>()
+    for (const transform of transforms) {
+        if (transform.direction !== 'up') continue
+        if (transform.kind !== undefined && transform.kind !== kind) continue
+        if (compareVersions(transform.toVersion, transform.fromVersion) <= 0) {
+            continue
+        }
+        const next = byFrom.get(transform.fromVersion) ?? []
+        next.push(transform.toVersion)
+        byFrom.set(transform.fromVersion, next)
+    }
+
+    const queue = [fromVersion]
+    const visited = new Set([fromVersion])
+    let cursor = 0
+    while (cursor < queue.length) {
+        const version = queue[cursor]
+        cursor += 1
+        if (version === undefined) break
+        if (version === toVersion) return true
+        for (const next of byFrom.get(version) ?? []) {
+            if (visited.has(next)) continue
+            visited.add(next)
+            queue.push(next)
+        }
+    }
+    return false
+}
+
+/**
+ * The one gate for "Preview upgrade": the installation's own source row, the
+ * highest installable higher row this key really stores, and a registered
+ * up-transform path between them. No row, no path or no higher target means no
+ * upgrade is offered — never a per-kind transform ceiling.
+ */
+export function upgradeTargetFor(
+    versions: readonly TemplateVersionDescriptor[],
+    transforms: readonly TemplateVersionTransform[],
+    kind: string,
+    installation: Pick<TemplateInstallation, 'templateId' | 'templateVersion'>
+): UpgradeTarget | null {
+    const source = sourceVersionForInstallation(versions, installation)
+    if (source === null) return null
+
+    const candidates = versions
+        .filter(
+            (version) =>
+                version.installable &&
+                compareVersions(version.version, source.version) > 0
+        )
+        .sort((left, right) => compareVersions(right.version, left.version))
+
+    for (const target of candidates) {
+        if (hasUpPath(transforms, kind, source.version, target.version)) {
+            return { source, target }
+        }
+    }
+    return null
+}
+
+export interface VersionPickerOption {
+    value: string
+    label: string
+    description?: string
+}
+
+/**
+ * The rows of one key, ready for a `Select`. Viewing a legacy row is allowed, so
+ * its option is labelled rather than disabled.
+ */
+export function versionPickerOptions(
+    versions: readonly TemplateVersionDescriptor[]
+): VersionPickerOption[] {
+    return versions.map((version, index) => ({
+        value: version.version,
+        label: !version.installable
+            ? `${version.version} (legacy)`
+            : index === 0
+              ? `${version.version} (current)`
+              : version.version,
+        ...(version.changelog === null
+            ? {}
+            : { description: version.changelog }),
+    }))
+}
+
+/**
+ * Only values the operator really changed: non-empty, not the template default
+ * and never a generated secret. The install then records a clean override map.
+ */
+export function configOverrideEnv(
+    view: TemplateConfigView,
+    overrides: Readonly<Record<string, string>>
+): Record<string, string> {
+    const generated = new Set(view.generated)
+    const env: Record<string, string> = {}
+    for (const [key, value] of Object.entries(overrides)) {
+        if (generated.has(key)) continue
+        if (value.trim() === '') continue
+        if (view.defaults[key] === value) continue
+        env[key] = value
+    }
+    return env
+}
+
+/**
+ * Required env keys the install cannot supply: no template default and no
+ * operator override. Generated secrets are never missing — the installer makes
+ * them — so they are excluded.
+ */
+export function missingRequiredConfig(
+    view: TemplateConfigView,
+    overrides: Readonly<Record<string, string>>
+): string[] {
+    const generated = new Set(view.generated)
+    return view.required.filter(
+        (key) =>
+            !generated.has(key) &&
+            (view.defaults[key] ?? '') === '' &&
+            (overrides[key] ?? '').trim() === ''
+    )
+}
+
+/** How many env values the installation records as operator overrides. */
+export function installationOverrideCount(
+    installation: Pick<TemplateInstallation, 'metadata'>
+): number {
+    const raw = installation.metadata?.envOverrideKeys
+    return Array.isArray(raw)
+        ? raw.filter((key): key is string => typeof key === 'string').length
+        : 0
+}
+
+/**
+ * The manifests whose step sits inside the jump from `fromVersion` up to
+ * `toVersion`, in ascending order. Used by the version-changes and diff views.
+ */
+export function versionChangesBetween(
+    manifests: readonly TemplateVersionConfigManifest[],
+    fromVersion: string,
+    toVersion: string
+): TemplateVersionConfigManifest[] {
+    if (compareVersions(fromVersion, toVersion) >= 0) return []
+    return manifests
+        .filter(
+            (manifest) =>
+                compareVersions(manifest.fromVersion, fromVersion) >= 0 &&
+                compareVersions(manifest.toVersion, toVersion) <= 0
+        )
+        .sort((left, right) =>
+            compareVersions(left.fromVersion, right.fromVersion)
+        )
 }
 
 export type InstallationStanding =
@@ -408,6 +672,46 @@ export function changePath(path: readonly (string | number)[]): string {
                   : `.${part}`
         )
         .join('')
+}
+
+const CONFIG_PATH_LABELS: Record<string, string> = {
+    args: 'Arguments',
+    command: 'Command',
+    databaseName: 'Database name',
+    engine: 'Engine',
+    env: 'Environment variables',
+    generatedSecrets: 'Generated secrets',
+    healthcheck: 'Healthcheck',
+    healthcheckTest: 'Healthcheck',
+    image: 'Image',
+    initScript: 'Init script',
+    mounts: 'Volumes',
+    port: 'Container port',
+    requires: 'Node requirements',
+    username: 'Username',
+    volumePath: 'Volume path',
+    volumeSizeGb: 'Volume size (GB)',
+}
+
+/**
+ * A config path as a person reads it. Display only: the raw `changePath` stays
+ * available for tests and for matching manifests to preview changes.
+ */
+export function humanizeConfigPath(path: readonly (string | number)[]): string {
+    const head = path[0]
+    const child = path[1]
+    if (typeof head !== 'string') return changePath(path)
+    if (head === 'env') {
+        return typeof child === 'string'
+            ? `Environment variable ${child}`
+            : 'Environment variables'
+    }
+    if (head === 'generatedSecrets') {
+        return typeof child === 'string'
+            ? `Generated secret ${child}`
+            : 'Generated secrets'
+    }
+    return CONFIG_PATH_LABELS[head] ?? changePath(path)
 }
 
 export function formatConfigValue(value: unknown): string {

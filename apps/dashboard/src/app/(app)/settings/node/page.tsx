@@ -4,13 +4,17 @@ import { RefreshCw } from 'lucide-react'
 
 import type { SettingNodeSource } from '@deployer/bff-contracts'
 import {
+    Badge,
     Button,
     NotChecked,
     PageFrame,
     PageHeader,
     Panel,
+    Section,
 } from '@deployer/ui/dashboard'
 
+import { useConsoleNode } from '@/domains/console-node/hooks'
+import { consoleNodePhrase } from '@/domains/console-node/model'
 import { useNode } from '@/domains/settings/hooks'
 
 import { SourceGate } from '../_components/source-gate'
@@ -59,8 +63,8 @@ function Block({
 }
 
 /**
- * Settings → This node: the managed web app, the mesh agent, the platform's web instances and the
- * node configuration file.
+ * Settings → Console node: the node this console talks to, in two groups. "This console" holds
+ * what runs beside it; "Bootstrap" the file it reads when it starts.
  *
  * Each block is read from its own source, so a dead mesh agent never hides the web app. A block
  * that failed says so and offers a retry; a block your role may not read says that instead;
@@ -68,6 +72,7 @@ function Block({
  */
 export default function NodePage() {
     const query = useNode()
+    const consoleNode = useConsoleNode()
     const data = query.data
     const retry = () => void query.refetch()
 
@@ -86,8 +91,15 @@ export default function NodePage() {
     return (
         <PageFrame>
             <PageHeader
-                title="This node"
-                description="The web app, mesh agent and configuration of the node this dashboard talks to."
+                title="Console node"
+                description="The web app, mesh agent and bootstrap configuration of the node this console talks to."
+                meta={
+                    consoleNode.resolution.kind === 'known' ? (
+                        <Badge>
+                            {consoleNodePhrase(consoleNode.resolution)}
+                        </Badge>
+                    ) : undefined
+                }
                 actions={
                     <Button
                         variant="secondary"
@@ -107,45 +119,57 @@ export default function NodePage() {
                 />
             ) : null}
 
-            <Block
-                title="Managed web app"
-                source="managedWeb"
-                ready={answered('managedWeb') && data?.managedWeb != null}
-                state={stateOf('managedWeb')}
-                onRetry={retry}
-            >
-                {data?.managedWeb ? <WebPanel state={data.managedWeb} /> : null}
-            </Block>
+            <Section title="This console">
+                <div className="space-y-4">
+                    <Block
+                        title="Managed web app"
+                        source="managedWeb"
+                        ready={
+                            answered('managedWeb') && data?.managedWeb != null
+                        }
+                        state={stateOf('managedWeb')}
+                        onRetry={retry}
+                    >
+                        {data?.managedWeb ? (
+                            <WebPanel state={data.managedWeb} />
+                        ) : null}
+                    </Block>
 
-            <Block
-                title="Mesh agent"
-                source="meshAgent"
-                ready={answered('meshAgent') && data?.meshAgent != null}
-                state={stateOf('meshAgent')}
-                onRetry={retry}
-            >
-                {data?.meshAgent ? <AgentPanel agent={data.meshAgent} /> : null}
-            </Block>
+                    <Block
+                        title="Platform web instances"
+                        source="instances"
+                        ready={answered('instances')}
+                        state={stateOf('instances')}
+                        onRetry={retry}
+                    >
+                        <InstancesPanel instances={data?.instances ?? []} />
+                    </Block>
 
-            <Block
-                title="Platform web instances"
-                source="instances"
-                ready={answered('instances')}
-                state={stateOf('instances')}
-                onRetry={retry}
-            >
-                <InstancesPanel instances={data?.instances ?? []} />
-            </Block>
+                    <Block
+                        title="Mesh agent"
+                        source="meshAgent"
+                        ready={answered('meshAgent') && data?.meshAgent != null}
+                        state={stateOf('meshAgent')}
+                        onRetry={retry}
+                    >
+                        {data?.meshAgent ? (
+                            <AgentPanel agent={data.meshAgent} />
+                        ) : null}
+                    </Block>
+                </div>
+            </Section>
 
-            <Block
-                title="Configuration file"
-                source="config"
-                ready={answered('config') && data?.config != null}
-                state={stateOf('config')}
-                onRetry={retry}
-            >
-                {data?.config ? <ConfigPanel config={data.config} /> : null}
-            </Block>
+            <Section title="Bootstrap">
+                <Block
+                    title="Configuration file"
+                    source="config"
+                    ready={answered('config') && data?.config != null}
+                    state={stateOf('config')}
+                    onRetry={retry}
+                >
+                    {data?.config ? <ConfigPanel config={data.config} /> : null}
+                </Block>
+            </Section>
         </PageFrame>
     )
 }

@@ -15,16 +15,19 @@ import {
     EmptyState,
     Field,
     FormSheet,
+    Missing,
     Num,
     PageFrame,
     PageHeader,
     Panel,
+    ReadError,
     SegmentedControl,
     TextInput,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
 import { useMetering, useUpdateMeteringQuota } from '@/domains/metering/hooks'
+import { isNotFound } from '@/lib/orpc'
 
 const RANGES: readonly { value: UsageRange; label: string }[] = [
     { value: '7d', label: '7 days' },
@@ -137,7 +140,7 @@ export default function MeteringPage() {
         },
         {
             id: 'releases',
-            header: 'Releases',
+            header: 'Deployments',
             align: 'end',
             cell: (row) => figure(row.releases),
         },
@@ -204,7 +207,7 @@ export default function MeteringPage() {
                 <span className="flex flex-col items-end gap-0.5 text-sm">
                     <span>{figure(row.cpuHours)} h CPU</span>
                     <span>{figure(row.storageBytes, 'bytes')}</span>
-                    <span>{figure(row.releases)} releases</span>
+                    <span>{figure(row.releases)} deployments</span>
                 </span>
             ),
         },
@@ -247,7 +250,23 @@ export default function MeteringPage() {
                 }
             />
 
-            {data === undefined ? (
+            {query.isError && data === undefined ? (
+                isNotFound(query.error) ? (
+                    <Missing
+                        what="metering"
+                        hint="The API answered that this window has no metering to read."
+                        action={{
+                            label: 'Back to settings',
+                            href: '/settings',
+                        }}
+                    />
+                ) : (
+                    <ReadError
+                        what="metering"
+                        onRetry={() => void query.refetch()}
+                    />
+                )
+            ) : data === undefined ? (
                 <Panel padded>
                     <p className="text-muted-foreground text-sm">
                         Reading metering…

@@ -1,13 +1,14 @@
 'use client'
 
 import { Box, Folder, Moon, Sun, SunMoon } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 
 import { CommandPalette, type CommandGroup } from '@deployer/ui/dashboard'
 
 import { useTreeSearch } from '@/domains/tree/components/use-tree-search'
 import { ADMIN, DEEP_LINKS, INBOX, WORK } from '@/lib/nav'
+import { startNavigation } from '@/lib/navigation-progress'
 
 const TREE_ENTRY_LIMIT = 200
 
@@ -25,7 +26,17 @@ export function CommandMenu({
     onOpenChange: (open: boolean) => void
 }) {
     const router = useRouter()
+    const pathname = usePathname()
     const { setTheme } = useTheme()
+
+    /**
+     * The palette can pick the page it is already on; that push changes no pathname, so there is
+     * nothing to wait for and no bar to start.
+     */
+    const go = (href: string) => {
+        if (href !== pathname) startNavigation()
+        router.push(href)
+    }
     // The tree is already loaded for the shell; the palette addresses things by path.
     // The palette shell filters by what is typed but does not hand the query back, so every group
     // and service is passed (bounded by TREE_ENTRY_LIMIT) and cmdk narrows them; the ~8 per kind
@@ -50,7 +61,7 @@ export function CommandMenu({
                         ? {}
                         : { shortcut: ['g', item.key] }),
                     onSelect: () => {
-                        router.push(item.href)
+                        go(item.href)
                     },
                 }
             }),
@@ -66,7 +77,7 @@ export function CommandMenu({
                     icon: <Icon aria-hidden />,
                     keywords: [...(link.keywords ?? []), link.group],
                     onSelect: () => {
-                        router.push(link.href)
+                        go(link.href)
                     },
                 }
             }),
@@ -83,7 +94,7 @@ export function CommandMenu({
                           icon: <Folder aria-hidden />,
                           keywords: ['group', 'tree', match.path],
                           onSelect: () => {
-                              router.push(`/groups/${match.path}`)
+                              go(`/groups/${match.path}`)
                           },
                       })),
                   },
@@ -100,7 +111,7 @@ export function CommandMenu({
                           icon: <Box aria-hidden />,
                           keywords: ['service', 'tree', match.path],
                           onSelect: () => {
-                              router.push(`/groups/${match.path}`)
+                              go(`/groups/${match.path}`)
                           },
                       })),
                   },

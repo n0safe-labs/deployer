@@ -31,6 +31,7 @@ import {
     useRevokeGuest,
     useRevokeJoinToken,
 } from '@/domains/fleet/hooks'
+import { LOCAL_BADGE } from '@/domains/fleet/labels'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
@@ -40,7 +41,7 @@ import { IssueTokenButton } from '../_components/issue-token-button'
 
 const SOURCE_WORDS: Record<string, string> = {
     members: 'the mesh members',
-    overlay: 'this node’s mesh address',
+    overlay: 'this console node’s mesh address',
     guests: 'guest admissions',
     joinTokens: 'join tokens',
 }
@@ -138,7 +139,7 @@ export default function FleetMembershipPage() {
                                             {member.name}
                                         </AppLink>
                                         {member.local ? (
-                                            <Badge>This node</Badge>
+                                            <Badge>{LOCAL_BADGE}</Badge>
                                         ) : null}
                                     </span>
                                 ),
@@ -200,7 +201,7 @@ export default function FleetMembershipPage() {
                     />
 
                     <Panel
-                        title="This node’s mesh address"
+                        title="This console node’s mesh address"
                         description="Settled from a salt when the node joined. A collision means another member holds the same address."
                         padded
                         actions={
@@ -273,8 +274,8 @@ export default function FleetMembershipPage() {
                             </div>
                         ) : (
                             <p className="text-muted-foreground text-sm">
-                                This node has no mesh agent, so it has no mesh
-                                address.
+                                This console node has no mesh agent, so it has
+                                no mesh address.
                             </p>
                         )}
                     </Panel>
@@ -552,7 +553,7 @@ export default function FleetMembershipPage() {
             <ConfirmDialog
                 open={retrying}
                 onOpenChange={setRetrying}
-                title="Retry this node’s mesh address?"
+                title="Retry this console node’s mesh address?"
                 consequence="The node settles on the next salt. The agent applies it on its next overlay pass, and connections on the old address drop."
                 confirmLabel="Retry address"
                 pending={retryOverlay.pending}

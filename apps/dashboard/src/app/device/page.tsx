@@ -14,7 +14,8 @@ import {
 
 import { authClient } from '@/lib/auth'
 
-type Status = 'checking' | 'signed-out' | 'ready' | 'approved' | 'denied'
+type Status =
+    'checking' | 'check-failed' | 'signed-out' | 'ready' | 'approved' | 'denied'
 
 /**
  * The browser half of the CLI device flow (RFC 8628).
@@ -26,6 +27,7 @@ type Status = 'checking' | 'signed-out' | 'ready' | 'approved' | 'denied'
 export default function DevicePage() {
     const [code, setCode] = useState('')
     const [status, setStatus] = useState<Status>('checking')
+    const [attempt, setAttempt] = useState(0)
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
 
@@ -39,10 +41,14 @@ export default function DevicePage() {
                     result.data?.session === undefined ? 'signed-out' : 'ready'
                 )
             })
+            .catch(() => {
+                if (cancelled) return
+                setStatus('check-failed')
+            })
         return () => {
             cancelled = true
         }
-    }, [])
+    }, [attempt])
 
     async function submit(decision: 'approve' | 'deny', event: SyntheticEvent) {
         event.preventDefault()
@@ -81,6 +87,29 @@ export default function DevicePage() {
                     <p className="text-muted-foreground mt-6 text-sm">
                         Checking your session…
                     </p>
+                ) : null}
+
+                {status === 'check-failed' ? (
+                    <div className="mt-6 space-y-4">
+                        <div>
+                            <h1 className="text-xl font-semibold">
+                                The session could not be checked
+                            </h1>
+                            <p className="text-muted-foreground mt-2 text-sm">
+                                The server did not answer. Check your connection
+                                and try again.
+                            </p>
+                        </div>
+                        <Button
+                            className="w-full"
+                            onClick={() => {
+                                setStatus('checking')
+                                setAttempt((value) => value + 1)
+                            }}
+                        >
+                            Check again
+                        </Button>
+                    </div>
                 ) : null}
 
                 {status === 'signed-out' ? (

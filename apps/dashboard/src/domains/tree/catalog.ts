@@ -57,7 +57,7 @@ export const SECTIONS: readonly {
     },
     {
         id: 'releases',
-        label: 'Releases',
+        label: 'Deployments',
         hint: 'Rollout strategy, approvals, freeze windows and previews.',
     },
     {
@@ -176,8 +176,8 @@ export const KEYS: readonly KeyDef[] = [
     {
         key: 'source.trigger',
         section: 'source',
-        label: 'Release trigger',
-        hint: 'What starts a release.',
+        label: 'Deployment trigger',
+        hint: 'What starts a deployment.',
         type: 'choice',
         mode: 'default',
         options: ['push', 'tag', 'new-image', 'upstream', 'manual'],
@@ -321,8 +321,8 @@ export const KEYS: readonly KeyDef[] = [
     {
         key: 'releases.approvals',
         section: 'releases',
-        label: 'Releases need approval',
-        hint: 'A person must approve a release before it goes live.',
+        label: 'Deployments need approval',
+        hint: 'A person must approve a deployment before it goes live.',
         type: 'boolean',
         mode: 'default',
         strictWhen: true,

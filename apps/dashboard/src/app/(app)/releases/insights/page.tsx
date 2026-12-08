@@ -68,7 +68,7 @@ export default function InsightsPage() {
         <>
             <PageHeader
                 title="Insights"
-                description="How often releases ran, how many held, and why the others did not."
+                description="How often deployments ran, how many held, and why the others did not."
                 actions={
                     <SegmentedControl
                         aria-label="Time range"
@@ -104,7 +104,7 @@ export default function InsightsPage() {
         return (
             <PageFrame>
                 {header}
-                <ReadError what="the release insights" onRetry={retry} />
+                <ReadError what="the deployment insights" onRetry={retry} />
             </PageFrame>
         )
     }
@@ -116,7 +116,7 @@ export default function InsightsPage() {
                 {header}
                 <Panel title="Insights">
                     <EmptyState
-                        title="Release insights are not checked"
+                        title="Deployment insights are not checked"
                         hint="The analytics source did not answer, or it has no data connected. Nothing below would be true, so nothing is drawn."
                     />
                 </Panel>
@@ -139,7 +139,7 @@ export default function InsightsPage() {
         },
         {
             id: 'releases',
-            header: 'Releases',
+            header: 'Deployments',
             align: 'end',
             cell: (row) => <Num value={row.releases} />,
         },
@@ -167,7 +167,7 @@ export default function InsightsPage() {
         },
         {
             id: 'releases',
-            header: 'Releases',
+            header: 'Deployments',
             align: 'end',
             cell: (row) => <Num value={row.releases} />,
         },
@@ -188,7 +188,7 @@ export default function InsightsPage() {
         },
         {
             id: 'count',
-            header: 'Releases',
+            header: 'Deployments',
             align: 'end',
             cell: (row) => <Num value={row.count} />,
         },
@@ -202,7 +202,7 @@ export default function InsightsPage() {
 
             <Grid cols={3}>
                 <Stat
-                    label={`Releases in ${rangeWords(data.range)}`}
+                    label={`Deployments in ${rangeWords(data.range)}`}
                     value={<Num value={totals.releases} />}
                     note={changeSentence(
                         totals.releases,
@@ -232,11 +232,11 @@ export default function InsightsPage() {
                 />
             </Grid>
 
-            <Panel title="Releases over time" padded>
+            <Panel title="Deployments over time" padded>
                 <div className="space-y-3">
                     <Sparkline
                         values={sparkValues}
-                        label={`Releases per ${data.granularity} over ${rangeWords(data.range)}, from ${String(Math.min(...sparkValues, 0))} to ${String(Math.max(...sparkValues, 0))}`}
+                        label={`Deployments per ${data.granularity} over ${rangeWords(data.range)}, from ${String(Math.min(...sparkValues, 0))} to ${String(Math.max(...sparkValues, 0))}`}
                         width={640}
                         height={64}
                         tone="idle"
@@ -245,10 +245,10 @@ export default function InsightsPage() {
                     />
                     <p className="text-muted-foreground text-sm">
                         {totals.averageDurationMs === null ? (
-                            'No successful release had a recorded duration.'
+                            'No successful deployment had a recorded duration.'
                         ) : (
                             <>
-                                A successful release took about{' '}
+                                A successful deployment took about{' '}
                                 <Duration ms={totals.averageDurationMs} /> on
                                 average.
                             </>
@@ -259,20 +259,20 @@ export default function InsightsPage() {
 
             <div className="grid items-start gap-6 xl:grid-cols-2">
                 <DataTable
-                    caption="Releases by service"
+                    caption="Deployments by service"
                     rows={data.byService}
                     getRowId={(row) => row.label}
                     columns={serviceColumns}
                     maxHeight="none"
                     empty={
                         <EmptyState
-                            title="No releases in this window"
-                            hint="Widen the time range to see which services released."
+                            title="No deployments in this window"
+                            hint="Widen the time range to see which services deployed."
                         />
                     }
                 />
                 <DataTable
-                    caption="Why releases failed"
+                    caption="Why deployments failed"
                     rows={data.failureReasons}
                     getRowId={(row) => row.reason}
                     columns={reasonColumns}
@@ -280,14 +280,14 @@ export default function InsightsPage() {
                     empty={
                         <EmptyState
                             title="No failures in this window"
-                            hint="Every release that finished in this window held."
+                            hint="Every deployment that finished in this window held."
                         />
                     }
                 />
             </div>
 
             <DataTable
-                caption={`Releases per ${data.granularity}`}
+                caption={`Deployments per ${data.granularity}`}
                 rows={[...data.series].reverse()}
                 getRowId={(row) => row.at}
                 columns={bucketColumns}

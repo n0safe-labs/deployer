@@ -34,6 +34,8 @@ import { useDeleteAllocation, useFleetNode } from '@/domains/fleet/hooks'
 import {
     formatCpu,
     formatMemoryMb,
+    isLocalPresence,
+    LOCAL_BADGE,
     NODE_ACTION_COPY,
     presenceMark,
     schedulingMark,
@@ -186,6 +188,7 @@ export default function FleetNodePage() {
     }
 
     const presence = presenceMark(node.presence)
+    const local = isLocalPresence(node.presence)
     const scheduling = schedulingMark(node.scheduling)
     const registered = node.serverUrl !== null
     const cpu = toPercent(node.cpuUsage)
@@ -218,7 +221,10 @@ export default function FleetNodePage() {
                 breadcrumbs={crumbs}
                 meta={
                     <span className="flex flex-wrap items-center gap-3">
-                        <StatusMark {...presence} />
+                        <span className="flex flex-wrap items-center gap-2">
+                            <StatusMark {...presence} />
+                            {local ? <Badge>{LOCAL_BADGE}</Badge> : null}
+                        </span>
                         <StatusMark {...scheduling} />
                         {node.role === 'manager' ? (
                             <Badge>Manager</Badge>

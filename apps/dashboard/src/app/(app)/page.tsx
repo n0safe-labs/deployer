@@ -222,7 +222,7 @@ export default function BoardPage() {
                                 setStarting(true)
                             }}
                         >
-                            New release
+                            New deployment
                         </Button>
                     </>
                 }
@@ -261,7 +261,7 @@ export default function BoardPage() {
                                     <SkeletonRows rows={2} />
                                 ) : releasesUnread ? (
                                     <ReadError
-                                        what="releases"
+                                        what="deployments"
                                         onRetry={retry}
                                     />
                                 ) : (
@@ -269,14 +269,14 @@ export default function BoardPage() {
                                         runs={board?.rollingOut ?? []}
                                         empty={{
                                             title: 'Nothing is rolling out',
-                                            hint: 'When you ship a service, its release appears here while it builds and rolls out.',
+                                            hint: 'When you ship a service, its deployment appears here while it builds and rolls out.',
                                             action: (
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"
                                                     onClick={startRelease}
                                                 >
-                                                    New release
+                                                    New deployment
                                                 </Button>
                                             ),
                                         }}
@@ -288,7 +288,7 @@ export default function BoardPage() {
                                 title="Just left"
                                 meta={
                                     board && !releasesUnread
-                                        ? `${String(board.recent.items.length)} of ${String(board.recent.total)} releases`
+                                        ? `${String(board.recent.items.length)} of ${String(board.recent.total)} deployments`
                                         : undefined
                                 }
                                 actions={
@@ -296,7 +296,7 @@ export default function BoardPage() {
                                         href="/releases"
                                         className="text-primary text-sm font-medium hover:underline"
                                     >
-                                        All releases
+                                        All deployments
                                     </AppLink>
                                 }
                             >
@@ -304,15 +304,15 @@ export default function BoardPage() {
                                     <SkeletonRows rows={4} />
                                 ) : releasesUnread ? (
                                     <ReadError
-                                        what="releases"
+                                        what="deployments"
                                         onRetry={retry}
                                     />
                                 ) : (
                                     <ReleaseList
                                         runs={board?.recent.items ?? []}
                                         empty={{
-                                            title: 'No release has finished yet',
-                                            hint: 'Finished releases (live, failed or cancelled) are listed here, newest first. Start one from New release above.',
+                                            title: 'No deployment has finished yet',
+                                            hint: 'Finished deployments (live, failed or cancelled) are listed here, newest first. Start one from New deployment above.',
                                         }}
                                     />
                                 )}
@@ -346,7 +346,7 @@ export default function BoardPage() {
                         ) : (board?.needsYou.length ?? 0) === 0 ? (
                             <EmptyState
                                 title="Nothing is waiting on you"
-                                hint="Approvals, failed releases and unhealthy machines show up here."
+                                hint="Approvals, failed deployments and unhealthy machines show up here."
                             />
                         ) : (
                             <ul className="divide-border divide-y">

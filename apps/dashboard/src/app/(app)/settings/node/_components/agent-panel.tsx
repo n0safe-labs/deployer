@@ -10,13 +10,15 @@ import {
     Panel,
 } from '@deployer/ui/dashboard'
 
-/** This node's mesh agent: whether it answers, and the nodes it can see. */
+import { LOCAL_BADGE } from '@/domains/fleet/labels'
+
+/** This console node's mesh agent: whether it answers, and the nodes it can see. */
 export function AgentPanel({ agent }: { agent: SettingMeshAgent }) {
     return (
         <Panel
             title="Mesh agent"
             meta={`${String(agent.members.length)} ${agent.members.length === 1 ? 'node' : 'nodes'}, ${String(agent.replicas)} ${agent.replicas === 1 ? 'replica' : 'replicas'}`}
-            description="The agent that carries this node's service calls and keeps the mesh membership."
+            description="The agent that carries this console node's service calls and keeps the mesh membership."
         >
             {agent.available ? null : (
                 <div className="border-border border-b p-4">
@@ -38,7 +40,9 @@ export function AgentPanel({ agent }: { agent: SettingMeshAgent }) {
                         cell: (row) => (
                             <span className="flex flex-wrap items-center gap-2">
                                 <MonoId value={row.nodeId} short />
-                                {row.local ? <Badge>This node</Badge> : null}
+                                {row.local ? (
+                                    <Badge>{LOCAL_BADGE}</Badge>
+                                ) : null}
                             </span>
                         ),
                     },

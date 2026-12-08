@@ -290,6 +290,22 @@ export default function PublicStatusPage() {
         retry: false,
     })
 
+    if (query.isError) {
+        if (isNotFound(query.error)) return <NotFound />
+        if (query.data === undefined) {
+            return (
+                <PublicShell>
+                    <ReadError
+                        what="this status page"
+                        onRetry={() => {
+                            void query.refetch()
+                        }}
+                    />
+                </PublicShell>
+            )
+        }
+    }
+
     if (query.isPending) {
         return (
             <PublicShell>
@@ -300,20 +316,6 @@ export default function PublicStatusPage() {
                 </div>
                 <Skeleton className="h-40 w-full" />
                 <Skeleton className="h-32 w-full" />
-            </PublicShell>
-        )
-    }
-
-    if (query.isError) {
-        if (isNotFound(query.error)) return <NotFound />
-        return (
-            <PublicShell>
-                <ReadError
-                    what="this status page"
-                    onRetry={() => {
-                        void query.refetch()
-                    }}
-                />
             </PublicShell>
         )
     }

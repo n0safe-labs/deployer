@@ -24,10 +24,6 @@ import {
 import { ChannelSheet } from '@/domains/integrations/components/channel-sheet'
 import { PushPanel } from '@/domains/integrations/components/push-panel'
 import {
-    ChannelConfiguredMark,
-    EventMatrix,
-} from '@/domains/notifications/components/event-matrix'
-import {
     useChannels,
     useDeleteChannel,
     useTestChannel,
@@ -40,6 +36,10 @@ import {
     httpLabel,
     mapWithConcurrency,
 } from '@/domains/integrations/model'
+import {
+    ChannelConfiguredMark,
+    EventMatrix,
+} from '@/domains/notifications/components/event-matrix'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'

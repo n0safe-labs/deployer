@@ -571,7 +571,7 @@ export function PreviewSimulator({
                         </ul>
                         <Hint>
                             The plan is a dry run of the recovered pure planner.
-                            It does not create a release, a deployment or a
+                            It does not create a deployment, a preview or a
                             settings row.
                         </Hint>
                     </>

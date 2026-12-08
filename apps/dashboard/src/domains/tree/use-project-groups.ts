@@ -2,7 +2,9 @@
 
 import { useMemo } from 'react'
 
-import { visibleEnvironments } from './environments'
+import { orpc } from '@/lib/orpc'
+import { useQuery } from '@/lib/query'
+
 import { pathOfGroup } from './path'
 import { resolveSetting } from './settings'
 import { useTree } from './store'
@@ -19,6 +21,25 @@ export interface ProjectGroup {
 
 export function useProjectGroups(): { items: ProjectGroup[]; ready: boolean } {
     const { state, ready } = useTree()
+    // The tree knows the groups, but not whether their projects are archived: that fact
+    // lives on the project row. Until the list answers, `archived` stays false (the
+    // read-only state is never invented, it simply has not arrived yet).
+    const projects = useQuery({
+        ...orpc.projects.list.queryOptions({
+            input: { query: { limit: 100, offset: 0 } },
+        }),
+        staleTime: 30_000,
+    })
+    const archivedById = useMemo(
+        () =>
+            new Map(
+                (projects.data?.items ?? []).map((project) => [
+                    project.id,
+                    project.archived,
+                ])
+            ),
+        [projects.data]
+    )
     const items = useMemo(
         () =>
             state.groups
@@ -31,15 +52,15 @@ export function useProjectGroups(): { items: ProjectGroup[]; ready: boolean } {
                     services: state.services.filter(
                         (service) => service.groupId === group.id
                     ).length,
-                    archived: false,
+                    archived: archivedById.get(group.projectId ?? '') ?? false,
                 }))
                 .sort((a, b) => a.name.localeCompare(b.name)),
-        [state]
+        [state, archivedById]
     )
     return { items, ready }
 }
 
-/** The environments declared above the group that backs a project. */
+/** The environments of a real project, as the project detail rows carry them. */
 export function useProjectEnvironments(projectId: string): {
     items: {
         id: string
@@ -48,23 +69,27 @@ export function useProjectEnvironments(projectId: string): {
         kind: string
         active: boolean
         requireApproval: boolean
+        status: string
     }[]
     pending: boolean
 } {
-    const { state, ready } = useTree()
-    const group = state.groups.find((entry) => entry.projectId === projectId)
-    const items =
-        group === undefined
-            ? []
-            : visibleEnvironments(state, group.id).map((environment) => ({
-                  id: environment.declarationIds[0] ?? environment.name,
-                  name: environment.name,
-                  slug: environment.name,
-                  kind: environment.kind,
-                  active: true,
-                  requireApproval: false,
-              }))
-    return { items, pending: !ready }
+    const query = useQuery({
+        ...orpc.projects.get.queryOptions({
+            input: { params: { projectId } },
+        }),
+        enabled: projectId !== '',
+        staleTime: 30_000,
+    })
+    const items = (query.data?.environments ?? []).map((environment) => ({
+        id: environment.id,
+        name: environment.name,
+        slug: environment.slug,
+        kind: environment.kind,
+        active: environment.active,
+        requireApproval: environment.requireApproval,
+        status: environment.status,
+    }))
+    return { items, pending: projectId !== '' && query.isPending }
 }
 
 /** The group behind a project, its services and its base domain. */

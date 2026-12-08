@@ -1,5 +1,6 @@
 'use client'
 
+import type { TemplateVersionConfigManifest } from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
     TemplateInstallation,
@@ -15,11 +16,9 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import {
-    changePath,
-    diffTemplateConfig,
-    formatConfigValue,
-} from '@/domains/templates/model'
+import { diffTemplateConfig } from '@/domains/templates/model'
+
+import { ConfigChanges } from './config-changes'
 
 /**
  * The confirmation step of an upgrade. It shows the server's exact before/after
@@ -31,6 +30,7 @@ export function UpgradeDialog({
     onOpenChange,
     template,
     installation,
+    manifests,
     targetVersion,
     preview,
     previewing,
@@ -41,8 +41,10 @@ export function UpgradeDialog({
 }: {
     open: boolean
     onOpenChange: (open: boolean) => void
+    /** The installation's source row, with its own config and version. */
     template: DeploymentTemplate
     installation: TemplateInstallation
+    manifests: readonly TemplateVersionConfigManifest[]
     targetVersion: string
     preview: TemplateVersionMigrationPreviewResult | undefined
     previewing: boolean
@@ -156,35 +158,19 @@ export function UpgradeDialog({
                         </section>
                     ) : null}
 
-                    <section className="space-y-2">
-                        <h3 className="text-sm font-medium">
-                            Fields that change
-                        </h3>
-                        {changes.length === 0 && !previewing ? (
-                            <p className="text-muted-foreground">
-                                The target version changes no config field.
-                            </p>
-                        ) : (
-                            <div className="border-border divide-border divide-y rounded-lg border text-sm">
-                                {changes.map((change) => (
-                                    <div
-                                        key={`${change.change}:${changePath(change.path)}`}
-                                        className="grid gap-1 px-3 py-2 sm:grid-cols-[minmax(8rem,12rem)_1fr_1fr] sm:gap-3"
-                                    >
-                                        <span className="font-mono text-xs break-all">
-                                            {changePath(change.path)}
-                                        </span>
-                                        <span className="text-muted-foreground break-words">
-                                            {formatConfigValue(change.before)}
-                                        </span>
-                                        <span className="break-words">
-                                            {formatConfigValue(change.after)}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </section>
+                    {preview === undefined ? null : (
+                        <section className="space-y-2">
+                            <h3 className="text-sm font-medium">
+                                Fields that change
+                            </h3>
+                            <ConfigChanges
+                                changes={changes}
+                                manifests={manifests}
+                                fromVersion={template.version}
+                                toVersion={targetVersion}
+                            />
+                        </section>
+                    )}
 
                     {preview?.safetyChecks.length ? (
                         <section className="space-y-2">

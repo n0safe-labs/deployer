@@ -1,17 +1,22 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
+import type { TemplateConfigView } from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
     TemplateInstallInput,
 } from '@deployer/contracts-entities'
 import { templateEnvironmentSchema } from '@deployer/contracts-entities'
 import {
+    Badge,
+    Disclosure,
     errorMessage,
     Field,
     FormSheet,
     InlineAlert,
+    KeyValueList,
+    Section,
     Select,
     Switch,
     TextInput,
@@ -21,9 +26,11 @@ import {
     useInstallTemplate,
     useTemplateProjectChoices,
 } from '@/domains/templates/hooks'
-import type {
-    TemplateCompatibilitySummary,
-    TemplateValidationSummary,
+import {
+    configOverrideEnv,
+    missingRequiredConfig,
+    type TemplateCompatibilitySummary,
+    type TemplateValidationSummary,
 } from '@/domains/templates/model'
 
 const ENVIRONMENT_OPTIONS = templateEnvironmentSchema.options.map(
@@ -32,6 +39,16 @@ const ENVIRONMENT_OPTIONS = templateEnvironmentSchema.options.map(
         label: environment,
     })
 )
+
+function defaultHint(defaultValue: string | null): string {
+    return defaultValue === null || defaultValue === ''
+        ? 'Template default: none'
+        : `Template default: ${defaultValue}`
+}
+
+function countLabel(count: number, singular: string): string {
+    return `${String(count)} ${singular}${count === 1 ? '' : 's'}`
+}
 
 /**
  * Install a template through the real `template.install` use case: it creates or
@@ -43,18 +60,25 @@ const ENVIRONMENT_OPTIONS = templateEnvironmentSchema.options.map(
  * first result instead of creating a second database. Closing and reopening is a
  * new install, so it mints a new key.
  *
+ * ── INSTALL IS NOT A BLACK BOX ──────────────────────────────────────────────
+ * The selected version's config is reviewed before submit: typed settings are
+ * read-only, environment defaults can be overridden, generated secrets promise a
+ * value without ever showing one, and a missing required value blocks the write.
+ *
  * Compatibility shown here is the INSTALL GATE: evaluated server-side from facts
  * the platform reports. Unknown facts warn but do not block; the what-if facts in
  * the panel above are a separate preview and never travel with the install.
  */
 export function InstallTemplateSheet({
     template,
+    config,
     validation,
     compatibility,
     open,
     onOpenChange,
 }: {
     template: DeploymentTemplate
+    config: TemplateConfigView
     validation: TemplateValidationSummary
     compatibility: TemplateCompatibilitySummary
     open: boolean
@@ -67,16 +91,48 @@ export function InstallTemplateSheet({
     const [environment, setEnvironment] =
         useState<TemplateInstallInput['environment']>('production')
     const [deploy, setDeploy] = useState(false)
+    const [overrides, setOverrides] = useState<Record<string, string>>({})
     const idempotencyKey = useRef(crypto.randomUUID())
     const install = useInstallTemplate(() => {
         onOpenChange(false)
     })
 
-    useEffect(() => {
-        if (open) idempotencyKey.current = crypto.randomUUID()
-    }, [open])
+    const missing = missingRequiredConfig(config, overrides)
+    const missingLabels = missing.map((key) => {
+        for (const group of config.groups) {
+            const field = group.fields.find((entry) => entry.key === key)
+            if (field !== undefined) return field.label
+        }
+        return key
+    })
+    const effectiveOverrides = configOverrideEnv(config, overrides)
+    const typedGroups = config.groups
+        .map((group) => ({
+            group,
+            fields: group.fields.filter(
+                (field) => !field.editable && !field.generated
+            ),
+        }))
+        .filter((entry) => entry.fields.length > 0)
+    const environmentGroups = config.groups
+        .map((group) => ({
+            group,
+            fields: group.fields.filter(
+                (field) => field.editable && !field.generated
+            ),
+        }))
+        .filter((entry) => entry.fields.length > 0)
+    const generatedFields = config.groups.flatMap((group) =>
+        group.fields.filter((field) => field.generated)
+    )
+    const typedCount = typedGroups.reduce(
+        (count, entry) => count + entry.fields.length,
+        0
+    )
+    const hasConfig = config.groups.some((group) => group.fields.length > 0)
 
     const submit = () => {
+        if (missing.length > 0) return
         install.mutate({
             templateId: template.id,
             name: name.trim() === '' ? undefined : name.trim(),
@@ -87,7 +143,8 @@ export function InstallTemplateSheet({
                 : { projectId: projectChoice }),
             environment,
             deploy,
-            env: {},
+            env: configOverrideEnv(config, overrides),
+            version: template.version,
             idempotencyKey: idempotencyKey.current,
         })
     }
@@ -97,17 +154,20 @@ export function InstallTemplateSheet({
             open={open}
             onOpenChange={onOpenChange}
             title={`Install ${template.name}`}
-            description={`Creates a real project, environment and service from the stored ${template.version} template.`}
+            description={`Creates a real project, environment and service from version ${template.version}.`}
             submitLabel="Install template"
             pending={install.pending}
             submitDisabled={
-                compatibility.tone === 'fault' || validation.tone === 'fault'
+                compatibility.tone === 'fault' ||
+                validation.tone === 'fault' ||
+                missing.length > 0
             }
             error={install.error ? errorMessage(install.error) : undefined}
             onSubmit={(event) => {
                 event.preventDefault()
                 submit()
             }}
+            size="lg"
         >
             {validation.tone === 'fault' ? (
                 <InlineAlert
@@ -132,6 +192,127 @@ export function InstallTemplateSheet({
                         ? compatibility.warnings.join('; ')
                         : 'The server reports no node fact this template declares, so the install gate cannot check it. Unknown does not block the install.'}
                 </InlineAlert>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+                <Badge>v{template.version}</Badge>
+                <span className="text-muted-foreground text-sm">
+                    {countLabel(
+                        Object.keys(config.defaults).length,
+                        'template default'
+                    )}{' '}
+                    · {countLabel(config.generated.length, 'generated secret')}{' '}
+                    ·{' '}
+                    {countLabel(
+                        Object.keys(effectiveOverrides).length,
+                        'operator override'
+                    )}
+                </span>
+            </div>
+
+            {missing.length > 0 ? (
+                <InlineAlert tone="warn" title="Required values are missing">
+                    Set {missingLabels.join(', ')} before installing. A
+                    generated secret does not need a value.
+                </InlineAlert>
+            ) : null}
+
+            {!hasConfig ? (
+                <p className="text-muted-foreground">
+                    This kind has no environment config.
+                </p>
+            ) : null}
+
+            {typedGroups.length > 0 ? (
+                <Disclosure
+                    title="Template settings"
+                    meta={countLabel(typedCount, 'fixed setting')}
+                >
+                    <div className="space-y-4">
+                        {typedGroups.map(({ group, fields }) => (
+                            <Section key={group.id} as="h3" title={group.label}>
+                                <KeyValueList
+                                    items={fields.map((field) => ({
+                                        label: field.label,
+                                        value: (
+                                            <span className="flex flex-wrap items-center gap-2">
+                                                <span>
+                                                    {field.defaultValue ??
+                                                        'Not set'}
+                                                </span>
+                                                <Badge>Fixed</Badge>
+                                            </span>
+                                        ),
+                                    }))}
+                                />
+                            </Section>
+                        ))}
+                    </div>
+                </Disclosure>
+            ) : null}
+
+            {environmentGroups.map(({ group, fields }) => (
+                <Section
+                    key={group.id}
+                    as="h3"
+                    title={group.label}
+                    description={group.description ?? undefined}
+                >
+                    <div className="space-y-4">
+                        {fields.map((field) => (
+                            <Field
+                                key={field.key}
+                                label={field.label}
+                                hint={
+                                    field.description ??
+                                    defaultHint(field.defaultValue)
+                                }
+                                required={field.required}
+                            >
+                                <TextInput
+                                    value={overrides[field.key] ?? ''}
+                                    onChange={(event) => {
+                                        const value = event.target.value
+                                        setOverrides((current) => ({
+                                            ...current,
+                                            [field.key]: value,
+                                        }))
+                                    }}
+                                    placeholder={
+                                        field.defaultValue === null ||
+                                        field.defaultValue === ''
+                                            ? field.required
+                                                ? 'Required at install'
+                                                : 'No default'
+                                            : field.defaultValue
+                                    }
+                                    autoComplete="off"
+                                />
+                            </Field>
+                        ))}
+                    </div>
+                </Section>
+            ))}
+
+            {generatedFields.length > 0 ? (
+                <Section as="h3" title="Generated secrets">
+                    <p className="text-muted-foreground text-sm">
+                        Generated once at install. The value is never shown here
+                        or sent with this form.
+                    </p>
+                    <KeyValueList
+                        items={generatedFields.map((field) => ({
+                            label: field.label,
+                            value: (
+                                <span className="flex flex-wrap items-center gap-2">
+                                    <span>Generated at install</span>
+                                    <Badge>Secret</Badge>
+                                    <Badge>Required</Badge>
+                                </span>
+                            ),
+                        }))}
+                    />
+                </Section>
             ) : null}
 
             <Field

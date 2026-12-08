@@ -20,7 +20,9 @@ export interface ServiceReleaseRef {
 export interface ServiceSource {
     id: string
     name: string
+    description: string | null
     type: string
+    providerId: string
     active: boolean
     port: number | null
     updatedAt: string
@@ -32,10 +34,12 @@ export interface ServiceEntry {
     key: string
     id: string
     name: string
+    description: string | null
     projectId: string
     projectName: string
     projectArchived: boolean
     type: string
+    providerId: string
     active: boolean
     port: number | null
     updatedAt: string
@@ -71,10 +75,12 @@ export function flattenServices(
                 key: serviceKey(project.id, service.id),
                 id: service.id,
                 name: service.name,
+                description: service.description,
                 projectId: project.id,
                 projectName: project.name,
                 projectArchived: project.archived,
                 type: service.type,
+                providerId: service.providerId,
                 active: service.active,
                 port: service.port,
                 updatedAt: service.updatedAt,

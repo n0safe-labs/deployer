@@ -17,6 +17,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    useDatabaseImportProgress,
     useDatabaseImports,
     useImportDatabaseDump,
 } from '@/domains/databases/hooks'
@@ -34,9 +35,11 @@ import {
  * Import a SQL dump (or a mongodump archive) into a running managed database.
  *
  * The sheet reads the file in the browser, enforces the same limits the runtime
- * enforces, and sends base64 over the existing oRPC JSON link. Nothing polls:
- * the ledger is read once when the sheet opens and re-invalidated after an
- * import. A replacement is a second, explicit acknowledgement.
+ * enforces, and sends base64 over the existing oRPC JSON link. The runtime
+ * accepts the dump as a job and returns the `running` ledger row; the sheet
+ * follows that row on the execution stream (no polling) and re-reads the
+ * ledger when it becomes terminal. A replacement is a second, explicit
+ * acknowledgement.
  */
 export function ImportDumpSheet({
     database,
@@ -53,6 +56,15 @@ export function ImportDumpSheet({
     const [replace, setReplace] = useState(false)
     const [confirm, setConfirm] = useState(false)
     const [problem, setProblem] = useState<string | null>(null)
+    const [executionId, setExecutionId] = useState<string | null>(null)
+    // A running row from the ledger is followed too, so reopening the sheet
+    // reattaches to an import this tab accepted earlier.
+    const runningId =
+        history.data?.data.find((row) => row.status === 'running')?.id ?? null
+    const progress = useDatabaseImportProgress(
+        database.id,
+        executionId ?? runningId
+    )
 
     const unavailable = databaseImportUnavailableReason(database)
 
@@ -62,6 +74,7 @@ export function ImportDumpSheet({
         setReplace(false)
         setConfirm(false)
         setProblem(null)
+        setExecutionId(null)
         run.reset()
         onOpenChange(false)
     }
@@ -107,7 +120,8 @@ export function ImportDumpSheet({
                         confirm,
                     },
                     {
-                        onSuccess: () => {
+                        onSuccess: (execution) => {
+                            setExecutionId(execution.id)
                             setFile(null)
                             setReplace(false)
                             setConfirm(false)
@@ -187,6 +201,30 @@ export function ImportDumpSheet({
                             {errorMessage(run.error)}
                         </InlineAlert>
                     ) : null}
+
+                    {progress.execution?.status === 'running' ? (
+                        <InlineAlert tone="info" title="The import is running">
+                            The runtime accepted the dump and is loading it in a
+                            one-shot container. You can close this sheet; the
+                            recent-imports list will show the result.
+                        </InlineAlert>
+                    ) : null}
+
+                    {progress.execution?.status === 'failed' ? (
+                        <InlineAlert tone="danger" title="The import failed">
+                            {progress.execution.error ??
+                                'The runtime recorded the import as failed without a reason.'}
+                        </InlineAlert>
+                    ) : null}
+
+                    {progress.error === null ? null : (
+                        <InlineAlert
+                            tone="warn"
+                            title="The import progress was lost"
+                        >
+                            {progress.error}
+                        </InlineAlert>
+                    )}
 
                     <FileDrop
                         accept={databaseImportAccept(database.engine)}

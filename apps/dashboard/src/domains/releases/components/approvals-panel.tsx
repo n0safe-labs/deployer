@@ -35,7 +35,7 @@ export function ApprovalsPanel() {
         return (
             <Panel title="Waiting for approval">
                 <ReadError
-                    what="the releases waiting for approval"
+                    what="the deployments waiting for approval"
                     onRetry={retry}
                 />
             </Panel>
@@ -90,7 +90,7 @@ export function ApprovalsPanel() {
                             </p>
                             <p className="text-muted-foreground text-sm">
                                 {item.requestedByYou
-                                    ? 'You asked for this release'
+                                    ? 'You asked for this deployment'
                                     : `Asked by ${item.requestedByName ?? 'someone'}`}
                                 , expires <Time value={item.expiresAt} />
                             </p>
@@ -99,7 +99,7 @@ export function ApprovalsPanel() {
                             <Badge>Needs a {item.requiredRole}</Badge>
                             <Button asChild variant="secondary" size="sm">
                                 <AppLink href={`/releases/${item.releaseId}`}>
-                                    Review release
+                                    Review deployment
                                 </AppLink>
                             </Button>
                         </div>

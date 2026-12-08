@@ -10,6 +10,7 @@ import { useTanStackTableDevtools } from '@tanstack/react-table-devtools'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 
+import { useDeferredBusy } from '../feedback/deferred'
 import { EmptyState } from '../feedback/empty-state'
 import { Skeleton } from '../feedback/skeleton'
 import { Button } from '../input/button'
@@ -66,6 +67,12 @@ export interface DataTableProps<Row> {
     sort?: SortState | null
     onSortChange?: (next: SortState | null) => void
     loading?: boolean
+    /**
+     * A read is in flight, first load or refetch. Existing rows stay mounted and dim to 0.6,
+     * the empty state is suppressed, and first-load bones wait `DEFERRED_BUSY_MS` (180 ms).
+     * Takes precedence over `loading` when both are set.
+     */
+    pending?: boolean
     skeletonRows?: number
     /** Shown instead of the rows when the read failed: pass a `ReadError`. Wins over everything. */
     error?: ReactNode
@@ -125,6 +132,17 @@ function isInteractive(target: EventTarget): boolean {
 const features = tableFeatures({})
 
 /**
+ * The first slot that carries content. `false`, `null` and `undefined` mean "nothing to say" and
+ * fall through, so `error={failed && <ReadError />}` cannot blank the table when `failed` is false.
+ */
+function firstSlot(...slots: ReactNode[]): ReactNode {
+    for (const slot of slots) {
+        if (slot !== null && slot !== undefined && slot !== false) return slot
+    }
+    return null
+}
+
+/**
  * The table every list in the dashboard uses.
  *
  * Rows and cells are produced by TanStack Table (React Table v9); the semantic markup stays
@@ -136,8 +154,9 @@ const features = tableFeatures({})
  * - **Sticky header**; the table scrolls INSIDE its own bordered region (both ways), so a wide
  *   table never widens the page at 375px.
  * - **Sorting is controlled**: it shows `sort` and reports `onSortChange`; you re-query.
- * - **States replace the rows**: `error` > `notChecked` > loading skeleton (same columns and row
- *   height as real rows) > `empty`. A failed read is never an empty list.
+ * - **States replace the rows**: `error` > `notChecked` > `pending` (rows kept and dimmed, or
+ *   bones only after 180 ms) > `loading` skeleton (same columns and row height as real rows) >
+ *   `empty`. A failed read is never an empty list.
  * - **Selection** is opt-in: a checkbox column, a select-all for the page, and a bulk bar.
  *
  * ```tsx
@@ -148,7 +167,7 @@ const features = tableFeatures({})
  *     { id: 'size', header: 'Size', align: 'end', cell: (r) => <Bytes value={r.size} /> },
  *   ]}
  *   sort={url.sort} onSortChange={(sort) => url.set({ sort })}
- *   loading={query.isPending} footer={<Pagination … />} />
+ *   pending={query.isPending || query.isFetching} footer={<Pagination … />} />
  * ```
  */
 export function DataTable<Row extends RowData>({
@@ -159,6 +178,7 @@ export function DataTable<Row extends RowData>({
     sort,
     onSortChange,
     loading = false,
+    pending = false,
     skeletonRows = 5,
     error,
     notChecked,
@@ -206,13 +226,26 @@ export function DataTable<Row extends RowData>({
     useTanStackTableDevtools(table)
     const modelRows = table.getRowModel().rows
 
-    // Truthiness, not `??`: callers write `error={failed && <ReadError … />}`, which is `false`.
-    const stateSlot: ReactNode =
-        error ??
-        notChecked ??
-        (!loading && rows.length === 0
+    // `pending` wins over `loading`: a refetch keeps the rows it already has. Only a read with
+    // nothing to keep may paint bones, and never before the deferral window has elapsed.
+    const busy = pending || loading
+    const deferred = useDeferredBusy(busy)
+    const keepRows = pending && modelRows.length > 0
+    // `loading` on its own is the old contract: an immediate skeleton, never deferred, because
+    // such a caller has no rows to keep. Only `pending` gets the 180 ms window.
+    const showBones = pending ? deferred : loading
+    const showSkeleton = busy && !keepRows
+    const bonesHidden = showSkeleton && !showBones
+
+    // First non-slot wins. Callers write `error={failed && <ReadError … />}`, so `false` must
+    // fall through to the next state rather than count as content.
+    const stateSlot = firstSlot(
+        error,
+        notChecked,
+        !busy && rows.length === 0
             ? (empty ?? <EmptyState title="Nothing to show" />)
-            : null)
+            : null
+    )
 
     let top: ReactNode = null
     if (bulkOpen) {
@@ -256,12 +289,17 @@ export function DataTable<Row extends RowData>({
                 <div
                     role="region"
                     aria-label={caption}
+                    aria-busy={busy || undefined}
+                    data-pending={keepRows ? '' : undefined}
                     tabIndex={0}
-                    className="overflow-auto"
+                    className={cn(
+                        'overflow-auto transition-opacity duration-150',
+                        keepRows && 'opacity-60'
+                    )}
                     style={{ maxHeight }}
                 >
                     <table
-                        aria-busy={loading || undefined}
+                        aria-busy={busy || undefined}
                         className="w-full border-separate border-spacing-0 text-left"
                         style={{ minWidth }}
                     >
@@ -287,7 +325,7 @@ export function DataTable<Row extends RowData>({
                                                       : false
                                             }
                                             disabled={
-                                                loading ||
+                                                busy ||
                                                 selectableIds.length === 0
                                             }
                                             onCheckedChange={() => {
@@ -373,8 +411,11 @@ export function DataTable<Row extends RowData>({
                                 ) : null}
                             </tr>
                         </thead>
-                        <tbody>
-                            {loading
+                        <tbody
+                            aria-hidden={bonesHidden || undefined}
+                            className={cn(bonesHidden && 'opacity-0')}
+                        >
+                            {showSkeleton
                                 ? Array.from(
                                       { length: skeletonRows },
                                       (_, rowIndex) => (

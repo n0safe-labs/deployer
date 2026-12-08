@@ -1,6 +1,6 @@
 'use client'
 
-import { RefreshCw } from 'lucide-react'
+import { Download, Pause, Play, RefreshCw } from 'lucide-react'
 import { useParams, useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
@@ -9,6 +9,7 @@ import type {
     ReleaseDetail,
     ReleaseDiagnosis,
     ReleaseDiagnosisFinding,
+    ReleaseLogs,
     ReleasePhase,
     ReleaseSecurityScan,
 } from '@deployer/bff-contracts'
@@ -16,6 +17,7 @@ import {
     Badge,
     Breadcrumbs,
     Button,
+    Checkbox,
     ConfirmDialog,
     DeploymentStatusMark,
     Duration,
@@ -34,6 +36,7 @@ import {
     ProgressBar,
     ReadError,
     SearchInput,
+    SegmentedControl,
     Select,
     SkeletonCard,
     SkeletonRows,
@@ -41,6 +44,7 @@ import {
     StatusMark,
     Textarea,
     Time,
+    listSources,
     rules,
     useFormState,
     type KeyValueItem,
@@ -48,6 +52,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
+import { usePromotionEligibility } from '@/domains/insights/hooks'
 import {
     useApproveRelease,
     useCancelRelease,
@@ -69,8 +74,12 @@ import {
     releaseTitle,
     shortCommit,
     sourceLabel,
+    splitLogBatch,
 } from '@/domains/releases/models'
+import { useServiceLogStream } from '@/domains/service-config/observability-hooks'
 import { AppLink } from '@/lib/app-link'
+
+import { ReplicasPanel } from './_components/replicas-panel'
 
 const PHASE_STATE: Record<
     ReleasePhase['state'],
@@ -105,7 +114,7 @@ export default function ReleasePage() {
     if (query.isPending) {
         return (
             <PageFrame>
-                <PageHeader title="Release" />
+                <PageHeader title="Deployment" />
                 <SkeletonCard lines={5} />
                 <SkeletonCard lines={4} />
             </PageFrame>
@@ -117,31 +126,31 @@ export default function ReleasePage() {
         return (
             <PageFrame>
                 <PageHeader
-                    title="Release"
+                    title="Deployment"
                     breadcrumbs={
                         <Breadcrumbs
                             link={AppLink}
                             items={[
-                                { label: 'Releases', href: '/releases' },
-                                { label: 'Release' },
+                                { label: 'Deployments', href: '/releases' },
+                                { label: 'Deployment' },
                             ]}
                         />
                     }
                 />
                 {missing ? (
                     <EmptyState
-                        title="No release with this id"
+                        title="No deployment with this id"
                         hint="It may have been removed, or you may not have access to its project."
                         action={
                             <Button asChild variant="primary">
                                 <AppLink href="/releases">
-                                    Back to releases
+                                    Back to deployments
                                 </AppLink>
                             </Button>
                         }
                     />
                 ) : (
-                    <ReadError what="this release" onRetry={retryRead} />
+                    <ReadError what="this deployment" onRetry={retryRead} />
                 )}
             </PageFrame>
         )
@@ -152,6 +161,7 @@ export default function ReleasePage() {
             release={release}
             refresh={retryRead}
             refreshing={query.isFetching}
+            settledAt={query.settledAt}
         />
     )
 }
@@ -160,13 +170,17 @@ function ReleaseView({
     release,
     refresh,
     refreshing,
+    settledAt,
 }: {
     release: ReleaseDetail
     refresh: () => void
     refreshing: boolean
+    settledAt: string | null
 }) {
     const router = useRouter()
     const title = release.serviceName ?? release.name
+    // Changes when the deployment settles; the replica panels re-read and re-subscribe on it.
+    const revision = `${release.status}:${settledAt ?? ''}`
 
     const [cancelOpen, setCancelOpen] = useState(false)
     const [cancelReason, setCancelReason] = useState('')
@@ -204,6 +218,8 @@ function ReleaseView({
     })
     const probe = useProbeRelease()
     const diagnose = useDiagnoseRelease()
+    // Fail-closed: the service's promotion policy decides whether the action exists at all.
+    const promotion = usePromotionEligibility(release.serviceId)
 
     const rejectForm = useFormState({
         initial: { reason: '' },
@@ -323,7 +339,7 @@ function ReleaseView({
         <PageFrame>
             <PageHeader
                 title={title}
-                description={`${release.environment}, release ${release.id.slice(0, 8)}`}
+                description={`${release.environment}, deployment ${release.id.slice(0, 8)}`}
                 meta={
                     <div className="flex items-center gap-3">
                         <DeploymentStatusMark status={release.status} />
@@ -337,7 +353,7 @@ function ReleaseView({
                     <Breadcrumbs
                         link={AppLink}
                         items={[
-                            { label: 'Releases', href: '/releases' },
+                            { label: 'Deployments', href: '/releases' },
                             { label: title },
                         ]}
                     />
@@ -373,7 +389,7 @@ function ReleaseView({
                                     retry.mutate({ id: release.id })
                                 }}
                             >
-                                Retry release
+                                Retry deployment
                             </Button>
                         ) : null}
                         {canRollBack ? (
@@ -387,7 +403,8 @@ function ReleaseView({
                             </Button>
                         ) : null}
                         {release.status === 'success' &&
-                        release.projectId !== null ? (
+                        release.projectId !== null &&
+                        promotion.state === 'allowed' ? (
                             <Button
                                 variant="secondary"
                                 onClick={() => {
@@ -404,7 +421,7 @@ function ReleaseView({
                                     setCancelOpen(true)
                                 }}
                             >
-                                Cancel release
+                                Cancel deployment
                             </Button>
                         ) : null}
                     </>
@@ -428,7 +445,7 @@ function ReleaseView({
             ) : null}
 
             {release.status === 'failed' && release.errorMessage !== null ? (
-                <InlineAlert tone="danger" title="This release failed">
+                <InlineAlert tone="danger" title="This deployment failed">
                     {release.errorMessage}
                 </InlineAlert>
             ) : null}
@@ -457,20 +474,20 @@ function ReleaseView({
                     }
                     title={
                         release.autoRollback.status === 'completed'
-                            ? 'Previous release restored automatically'
+                            ? 'Previous deployment restored automatically'
                             : release.autoRollback.status === 'failed'
                               ? 'Automatic rollback failed'
                               : 'Automatic rollback skipped'
                     }
                 >
                     {release.autoRollback.status === 'completed'
-                        ? 'The failed release was replaced without a build. '
+                        ? 'The failed deployment was replaced without a build. '
                         : `${release.autoRollback.reason ?? 'No reason was recorded.'} `}
                     {release.autoRollback.targetDeploymentId !== null ? (
                         <AppLink
                             href={`/releases/${release.autoRollback.targetDeploymentId}`}
                         >
-                            Open the restored release
+                            Open the restored deployment
                         </AppLink>
                     ) : null}
                 </InlineAlert>
@@ -492,14 +509,14 @@ function ReleaseView({
                                     disabled={approval.requestedByYou}
                                     title={
                                         approval.requestedByYou
-                                            ? 'You asked for this release, so a different approver has to decide it.'
+                                            ? 'You asked for this deployment, so a different approver has to decide it.'
                                             : undefined
                                     }
                                     onClick={() => {
                                         setApproveOpen(true)
                                     }}
                                 >
-                                    Approve release
+                                    Approve deployment
                                 </Button>
                                 <Button
                                     variant="danger"
@@ -507,7 +524,7 @@ function ReleaseView({
                                         setRejectOpen(true)
                                     }}
                                 >
-                                    Reject release
+                                    Reject deployment
                                 </Button>
                             </>
                         ) : undefined
@@ -588,10 +605,11 @@ function ReleaseView({
                         {awaitingDecision && approval.requestedByYou ? (
                             <div className="border-border rounded-lg border border-dashed px-3 py-2 text-sm">
                                 <p>
-                                    You asked for this release, so a different
-                                    person with the {approval.requiredRole} role
-                                    (or a platform operator) has to approve it.
-                                    You can still reject it yourself.
+                                    You asked for this deployment, so a
+                                    different person with the{' '}
+                                    {approval.requiredRole} role (or a platform
+                                    operator) has to approve it. You can still
+                                    reject it yourself.
                                 </p>
                                 <p className="text-muted-foreground mt-1">
                                     Nobody else on the project?{' '}
@@ -602,9 +620,9 @@ function ReleaseView({
                                         Invite a second approver
                                     </AppLink>
                                     . The platform allows a sole member to
-                                    approve their own release, but this screen
-                                    cannot yet tell that case apart, so it stays
-                                    disabled.
+                                    approve their own deployment, but this
+                                    screen cannot yet tell that case apart, so
+                                    it stays disabled.
                                 </p>
                             </div>
                         ) : null}
@@ -619,7 +637,7 @@ function ReleaseView({
                         release.progressPercent !== null ? (
                             <ProgressBar
                                 value={release.progressPercent}
-                                label="Release progress"
+                                label="Deployment progress"
                                 showValue
                             />
                         ) : null}
@@ -691,8 +709,8 @@ function ReleaseView({
                         {release.verification === null ? (
                             <p className="text-muted-foreground text-sm">
                                 {release.healthCheckUrl === null
-                                    ? 'This release recorded no health address, so nothing can be checked.'
-                                    : 'The health address has not been checked yet. A successful release is not proof that it answers.'}
+                                    ? 'This deployment recorded no health address, so nothing can be checked.'
+                                    : 'The health address has not been checked yet. A successful deployment is not proof that it answers.'}
                             </p>
                         ) : (
                             <KeyValueList
@@ -754,7 +772,21 @@ function ReleaseView({
                 </div>
             </div>
 
-            <LogsPanel releaseId={release.id} inFlight={release.inFlight} />
+            <ReplicasPanel
+                key={`replicas-${release.id}`}
+                serviceId={release.serviceId}
+                deploymentId={release.id}
+                inFlight={release.inFlight}
+                revision={revision}
+            />
+
+            <LogsPanel
+                key={`logs-${release.id}`}
+                releaseId={release.id}
+                serviceId={release.serviceId}
+                inFlight={release.inFlight}
+                revision={revision}
+            />
 
             <Panel
                 title="Rollbacks"
@@ -773,13 +805,13 @@ function ReleaseView({
                     </div>
                 ) : release.rollbacks.length === 0 ? (
                     <EmptyState
-                        title="No rollbacks involve this release"
+                        title="No rollbacks involve this deployment"
                         hint={
                             rollbackUnread
                                 ? 'Rollback options could not be read, so none is offered above.'
                                 : chosenTarget === undefined
-                                  ? 'There is no earlier live release of this service in this environment to restore.'
-                                  : 'Roll back from the actions above if this release should not stay live.'
+                                  ? 'There is no earlier live deployment of this service in this environment to restore.'
+                                  : 'Roll back from the actions above if this deployment should not stay live.'
                         }
                     />
                 ) : (
@@ -857,9 +889,9 @@ function ReleaseView({
                     setCancelOpen(next)
                     if (!next) setCancelReason('')
                 }}
-                title={`Cancel the release of ${releaseTitle(release)}?`}
-                consequence="The release stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
-                confirmLabel="Cancel release"
+                title={`Cancel the deployment of ${releaseTitle(release)}?`}
+                consequence="The deployment stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
+                confirmLabel="Cancel deployment"
                 onConfirm={() =>
                     cancel.mutateAsync({
                         id: release.id,
@@ -892,11 +924,11 @@ function ReleaseView({
                 consequence={
                     chosenTarget === undefined
                         ? ''
-                        : `This release is replaced by ${chosenTarget.name}${
+                        : `This deployment is replaced by ${chosenTarget.name}${
                               shortCommit(chosenTarget.commit) === null
                                   ? ''
                                   : ` (commit ${shortCommit(chosenTarget.commit) ?? ''})`
-                          }, which was started ${new Date(chosenTarget.createdAt).toUTCString()}. Rolling forward again means releasing again.`
+                          }, which was started ${new Date(chosenTarget.createdAt).toUTCString()}. Rolling forward again means deploying again.`
                 }
                 confirmLabel={
                     chosenTarget === undefined
@@ -940,21 +972,23 @@ function ReleaseView({
             <ConfirmDialog
                 open={approveOpen}
                 onOpenChange={setApproveOpen}
-                title={`Approve the release of ${releaseTitle(release)}?`}
-                consequence="The release leaves the approval queue and starts building."
-                confirmLabel="Approve release"
+                title={`Approve the deployment of ${releaseTitle(release)}?`}
+                consequence="The deployment leaves the approval queue and starts building."
+                confirmLabel="Approve deployment"
                 destructive={false}
                 onConfirm={() => approve.mutateAsync({ id: release.id })}
                 pending={approve.pending}
             />
 
-            <PromoteRelease
-                release={release}
-                title={releaseTitle(release)}
-                open={promoteOpen}
-                onOpenChange={setPromoteOpen}
-                onStarted={open}
-            />
+            {promotion.state === 'allowed' ? (
+                <PromoteRelease
+                    release={release}
+                    title={releaseTitle(release)}
+                    open={promoteOpen}
+                    onOpenChange={setPromoteOpen}
+                    onStarted={open}
+                />
+            ) : null}
 
             <FormSheet
                 open={rejectOpen}
@@ -962,9 +996,9 @@ function ReleaseView({
                     setRejectOpen(next)
                     if (!next) rejectForm.reset()
                 }}
-                title={`Reject the release of ${releaseTitle(release)}`}
-                description="The release is stopped and recorded as rejected, with your reason."
-                submitLabel="Reject release"
+                title={`Reject the deployment of ${releaseTitle(release)}`}
+                description="The deployment is stopped and recorded as rejected, with your reason."
+                submitLabel="Reject deployment"
                 pending={reject.pending}
                 error={
                     reject.error === null
@@ -1016,81 +1050,306 @@ const LEVEL_OPTIONS = [
     { value: 'error', label: 'Errors' },
     { value: 'warn', label: 'Warnings' },
     { value: 'info', label: 'Info' },
-    { value: 'debug', label: 'Debug' },
 ] as const
 
-/** The release's output. An in-flight release is followed on its stream; a settled one is read once. */
+const SOURCE_OPTIONS = [
+    { value: 'deployment', label: 'Deployment' },
+    { value: 'replicas', label: 'Replicas' },
+] as const
+
+type LogSource = (typeof SOURCE_OPTIONS)[number]['value']
+type LogLevelFilter = (typeof LEVEL_OPTIONS)[number]['value']
+
+/** A local wall-clock time with milliseconds: log rows need the sub-second part. */
+function clock(at: string): string {
+    const date = new Date(at)
+    if (Number.isNaN(date.getTime())) return at
+    const pad = (value: number, size = 2) => String(value).padStart(size, '0')
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
+}
+
+/** The visible replica lines as a text file; the panel already holds them, so no API. */
+function replicaLogText(
+    lines: readonly {
+        at: string
+        level: string
+        containerName: string
+        text: string
+    }[]
+): string {
+    return `${lines
+        .map(
+            (line) =>
+                `${line.at} ${line.level.toUpperCase().padEnd(5)} ${line.containerName} ${line.text}`
+        )
+        .join('\n')}\n`
+}
+
+function downloadText(filename: string, text: string) {
+    const url = URL.createObjectURL(
+        new Blob([text], { type: 'text/plain;charset=utf-8' })
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.append(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+}
+
+/**
+ * The release's output, in two modes: its lifecycle log (the record the runtime writes while
+ * it builds and rolls out) and the replicas' container output, read through the observability
+ * procedures for this deployment only. An in-flight deployment is followed on its stream; a
+ * settled one is read once. Pausing never hides what is already on screen.
+ */
 function LogsPanel({
     releaseId,
+    serviceId,
     inFlight,
+    revision,
 }: {
     releaseId: string
+    serviceId: string
     inFlight: boolean
+    /** Changes when the deployment settles: re-read and re-subscribe the replicas. */
+    revision: string
 }) {
-    const [level, setLevel] = useState('all')
+    const [source, setSource] = useState<LogSource>('deployment')
+    const [level, setLevel] = useState<LogLevelFilter>('all')
     const [phase, setPhase] = useState('all')
     const [search, setSearch] = useState('')
+    const [paused, setPaused] = useState(false)
+    const [frozen, setFrozen] = useState<ReleaseLogs['lines'] | null>(null)
+    const [replicaSelection, setReplicaSelection] = useState<
+        readonly string[] | null
+    >(null)
 
     const filter = {
-        ...(level === 'all'
-            ? {}
-            : { level: level as 'debug' | 'info' | 'warn' | 'error' }),
+        ...(level === 'all' ? {} : { level }),
         ...(phase === 'all' ? {} : { phase }),
     }
     // A live release is a stream, not a poll: the connection stays open and appends.
     // A settled one is read once — its log will not grow.
     const stream = useReleaseLogStream(releaseId, filter, inFlight)
-    const history = useReleaseLogs(releaseId, filter)
+    const history = useReleaseLogs(releaseId, filter, !inFlight)
     const download = useDownloadReleaseLogs()
-    const data = inFlight ? undefined : history.data
-    const entries = useMemo(
-        () => (inFlight ? stream.lines : (history.data?.lines ?? [])),
-        [inFlight, stream.lines, history.data]
+
+    // Replica output is a per-container stream; an explicit empty selection means "none",
+    // which is different from "all" and must not tail every container of the service.
+    const replicas = useServiceLogStream(serviceId, {
+        deploymentId: releaseId,
+        enabled: source === 'replicas',
+        pauseBehavior: 'freeze',
+        revision,
+        ...(replicaSelection === null ? {} : { containers: replicaSelection }),
+    })
+    const available = replicas.containers
+    const allSelected = replicaSelection === null
+    const explicitSelection = replicaSelection ?? []
+    const selectedIds = allSelected
+        ? available.map((container) => container.id)
+        : available
+              .filter((container) => explicitSelection.includes(container.id))
+              .map((container) => container.id)
+    const noneSelected =
+        replicaSelection !== null && replicaSelection.length === 0
+    const shownSources = allSelected ? available.length : selectedIds.length
+    const allState =
+        allSelected ||
+        (available.length > 0 && selectedIds.length === available.length)
+            ? true
+            : selectedIds.length === 0
+              ? false
+              : 'indeterminate'
+
+    const toggleReplica = (id: string, checked: boolean) => {
+        const base =
+            replicaSelection ?? available.map((container) => container.id)
+        const next = checked
+            ? [...new Set([...base, id])]
+            : base.filter((value) => value !== id)
+        const coversAll =
+            available.length > 0 &&
+            available.every((container) => next.includes(container.id))
+        setReplicaSelection(coversAll ? null : next)
+    }
+
+    const deploymentLines = useMemo<LogLine[]>(() => {
+        const entries = inFlight
+            ? paused && frozen !== null
+                ? frozen
+                : stream.lines
+            : (history.data?.lines ?? [])
+        const needle = search.trim().toLowerCase()
+        return entries
+            .flatMap((line) => splitLogBatch(line))
+            .filter(
+                (line) =>
+                    needle === '' || line.text.toLowerCase().includes(needle)
+            )
+            .map((line) => ({
+                id: line.id,
+                at: clock(line.at),
+                level: line.level,
+                text: line.text,
+            }))
+    }, [inFlight, paused, frozen, stream.lines, history.data, search])
+
+    const replicaEntries = useMemo(() => {
+        const needle = search.trim().toLowerCase()
+        return replicas.lines
+            .filter((line) => level === 'all' || line.level === level)
+            .flatMap((line) => splitLogBatch(line))
+            .filter(
+                (line) =>
+                    needle === '' || line.text.toLowerCase().includes(needle)
+            )
+    }, [replicas.lines, level, search])
+
+    const labelReplicas = shownSources > 1
+    const replicaLines = useMemo<LogLine[]>(
+        () =>
+            replicaEntries.map((line) => ({
+                id: line.id,
+                at: clock(line.at),
+                level: line.level,
+                text: labelReplicas
+                    ? `[${line.containerName}] ${line.text}`
+                    : line.text,
+            })),
+        [replicaEntries, labelReplicas]
     )
 
-    const lines = useMemo<LogLine[]>(
-        () =>
-            entries.map((line) => ({
-                id: line.id,
-                text: line.text,
-                at: new Date(line.at).toISOString().slice(11, 19),
-                level: line.level,
-            })),
-        [entries]
-    )
+    const deploymentFiltering =
+        search.trim() !== '' || level !== 'all' || phase !== 'all'
+    const replicaFiltering = search.trim() !== '' || level !== 'all'
+    const isPaused = source === 'replicas' ? replicas.paused : paused
+    const canPause = source === 'replicas' || inFlight
+
+    const togglePause = () => {
+        if (source === 'replicas') {
+            replicas.setPaused(!replicas.paused)
+            return
+        }
+        if (paused) {
+            setPaused(false)
+            setFrozen(null)
+            return
+        }
+        setFrozen(stream.lines)
+        setPaused(true)
+    }
+
+    const status =
+        source === 'replicas'
+            ? replicas.error !== null
+                ? {
+                      tone: replicas.retrying
+                          ? ('motion' as const)
+                          : ('fault' as const),
+                      word: replicas.retrying ? 'Reconnecting…' : 'Stream lost',
+                  }
+                : replicas.paused
+                  ? { tone: 'idle' as const, word: 'Paused' }
+                  : replicas.streaming
+                    ? { tone: 'live' as const, word: 'Streaming' }
+                    : { tone: 'idle' as const, word: 'Not streaming' }
+            : !inFlight
+              ? { tone: 'idle' as const, word: 'Finished' }
+              : stream.failed
+                ? { tone: 'motion' as const, word: 'Reconnecting…' }
+                : stream.streaming
+                  ? { tone: 'live' as const, word: 'Streaming' }
+                  : { tone: 'motion' as const, word: 'Following live' }
 
     const phaseOptions = [
         { value: 'all', label: 'Every phase' },
-        ...(data?.phases ?? []).map((name) => ({ value: name, label: name })),
-        ...(phase !== 'all' && !(data?.phases ?? []).includes(phase)
+        ...(history.data?.phases ?? []).map((name) => ({
+            value: name,
+            label: name,
+        })),
+        ...(phase !== 'all' && !(history.data?.phases ?? []).includes(phase)
             ? [{ value: phase, label: phase }]
             : []),
     ]
 
+    const meta =
+        source === 'replicas'
+            ? `${String(replicaLines.length)} rows${
+                  shownSources === 0
+                      ? ''
+                      : ` · ${String(shownSources)} replica${shownSources === 1 ? '' : 's'}`
+              }`
+            : `${String(deploymentLines.length)} rows${
+                  !inFlight && history.data?.hasOlder === true
+                      ? ` · newest of ${String(history.data.total)}`
+                      : ''
+              }`
+
+    const emptyLabel =
+        source === 'replicas'
+            ? noneSelected
+                ? 'No replicas selected. Tick at least one replica to follow its output.'
+                : replicas.loading
+                  ? 'Reading the replicas’ recent output…'
+                  : available.length === 0
+                    ? inFlight
+                        ? 'No replicas yet. Lines appear here once the deployment starts them.'
+                        : 'No replicas are linked to this deployment. Its lifecycle log may explain why.'
+                    : replicaFiltering
+                      ? 'No replica line matches this search and level.'
+                      : 'No replica output yet. Lines appear here as the replicas write them.'
+            : deploymentFiltering
+              ? 'No log line matches this search, level and phase.'
+              : 'This deployment has not written any log lines yet.'
+
     return (
         <Panel
             title="Logs"
-            meta={
-                data === undefined
-                    ? undefined
-                    : data.hasOlder
-                      ? `newest ${String(lines.length)} of ${String(data.total)}`
-                      : `${String(data.total)} lines`
-            }
+            meta={meta}
             actions={
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={download.pending}
-                    onClick={() => {
-                        download.mutate({ id: releaseId })
-                    }}
-                >
-                    Download logs
-                </Button>
+                source === 'replicas' ? (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        iconStart={<Download aria-hidden />}
+                        disabled={replicaLines.length === 0}
+                        onClick={() => {
+                            downloadText(
+                                `deployment-${releaseId}-replicas.log`,
+                                replicaLogText(replicaEntries)
+                            )
+                        }}
+                    >
+                        Download logs
+                    </Button>
+                ) : (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        iconStart={<Download aria-hidden />}
+                        loading={download.pending}
+                        onClick={() => {
+                            download.mutate({ id: releaseId })
+                        }}
+                    >
+                        Download logs
+                    </Button>
+                )
             }
         >
             <div className="border-border flex flex-wrap items-center gap-3 border-b px-4 py-3">
+                <SegmentedControl
+                    aria-label="Log source"
+                    size="sm"
+                    value={source}
+                    onValueChange={(value) => {
+                        setSource(value as LogSource)
+                    }}
+                    options={SOURCE_OPTIONS}
+                />
                 <SearchInput
                     className="max-w-xs"
                     aria-label="Search the logs"
@@ -1101,52 +1360,168 @@ function LogsPanel({
                 />
                 <Select
                     aria-label="Log level"
-                    className="w-48"
+                    className="w-40"
                     value={level}
-                    onValueChange={setLevel}
+                    onValueChange={(value) => {
+                        setLevel(value as LogLevelFilter)
+                    }}
                     options={LEVEL_OPTIONS}
                 />
-                <Select
-                    aria-label="Phase"
-                    className="w-44"
-                    value={phase}
-                    onValueChange={setPhase}
-                    options={phaseOptions}
-                />
-                {inFlight ? (
-                    <StatusMark
-                        tone="motion"
-                        word={
-                            stream.failed
-                                ? 'Reconnecting'
-                                : stream.streaming
-                                  ? 'Streaming'
-                                  : 'Following live'
-                        }
+                {source === 'deployment' ? (
+                    <Select
+                        aria-label="Phase"
+                        className="w-44"
+                        value={phase}
+                        onValueChange={setPhase}
+                        options={phaseOptions}
                     />
-                ) : (
-                    <StatusMark tone="idle" word="Finished" />
-                )}
+                ) : null}
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!canPause}
+                    iconStart={
+                        isPaused ? <Play aria-hidden /> : <Pause aria-hidden />
+                    }
+                    onClick={togglePause}
+                >
+                    {isPaused ? 'Resume' : 'Pause'}
+                </Button>
+                <StatusMark tone={status.tone} word={status.word} />
             </div>
-            {!inFlight && history.isPending ? (
+
+            {source === 'replicas' ? (
+                <div
+                    role="group"
+                    aria-label="Replicas to follow"
+                    className="border-border flex flex-wrap items-start gap-x-5 gap-y-2 border-b px-4 py-3"
+                >
+                    <Checkbox
+                        checked={allState}
+                        onCheckedChange={(checked) => {
+                            setReplicaSelection(checked ? null : [])
+                        }}
+                        label="All replicas"
+                    />
+                    {available.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            {replicas.loading
+                                ? 'Reading the replicas…'
+                                : 'No replica is linked yet.'}
+                        </p>
+                    ) : (
+                        available.map((container) => (
+                            <Checkbox
+                                key={container.id}
+                                checked={selectedIds.includes(container.id)}
+                                onCheckedChange={(checked) => {
+                                    toggleReplica(container.id, checked)
+                                }}
+                                label={
+                                    <span className="font-mono">
+                                        {container.name}
+                                    </span>
+                                }
+                            />
+                        ))
+                    )}
+                </div>
+            ) : null}
+
+            {source === 'replicas' && replicas.readError !== null ? (
+                <ReadError
+                    what="this deployment’s replicas"
+                    onRetry={replicas.refresh}
+                />
+            ) : null}
+
+            {source === 'replicas' && replicas.notChecked.length > 0 ? (
+                <div className="border-border border-b px-4 py-3">
+                    <NotChecked
+                        sources={replicas.notChecked}
+                        onRetry={replicas.refresh}
+                    />
+                </div>
+            ) : null}
+
+            {source === 'replicas' && replicas.denied.length > 0 ? (
+                <div className="border-border border-b px-4 py-3">
+                    <InlineAlert
+                        tone="warn"
+                        title={`Not allowed to read: ${listSources(replicas.denied)}`}
+                    >
+                        Output from these sources is missing, which is not the
+                        same as no output.
+                    </InlineAlert>
+                </div>
+            ) : null}
+
+            {source === 'replicas' && replicas.error !== null ? (
+                <div className="border-border border-b px-4 py-3">
+                    <InlineAlert
+                        tone="warn"
+                        title={
+                            replicas.retrying
+                                ? 'Reconnecting to the replica log stream'
+                                : 'The replica log stream stopped'
+                        }
+                        action={
+                            <Button
+                                size="sm"
+                                onClick={() => {
+                                    replicas.reconnect()
+                                }}
+                            >
+                                Reconnect
+                            </Button>
+                        }
+                    >
+                        {replicas.error}
+                        {replicas.retrying
+                            ? ' Retrying with backoff…'
+                            : ' Automatic retries stopped.'}
+                    </InlineAlert>
+                </div>
+            ) : null}
+
+            {source === 'replicas' && replicas.paused ? (
+                <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
+                    Paused. The live stream stays connected and buffers new
+                    lines; they appear when you resume.
+                </p>
+            ) : null}
+
+            {source === 'deployment' && paused ? (
+                <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
+                    Paused. The stream kept running; lines written while paused
+                    appear when you resume.
+                </p>
+            ) : null}
+
+            {source === 'deployment' && !inFlight && history.isPending ? (
                 <SkeletonRows rows={6} />
-            ) : !inFlight && history.isError && data === undefined ? (
+            ) : source === 'deployment' &&
+              !inFlight &&
+              history.isError &&
+              history.data === undefined ? (
                 <ReadError
                     what="the logs"
                     onRetry={() => void history.refetch()}
                 />
             ) : (
                 <LogViewer
-                    label="Release logs"
-                    lines={lines}
+                    label={
+                        source === 'replicas'
+                            ? 'Replica logs'
+                            : 'Deployment logs'
+                    }
+                    lines={
+                        source === 'replicas' ? replicaLines : deploymentLines
+                    }
                     query={search}
                     lineNumbers
-                    defaultFollow={inFlight}
-                    emptyLabel={
-                        level === 'all' && phase === 'all'
-                            ? 'This release has not written any log lines yet.'
-                            : 'No log lines match this level and phase.'
-                    }
+                    defaultFollow={source === 'replicas' || inFlight}
+                    emptyLabel={emptyLabel}
                     className="rounded-none border-0"
                 />
             )}
@@ -1176,7 +1551,7 @@ function DiagnosisPanel({
     return (
         <Panel
             title="Failure diagnosis"
-            description="Advice from the recorded error, a bounded window of the log and the release metadata. Nothing here retries or rolls back the release."
+            description="Advice from the recorded error, a bounded window of the log and the deployment metadata. Nothing here retries or rolls back the deployment."
             meta={
                 diagnosis === undefined
                     ? undefined
@@ -1212,7 +1587,7 @@ function DiagnosisPanel({
                         Inspected {diagnosis.scannedLines} recent log{' '}
                         {diagnosis.scannedLines === 1 ? 'line' : 'lines'}
                         {diagnosis.logsTruncated
-                            ? '; this is the newest window and the release has more log'
+                            ? '; this is the newest window and the deployment has more log'
                             : ''}
                         . Diagnosis is advice: no retry or rollback was started.
                     </p>
@@ -1277,13 +1652,13 @@ const SECURITY_SCAN_VERDICT: Record<
         tone: 'fault',
         word: 'Blocked',
         description:
-            'The image reached the severity threshold, so the release was stopped before the runtime started.',
+            'The image reached the severity threshold, so the deployment was stopped before the runtime started.',
     },
     warning: {
         tone: 'motion',
         word: 'Warning',
         description:
-            'A scanner failed and the policy allowed the release to continue; its findings may be incomplete.',
+            'A scanner failed and the policy allowed the deployment to continue; its findings may be incomplete.',
     },
     passed: {
         tone: 'live',
@@ -1295,7 +1670,7 @@ const SECURITY_SCAN_VERDICT: Record<
         tone: 'idle',
         word: 'Disabled',
         description:
-            'The sealed policy had the scan gate off, so no scan ran for this release.',
+            'The sealed policy had the scan gate off, so no scan ran for this deployment.',
     },
 }
 
@@ -1313,9 +1688,9 @@ function SecurityScanPanel({ scan }: { scan: ReleaseSecurityScan | null }) {
         return (
             <Panel title="Image security scan" padded>
                 <p className="text-muted-foreground max-w-prose text-sm">
-                    No image-scan verdict was recorded for this release. A
-                    release built before the scan gate, or one whose build did
-                    not run, has none; nothing is assumed.
+                    No image-scan verdict was recorded for this deployment. A
+                    deployment built before the scan gate, or one whose build
+                    did not run, has none; nothing is assumed.
                 </p>
             </Panel>
         )
@@ -1377,14 +1752,14 @@ function SecurityScanPanel({ scan }: { scan: ReleaseSecurityScan | null }) {
                     {
                         label: 'On scanner error',
                         value: scan.failOnScannerError
-                            ? 'Blocks the release'
+                            ? 'Blocks the deployment'
                             : 'Continues with a warning',
                     },
                 ]}
             />
             {scan.status === 'blocked' ? (
                 <p className="text-muted-foreground mt-4 max-w-prose text-sm">
-                    Counts and scanner names are recorded on the release; the
+                    Counts and scanner names are recorded on the deployment; the
                     individual findings are on the image&apos;s security scan,
                     not copied here.
                 </p>
@@ -1418,8 +1793,8 @@ function ReleaseComparisonPanel({
 
     return (
         <Panel
-            title="Changes since the previous release"
-            description="What this release changed against the last successful release in the same environment."
+            title="Changes since the previous deployment"
+            description="What this deployment changed against the last successful deployment in the same environment."
             padded
             actions={
                 <AppLink

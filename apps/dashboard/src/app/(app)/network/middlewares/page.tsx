@@ -68,6 +68,9 @@ export default function MiddlewaresPage() {
     const selectedId = view.sel === '' || creating ? null : view.sel
     const selected = list.data?.items.find((item) => item.id === selectedId)
     const editorKey = creating ? 'new' : (selected?.id ?? 'none')
+    const failed =
+        (kinds.isError && kinds.data === undefined) ||
+        (list.isError && list.data === undefined)
 
     return (
         <PageFrame>
@@ -86,7 +89,7 @@ export default function MiddlewaresPage() {
                 }
             />
 
-            {kinds.isError || list.isError ? (
+            {failed ? (
                 <ReadError
                     what="the middleware"
                     onRetry={() => {

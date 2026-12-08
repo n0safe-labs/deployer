@@ -103,7 +103,7 @@ export default function RegistriesPage() {
         <PageFrame>
             <PageHeader
                 title="Registries"
-                description="Where this platform pulls container images from, and the credentials it uses to do it."
+                description="Where the platform pulls container images from, and the credentials it uses to do it."
                 actions={
                     <Button
                         variant="primary"

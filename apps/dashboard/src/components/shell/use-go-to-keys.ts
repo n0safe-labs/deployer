@@ -5,9 +5,10 @@ import {
     type RegisterableHotkeyChord,
     type UseHotkeyDefinition,
 } from '@tanstack/react-hotkeys'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 
 import { ADMIN, INBOX, WORK } from '@/lib/nav'
+import { startNavigation } from '@/lib/navigation-progress'
 
 /**
  * `g _` opens the platform's own services (the hidden `_internal` group). It is deliberately
@@ -22,7 +23,7 @@ const WINDOW_MS = 1200
 
 /**
  * "g" then a letter goes to a section: g b Board, g g Groups, g m Infrastructure, g h Shared
- * services, g t Databases, g r Releases, g f Fleet, g n Network, g a Access, g o Metrics, g s
+ * services, g t Databases, g r Deployments, g f Fleet, g n Network, g a Access, g o Metrics, g s
  * Settings, g i Inbox. `?` opens the keyboard shortcuts dialog (when a handler is given).
  *
  * Registered with TanStack Hotkeys: typed text is ignored (the manager's `auto` input policy),
@@ -31,6 +32,13 @@ const WINDOW_MS = 1200
  */
 export function useGoToKeys(disabled: boolean, onShowShortcuts?: () => void) {
     const router = useRouter()
+    const pathname = usePathname()
+
+    /** Same rules as a rail link: no bar when the target is the page already on screen. */
+    const goTo = (href: string) => {
+        if (href !== pathname) startNavigation()
+        router.push(href)
+    }
 
     const inDialog = () =>
         document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
@@ -49,7 +57,7 @@ export function useGoToKeys(disabled: boolean, onShowShortcuts?: () => void) {
                           item.key.toUpperCase() as RegisterableHotkeyChord,
                       ] as const,
                       callback: guarded(() => {
-                          router.push(item.href)
+                          goTo(item.href)
                       }),
                   },
               ]

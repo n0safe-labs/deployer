@@ -157,6 +157,7 @@ export default function RequestsPage() {
     })
 
     const data = query.data
+    const failed = query.isError && data === undefined
     const notice = data === undefined ? null : sourceNotice(data)
     const series = useMemo(
         () => requestsSeries(data?.summary ?? null),
@@ -314,7 +315,7 @@ export default function RequestsPage() {
                 </p>
             ) : null}
 
-            {query.isError ? (
+            {failed ? (
                 <Panel padded>
                     <ReadError
                         what="the requests"

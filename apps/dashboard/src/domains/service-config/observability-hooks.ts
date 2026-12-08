@@ -1,7 +1,7 @@
 'use client'
 
 import { keepPreviousData } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type {
     ServiceObservabilityContainer,
@@ -21,10 +21,25 @@ import { useQuery } from '@/lib/query'
  * stream. The runtime keeps no history, so a stream's window starts when the tab subscribes and
  * the initial read is only what the engine can tail right now. Nothing before that exists, and
  * nothing here fills it in.
+ *
+ * The same hooks serve the release detail: pass `deploymentId` to narrow the read and the
+ * streams to one deployment's replicas, and `containers` to follow a subset of them.
  */
 
 const MAX_LOG_LINES = 2_000
 const MAX_METRIC_SAMPLES = 1_200
+/** Consecutive reconnects before the stream is declared lost and waits for a manual retry. */
+const RECONNECT_ATTEMPTS = 5
+/** A stable connection resets the retry budget after this long. */
+const STABLE_CONNECTION_MS = 30_000
+/**
+ * A container can be quiet for a long time (a build step waiting on the network). Five minutes
+ * is long enough to be legitimate and short enough that a half-open SSE socket is not reported
+ * as "Streaming" forever.
+ */
+const LOG_QUIET_MS = 5 * 60_000
+/** Docker emits metric samples every few seconds, so a minute of silence is a dead socket. */
+const METRIC_QUIET_MS = 60_000
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
@@ -42,7 +57,53 @@ function mergeLines(
         .slice(-MAX_LOG_LINES)
 }
 
-// ─── Logs ───────────────────────────────────────────────────────────────────
+const SELECTED_PREFIX = 'selected:'
+
+function containerKey(containers: readonly string[] | undefined): string {
+    return containers === undefined
+        ? ''
+        : `${SELECTED_PREFIX}${containers.join('\u0000')}`
+}
+
+/** The selected container set from its key: null means every container. */
+function selectedFromKey(key: string): Set<string> | null {
+    if (key === '') return null
+    return new Set(
+        key
+            .slice(SELECTED_PREFIX.length)
+            .split('\u0000')
+            .filter((value) => value !== '')
+    )
+}
+
+/** What a narrowing scope sends: absent means the whole service, empty means nothing. */
+export interface ServiceObservabilityScope {
+    /** Narrow the read and the stream to the containers of one deployment. */
+    deploymentId?: string | undefined
+    /**
+     * Container names or ids to follow; absent means every container, empty means none.
+     * A log read still lists every deployment container so a replica picker keeps its
+     * options while only a subset is followed.
+     */
+    containers?: readonly string[] | undefined
+    /**
+     * Re-read and re-subscribe when this changes. The release page passes a value that
+     * changes when the deployment settles, so the replicas that appeared during the rollout
+     * are picked up without the page polling the stream.
+     */
+    revision?: string | undefined
+}
+
+export interface ServiceLogStreamOptions extends ServiceObservabilityScope {
+    /** Read and subscribe only when true (default). */
+    enabled?: boolean
+    /**
+     * What Pause means. `close` (default) unsubscribes and resumes on a new live window.
+     * `freeze` keeps the subscription open, buffers what arrives and flushes it on resume:
+     * the release page uses it so pausing never loses a line.
+     */
+    pauseBehavior?: 'close' | 'freeze'
+}
 
 export interface ServiceLogWindow {
     /** Oldest first, merged across the service's containers. */
@@ -55,81 +116,315 @@ export interface ServiceLogWindow {
     denied: readonly string[]
     paused: boolean
     setPaused: (paused: boolean) => void
+    /** The last stream error; null while connected. */
     error: string | null
+    /** True while a retry is scheduled. */
+    retrying: boolean
+    streaming: boolean
     loading: boolean
+    /** The initial read failed; the stream may still be running. */
+    readError: string | null
+    /** Re-subscribe now (after the automatic retries gave up). */
+    reconnect: () => void
+    /** Re-read the tail and the container list. */
+    refresh: () => void
 }
+
+interface FollowStatus {
+    streaming: boolean
+    error: string | null
+    retrying: boolean
+}
+
+interface StreamObserver<T> {
+    next: (value: T) => void
+    error: (error: unknown) => void
+    complete: () => void
+}
+
+interface StreamSource<T> {
+    subscribe: (observer: StreamObserver<T>) => { unsubscribe: () => void }
+}
+
+function backoffMs(attempt: number): number {
+    return Math.min(15_000, 1_000 * 2 ** attempt)
+}
+
+/**
+ * Follow one observable until the returned stop function is called.
+ *
+ * A dropped connection (an error, or a silent socket) is retried with exponential backoff up
+ * to a bounded number of attempts, and every state is reported so the panel can say
+ * "Reconnecting…" instead of claiming it is streaming. A clean completion is an end, not a
+ * failure: the containers stopped writing and there is nothing to replay.
+ */
+function followStream<T>({
+    open,
+    onValue,
+    onStatus,
+    quietMs,
+    quietAfterFirstValue = false,
+}: {
+    open: (signal: AbortSignal) => StreamSource<T> | Promise<StreamSource<T>>
+    onValue: (value: T) => void
+    onStatus: (status: FollowStatus) => void
+    quietMs: number
+    /**
+     * Only treat silence as a dead connection after a first value arrived. A metric feed
+     * with no running container is legitimately silent; a log feed must not be.
+     */
+    quietAfterFirstValue?: boolean
+}): () => void {
+    let disposed = false
+    let attempt = 0
+    let connectedAt = 0
+    let hasValue = false
+    let lastValueAt = Date.now()
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let controller: AbortController | null = null
+    let subscription: { unsubscribe: () => void } | null = null
+
+    const cleanup = () => {
+        controller?.abort()
+        subscription?.unsubscribe()
+        controller = null
+        subscription = null
+    }
+
+    const report = (status: FollowStatus) => {
+        if (!disposed) onStatus(status)
+    }
+
+    const fail = (cause: unknown) => {
+        cleanup()
+        if (disposed) return
+        const retrying = attempt < RECONNECT_ATTEMPTS
+        report({ streaming: false, error: messageOf(cause), retrying })
+        if (!retrying) return
+        attempt += 1
+        retryTimer = setTimeout(
+            () => {
+                retryTimer = null
+                connect()
+            },
+            backoffMs(attempt - 1)
+        )
+    }
+
+    const connect = () => {
+        if (disposed) return
+        const current = new AbortController()
+        controller = current
+        lastValueAt = Date.now()
+        void (async () => {
+            try {
+                const stream = await open(current.signal)
+                if (current.signal.aborted) return
+                connectedAt = Date.now()
+                report({ streaming: true, error: null, retrying: false })
+                subscription = stream.subscribe({
+                    next: (value) => {
+                        if (disposed || current.signal.aborted) return
+                        lastValueAt = Date.now()
+                        hasValue = true
+                        if (Date.now() - connectedAt > STABLE_CONNECTION_MS) {
+                            attempt = 0
+                        }
+                        onValue(value)
+                    },
+                    error: (cause: unknown) => {
+                        if (disposed || current.signal.aborted) return
+                        fail(cause)
+                    },
+                    complete: () => {
+                        if (disposed || current.signal.aborted) return
+                        cleanup()
+                        report({
+                            streaming: false,
+                            error: null,
+                            retrying: false,
+                        })
+                    },
+                })
+            } catch (cause) {
+                if (current.signal.aborted) return
+                fail(cause)
+            }
+        })()
+    }
+
+    const watchdog = setInterval(
+        () => {
+            if (disposed || controller === null) return
+            if (quietAfterFirstValue && !hasValue) return
+            if (Date.now() - lastValueAt > quietMs) {
+                fail(
+                    new Error(
+                        'The stream went quiet and the connection was reset'
+                    )
+                )
+            }
+        },
+        Math.max(1_000, Math.min(30_000, Math.floor(quietMs / 2)))
+    )
+
+    connect()
+
+    return () => {
+        disposed = true
+        if (retryTimer !== null) clearTimeout(retryTimer)
+        clearInterval(watchdog)
+        cleanup()
+    }
+}
+
+// ─── Logs ───────────────────────────────────────────────────────────────────
 
 /**
  * Recent output plus every line the containers write from now on.
  *
- * Pause unsubscribes, so resuming starts a new live window instead of replaying what the tab
- * missed: there is no buffer on the runtime to replay from.
+ * With the default `close` pause this unsubscribes, so resuming starts a new live window
+ * instead of replaying what the tab missed: there is no buffer on the runtime to replay from.
+ * The release page asks for `freeze` instead, which keeps the connection open and flushes
+ * buffered lines on resume.
  */
-export function useServiceLogStream(serviceId: string): ServiceLogWindow {
+export function useServiceLogStream(
+    serviceId: string,
+    options: ServiceLogStreamOptions = {}
+): ServiceLogWindow {
+    const {
+        deploymentId,
+        containers,
+        revision,
+        enabled = true,
+        pauseBehavior = 'close',
+    } = options
+    const containersKey = containerKey(containers)
+    const readEnabled = enabled && serviceId !== ''
+    const streamEnabled =
+        readEnabled && (containers === undefined || containers.length > 0)
+
     const [lines, setLines] = useState<readonly ServiceObservabilityLogLine[]>(
         []
     )
-    const [paused, setPaused] = useState(false)
+    const [paused, setPausedState] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [retrying, setRetrying] = useState(false)
+    const [streaming, setStreaming] = useState(false)
+    const [reconnectNonce, setReconnectNonce] = useState(0)
+    const pausedRef = useRef(false)
+    const bufferRef = useRef<ServiceObservabilityLogLine[]>([])
+
+    const setPaused = useCallback((next: boolean) => {
+        pausedRef.current = next
+        setPausedState(next)
+        if (!next && bufferRef.current.length > 0) {
+            const buffered = bufferRef.current
+            bufferRef.current = []
+            setLines((current) => mergeLines(current, buffered))
+        }
+    }, [])
 
     const query = useQuery({
         ...orpc.serviceObservability.logs.queryOptions({
-            input: { params: { serviceId }, query: { limit: 400 } },
+            input: {
+                params: { serviceId },
+                query: {
+                    limit: 400,
+                    // The read always lists every container of the deployment: the picker
+                    // needs the full set even while only a subset is followed. The stream
+                    // below is what narrows to `containers`.
+                    ...(deploymentId === undefined ? {} : { deploymentId }),
+                },
+            },
         }),
-        enabled: serviceId !== '',
+        enabled: readEnabled,
         staleTime: Number.POSITIVE_INFINITY,
         refetchOnWindowFocus: false,
     })
 
+    // A new narrowing is a new window: the previous service's lines must not be attributed
+    // to the new containers.
     useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
+        bufferRef.current = []
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log stream resets its buffer when the stream key changes
         setLines([])
-    }, [serviceId])
+    }, [serviceId, deploymentId, containersKey])
 
     useEffect(() => {
         const seeded = query.data
         if (seeded === undefined) return
-        const seededLines = seeded.lines
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
+        if (pauseBehavior === 'freeze' && pausedRef.current) return
+        const selected = selectedFromKey(containersKey)
+        const seededLines =
+            selected === null
+                ? seeded.lines
+                : seeded.lines.filter(
+                      (line) =>
+                          selected.has(line.containerId) ||
+                          selected.has(line.containerName)
+                  )
+
         setLines((current) => mergeLines(seededLines, current))
-    }, [query.data])
+    }, [query.data, pauseBehavior, containersKey])
 
+    // Reading the same scope again is what picks up containers that appeared during a
+    // rollout; the revision is the page's reason, not a poll.
+    const previousRevision = useRef(revision)
+    const refetchRead = query.refetch
     useEffect(() => {
-        if (serviceId === '' || paused) return
-        const controller = new AbortController()
-        let stop: (() => void) | null = null
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
-        setError(null)
+        if (!readEnabled || previousRevision.current === revision) return
+        previousRevision.current = revision
+        void refetchRead()
+    }, [revision, refetchRead, readEnabled])
 
-        void (async () => {
-            try {
-                const stream = await orpcClient.serviceObservability.logsStream(
-                    { params: { serviceId }, query: {} },
-                    { signal: controller.signal }
-                )
-                const subscription = stream.subscribe({
-                    next: (line) => {
-                        if (controller.signal.aborted) return
-                        setLines((current) => mergeLines(current, [line]))
+    const subscriptionPaused = pauseBehavior === 'close' && paused
+    useEffect(() => {
+        if (!streamEnabled || subscriptionPaused) return
+        return followStream<ServiceObservabilityLogLine>({
+            quietMs: LOG_QUIET_MS,
+            open: (signal) =>
+                orpcClient.serviceObservability.logsStream(
+                    {
+                        params: { serviceId },
+                        query: {
+                            ...(deploymentId === undefined
+                                ? {}
+                                : { deploymentId }),
+                            ...(containers === undefined ||
+                            containers.length === 0
+                                ? {}
+                                : { containers: [...containers] }),
+                        },
                     },
-                    error: (cause: unknown) => {
-                        if (!controller.signal.aborted)
-                            setError(messageOf(cause))
-                    },
-                })
-                stop = () => {
-                    subscription.unsubscribe()
+                    { signal }
+                ),
+            onValue: (line) => {
+                if (pauseBehavior === 'freeze' && pausedRef.current) {
+                    bufferRef.current = [...bufferRef.current, line].slice(
+                        -MAX_LOG_LINES
+                    )
+                    return
                 }
-            } catch (cause) {
-                if (!controller.signal.aborted) setError(messageOf(cause))
-            }
-        })()
-
-        return () => {
-            controller.abort()
-            stop?.()
-        }
-    }, [serviceId, paused])
+                setLines((current) => mergeLines(current, [line]))
+            },
+            onStatus: (status) => {
+                setStreaming(status.streaming)
+                setError(status.error)
+                setRetrying(status.retrying)
+            },
+        })
+    }, [
+        serviceId,
+        deploymentId,
+        containersKey,
+        containers,
+        streamEnabled,
+        subscriptionPaused,
+        pauseBehavior,
+        revision,
+        reconnectNonce,
+    ])
 
     return {
         lines,
@@ -140,7 +435,16 @@ export function useServiceLogStream(serviceId: string): ServiceLogWindow {
         paused,
         setPaused,
         error,
-        loading: query.isPending,
+        retrying,
+        streaming,
+        loading: readEnabled && query.isPending,
+        readError: query.error === null ? null : messageOf(query.error),
+        reconnect: () => {
+            setReconnectNonce((current) => current + 1)
+        },
+        refresh: () => {
+            void query.refetch()
+        },
     }
 }
 
@@ -153,10 +457,14 @@ export interface ServiceMetricsWindow {
     samples: readonly ServiceObservabilityMetricSample[]
     /** Per-timestamp aggregate of `samples`, for the charts. */
     history: ServiceMetricsHistory
+    /** The last stream error; null while connected. */
     error: string | null
+    /** True while a retry is scheduled. */
+    retrying: boolean
     streaming: boolean
     loading: boolean
     refetch: () => void
+    reconnect: () => void
 }
 
 export interface ServiceMetricsHistory {
@@ -233,69 +541,93 @@ export function aggregateMetricHistory(
 }
 
 /** The current read plus the live samples from subscription onwards. */
-export function useServiceMetrics(serviceId: string): ServiceMetricsWindow {
+export function useServiceMetrics(
+    serviceId: string,
+    scope: ServiceObservabilityScope = {}
+): ServiceMetricsWindow {
+    const { deploymentId, containers, revision } = scope
+    const containersKey = containerKey(containers)
+    const emptySelection = containers?.length === 0
+    const readEnabled = serviceId !== '' && !emptySelection
+
     const [samples, setSamples] = useState<
         readonly ServiceObservabilityMetricSample[]
     >([])
     const [error, setError] = useState<string | null>(null)
+    const [retrying, setRetrying] = useState(false)
     const [streaming, setStreaming] = useState(false)
+    const [reconnectNonce, setReconnectNonce] = useState(0)
 
     const query = useQuery({
         ...orpc.serviceObservability.metrics.queryOptions({
-            input: { params: { serviceId } },
+            input: {
+                params: { serviceId },
+                query: {
+                    ...(deploymentId === undefined ? {} : { deploymentId }),
+                    ...(containers === undefined || containers.length === 0
+                        ? {}
+                        : { containers: [...containers] }),
+                },
+            },
         }),
-        enabled: serviceId !== '',
+        enabled: readEnabled,
         placeholderData: keepPreviousData,
     })
 
     useEffect(() => {
-        if (serviceId === '') return
-        const controller = new AbortController()
-        let stop: (() => void) | null = null
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the log or metrics stream resets its buffer when the stream key changes
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the metrics stream resets its buffer when the stream key changes
         setSamples([])
-        setError(null)
-        setStreaming(true)
+    }, [serviceId, deploymentId, containersKey])
 
-        void (async () => {
-            try {
-                const stream =
-                    await orpcClient.serviceObservability.metricsStream(
-                        { params: { serviceId } },
-                        { signal: controller.signal }
-                    )
-                const subscription = stream.subscribe({
-                    next: (sample) => {
-                        if (controller.signal.aborted) return
-                        setSamples((current) =>
-                            [...current, sample].slice(-MAX_METRIC_SAMPLES)
-                        )
-                    },
-                    error: (cause: unknown) => {
-                        if (controller.signal.aborted) return
-                        setError(messageOf(cause))
-                        setStreaming(false)
-                    },
-                    complete: () => {
-                        if (!controller.signal.aborted) setStreaming(false)
-                    },
-                })
-                stop = () => {
-                    subscription.unsubscribe()
-                }
-            } catch (cause) {
-                if (!controller.signal.aborted) {
-                    setError(messageOf(cause))
-                    setStreaming(false)
-                }
-            }
-        })()
+    const previousRevision = useRef(revision)
+    const refetchRead = query.refetch
+    useEffect(() => {
+        if (!readEnabled || previousRevision.current === revision) return
+        previousRevision.current = revision
+        void refetchRead()
+    }, [revision, refetchRead, readEnabled])
 
-        return () => {
-            controller.abort()
-            stop?.()
-        }
-    }, [serviceId])
+    useEffect(() => {
+        if (!readEnabled) return
+        return followStream<ServiceObservabilityMetricSample>({
+            quietMs: METRIC_QUIET_MS,
+            quietAfterFirstValue: true,
+            open: (signal) =>
+                orpcClient.serviceObservability.metricsStream(
+                    {
+                        params: { serviceId },
+                        query: {
+                            ...(deploymentId === undefined
+                                ? {}
+                                : { deploymentId }),
+                            ...(containers === undefined ||
+                            containers.length === 0
+                                ? {}
+                                : { containers: [...containers] }),
+                        },
+                    },
+                    { signal }
+                ),
+            onValue: (sample) => {
+                setSamples((current) =>
+                    [...current, sample].slice(-MAX_METRIC_SAMPLES)
+                )
+            },
+            onStatus: (status) => {
+                setStreaming(status.streaming)
+                setError(status.error)
+                setRetrying(status.retrying)
+            },
+        })
+    }, [
+        serviceId,
+        deploymentId,
+        containersKey,
+        containers,
+        readEnabled,
+        revision,
+        reconnectNonce,
+    ])
 
     const history = useMemo(() => aggregateMetricHistory(samples), [samples])
 
@@ -304,10 +636,14 @@ export function useServiceMetrics(serviceId: string): ServiceMetricsWindow {
         samples,
         history,
         error,
+        retrying,
         streaming,
-        loading: query.isPending,
+        loading: readEnabled && query.isPending,
         refetch: () => {
             void query.refetch()
+        },
+        reconnect: () => {
+            setReconnectNonce((current) => current + 1)
         },
     }
 }

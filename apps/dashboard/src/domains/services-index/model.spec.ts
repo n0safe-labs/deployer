@@ -23,7 +23,9 @@ function source(
     patch: Partial<ServiceSource> & { id: string; name: string }
 ): ServiceSource {
     return {
+        description: null,
         type: 'application',
+        providerId: '',
         active: true,
         port: null,
         updatedAt: '2026-11-01T00:00:00Z',
@@ -39,6 +41,8 @@ const PROJECTS: ProjectServices[] = [
             source({
                 id: 's1',
                 name: 'site',
+                description: 'the public site',
+                providerId: 'github-main',
                 latestRelease: {
                     id: 'r1',
                     status: 'success',
@@ -85,6 +89,10 @@ function names(entries: readonly ServiceEntry[]): string[] {
 describe('flattenServices', () => {
     it('keeps project then service order and carries the project facts', () => {
         expect(names(ALL)).toEqual(['site', 'api', 'etl', 'db'])
+        expect(ALL[0]).toMatchObject({
+            description: 'the public site',
+            providerId: 'github-main',
+        })
         expect(ALL[2]).toMatchObject({
             key: 'p-data/s3',
             projectId: 'p-data',

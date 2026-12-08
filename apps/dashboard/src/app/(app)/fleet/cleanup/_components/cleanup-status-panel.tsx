@@ -149,7 +149,7 @@ export function CleanupStatusPanel({
     return (
         <Panel
             title="Status"
-            description="This node's cleanup policy and its newest recorded run."
+            description="This console node's cleanup policy and its newest recorded run."
             meta={
                 <StatusMark
                     tone={status.running ? 'motion' : 'idle'}

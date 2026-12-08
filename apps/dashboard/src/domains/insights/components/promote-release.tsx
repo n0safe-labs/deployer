@@ -14,7 +14,8 @@ import {
 
 import { useServiceEnvironments } from '@/domains/services/hooks'
 
-import { usePromoteRelease } from '../hooks'
+import { usePromotionEligibility, usePromoteRelease } from '../hooks'
+import { promotableTargets } from '../promotion-gate'
 
 /**
  * "Promote to…": choose another environment of the same project, then confirm. The promotion
@@ -35,6 +36,7 @@ export function PromoteRelease({
     onStarted?: (releaseId: string) => void
 }) {
     const envs = useServiceEnvironments(release.serviceId)
+    const gate = usePromotionEligibility(release.serviceId)
     const project = {
         items: (envs.data?.environments ?? []).filter((entry) => entry.active),
         pending: envs.isPending,
@@ -44,20 +46,33 @@ export function PromoteRelease({
     const [confirming, setConfirming] = useState(false)
     const [problem, setProblem] = useState<string | undefined>(undefined)
 
-    const targets = project.items.filter(
-        (environment) =>
-            environment.active &&
-            environment.name.toLowerCase() !==
-                release.environment.toLowerCase() &&
-            environment.slug.toLowerCase() !== release.environment.toLowerCase()
+    const targets = promotableTargets(
+        project.items.filter(
+            (environment) =>
+                environment.active &&
+                environment.name.toLowerCase() !==
+                    release.environment.toLowerCase() &&
+                environment.slug.toLowerCase() !==
+                    release.environment.toLowerCase()
+        ),
+        gate.state === 'allowed' ? gate.promotion : undefined
     )
     const chosen = targets.find((environment) => environment.id === target)
+    const policyExcludesAll =
+        gate.state === 'allowed' && gate.promotion.targetKinds.length > 0
 
     const reset = () => {
         setTarget('')
         setNote('')
         setProblem(undefined)
     }
+    /** The gate's reason, or undefined when it is open. */
+    const gateProblem = () =>
+        gate.state === 'checking'
+            ? 'The promotion policy is still being checked. Try again in a moment.'
+            : gate.state === 'blocked' || gate.state === 'unknown'
+              ? gate.reason
+              : undefined
     const promote = usePromoteRelease((started) => {
         setConfirming(false)
         reset()
@@ -75,9 +90,17 @@ export function PromoteRelease({
                 title={`Promote ${title}`}
                 description={`Send the build that is live in ${release.environment} to another environment of ${release.projectName ?? 'this project'}.`}
                 submitLabel="Review promotion"
-                submitDisabled={project.pending && release.projectId !== null}
+                submitDisabled={
+                    gate.state !== 'allowed' ||
+                    (project.pending && release.projectId !== null)
+                }
                 onSubmit={(event) => {
                     event.preventDefault()
+                    const blocked = gateProblem()
+                    if (blocked !== undefined) {
+                        setProblem(blocked)
+                        return
+                    }
                     if (chosen === undefined) {
                         setProblem('Choose the environment to promote to')
                         return
@@ -92,11 +115,33 @@ export function PromoteRelease({
                     that is live in {release.environment}; nothing is built
                     again.
                 </InlineAlert>
+                {gate.state === 'blocked' ? (
+                    <InlineAlert tone="warn" title="Promotion is not available">
+                        {gate.reason}
+                    </InlineAlert>
+                ) : null}
+                {gate.state === 'unknown' ? (
+                    <InlineAlert
+                        tone="danger"
+                        title="Promotion could not be checked"
+                    >
+                        {gate.reason}
+                    </InlineAlert>
+                ) : null}
+                {gate.state === 'checking' ? (
+                    <p
+                        aria-live="polite"
+                        className="text-muted-foreground text-sm"
+                    >
+                        Checking whether you may promote…
+                    </p>
+                ) : null}
                 <Field label="Promote to" required error={problem}>
                     {targets.length === 0 && !project.pending ? (
                         <p className="text-muted-foreground text-sm">
-                            This project has no other active environment to
-                            promote to.
+                            {policyExcludesAll
+                                ? 'The promotion policy does not allow any other active environment of this project.'
+                                : 'This project has no other active environment to promote to.'}
                         </p>
                     ) : (
                         <Select
@@ -144,8 +189,13 @@ export function PromoteRelease({
                     setConfirming(next)
                     if (!next) reset()
                 }}
-                onConfirm={() =>
-                    chosen === undefined
+                onConfirm={() => {
+                    const blocked = gateProblem()
+                    if (blocked !== undefined) {
+                        setProblem(blocked)
+                        return undefined
+                    }
+                    return chosen === undefined
                         ? undefined
                         : promote.mutateAsync({
                               params: { id: release.id },
@@ -156,7 +206,7 @@ export function PromoteRelease({
                                       : { note: note.trim() }),
                               },
                           })
-                }
+                }}
             />
         </>
     )
@@ -185,7 +235,7 @@ function ConfirmDialogSlot({
             open={confirming}
             onOpenChange={onOpenChange}
             title={`Promote ${title} to ${name}?`}
-            consequence={`The build live in ${release.environment} is released into ${name}${
+            consequence={`The build live in ${release.environment} is deployed into ${name}${
                 chosen?.requireApproval === true
                     ? ', where it waits for an approval'
                     : ''

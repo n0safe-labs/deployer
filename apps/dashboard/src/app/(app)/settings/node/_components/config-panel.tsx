@@ -78,17 +78,20 @@ function ConfigSheet({
                 onOpenChange(next)
             }}
             title="Edit node configuration"
-            description="This writes the node's configuration file. The running service keeps its current values until it restarts from the host."
+            description="This writes the console node's configuration file. The running service keeps its current values until it restarts from the host."
             submitLabel="Save configuration"
             pending={save.pending}
             submitDisabled={!form.dirty}
             size="lg"
             onSubmit={form.submit((values) => {
-                save.mutate(toConfigInput(values), {
-                    onSuccess: () => {
-                        onOpenChange(false)
-                    },
-                })
+                save.mutate(
+                    { ...toConfigInput(values), nodeId: config.nodeId },
+                    {
+                        onSuccess: () => {
+                            onOpenChange(false)
+                        },
+                    }
+                )
             })}
             error={save.error ? errorMessage(save.error) : undefined}
         >
@@ -107,13 +110,13 @@ function ConfigSheet({
                                 value: 'local',
                                 label: 'Local',
                                 description:
-                                    'This node owns its data and starts its own mesh.',
+                                    'This console node owns its data and starts its own mesh.',
                             },
                             {
                                 value: 'remote',
                                 label: 'Remote',
                                 description:
-                                    'This node joins a mesh that already exists.',
+                                    'This console node joins a mesh that already exists.',
                             },
                         ]}
                     />
@@ -122,8 +125,8 @@ function ConfigSheet({
                     label="Mesh URLs"
                     hint={
                         form.values.strategy === 'remote'
-                            ? 'One per line. The addresses of the mesh this node joins and rejoins after a restart.'
-                            : 'One per line. The addresses this node uses to rejoin after a restart.'
+                            ? 'One per line. The addresses of the mesh this console node joins and rejoins after a restart.'
+                            : 'One per line. The addresses this console node uses to rejoin after a restart.'
                     }
                     error={form.error('meshUrls')}
                     required={form.values.strategy === 'remote'}
@@ -202,14 +205,14 @@ function ConfigSheet({
 }
 
 /** Probe a database URL without saving it, so a typo never reaches the configuration file. */
-function DatabaseTest() {
+function DatabaseTest({ nodeId }: { nodeId: string }) {
     const test = useTestDatabase()
     const [url, setUrl] = useState('')
 
     return (
         <Panel
             title="Test a database URL"
-            description="Checks that this node can reach a PostgreSQL database. Nothing is saved."
+            description="Checks that this console node can reach a PostgreSQL database. Nothing is saved."
             padded
         >
             <form
@@ -217,7 +220,7 @@ function DatabaseTest() {
                 onSubmit={(event) => {
                     event.preventDefault()
                     if (url.trim() !== '')
-                        test.mutate({ databaseUrl: url.trim() })
+                        test.mutate({ databaseUrl: url.trim(), nodeId })
                 }}
             >
                 <Field label="Database URL" className="min-w-64 flex-1">
@@ -249,10 +252,10 @@ function DatabaseTest() {
                     test.data.connected ? (
                         <InlineAlert title="Connection works">
                             {test.data.isNewDatabase === null
-                                ? 'This node reached the database.'
+                                ? 'This console node reached the database.'
                                 : test.data.isNewDatabase
-                                  ? 'This node reached an empty database, ready for a fresh setup.'
-                                  : 'This node reached a database that already holds platform data.'}
+                                  ? 'This console node reached an empty database, ready for a fresh setup.'
+                                  : 'This console node reached a database that already holds platform data.'}
                         </InlineAlert>
                     ) : (
                         <InlineAlert tone="danger" title="Could not connect">
@@ -265,7 +268,7 @@ function DatabaseTest() {
     )
 }
 
-/** The configuration this node loads on startup, and the database test beside it. */
+/** The configuration this console node loads on startup, and the database test beside it. */
 export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
     const [editing, setEditing] = useState(false)
 
@@ -273,7 +276,7 @@ export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
         <>
             <Panel
                 title="Configuration file"
-                description="What this node loads on startup. Saving writes the file only: restart the service from the host to apply it."
+                description="What this console node loads on startup. Saving writes the file only: restart the service from the host to apply it."
                 actions={
                     <Button
                         size="sm"
@@ -348,7 +351,7 @@ export function ConfigPanel({ config }: { config: SettingNodeConfig }) {
                 open={editing}
                 onOpenChange={setEditing}
             />
-            <DatabaseTest />
+            <DatabaseTest nodeId={config.nodeId} />
         </>
     )
 }

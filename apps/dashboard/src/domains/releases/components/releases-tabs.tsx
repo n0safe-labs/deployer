@@ -15,13 +15,13 @@ export function ReleasesTabs({
     const pathname = usePathname()
     return (
         <SectionTabs
-            label="Releases"
+            label="Deployments"
             current={pathname}
             link={AppLink}
             items={[
                 {
                     href: '/releases',
-                    label: 'Releases',
+                    label: 'Deployments',
                     exact: true,
                     ...(pendingApprovals === undefined || pendingApprovals === 0
                         ? {}

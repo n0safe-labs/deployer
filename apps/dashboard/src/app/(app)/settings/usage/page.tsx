@@ -445,7 +445,7 @@ export default function UsagePage() {
         data?.series.cpu ? null : 'CPU hours',
         data?.series.memory ? null : 'memory hours',
         data?.series.egress ? null : 'outbound traffic',
-        data?.series.releases ? null : 'releases',
+        data?.series.releases ? null : 'deployments',
     ].filter((entry): entry is string => entry !== null)
 
     return (
@@ -471,7 +471,7 @@ export default function UsagePage() {
                 description={
                     releases === null
                         ? 'What this platform recorded in this period.'
-                        : `${String(releases)} releases in the last ${rangeLabel(shownRange)}.`
+                        : `${String(releases)} deployments in the last ${rangeLabel(shownRange)}.`
                 }
                 actions={
                     <SegmentedControl
@@ -552,11 +552,11 @@ export default function UsagePage() {
                                 ) : null}
                                 {data?.series.releases ? (
                                     <MetricChart
-                                        title="Releases per day"
+                                        title="Deployments per day"
                                         series={[
                                             {
                                                 id: 'releases',
-                                                label: 'Releases',
+                                                label: 'Deployments',
                                                 values: data.series.releases
                                                     .values,
                                                 tone: 'motion',
@@ -638,7 +638,7 @@ export default function UsagePage() {
                             },
                             {
                                 id: 'releases',
-                                header: 'Releases',
+                                header: 'Deployments',
                                 align: 'end',
                                 sortable: true,
                                 cell: (row) => <Figure value={row.releases} />,
@@ -655,7 +655,7 @@ export default function UsagePage() {
                         empty={
                             <EmptyState
                                 title="No group to report on"
-                                hint="Usage appears here once a group has releases in this period."
+                                hint="Usage appears here once a group has deployments in this period."
                             />
                         }
                     />

@@ -12,6 +12,7 @@ import {
     Stack,
 } from '@deployer/ui/dashboard'
 
+import { ScopeChip } from '@/components/scope-chip'
 import { useNetworkOverview } from '@/domains/network/hooks'
 import {
     ExposurePanel,
@@ -36,6 +37,7 @@ export default function NetworkPage() {
             <PageHeader
                 title="Network"
                 description="Every way into the stack: one always-on loopback lane, one opt-in mesh lane, and one optional public edge that no node opens a port for."
+                meta={<ScopeChip />}
                 actions={
                     <Button
                         variant="secondary"

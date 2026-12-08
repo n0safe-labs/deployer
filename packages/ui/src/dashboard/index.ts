@@ -194,6 +194,19 @@ export { Tooltip } from './overlay/tooltip'
 
 // feedback
 export { Banner } from './feedback/banner'
+export {
+    DeferredLoading,
+    PendingRegion,
+    StaleMarker,
+    useDeferredBusy,
+    type DeferredShape,
+} from './feedback/deferred'
+export {
+    DEFERRED_BUSY_MS,
+    shouldPaintDeferred,
+    staleSinceLabel,
+    type StaleMoment,
+} from './feedback/deferred-model'
 export { EmptyState } from './feedback/empty-state'
 export { InlineAlert } from './feedback/inline-alert'
 export { listSources, NotChecked } from './feedback/not-checked'

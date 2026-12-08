@@ -20,7 +20,7 @@ export function sourceWords(sources: readonly InboxSource[]): string[] {
 
 const DETAIL_SOURCE_WORDS: Record<string, string> = {
     resource: 'the affected service',
-    deployments: 'the service’s releases',
+    deployments: 'the service’s deployments',
     audit: 'notes and acknowledgements',
     rollbacks: 'rollbacks',
     deliveries: 'notification deliveries',
@@ -46,7 +46,7 @@ export type KindFilter = (typeof KINDS)[number]
 const KIND_WORDS: Record<InboxItem['kind'], string> = {
     approval: 'Approval',
     admission: 'Capacity request',
-    deployment: 'Release',
+    deployment: 'Deployment',
     node: 'Node',
     edge: 'Public edge',
     mesh: 'Mesh',
@@ -119,7 +119,7 @@ export function entryMark(tone: EntryTone): {
 
 const ENTRY_KIND_WORDS = {
     alert: 'Alert',
-    deploy: 'Release',
+    deploy: 'Deployment',
     rollback: 'Rollback',
     note: 'Note',
     recovery: 'Recovery',

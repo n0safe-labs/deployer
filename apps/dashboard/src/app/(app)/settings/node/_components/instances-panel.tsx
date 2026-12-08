@@ -22,7 +22,7 @@ const STATUS = {
     revoked: { tone: 'idle', word: 'Revoked' },
 } as const
 
-/** Web app instances registered against this platform, and the way to cut one off. */
+/** Web app instances registered with this console node, and the way to cut one off. */
 export function InstancesPanel({
     instances,
 }: {
@@ -35,10 +35,10 @@ export function InstancesPanel({
         <Panel
             title="Platform web instances"
             meta={String(instances.length)}
-            description="Each web app that registered itself with this platform holds its own token."
+            description="Each web app registered with this console node holds its own token."
         >
             <DataTable
-                caption="Web app instances registered with the platform"
+                caption="Web app instances registered with this console node"
                 rows={instances}
                 getRowId={(row) => row.id}
                 columns={[

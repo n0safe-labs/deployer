@@ -4,6 +4,8 @@ import {
     containerMark,
     formatCpu,
     formatMemoryMb,
+    isLocalPresence,
+    LOCAL_BADGE,
     nodeActionConsequence,
     presenceMark,
     schedulingMark,
@@ -38,6 +40,22 @@ describe('fleet labels', () => {
             tone: 'fault',
             word: 'Offline',
         })
+    })
+
+    it('says the console node is Online, like any reachable node', () => {
+        expect(presenceMark('this-node')).toEqual({
+            tone: 'live',
+            word: 'Online',
+        })
+        expect(presenceMark('online')).toEqual(presenceMark('this-node'))
+    })
+
+    it('marks the console node as local separately from its presence', () => {
+        expect(isLocalPresence('this-node')).toBe(true)
+        expect(isLocalPresence('online')).toBe(false)
+        expect(isLocalPresence('stale')).toBe(false)
+        expect(isLocalPresence('offline')).toBe(false)
+        expect(LOCAL_BADGE).toBe('Local')
     })
 
     it('reports an unhealthy container before its run state', () => {

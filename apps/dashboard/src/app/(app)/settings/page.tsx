@@ -67,9 +67,9 @@ const YOU: readonly Area[] = [
 const PLATFORM: readonly Area[] = [
     {
         href: '/settings/node',
-        title: 'This node',
+        title: 'Console node',
         description:
-            'The managed web app, the mesh agent, registered web instances and the node configuration file.',
+            'The web app, the mesh agent and the bootstrap configuration of the node this console talks to.',
         icon: Server,
     },
     {

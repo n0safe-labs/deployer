@@ -131,7 +131,7 @@ export function EmbeddedRegistryPanel() {
                               : `${String(data.service.runningTasks)} of ${String(data.service.desiredTasks)} running`,
                   },
                   {
-                      label: "This node's daemon trust",
+                      label: "This console node's daemon trust",
                       value:
                           trust === null ? null : (
                               <span className="flex flex-wrap items-center gap-2">
@@ -292,7 +292,7 @@ export function EmbeddedRegistryPanel() {
                     {data.daemonTrust.trusted === false ? (
                         <InlineAlert
                             tone="warn"
-                            title={`This node's Docker daemon does not trust ${data.daemonTrust.host}`}
+                            title={`This console node's Docker daemon does not trust ${data.daemonTrust.host}`}
                         >
                             {daemonReason ??
                                 `Add the pull address to the daemon's insecure-registries on every node.`}
@@ -300,7 +300,7 @@ export function EmbeddedRegistryPanel() {
                     ) : data.daemonTrust.trusted === null ? (
                         <InlineAlert
                             tone="info"
-                            title="This node's Docker daemon did not report its registry trust"
+                            title="This console node's Docker daemon did not report its registry trust"
                         >
                             {daemonReason ??
                                 'The platform could not confirm which pull addresses the daemon accepts. Add the pull address to its insecure-registries if pulls fail.'}

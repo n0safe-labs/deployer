@@ -78,15 +78,15 @@ export function activitySummary(days: readonly ActivityDay[]): string {
     const succeeded = days.reduce((sum, day) => sum + day.succeeded, 0)
     const failed = days.reduce((sum, day) => sum + day.failed, 0)
     if (total === 0)
-        return `No releases in the last ${String(days.length)} days.`
+        return `No deployments in the last ${String(days.length)} days.`
     const first = days[0]
     if (first === undefined)
-        return `No releases in the last ${String(days.length)} days.`
+        return `No deployments in the last ${String(days.length)} days.`
     const busiest = days.reduce(
         (best, day) => (day.total > best.total ? day : best),
         first
     )
-    return `Last ${String(days.length)} days: ${String(total)} ${total === 1 ? 'release' : 'releases'}, ${String(succeeded)} live, ${String(failed)} failed. Busiest day ${busiest.day} with ${String(busiest.total)}.`
+    return `Last ${String(days.length)} days: ${String(total)} ${total === 1 ? 'deployment' : 'deployments'}, ${String(succeeded)} live, ${String(failed)} failed. Busiest day ${busiest.day} with ${String(busiest.total)}.`
 }
 
 // ─── Placement (real) ───────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import {
     clampOffset,
     SegmentedControl,
     Select,
+    StaleMarker,
     StatusMark,
     Time,
     type ActionMenuItem,
@@ -178,6 +179,10 @@ export default function InboxPage() {
                 </NotChecked>
             ) : null}
 
+            {query.isError && data !== undefined ? (
+                <StaleMarker since={query.errorUpdatedAt} onRetry={retry} />
+            ) : null}
+
             <DataTable
                 caption="Inbox rows"
                 rows={page}
@@ -275,7 +280,7 @@ export default function InboxPage() {
                         />
                     </div>
                 }
-                loading={query.isPending}
+                pending={query.isPending || query.isFetching}
                 error={
                     query.isError && !data ? (
                         <ReadError what="the inbox" onRetry={retry} />

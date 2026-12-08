@@ -24,9 +24,9 @@ function dayWords(day: string): string {
 }
 
 function barTitle(day: ActivityDay): string {
-    if (day.total === 0) return `${dayWords(day.day)}: no releases`
+    if (day.total === 0) return `${dayWords(day.day)}: no deployments`
     const parts = [
-        `${String(day.total)} ${day.total === 1 ? 'release' : 'releases'}`,
+        `${String(day.total)} ${day.total === 1 ? 'deployment' : 'deployments'}`,
     ]
     if (day.succeeded > 0) parts.push(`${String(day.succeeded)} live`)
     if (day.failed > 0) parts.push(`${String(day.failed)} failed`)
@@ -47,7 +47,7 @@ export function ReleaseActivityPanel() {
 
     return (
         <Panel
-            title="Release activity"
+            title="Deployment activity"
             meta="14 days"
             actions={
                 <AppLink
@@ -63,18 +63,18 @@ export function ReleaseActivityPanel() {
                 <Skeleton className="h-28 w-full" />
             ) : unread ? (
                 <ReadError
-                    what="release activity"
+                    what="deployment activity"
                     onRetry={() => void query.refetch()}
                 />
             ) : notChecked ? (
                 <NotChecked
-                    sources={['release history']}
+                    sources={['deployment history']}
                     onRetry={() => void query.refetch()}
                 />
             ) : total === 0 ? (
                 <EmptyState
-                    title="No release in the last 14 days"
-                    hint="Each day a service ships, a column appears here: live releases below, failed ones above."
+                    title="No deployment in the last 14 days"
+                    hint="Each day a service ships, a column appears here: live deployments below, failed ones above."
                 />
             ) : (
                 <figure className="space-y-3">

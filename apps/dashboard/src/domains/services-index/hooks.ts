@@ -1,10 +1,10 @@
 'use client'
 
 import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 
-import { useTree } from '@/domains/tree/store'
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQueries } from '@/lib/query'
+import { useQueries, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import {
@@ -25,6 +25,14 @@ import {
  * settled, so a workspace with 80 projects never fires 80 requests at once.
  */
 
+/** How many projects the one list request returns (`projectListQuerySchema` caps it at 100). */
+const PROJECT_PAGE = 100
+
+/** Detail requests in flight at once: the next wave opens when this one has settled. */
+const DETAIL_WAVE = 8
+
+const DETAIL_STALE = 30_000
+
 export interface AllServices {
     entries: ServiceEntry[]
     /** Projects the list could not read the services of (the request failed or the service did not answer). */
@@ -44,39 +52,95 @@ export interface AllServices {
 }
 
 export function useAllServices(): AllServices {
-    const { state, ready } = useTree()
-    const groups = state.groups.filter((group) => group.projectId !== null)
-    const loaded: ProjectServices[] = groups.map((group) => ({
-        project: {
-            id: group.projectId ?? '',
-            name: group.name,
-            archived: false,
-        },
-        services: state.services
-            .filter((service) => service.groupId === group.id)
-            .map((service) => ({
+    const queryClient = useQueryClient()
+    const projectsQuery = useQuery({
+        ...orpc.projects.list.queryOptions({
+            input: { query: { limit: PROJECT_PAGE, offset: 0 } },
+        }),
+        staleTime: DETAIL_STALE,
+    })
+    const projects = projectsQuery.data?.items ?? []
+    // The high-water mark of detail requests that were ever started. A wave is never closed
+    // again, so a background refetch of an earlier wave cannot abort a later one.
+    const [released, setReleased] = useState(DETAIL_WAVE)
+    const details = useQueries({
+        queries: projects.map((project, index) => ({
+            ...orpc.projects.get.queryOptions({
+                input: { params: { projectId: project.id } },
+            }),
+            staleTime: DETAIL_STALE,
+            enabled: index < released,
+        })),
+    })
+    const waveBusy = details
+        .slice(0, Math.min(released, details.length))
+        .some((detail) => detail.isPending || detail.isFetching)
+
+    useEffect(() => {
+        if (released >= projects.length || waveBusy) return
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the next wave opens once the current one has settled; the state is the high-water mark, not a value derived from this render
+        setReleased((current) =>
+            Math.min(current + DETAIL_WAVE, projects.length)
+        )
+    }, [projects.length, released, waveBusy])
+
+    const loaded: ProjectServices[] = []
+    const unreadProjects: string[] = []
+    const unreadReleases = new Set<string>()
+    let remaining = 0
+    projects.forEach((project, index) => {
+        const detail = details[index]
+        if (detail?.data === undefined) {
+            if (detail?.isError === true) {
+                // The project answered with an error: its services and its releases are both
+                // unknown, not "none". Say so instead of drawing an empty row.
+                unreadProjects.push(project.name)
+                unreadReleases.add(project.id)
+                return
+            }
+            // Queued or in flight: this is what "still reading" counts.
+            remaining += 1
+            return
+        }
+        const data = detail.data
+        if (data.notChecked.includes('services'))
+            unreadProjects.push(project.name)
+        if (data.notChecked.includes('releases')) unreadReleases.add(project.id)
+        loaded.push({
+            project: {
+                id: data.project.id,
+                name: data.project.name,
+                archived: data.project.archived,
+            },
+            services: data.services.map((service) => ({
                 id: service.id,
                 name: service.name,
-                description: null,
-                type: service.type ?? 'application',
-                providerId: service.providerId ?? '',
-                port: service.port ?? null,
-                active: true,
-                updatedAt: '',
-                latestRelease: null,
+                description: service.description,
+                type: service.type,
+                providerId: service.providerId,
+                port: service.port,
+                active: service.active,
+                updatedAt: service.updatedAt,
+                latestRelease: service.latestRelease,
             })),
-    }))
+        })
+    })
+
     return {
         entries: flattenServices(loaded),
-        unreadProjects: [],
-        unreadReleases: new Set<string>(),
-        loading: !ready,
-        failed: false,
-        remaining: 0,
-        totalProjects: groups.length,
-        truncated: false,
+        unreadProjects,
+        unreadReleases,
+        loading: projectsQuery.isPending,
+        failed: projectsQuery.isError && projectsQuery.data === undefined,
+        remaining,
+        totalProjects: projects.length,
+        truncated:
+            projectsQuery.data !== undefined &&
+            projectsQuery.data.total > projectsQuery.data.items.length,
         refetch: () => {
-            /* empty */
+            void queryClient.invalidateQueries({
+                queryKey: orpc.projects.key(),
+            })
         },
     }
 }

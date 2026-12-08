@@ -53,11 +53,11 @@ function stepFor(
         return component.config?.trigger === 'manual'
             ? {
                   action: 'leave',
-                  text: 'Not run by a release. Start it yourself when you need it.',
+                  text: 'Not run by a deployment. Start it yourself when you need it.',
               }
             : {
                   action: 'run-first',
-                  text: 'Runs before the others. If it fails, the release stops and nothing else changes.',
+                  text: 'Runs before the others. If it fails, the deployment stops and nothing else changes.',
               }
     }
     if (source === undefined)
@@ -70,7 +70,7 @@ function stepFor(
     if (kind.family === 'platform')
         return {
             action: 'follow',
-            text: 'Follows the service it runs the image of; it changes when that one releases.',
+            text: 'Follows the service it runs the image of; it changes when that one deploys.',
         }
     if (kind.family === 'registry') {
         const image = imageRefOf(source) ?? ''

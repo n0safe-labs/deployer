@@ -1,45 +1,34 @@
 'use client'
 
-import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 import { keepPreviousData } from '@tanstack/react-query'
 
-import {
-    secretsProvidersContract,
-    type SecretsProviderHealth,
-    type SecretsProviderKeyPreview,
-    type SecretsProviderKeyPreviewBody,
-    type SecretsProviderKind,
-    type SecretsProviderRotate,
-    type SecretsProviderUpdate,
-    type SecretsProviderView,
+import type {
+    SecretsProviderHealth,
+    SecretsProviderKeyPreview,
+    SecretsProviderKeyPreviewBody,
+    SecretsProviderKind,
+    SecretsProviderRotate,
+    SecretsProviderUpdate,
+    SecretsProviderView,
 } from '@deployer/bff-contracts/modules/secrets-providers'
 
-import { orpcClient } from '@/lib/orpc'
+import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
-
-import type { RouterContractClient } from '@orpc/contract'
 
 /**
  * Data hooks for Settings → Secrets → Providers.
  *
- * The dashboard's composed client learns this namespace from
- * `packages/contracts/bff/index.ts`. Until that shared barrel is wired, the
- * hooks bind the same `orpcClient`/transport to the module contract directly:
- * no second link, no fetch, no cookie of its own. Delete the local view below
- * and switch the three `providerOrpc` uses to `orpc.secretsProviders` when the
- * barrel entry lands.
+ * The namespace is part of the composed BFF contract
+ * (`packages/contracts/bff/index.ts`), so the shared `orpc` utilities carry the
+ * same types, link and cookie as every other screen. A live status probe runs
+ * on mount; it is never polled.
  */
-const providerClient = orpcClient as unknown as RouterContractClient<{
-    secretsProviders: typeof secretsProvidersContract
-}>
-const providerOrpc = createTanstackQueryUtils(providerClient)
-
-const SCOPE = [providerOrpc.secretsProviders.key()] as const
+const SCOPE = [orpc.secretsProviders.key()] as const
 
 export function useSecretsProviders() {
     return useQuery({
-        ...providerOrpc.secretsProviders.list.queryOptions({ input: {} }),
+        ...orpc.secretsProviders.list.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
     })
 }
@@ -47,7 +36,7 @@ export function useSecretsProviders() {
 /** One live probe of the saved configuration; it runs on mount, never on a poll. */
 export function useSecretsProviderStatus(provider: SecretsProviderKind) {
     return useQuery({
-        ...providerOrpc.secretsProviders.status.queryOptions({
+        ...orpc.secretsProviders.status.queryOptions({
             input: { params: { provider } },
         }),
         placeholderData: keepPreviousData,
@@ -66,7 +55,7 @@ export function useSaveSecretsProvider() {
         label: 'Save secrets provider',
         success: (saved) => `${saved.name || 'Provider'} saved`,
         mutationFn: ({ provider, body }) =>
-            providerClient.secretsProviders.upsert({
+            orpcClient.secretsProviders.upsert({
                 params: { provider },
                 body,
             }),
@@ -79,7 +68,7 @@ export function useDeleteSecretsProvider() {
         label: 'Delete secrets provider',
         success: 'Provider deleted',
         mutationFn: (provider) =>
-            providerClient.secretsProviders.delete({ params: { provider } }),
+            orpcClient.secretsProviders.delete({ params: { provider } }),
         invalidate: SCOPE,
     })
 }
@@ -89,7 +78,7 @@ export function useTestSecretsProvider() {
         label: 'Test secrets provider',
         success: (result) => result.message,
         mutationFn: (provider) =>
-            providerClient.secretsProviders.test({ params: { provider } }),
+            orpcClient.secretsProviders.test({ params: { provider } }),
         invalidate: SCOPE,
     })
 }
@@ -103,7 +92,7 @@ export function useRotateSecretsProvider() {
         label: 'Rotate provider credentials',
         success: 'Credentials rotated',
         mutationFn: ({ provider, body }) =>
-            providerClient.secretsProviders.rotate({
+            orpcClient.secretsProviders.rotate({
                 params: { provider },
                 body,
             }),
@@ -126,7 +115,7 @@ export function useSecretsProviderKeys() {
                 ? 'No keys at that path'
                 : `${String(result.keys.length)} key${result.keys.length === 1 ? '' : 's'} found`,
         mutationFn: ({ provider, body }) =>
-            providerClient.secretsProviders.keys({
+            orpcClient.secretsProviders.keys({
                 params: { provider },
                 body,
             }),

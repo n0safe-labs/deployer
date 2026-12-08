@@ -333,7 +333,7 @@ function NeedsPanel({
             <Panel title="What needs doing" meta={String(needs.length)}>
                 {needs.length === 0 ? (
                     unreadReleases ? (
-                        <NotChecked sources={['releases']} onRetry={retry} />
+                        <NotChecked sources={['deployments']} onRetry={retry} />
                     ) : (
                         <p className="px-4 py-4 text-sm">
                             Nothing needs doing. Every check this page can make
@@ -483,17 +483,17 @@ export default function ServicePage() {
           ? {
                 tone: 'idle',
                 word: 'Not checked',
-                note: 'The releases could not be read, so the state is unknown.',
+                note: 'The deployments could not be read, so the state is unknown.',
             }
           : latest === undefined
             ? {
                   tone: 'idle',
-                  word: 'Not released yet',
-                  note: `No release went to ${scopeWords} yet.`,
+                  word: 'Not deployed yet',
+                  note: `No deployment went to ${scopeWords} yet.`,
               }
             : {
                   ...deploymentStatus(latest.status),
-                  note: 'From the latest release.',
+                  note: 'From the latest deployment.',
               }
 
     // ── what needs doing ──
@@ -531,7 +531,7 @@ export default function ServicePage() {
             id: 'failed',
             tone: 'fault',
             word: 'Failed',
-            text: `The latest release (${latest.name}) failed.`,
+            text: `The latest deployment (${latest.name}) failed.`,
             action: (
                 <Button asChild size="sm">
                     <AppLink href={`/releases?run=${latest.id}`}>
@@ -546,11 +546,11 @@ export default function ServicePage() {
             id: 'approval',
             tone: 'fault',
             word: 'Blocked',
-            text: `The release ${latest.name} is waiting for someone to approve it.`,
+            text: `The deployment ${latest.name} is waiting for someone to approve it.`,
             action: (
                 <Button asChild size="sm">
                     <AppLink href={`/releases?run=${latest.id}`}>
-                        Open the release
+                        Open the deployment
                     </AppLink>
                 </Button>
             ),
@@ -572,7 +572,7 @@ export default function ServicePage() {
             id: 'policy',
             tone: 'idle',
             word: 'Locked',
-            text: `${groupById(state, approvals.enforcedBy)?.name ?? 'A group above'} requires approval before a release goes out, and this service cannot change that.`,
+            text: `${groupById(state, approvals.enforcedBy)?.name ?? 'A group above'} requires approval before a deployment goes out, and this service cannot change that.`,
         })
     }
     if (visibleEnvironments(state, serviceId).length > 0 && shared) {
@@ -593,7 +593,7 @@ export default function ServicePage() {
             id: 'compose',
             tone: 'fault',
             word: 'Blocked',
-            text: `The compose file ${composeSource.path} changed since a reviewer accepted it, so releases wait.`,
+            text: `The compose file ${composeSource.path} changed since a reviewer accepted it, so deployments wait.`,
             action: (
                 <Button asChild size="sm">
                     <a href="#compose-source">Review the change</a>
@@ -679,7 +679,7 @@ export default function ServicePage() {
                             disabled={composeBlocked}
                             title={
                                 composeBlocked
-                                    ? 'Review the compose change before releasing'
+                                    ? 'Review the compose change before deploying'
                                     : undefined
                             }
                             onClick={() => {
@@ -836,24 +836,24 @@ export default function ServicePage() {
             </div>
 
             <Panel
-                title={`Latest release${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}
+                title={`Latest deployment${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}
             >
                 {unread('releases') ? (
-                    <NotChecked sources={['releases']} onRetry={retry} />
+                    <NotChecked sources={['deployments']} onRetry={retry} />
                 ) : latest === undefined ? (
                     <EmptyState
                         title={
                             shared || chosen === undefined
-                                ? 'No release for this service yet'
-                                : `No release in ${scopeWords} yet`
+                                ? 'No deployment for this service yet'
+                                : `No deployment in ${scopeWords} yet`
                         }
-                        hint="A release starts when you push to the tracked branch or start one with Deploy."
+                        hint="A deployment starts when you push to the tracked branch or start one with Deploy."
                         action={
                             <Button
                                 disabled={composeBlocked}
                                 title={
                                     composeBlocked
-                                        ? 'Review the compose change before releasing'
+                                        ? 'Review the compose change before deploying'
                                         : undefined
                                 }
                                 onClick={() => {
@@ -990,14 +990,14 @@ export default function ServicePage() {
 
             {earlier.length > 0 ? (
                 <Panel
-                    title="Earlier releases"
+                    title="Earlier deployments"
                     meta={`${String(earlier.length)} of ${String(Math.max(data.releasesTotal - 1, earlier.length))}`}
                     actions={
                         <AppLink
                             href="/releases"
                             className="text-primary text-sm font-medium hover:underline"
                         >
-                            All releases
+                            All deployments
                         </AppLink>
                     }
                 >
@@ -1014,7 +1014,7 @@ export default function ServicePage() {
             <Panel
                 title="Delete service"
                 padded
-                description="Deleting removes the service, its sub-services and their release records."
+                description="Deleting removes the service, its sub-services and their deployment records."
             >
                 {unread('impact') ? (
                     <NotChecked
@@ -1079,7 +1079,7 @@ export default function ServicePage() {
                 onOpenChange={setDeleting}
                 title={`Delete service ${service.name}?`}
                 consequence={[
-                    'This removes the service and its release records. It cannot be undone.',
+                    'This removes the service and its deployment records. It cannot be undone.',
                     data.impact && data.impact.children.length > 0
                         ? `Its ${String(data.impact.children.length)} sub-services are deleted too.`
                         : '',

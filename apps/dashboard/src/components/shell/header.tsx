@@ -6,8 +6,10 @@ import { Button, IconButton, Logo, Shortcut } from '@deployer/ui/dashboard'
 
 import { useInbox } from '@/domains/inbox/hooks'
 import { AppLink } from '@/lib/app-link'
+import { useSession } from '@/lib/auth'
 import { INBOX } from '@/lib/nav'
 
+import { ConsoleNodeChip } from './console-node-chip'
 import { ThemeToggle } from './theme-toggle'
 
 /**
@@ -16,7 +18,10 @@ import { ThemeToggle } from './theme-toggle'
  * title and actions, so nothing here competes with them.
  */
 function InboxLink() {
-    const query = useInbox('open')
+    const { data: session } = useSession()
+    // No confirmed session, nobody to ask for an inbox: firing the list during the auth
+    // gate's check returns 401 and would bounce a valid session to sign-in.
+    const query = useInbox('open', { enabled: session != null })
     // Unknown is not zero: with no answer the bell shows no number at all.
     const count = query.data?.items.length
     const label =
@@ -67,6 +72,7 @@ export function ShellHeader({
             </div>
 
             <div className="ml-auto flex items-center gap-1">
+                <ConsoleNodeChip className="mr-1 hidden md:inline-flex" />
                 <Button
                     size="sm"
                     onClick={onOpenSearch}

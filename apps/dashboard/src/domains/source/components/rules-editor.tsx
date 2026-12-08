@@ -114,7 +114,7 @@ export function ReleasePolicyEditor({
         <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-[minmax(0,18rem)_1fr]">
                 <Field
-                    label="A release starts"
+                    label="A deployment starts"
                     hint={
                         RELEASE_MODES.find(
                             (entry) => entry.value === policy.mode
@@ -137,7 +137,7 @@ export function ReleasePolicyEditor({
                     />
                 </Field>
                 <Field
-                    label="Concurrent releases"
+                    label="Concurrent deployments"
                     hint={
                         CONCURRENCIES.find(
                             (entry) => entry.value === policy.concurrency
@@ -167,7 +167,7 @@ export function ReleasePolicyEditor({
             {policy.mode === 'push' ? (
                 <Field
                     label="Branch"
-                    hint="A glob, such as main or release/*. Every push to a matching branch starts a release."
+                    hint="A glob, such as main or release/*. Every push to a matching branch starts a deployment."
                     required
                 >
                     <TextInput
@@ -185,7 +185,7 @@ export function ReleasePolicyEditor({
             {policy.mode === 'tag' ? (
                 <Field
                     label="Tag pattern"
-                    hint="A glob, such as v* or release-*. A matching tag or release starts a release."
+                    hint="A glob, such as v* or release-*. A matching tag or release starts a deployment."
                     required
                 >
                     <TextInput
@@ -202,9 +202,9 @@ export function ReleasePolicyEditor({
 
             {policy.mode === 'image' ? (
                 <InlineAlert tone="info">
-                    The platform watches the image tag and starts a release when
-                    the digest behind it changes. Pinning the digest instead
-                    means nothing moves until you change it.
+                    The platform watches the image tag and starts a deployment
+                    when the digest behind it changes. Pinning the digest
+                    instead means nothing moves until you change it.
                 </InlineAlert>
             ) : null}
 
@@ -324,7 +324,7 @@ export function ReleasePolicyEditor({
 
             {policy.mode === 'rules' && policy.rules.length === 0 ? (
                 <InlineAlert tone="warn">
-                    A rules release needs at least one rule, or nothing will
+                    A rules deployment needs at least one rule, or nothing will
                     ever start it.
                 </InlineAlert>
             ) : null}
@@ -335,8 +335,8 @@ export function ReleasePolicyEditor({
                     onCheckedChange={(checked) => {
                         set({ requireApproval: checked })
                     }}
-                    label="Require an approval before every release"
-                    description="The release waits for a person with release permission, whatever started it."
+                    label="Require an approval before every deployment"
+                    description="The deployment waits for a person with deployment permission, whatever started it."
                 />
                 {policy.requireApproval ? (
                     <Field label="Approvals" hint="Distinct people.">
@@ -375,7 +375,7 @@ export function ReleasePolicyEditor({
                     </p>
                     <Field
                         label="Before the build"
-                        hint="Runs before the image is built. A non-zero exit stops the release."
+                        hint="Runs before the image is built. A non-zero exit stops the deployment."
                         optional
                     >
                         <Textarea
@@ -395,7 +395,7 @@ export function ReleasePolicyEditor({
                     </Field>
                     <Field
                         label="After the new copies are healthy"
-                        hint="Runs once the release is serving traffic. A failure is reported but does not roll back."
+                        hint="Runs once the deployment is serving traffic. A failure is reported but does not roll back."
                         optional
                     >
                         <Textarea
@@ -414,7 +414,7 @@ export function ReleasePolicyEditor({
                         />
                     </Field>
                     <Field
-                        label="When the release fails"
+                        label="When the deployment fails"
                         hint="Runs after a failure, before anything is rolled back."
                         optional
                     >
@@ -429,7 +429,7 @@ export function ReleasePolicyEditor({
                                 })
                             }}
                             rows={2}
-                            placeholder="curl -s $ALERT_WEBHOOK -d 'release failed'"
+                            placeholder="curl -s $ALERT_WEBHOOK -d 'deployment failed'"
                             className="font-mono"
                         />
                     </Field>
@@ -437,7 +437,7 @@ export function ReleasePolicyEditor({
             </Disclosure>
 
             <Disclosure
-                title="Release windows"
+                title="Deployment windows"
                 meta={
                     policy.windows.length === 0
                         ? 'None'
@@ -465,7 +465,7 @@ export function ReleasePolicyEditor({
             </Disclosure>
 
             {problems.length > 0 ? (
-                <InlineAlert tone="warn" title="Fix these release rules">
+                <InlineAlert tone="warn" title="Fix these deployment rules">
                     <ul className="list-disc space-y-1 pl-5">
                         {problems.map((problem) => (
                             <li key={problem}>{problem}</li>
@@ -520,7 +520,7 @@ function RuleList({
             </div>
             {rules.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                    No rule yet. Add one to say what should start a release.
+                    No rule yet. Add one to say what should start a deployment.
                 </p>
             ) : null}
             {rules.map((rule, index) => (
@@ -640,7 +640,7 @@ function RuleList({
                         </Field>
                         <Field
                             label="Environment"
-                            hint="A label the release is recorded under."
+                            hint="A label the deployment is recorded under."
                             optional
                         >
                             {environments.length > 0 ? (
@@ -760,7 +760,7 @@ function RuleList({
                             >
                                 {hooks.length === 0 ? (
                                     <p className="text-muted-foreground text-sm">
-                                        Declare a webhook in the release mode
+                                        Declare a webhook in the deployment mode
                                         above first.
                                     </p>
                                 ) : (
@@ -904,7 +904,7 @@ function RuleList({
                                 onUpdate(rule.id, { requireApproval: checked })
                             }}
                             label="Require an approval"
-                            description="This rule's releases wait for a person."
+                            description="This rule's deployments wait for a person."
                         />
                         <Checkbox
                             checked={rule.enabled}
@@ -935,7 +935,7 @@ function RuleList({
                     {rule.action !== 'skip' ? null : (
                         <p className="text-muted-foreground text-xs">
                             A skip rule stops the list: no later rule can start
-                            a release for the same event.
+                            a deployment for the same event.
                         </p>
                     )}
                 </div>
@@ -1068,7 +1068,7 @@ function WebhookList({
                     </div>
                     <Field
                         label="Events"
-                        hint="Only these payload events start a release. None means every event."
+                        hint="Only these payload events start a deployment. None means every event."
                         group
                     >
                         <div className="grid gap-1 sm:grid-cols-2">
@@ -1114,10 +1114,10 @@ function WindowList({
         <div className="space-y-3">
             <div className="flex items-end justify-between gap-3">
                 <div>
-                    <p className="text-sm font-medium">Release windows</p>
+                    <p className="text-sm font-medium">Deployment windows</p>
                     <p className="text-muted-foreground text-sm">
-                        A window blocks or queues a release inside it. An empty
-                        day list means every day.
+                        A window blocks or queues a deployment inside it. An
+                        empty day list means every day.
                     </p>
                 </div>
                 <Button
@@ -1130,7 +1130,7 @@ function WindowList({
             </div>
             {windows.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                    No window: a release can go out at any time.
+                    No window: a deployment can go out at any time.
                 </p>
             ) : null}
             {windows.map((window) => (
@@ -1243,7 +1243,7 @@ function WindowList({
                                 options={[
                                     {
                                         value: 'block',
-                                        label: 'Block the release',
+                                        label: 'Block the deployment',
                                     },
                                     {
                                         value: 'queue',

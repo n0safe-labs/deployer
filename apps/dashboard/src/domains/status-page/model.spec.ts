@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { StatusPageCheckService } from '@deployer/bff-contracts'
 
 import {
+    activeByServiceId,
     buildStatusCheckRows,
     certificateMark,
     checkStateMark,
@@ -20,6 +21,7 @@ function check(
     return {
         serviceId: 'web',
         serviceName: 'Web',
+        serviceActive: true,
         enabled: true,
         state: 'operational',
         availability: 'available',
@@ -131,5 +133,20 @@ describe('check model', () => {
                 expiresAt: now,
             })
         ).toBe('expired')
+    })
+
+    it('derives every active flag from one checks list, not one read per service', () => {
+        const active = activeByServiceId([
+            check({ serviceId: 'web', serviceActive: true }),
+            check({ serviceId: 'api', serviceActive: false }),
+            check({ serviceId: 'worker', serviceActive: true }),
+        ])
+
+        expect([...active]).toEqual([
+            ['web', true],
+            ['api', false],
+            ['worker', true],
+        ])
+        expect(activeByServiceId(undefined).size).toBe(0)
     })
 })

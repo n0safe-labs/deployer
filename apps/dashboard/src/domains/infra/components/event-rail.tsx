@@ -22,7 +22,7 @@ const SEVERITY_CLASS: Record<EventSeverity, string> = {
 }
 
 export const EVENT_KIND_WORD: Record<EventKind, string> = {
-    release: 'Release',
+    release: 'Deployment',
     deploy: 'Deploy',
     scale: 'Scale',
     incident: 'Incident',
@@ -143,7 +143,7 @@ export function InfraEventRail({
                     hint={
                         scopeNode
                             ? 'Nothing has happened here lately.'
-                            : 'Releases and previews show up here as they happen.'
+                            : 'Deployments and previews show up here as they happen.'
                     }
                 />
             ) : (

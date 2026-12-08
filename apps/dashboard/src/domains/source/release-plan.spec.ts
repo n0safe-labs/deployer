@@ -53,7 +53,7 @@ describe('what a release does to a stack, in order', () => {
 
     it('stops the release when the first-run job fails', () => {
         expect(plan[0]).toMatchObject({ action: 'run-first' })
-        expect(plan[0]?.text).toMatch(/release stops/)
+        expect(plan[0]?.text).toMatch(/deployment stops/)
     })
 
     it('leaves a pinned data store alone and builds the web app from its branch', () => {

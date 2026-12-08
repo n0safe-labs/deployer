@@ -26,7 +26,7 @@ export const TIERS: readonly { value: Tier; label: string; hint: string }[] = [
     {
         value: 'critical',
         label: 'Critical',
-        hint: 'An outage pages someone. Releases to production need approval.',
+        hint: 'An outage pages someone. Deployments to production need approval.',
     },
     {
         value: 'standard',

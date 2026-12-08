@@ -60,7 +60,7 @@ export default function ReleaseQueuePage() {
         return (
             <PageFrame>
                 <PageHeader
-                    title="Release queue"
+                    title="Deployment queue"
                     description="What the runtime is waiting to build or roll out, and the retry policies it will use."
                     actions={
                         <Button
@@ -75,7 +75,7 @@ export default function ReleaseQueuePage() {
                 />
                 <ReleasesTabs pendingApprovals={undefined} />
                 <ReadError
-                    what="the release queue"
+                    what="the deployment queue"
                     onRetry={() => void queue.refetch()}
                 />
             </PageFrame>
@@ -109,7 +109,7 @@ export default function ReleaseQueuePage() {
     return (
         <PageFrame>
             <PageHeader
-                title="Release queue"
+                title="Deployment queue"
                 description="What the runtime is waiting to build or roll out, and the retry policies it will use."
                 actions={
                     <>
@@ -123,7 +123,7 @@ export default function ReleaseQueuePage() {
                             Refresh
                         </Button>
                         <Button size="sm" variant="secondary" asChild>
-                            <AppLink href="/releases">All releases</AppLink>
+                            <AppLink href="/releases">All deployments</AppLink>
                         </Button>
                     </>
                 }
@@ -153,7 +153,7 @@ export default function ReleaseQueuePage() {
                     ) : rows.length === 0 ? (
                         <EmptyState
                             title="Nothing in flight"
-                            hint="A job appears here the moment the runtime queues a release."
+                            hint="A job appears here the moment the runtime queues a deployment."
                         />
                     ) : (
                         <DataTable

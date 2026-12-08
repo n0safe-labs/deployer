@@ -110,7 +110,7 @@ export const BUNDLED_PAGES: readonly SettingsPage[] = [
     },
     {
         id: 'releases',
-        label: 'Releases and approvals',
+        label: 'Deployments and approvals',
         description: 'How a new version goes live, and who has to agree.',
         keys: ['releases.rollout', 'releases.approvals'],
     },
@@ -249,8 +249,8 @@ export const BUNDLED_SCHEMA: SettingsSchema = {
                 opt('new-image', 'A new image', 'A new image in the registry.'),
                 opt(
                     'upstream',
-                    'An upstream release',
-                    'When the service it builds on releases.'
+                    'An upstream deployment',
+                    'When the service it builds on deploys.'
                 ),
                 opt('manual', 'Only when asked'),
             ]),

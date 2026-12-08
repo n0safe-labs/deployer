@@ -208,7 +208,7 @@ export function diagnosisEvidenceSource(
         'source' | 'phase' | 'step' | 'level'
     >
 ): string {
-    if (evidence.source === 'error') return 'Release error'
+    if (evidence.source === 'error') return 'Deployment error'
     if (evidence.source === 'health') {
         return evidence.step === null
             ? 'Health record'
@@ -281,6 +281,26 @@ export function changeSentence(
 /** A rate as "93%", or null when nothing backs it. */
 export function percentLabel(rate: number | null): string | null {
     return rate === null ? null : `${String(Math.round(rate))}%`
+}
+
+/**
+ * Split one recorded log row into one row per visual line.
+ *
+ * The runtime batches up to 32 build lines into a single log row, and the BFF keeps that
+ * batch as one `text`. Rendering it as one `LogLine` squeezed every line into a single
+ * 20px row. Splitting here keeps the recorded row's `at`/`level`/`phase` and gives each
+ * visual line its own stable id, so the viewer can virtualise them honestly.
+ */
+export function splitLogBatch<T extends { id: string; text: string }>(
+    line: T
+): T[] {
+    const parts = line.text.replace(/\r\n/g, '\n').split('\n')
+    if (parts.length > 1 && parts[parts.length - 1] === '') parts.pop()
+    return parts.map((text, index) => ({
+        ...line,
+        id: `${line.id}:${String(index)}`,
+        text,
+    }))
 }
 
 /** The live log window: oldest first, de-duplicated by row id, bounded like the read. */

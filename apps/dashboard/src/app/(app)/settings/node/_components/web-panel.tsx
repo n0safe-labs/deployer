@@ -175,7 +175,7 @@ export function WebPanel({ state }: { state: SettingManagedWeb }) {
         <Panel
             title="Managed web app"
             meta={<StatusMark tone={status.tone} word={status.word} />}
-            description="The dashboard's own container: whether it runs, and the addresses it answers on."
+            description="This console's own container: whether it runs, and the addresses it answers on."
             padded
         >
             <div className="space-y-6">

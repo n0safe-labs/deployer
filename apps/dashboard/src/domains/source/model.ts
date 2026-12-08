@@ -71,7 +71,7 @@ export const PROVIDERS: readonly ProviderKind[] = [
         value: 'github',
         family: 'git',
         label: 'GitHub',
-        hint: 'A repository your GitHub app or token can read. Pushes start releases.',
+        hint: 'A repository your GitHub app or token can read. Pushes start deployments.',
         connection: 'github',
         connectionRequired: true,
         host: 'github.com',
@@ -219,7 +219,7 @@ export const PROVIDERS: readonly ProviderKind[] = [
         value: 'archive-url',
         family: 'archive',
         label: 'Archive from a URL',
-        hint: 'A tarball or zip downloaded at each release.',
+        hint: 'A tarball or zip downloaded at each deployment.',
         connection: null,
         connectionRequired: false,
         host: null,
@@ -239,7 +239,7 @@ export const PROVIDERS: readonly ProviderKind[] = [
         value: 'service',
         family: 'platform',
         label: 'Another service',
-        hint: 'Run the image another service in this project builds. Releases follow it.',
+        hint: 'Run the image another service in this project builds. Deployments follow it.',
         connection: null,
         connectionRequired: false,
         host: null,
@@ -313,23 +313,23 @@ export type Trigger = 'push' | 'tag' | 'new-image' | 'upstream' | 'manual'
 export const TRIGGERS: Record<Trigger, { label: string; hint: string }> = {
     push: {
         label: 'Every push to the branch',
-        hint: 'The platform builds and releases on each commit.',
+        hint: 'The platform builds and deploys on each commit.',
     },
     tag: {
         label: 'Every new tag',
-        hint: 'A release starts when a tag matching the pattern is pushed.',
+        hint: 'A deployment starts when a tag matching the pattern is pushed.',
     },
     'new-image': {
         label: 'When the tag gets a new image',
-        hint: 'The platform watches the tag and releases when its digest changes.',
+        hint: 'The platform watches the tag and deploys when its digest changes.',
     },
     upstream: {
-        label: 'When the other service releases',
+        label: 'When the other service deploys',
         hint: 'Follows the service this one runs the image of.',
     },
     manual: {
         label: 'Only when I start it',
-        hint: 'Nothing happens until you press Release.',
+        hint: 'Nothing happens until you press Deploy.',
     },
 }
 
@@ -1098,7 +1098,7 @@ export function pipeline(
             id: 'image',
             title: 'Image',
             detail: builds
-                ? 'Stored by the platform, one per release.'
+                ? 'Stored by the platform, one per deployment.'
                 : (imageRefOf(source) ?? ''),
             skipped: false,
         },

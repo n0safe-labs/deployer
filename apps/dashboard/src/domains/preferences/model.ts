@@ -23,7 +23,7 @@ export type LandingPage = (typeof LANDING_PAGES)[number]
 export const LANDING_LABEL: Record<LandingPage, string> = {
     '/': 'Board',
     '/groups': 'Groups',
-    '/releases': 'Releases',
+    '/releases': 'Deployments',
     '/fleet': 'Fleet',
 }
 

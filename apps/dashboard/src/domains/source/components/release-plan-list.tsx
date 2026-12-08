@@ -25,7 +25,7 @@ export function ReleasePlanList({
     return (
         <div className="space-y-2">
             <h3 className="text-sm font-medium">
-                What this release does, in order
+                What this deployment does, in order
             </h3>
             <ol className="border-border divide-border divide-y rounded-lg border">
                 {steps.map((step, index) => (

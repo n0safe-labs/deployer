@@ -44,6 +44,7 @@ const LIST = {
 export default function SharedServicesPage() {
     const { state: view, set, reset } = useUrlState(LIST)
     const { state, restored, isError, refetch } = useTree()
+    const failed = isError && !restored
     const rows = useMemo(() => sharedPortRows(state), [state])
     const sort = view.sort ?? DEFAULT_SORT
     const filtered = useMemo(
@@ -232,7 +233,7 @@ export default function SharedServicesPage() {
                 }}
                 loading={!restored && !isError}
                 error={
-                    isError ? (
+                    failed ? (
                         <ReadError
                             what="the service tree"
                             onRetry={() => void refetch()}

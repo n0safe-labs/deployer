@@ -1,10 +1,11 @@
 'use client'
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import type {
     DatabaseHaEnableInput,
+    DatabaseImportExecution,
     DatabaseListInput,
     DatabasePitrEnableInput,
 } from '@deployer/bff-contracts'
@@ -293,9 +294,15 @@ export interface ImportDatabaseDumpInput {
     confirm: boolean
 }
 
+function messageOf(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+}
+
 /**
- * A failed import is recorded and returned with `status: "failed"`; the person
- * sees that as an error, while the invalidation still surfaces the history row.
+ * The import is accepted, not awaited: the BFF/runtime return the `running`
+ * ledger row at once and the Docker load continues as a job. The progress hook
+ * below follows that row; this mutation only needs to surface a refusal or a
+ * job that failed before the response was written.
  */
 export function useImportDatabaseDump(databaseId: string) {
     const queryClient = useQueryClient()
@@ -304,7 +311,7 @@ export function useImportDatabaseDump(databaseId: string) {
         success: (execution) =>
             execution.status === 'succeeded'
                 ? `Imported ${String(execution.sizeBytes)} bytes`
-                : 'The import is running',
+                : 'The import was accepted and is running',
         mutationFn: async (input: ImportDatabaseDumpInput) => {
             const execution = await orpcClient.databases.importDump({
                 params: { id: databaseId },
@@ -325,6 +332,72 @@ export function useImportDatabaseDump(databaseId: string) {
             })
         },
     })
+}
+
+/**
+ * Follow one accepted import to its terminal row. The runtime serves the ledger
+ * row as a `liveSnapshot` stream that ends at `succeeded`/`failed`; this hook
+ * owns the subscription and aborts it when the sheet closes or the id changes.
+ * The history is invalidated when the row becomes terminal so reopening the
+ * sheet reads the durable result.
+ */
+export function useDatabaseImportProgress(
+    databaseId: string,
+    executionId: string | null
+) {
+    const queryClient = useQueryClient()
+    const [execution, setExecution] = useState<DatabaseImportExecution | null>(
+        null
+    )
+    const [error, setError] = useState<string | null>(null)
+
+    useEffect(() => {
+        if (executionId === null) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the stream resets when its execution key changes
+            setExecution(null)
+            setError(null)
+            return
+        }
+        const controller = new AbortController()
+        let stop: (() => void) | null = null
+        setError(null)
+        void (async () => {
+            try {
+                const stream = await orpcClient.databases.importExecutionStream(
+                    {
+                        params: { id: databaseId, executionId },
+                    },
+                    { signal: controller.signal }
+                )
+                const subscription = stream.subscribe({
+                    next: (row) => {
+                        if (controller.signal.aborted) return
+                        setExecution(row)
+                        if (row.status !== 'running') {
+                            void queryClient.invalidateQueries({
+                                queryKey: DATABASES,
+                            })
+                        }
+                    },
+                    error: (cause: unknown) => {
+                        if (!controller.signal.aborted)
+                            setError(messageOf(cause))
+                    },
+                })
+                stop = () => {
+                    subscription.unsubscribe()
+                }
+            } catch (cause) {
+                if (!controller.signal.aborted) setError(messageOf(cause))
+            }
+        })()
+        return () => {
+            controller.abort()
+            stop?.()
+        }
+    }, [databaseId, executionId, queryClient])
+
+    return { execution, error }
 }
 
 // ── backups ─────────────────────────────────────────────────────────────────

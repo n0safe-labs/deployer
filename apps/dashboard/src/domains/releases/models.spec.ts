@@ -17,6 +17,7 @@ import {
     releaseWhere,
     shortCommit,
     sourceLabel,
+    splitLogBatch,
 } from './models'
 
 const base = {
@@ -220,7 +221,7 @@ describe('diagnosis labels', () => {
                 step: null,
                 level: 'error',
             })
-        ).toBe('Release error')
+        ).toBe('Deployment error')
         expect(
             diagnosisEvidenceSource({
                 source: 'log',
@@ -292,5 +293,66 @@ describe('mergeReleaseLogLines', () => {
         )
 
         expect(merged.map((entry) => entry.id)).toEqual(['b', 'c', 'd'])
+    })
+})
+
+describe('splitLogBatch', () => {
+    const batch = {
+        id: 'log-7',
+        at: '2026-01-01T00:00:01.000Z',
+        level: 'info' as const,
+        phase: 'building',
+        step: null,
+        text: 'npm ci\ncompiling\ndone\n',
+    }
+
+    it('turns one batched row into one row per visual line', () => {
+        const rows = splitLogBatch(batch)
+
+        expect(rows).toEqual([
+            {
+                id: 'log-7:0',
+                at: '2026-01-01T00:00:01.000Z',
+                level: 'info',
+                phase: 'building',
+                step: null,
+                text: 'npm ci',
+            },
+            {
+                id: 'log-7:1',
+                at: '2026-01-01T00:00:01.000Z',
+                level: 'info',
+                phase: 'building',
+                step: null,
+                text: 'compiling',
+            },
+            {
+                id: 'log-7:2',
+                at: '2026-01-01T00:00:01.000Z',
+                level: 'info',
+                phase: 'building',
+                step: null,
+                text: 'done',
+            },
+        ])
+    })
+
+    it('keeps a blank line inside a batch and identifies a single line', () => {
+        expect(splitLogBatch({ id: 'a', text: 'one\n\ntwo' })).toEqual([
+            { id: 'a:0', text: 'one' },
+            { id: 'a:1', text: '' },
+            { id: 'a:2', text: 'two' },
+        ])
+        expect(splitLogBatch({ id: 'b', text: 'only' })).toEqual([
+            { id: 'b:0', text: 'only' },
+        ])
+    })
+
+    it('normalises CRLF batching', () => {
+        expect(
+            splitLogBatch({ id: 'c', text: 'first\r\nsecond' }).map(
+                (row) => row.text
+            )
+        ).toEqual(['first', 'second'])
     })
 })

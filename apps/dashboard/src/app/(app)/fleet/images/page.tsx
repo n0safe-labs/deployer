@@ -53,7 +53,7 @@ export default function FleetImagesPage() {
         <PageFrame>
             <PageHeader
                 title="Images"
-                description="The images on this node’s Docker engine."
+                description="The images on this console node’s Docker engine."
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <Button
@@ -76,7 +76,7 @@ export default function FleetImagesPage() {
             />
             <FleetTabs />
             <DataTable
-                caption="Images on this node"
+                caption="Images on this console node"
                 rows={data?.items ?? []}
                 getRowId={(image) => image.id}
                 columns={[

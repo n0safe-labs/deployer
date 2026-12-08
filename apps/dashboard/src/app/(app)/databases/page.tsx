@@ -10,8 +10,6 @@ import {
     clampOffset,
     DataTable,
     EmptyState,
-    errorMessage,
-    InlineAlert,
     PageFrame,
     PageHeader,
     Pagination,
@@ -19,6 +17,7 @@ import {
     ReadError,
     SearchInput,
     Select,
+    StaleMarker,
     StatusMark,
     Time,
     type DataTableColumn,
@@ -333,12 +332,12 @@ export default function DatabasesPage() {
             />
 
             {query.isError && query.data !== undefined ? (
-                <InlineAlert
-                    tone="danger"
-                    title="The list could not be refreshed"
-                >
-                    {errorMessage(query.error)}
-                </InlineAlert>
+                <StaleMarker
+                    since={query.errorUpdatedAt}
+                    onRetry={() => {
+                        void query.refetch()
+                    }}
+                />
             ) : null}
 
             {query.isError && query.data === undefined ? (
@@ -360,7 +359,7 @@ export default function DatabasesPage() {
                     onSortChange={(sort) => {
                         set({ sort })
                     }}
-                    loading={query.isLoading}
+                    pending={query.isPending || query.isFetching}
                     toolbar={toolbar}
                     empty={empty}
                     onRowClick={(database) => {

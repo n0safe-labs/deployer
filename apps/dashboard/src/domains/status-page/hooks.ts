@@ -5,16 +5,21 @@ import { keepPreviousData } from '@tanstack/react-query'
 import { useTree } from '@/domains/tree/store'
 import type { TreeState } from '@/domains/tree/types'
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQueries, useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { activeByServiceId } from './model'
 
 /**
  * The status page preview's service reads.
  *
  * The tree owns identity, groups, ports and bindings, but it does not carry a service's
- * lifecycle flag. That flag lives on the service row (`services.get`), so one read per stored
- * service supplies it; a browser-only draft has no row and is reported as a draft, never as
- * active or paused. Nothing here writes, and nothing falls back to sample data.
+ * lifecycle flag. That flag lives on the service row, and the synthetic-checks read now
+ * carries it (`serviceActive`) for every requested service. One bulk read therefore
+ * replaces the previous one-`services.get`-per-service fan-out: the same query the
+ * checks panel uses, deduped by React Query, with no per-service focus storm. A
+ * browser-only draft has no server row and is reported as a draft, never as active or
+ * paused.
  */
 
 export interface StatusServiceReads {
@@ -34,38 +39,27 @@ export function useStatusServiceReads(): StatusServiceReads {
     const stored = state.services.filter(
         (service) => service.projectId !== null
     )
-    const details = useQueries({
-        queries: stored.map((service) => ({
-            ...orpc.services.get.queryOptions({
-                input: { params: { serviceId: service.id } },
-            }),
-            staleTime: 15_000,
-        })),
-    })
+    const checks = useStatusChecks(stored.map((service) => service.id))
+    const activeById = activeByServiceId(checks.data?.services)
 
-    const activeById = new Map<string, boolean>()
     const unreadIds = new Set<string>()
-    details.forEach((detail, index) => {
-        const service = stored[index]
-        if (service === undefined) return
-        if (detail.data !== undefined) {
-            activeById.set(service.id, detail.data.service.active)
-            return
+    if (checks.isError) {
+        for (const service of stored) unreadIds.add(service.id)
+    } else if (checks.data !== undefined) {
+        for (const service of stored) {
+            if (!activeById.has(service.id)) unreadIds.add(service.id)
         }
-        if (detail.isError) unreadIds.add(service.id)
-    })
+    }
 
     return {
         tree: state,
         treeError: isError,
         activeById,
         unreadIds,
-        pending:
-            (!restored && !isError) ||
-            details.some((detail) => detail.isPending),
+        pending: (!restored && !isError) || checks.isPending,
         refetch: () => {
             void refetch()
-            for (const detail of details) void detail.refetch()
+            void checks.refetch()
         },
     }
 }
@@ -84,14 +78,23 @@ export function useStatusChecks(serviceIds: readonly string[]) {
         ...orpc.statusPage.checks.queryOptions({
             input: ids.length === 0 ? {} : { serviceIds: ids },
         }),
+        // No stored service means there is no check to read. An empty input means
+        // "every enabled check" to fleet, which is not the same request.
+        enabled: ids.length > 0,
         placeholderData: keepPreviousData,
+        staleTime: 15_000,
     })
 }
 
 export function useRefreshStatusChecks() {
     return useMutationToast({
         label: 'Run status checks',
-        success: 'Status checks ran',
+        success: (result) =>
+            result.accepted
+                ? 'Status checks started'
+                : result.running
+                  ? 'Status checks are already running'
+                  : 'Status checks did not start',
         mutationFn: (serviceIds: readonly string[]) =>
             orpcClient.statusPage.refreshChecks(
                 serviceIds.length === 0 ? {} : { serviceIds: [...serviceIds] }

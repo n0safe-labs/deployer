@@ -315,7 +315,7 @@ export function ComponentForm({
         },
         {
             id: 'release',
-            title: 'Release rules',
+            title: 'Deployment rules',
             meta: describeReleasePolicy(
                 releasePolicyOf(draft.source),
                 draft.source
@@ -446,7 +446,7 @@ export function ComponentForm({
                                       }}
                                   />
                               </Field>
-                              <Field label="When a release arrives">
+                              <Field label="When a deployment arrives">
                                   <Select
                                       value={draft.rollout}
                                       options={ROLLOUTS}

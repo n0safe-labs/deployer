@@ -139,7 +139,7 @@ export default function MetricsPage() {
                     <Panel
                         title="Alert signals"
                         meta={`${String(data.alerts.length)} active`}
-                        description="Thresholds: a node reported down, three consecutive failed releases, an expiring certificate or API key inside 14 days, a failed or week-old backup, and a release blocked by the image scanner."
+                        description="Thresholds: a node reported down, three consecutive failed deployments, an expiring certificate or API key inside 14 days, a failed or week-old backup, and a deployment blocked by the image scanner."
                     >
                         {data.alerts.length === 0 ? (
                             <EmptyState
@@ -165,9 +165,9 @@ export default function MetricsPage() {
 
                     <div className="grid items-start gap-4 lg:grid-cols-2">
                         <Panel
-                            title="Releases"
+                            title="Deployments"
                             padded
-                            description="Every release attempt by status, platform-wide."
+                            description="Every deployment attempt by status, platform-wide."
                             actions={
                                 <Button asChild size="sm" variant="quiet">
                                     <AppLink href="/releases">Open</AppLink>

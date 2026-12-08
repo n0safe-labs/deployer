@@ -3,7 +3,13 @@
 import { ArrowRight } from 'lucide-react'
 import { useMemo } from 'react'
 
-import { PageFrame, PageHeader, Panel, Skeleton } from '@deployer/ui/dashboard'
+import {
+    PageFrame,
+    PageHeader,
+    Panel,
+    ReadError,
+    Skeleton,
+} from '@deployer/ui/dashboard'
 
 import { keyDef } from '@/domains/tree/catalog'
 import {
@@ -38,6 +44,7 @@ const LINK_CLASS =
 export default function CompanyDefaultsPage() {
     const tree = useTree()
     const { state, ready } = tree
+    const failed = tree.isError && !tree.restored
 
     const root = useMemo(
         () => (ready ? rootGroup(state) : undefined),
@@ -83,14 +90,21 @@ export default function CompanyDefaultsPage() {
             />
 
             {!ready || root === undefined ? (
-                <div
-                    className="space-y-4"
-                    aria-busy="true"
-                    aria-label="Loading the company defaults"
-                >
-                    <Skeleton className="h-24 w-full" />
-                    <Skeleton className="h-64 w-full" />
-                </div>
+                failed ? (
+                    <ReadError
+                        what="the company defaults"
+                        onRetry={() => void tree.refetch()}
+                    />
+                ) : (
+                    <div
+                        className="space-y-4"
+                        aria-busy="true"
+                        aria-label="Loading the company defaults"
+                    >
+                        <Skeleton className="h-24 w-full" />
+                        <Skeleton className="h-64 w-full" />
+                    </div>
+                )
             ) : (
                 <>
                     <Panel

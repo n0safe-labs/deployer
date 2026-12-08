@@ -19,7 +19,7 @@ import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { toTemplateEntry } from './model'
+import { toTemplateEntry, withTemplateVersions } from './model'
 
 /**
  * Only the installable catalogue is offered: an `app` or `database` template creates a
@@ -28,7 +28,9 @@ import { toTemplateEntry } from './model'
  * catalogue draft or a retired version, not a starter.
  */
 const CATALOGUE_QUERY = {
-    limit: 100,
+    // The catalogue stores one row per version; ~50 keys × 3 rows must fit in
+    // ONE page so the edge can group every key's timeline.
+    limit: 250,
     offset: 0,
     sortBy: 'name',
     sortDirection: 'asc',
@@ -39,21 +41,39 @@ const CATALOGUE_QUERY = {
 } satisfies TemplateListInput
 
 /**
- * The catalogue page read: the rows AND the newest version per kind, in one
- * composed edge call.
+ * The catalogue page read: one representative row per key plus that key's whole
+ * version timeline, in one composed edge call.
+ *
+ * `latestVersions` is still returned, but the cards never compare against it: a
+ * kind-wide transform ceiling is not the key's own latest stored row.
  */
 export function useTemplateCatalogue() {
     return useQuery({
         ...orpc.template.catalogue.queryOptions({
             input: { query: CATALOGUE_QUERY },
         }),
-        select: (answer) => ({
-            data: answer.data.flatMap((row) => {
-                const entry = toTemplateEntry(row)
-                return entry === null ? [] : [entry]
-            }),
-            latestVersions: answer.latestVersions,
-        }),
+        select: (answer) => {
+            const versionsByKey = new Map(
+                answer.entries.map(
+                    (entry) => [entry.key, entry.versions] as const
+                )
+            )
+            return {
+                data: answer.data.flatMap((row) => {
+                    const entry = toTemplateEntry(row)
+                    return entry === null
+                        ? []
+                        : [
+                              withTemplateVersions(
+                                  entry,
+                                  versionsByKey.get(entry.key) ?? []
+                              ),
+                          ]
+                }),
+                latestVersions: answer.latestVersions,
+                entries: answer.entries,
+            }
+        },
         placeholderData: keepPreviousData,
     })
 }

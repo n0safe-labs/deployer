@@ -15,6 +15,7 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    Missing,
     PageFrame,
     PageHeader,
     Panel,
@@ -37,6 +38,7 @@ import {
     eventTone,
     weekdayLabel,
 } from '@/domains/on-call/model'
+import { isNotFound } from '@/lib/orpc'
 
 import { OverrideSheet } from './_components/override-sheet'
 import { PolicySheet } from './_components/policy-sheet'
@@ -126,10 +128,21 @@ export default function OnCallPage() {
             />
 
             {query.isError && data === undefined ? (
-                <ReadError
-                    what="on-call schedules and escalations"
-                    onRetry={() => void query.refetch()}
-                />
+                isNotFound(query.error) ? (
+                    <Missing
+                        what="on-call settings record"
+                        hint="The API answered that this platform has no on-call settings to read."
+                        action={{
+                            label: 'Back to settings',
+                            href: '/settings',
+                        }}
+                    />
+                ) : (
+                    <ReadError
+                        what="on-call schedules and escalations"
+                        onRetry={() => void query.refetch()}
+                    />
+                )
             ) : query.isPending && data === undefined ? (
                 <SkeletonRows rows={6} />
             ) : data === undefined ? null : (

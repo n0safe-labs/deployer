@@ -429,8 +429,9 @@ export default function ServicesPage() {
             sortable: true,
             hideBelow: 'md',
             cell: (entry) =>
-                all.unreadReleases.has(entry.projectId) ||
-                entry.latestRelease === null ? (
+                all.unreadReleases.has(entry.projectId) ? (
+                    <span className="text-muted-foreground">Not checked</span>
+                ) : entry.latestRelease === null ? (
                     <span className="text-muted-foreground">—</span>
                 ) : (
                     <Time

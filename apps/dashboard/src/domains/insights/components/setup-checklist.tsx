@@ -74,9 +74,9 @@ export function SetupChecklist({
         {
             id: 'release',
             title: 'Ship a service',
-            hint: 'Its release appears on this board while it builds and rolls out.',
+            hint: 'Its deployment appears on this board while it builds and rolls out.',
             done: releasesTotal === null ? null : releasesTotal > 0,
-            action: { label: 'New release', onSelect: onStartRelease },
+            action: { label: 'New deployment', onSelect: onStartRelease },
         },
     ]
 

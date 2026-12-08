@@ -6,6 +6,8 @@ import { useEffect } from 'react'
 
 import { buttonVariants } from '@deployer/ui/dashboard'
 
+import { toDiagnostics } from '@/components/states/error-diagnostics'
+
 /**
  * Replaces the root layout when the layout itself throws, so it renders its own `html` and
  * `body`. It uses only plain elements (no providers, no router, no theme context): at this point
@@ -13,14 +15,18 @@ import { buttonVariants } from '@deployer/ui/dashboard'
  */
 export default function GlobalError({
     error,
+    retry,
     reset,
 }: {
-    error: Error & { digest?: string }
+    error: unknown
+    retry?: () => void
     reset: () => void
 }) {
     useEffect(() => {
         console.error(error)
     }, [error])
+
+    const { digest } = toDiagnostics(error)
 
     return (
         <html lang="en">
@@ -41,21 +47,19 @@ export default function GlobalError({
                                 dashboard server is running.
                             </p>
                         </div>
-                        {error.digest ? (
+                        {digest === undefined ? null : (
                             <p className="text-muted-foreground text-sm">
                                 Error reference{' '}
-                                <code className="font-mono">
-                                    {error.digest}
-                                </code>
+                                <code className="font-mono">{digest}</code>
                             </p>
-                        ) : null}
+                        )}
                         <div className="flex flex-wrap gap-2">
                             <button
                                 type="button"
                                 className={buttonVariants({
                                     variant: 'primary',
                                 })}
-                                onClick={reset}
+                                onClick={retry ?? reset}
                             >
                                 Try again
                             </button>
@@ -67,6 +71,14 @@ export default function GlobalError({
                                 })}
                             >
                                 Go to the Board
+                            </a>
+                            <a
+                                href="/unavailable"
+                                className={buttonVariants({
+                                    variant: 'secondary',
+                                })}
+                            >
+                                Dashboard recovery
                             </a>
                         </div>
                     </div>

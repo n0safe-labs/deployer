@@ -1,10 +1,10 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 
 import { Logo } from '@deployer/ui/dashboard'
 
+import { AppLink } from '@/lib/app-link'
 import { authClient, useSession } from '@/lib/auth'
 import { ADMIN, activeNavHref, WORK, type NavItem } from '@/lib/nav'
 import { cn } from '@/lib/utils'
@@ -20,7 +20,7 @@ function NavLink({
 }) {
     const Icon = item.icon
     return (
-        <Link
+        <AppLink
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
@@ -47,7 +47,7 @@ function NavLink({
                     g {item.key}
                 </span>
             ) : null}
-        </Link>
+        </AppLink>
     )
 }
 
@@ -69,14 +69,14 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }) {
     return (
         <div className="bg-sidebar text-sidebar-foreground flex h-full w-[232px] flex-col">
             <div className="px-5 pt-5 pb-6">
-                <Link
+                <AppLink
                     href="/"
                     onClick={onNavigate}
                     aria-label="Deployer, home"
                     className="focus-visible:ring-sidebar-ring block w-fit rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                 >
                     <Logo tone="on-ink" title={null} className="h-6" />
-                </Link>
+                </AppLink>
             </div>
 
             <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3">

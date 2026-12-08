@@ -5,6 +5,8 @@ import { keepPreviousData } from '@tanstack/react-query'
 import type { DockerCleanupPolicy } from '@deployer/bff-contracts'
 import { formatBytes, formatNumber } from '@deployer/ui/dashboard'
 
+import { useConsoleNode } from '@/domains/console-node/hooks'
+import { requireConsoleNodeId } from '@/domains/console-node/model'
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
@@ -46,16 +48,22 @@ export function useDockerCleanupRun(id: string | null) {
 }
 
 export function useUpdateDockerCleanupPolicy() {
+    const consoleNode = useConsoleNode()
     return useMutationToast({
         label: 'Save cleanup policy',
         success: 'Cleanup policy saved',
+        // The policy is per node and the BFF checks the named one (409 NODE_SCOPE_UNSUPPORTED).
         mutationFn: (policy: DockerCleanupPolicy) =>
-            orpcClient.dockerCleanup.updatePolicy(policy),
+            orpcClient.dockerCleanup.updatePolicy({
+                ...policy,
+                nodeId: requireConsoleNodeId(consoleNode.resolution),
+            }),
         invalidate: CLEANUP,
     })
 }
 
 export function useRunDockerCleanup() {
+    const consoleNode = useConsoleNode()
     return useMutationToast({
         label: 'Run cleanup',
         success: (result) => {
@@ -70,7 +78,10 @@ export function useRunDockerCleanup() {
             return `Cleanup finished: ${formatBytes(run.reclaimedBytes)} reclaimed, ${formatNumber(cleanupRemoved(run.counts))} targets removed`
         },
         mutationFn: (input: { dryRun?: boolean }) =>
-            orpcClient.dockerCleanup.run(input),
+            orpcClient.dockerCleanup.run({
+                ...input,
+                nodeId: requireConsoleNodeId(consoleNode.resolution),
+            }),
         invalidate: CLEANUP,
     })
 }

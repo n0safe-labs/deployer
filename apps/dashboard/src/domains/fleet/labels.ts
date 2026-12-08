@@ -107,13 +107,17 @@ export const CONTAINER_ACTION_COPY: Record<
     },
 }
 
+/**
+ * This console's own node is still reachable, so its presence is Online like any other node.
+ * The fact that it is local is a separate label (`LOCAL_BADGE`), never a presence state.
+ */
 export function presenceMark(presence: FleetPresence): {
     tone: Tone
     word: string
 } {
     switch (presence) {
         case 'this-node':
-            return { tone: 'live', word: 'This node' }
+            return { tone: 'live', word: 'Online' }
         case 'online':
             return { tone: 'live', word: 'Online' }
         case 'stale':
@@ -122,6 +126,13 @@ export function presenceMark(presence: FleetPresence): {
             return { tone: 'fault', word: 'Offline' }
     }
 }
+
+/** Whether the node is the one this console runs on; presence alone says nothing about that. */
+export function isLocalPresence(presence: FleetPresence): boolean {
+    return presence === 'this-node'
+}
+
+export const LOCAL_BADGE = 'Local'
 
 export function schedulingMark(scheduling: FleetScheduling | null): {
     tone: Tone
