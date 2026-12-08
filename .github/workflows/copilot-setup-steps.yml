@@ -23,10 +23,14 @@ jobs:
         timeout-minutes: 15
         permissions:
             contents: read
+            packages: read
 
         env:
             NODE_ENV: development
             BUN_VERSION: "1.4.4"
+            # The registry-mode lockfile resolves @n0safe-labs/* from GitHub
+            # Packages; .npmrc requires this token for the install.
+            NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
             # The dev stack starts Postgres and Redis; the services below expose the
             # same ports locally so a smoke boot can resolve them.
             POSTGRES_PASSWORD: copilot-test-password

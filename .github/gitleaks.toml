@@ -14,8 +14,25 @@ description = "Test fixtures and build-arg names that the generic-api-key rule f
 paths = [
     '''packages/config/env/src/__tests__/validate\.test\.ts''',
     '''packages/effect/infra/src/crypto/sync-secret-box\.spec\.ts''',
-    '''apps/api/services/node-agent/src/modules/mesh/testing/mesh\.fixtures\.ts''',
+    '''apps/api/tier/node-agent/src/modules/mesh/testing/mesh\.fixtures\.ts''',
+    # Redaction/secret-handling specs: every value is a fake fixture that the test
+    # asserts is masked or rejected, not a credential.
+    '''apps/api/tier/bff/src/modules/releases/release-diagnosis\.spec\.ts''',
+    '''apps/api/tier/node-agent/src/modules/mesh/audit-emission\.spec\.ts''',
+    '''apps/api/tier/project/src/modules/service/services/env-secrets\.spec\.ts''',
+    '''apps/api/tier/project/src/modules/service/services/service-environment-leak\.spec\.ts''',
+    '''apps/api/tier/project/src/modules/service/services/service\.service\.spec\.ts''',
+    '''apps/api/tier/runtime/src/modules/deployment/log-drains/log-drain\.rules\.spec\.ts''',
+    '''apps/api/tier/runtime/src/modules/requests/requests\.parser\.spec\.ts''',
+    '''packages/docker/src/engine/images/build\.spec\.ts''',
+    '''packages/nest/schema/src/codecs/__tests__/codec-registry\.spec\.ts''',
+    # The build-server form only contains the literal placeholder shown to the user
+    # when a key is not configured.
+    '''apps/dashboard/src/app/\(app\)/settings/build-servers/_components/build-server-form\.tsx''',
 ]
 regexes = [
     '''TURBO_(TOKEN|TEAM|API)''',
+    # Impact-test vectors use an obviously fake Stripe value and a hash, never a key.
+    '''sk_live_FIXTURE_v2''',
+    '''08eb0734ce854c82537d7f287482776b0288e27c81a97ecf2cc9ec1f499a3f48''',
 ]

@@ -185,7 +185,11 @@ wait_until() { # description, timeout, command...
     done
 }
 
-state_has() { http GET /setup/state "$SETUP_HOST" | grep -q "$1"; }
+state_has() {
+    local state
+    state=$(http GET /setup/state "$SETUP_HOST")
+    grep -q "$1" <<<"$state"
+}
 health_is_up() { [ "$(http_status GET /setup/health "$SETUP_HOST")" = 200 ]; }
 api_ready() { [ "$(http_status GET /health/ready "$API_HOST")" = 200 ]; }
 # ARCH-105: readiness of the WHOLE tier, not just the BFF's own probe.

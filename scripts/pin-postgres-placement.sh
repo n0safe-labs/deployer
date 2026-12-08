@@ -104,8 +104,8 @@ EOF
     exit 0
 fi
 
-if docker service inspect -f '{{json .Spec.TaskTemplate.Placement.Constraints}}' "$SERVICE" |
-    grep -q 'deployer\.postgres\.data'; then
+constraints=$(docker service inspect -f '{{json .Spec.TaskTemplate.Placement.Constraints}}' "$SERVICE")
+if grep -q 'deployer\.postgres\.data' <<<"$constraints"; then
     log "Service ${SERVICE} is already pinned"
     exit 0
 fi

@@ -75,12 +75,12 @@ expect_exit 0 "restore --verify-only accepts a valid snapshot" \
     "${SCRIPT_DIR}/restore.sh" "$snapshot" --verify-only
 expect_exit 0 "restore --help exits 0" \
     "${SCRIPT_DIR}/restore.sh" --help
-if "${SCRIPT_DIR}/restore.sh" --help | grep -q -- '--stop'; then
+if grep -q -- '--stop' < <("${SCRIPT_DIR}/restore.sh" --help); then
     ok "restore --stop is documented"
 else
     bad "restore --stop is missing from the help"
 fi
-if "${SCRIPT_DIR}/backup.sh" --help | grep -q -- '--allow-partial'; then
+if grep -q -- '--allow-partial' < <("${SCRIPT_DIR}/backup.sh" --help); then
     ok "backup advertises --allow-partial for a knowingly incomplete snapshot"
 else
     bad "backup --allow-partial is missing from the help"
@@ -126,7 +126,7 @@ expect_exit 1 "bootstrap refuses an archive without a checksum" \
     "${SCRIPT_DIR}/bootstrap.sh" --release "file://${WORK}/nosum.tar.gz" --no-exec
 
 # ── backup scheduler (OPS-013) ──────────────────────────────────────────────
-if "${SCRIPT_DIR}/backup-schedule.sh" print | grep -q 'OnCalendar=.*03:30:00'; then
+if grep -q 'OnCalendar=.*03:30:00' < <("${SCRIPT_DIR}/backup-schedule.sh" print); then
     ok "scheduler print emits a timer"
 else
     bad "scheduler print emits a timer"

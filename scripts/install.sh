@@ -35,7 +35,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=lib/firewall.sh
+# shellcheck source=scripts/lib/firewall.sh
 . "${SCRIPT_DIR}/lib/firewall.sh"
 PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 COMPOSE_FILE="${PRODUCT_DIR}/infra/docker/compose/docker-compose.prod.yml"
@@ -149,7 +149,7 @@ preflight() {
     if command -v ss >/dev/null 2>&1; then
         local port
         for port in 80 443 2377 7946 4789; do
-            if ss -ltnH "sport = :${port}" 2>/dev/null | grep -q .; then
+            if [ -n "$(ss -ltnH "sport = :${port}" 2>/dev/null)" ]; then
                 warn "TCP ${port} is already in use — the stack will fail to bind it unless the other process is stopped"
             fi
         done
@@ -168,7 +168,7 @@ preflight() {
     if command -v ufw >/dev/null 2>&1; then
         local ufw_status
         ufw_status=$(ufw status 2>/dev/null || true)
-        if printf '%s\n' "$ufw_status" | grep -q '^Status: active'; then
+        if grep -q '^Status: active' <<<"$ufw_status"; then
             log "Firewall (ufw)"
             if ! firewall_report all <<<"$ufw_status"; then
                 warn "rules are missing (above). This install continues; the mesh and the direct edge stay unreachable until they are added."
@@ -192,7 +192,7 @@ firewall_check() {
 
     local ufw_status
     ufw_status=$(ufw status 2>/dev/null || true)
-    if ! printf '%s\n' "$ufw_status" | grep -q '^Status: active'; then
+    if ! grep -q '^Status: active' <<<"$ufw_status"; then
         warn "ufw is not active; cannot verify rules (check nftables, iptables or the cloud security group)"
         return 1
     fi

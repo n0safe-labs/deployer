@@ -44,6 +44,7 @@ PROFILE="${NAT_PROFILE:-all}"
 WG_PORT="${NAT_WG_PORT:-51820}"
 
 NAT_IP="10.200.0.2"
+CLIENT_IP="10.201.0.2"
 STUN_A="10.200.0.10:34780"
 STUN_B="10.200.0.11:34781"
 ECHO_PEER="10.200.0.10:34782"
@@ -115,7 +116,7 @@ setup_topology() {
     ip link set veth-c netns nat
     ip link set veth-cl netns client
     ip -n nat addr add 10.201.0.1/24 dev veth-c
-    ip -n client addr add 10.201.0.2/24 dev veth-cl
+    ip -n client addr add "$CLIENT_IP/24" dev veth-cl
     ip -n client link set lo up
     ip -n nat link set veth-c up
     ip -n client link set veth-cl up
@@ -141,11 +142,18 @@ setup_topology() {
 nat_mapping() {
     local mode="$1"
     ip netns exec nat iptables -t nat -F POSTROUTING
+    ip netns exec nat iptables -t nat -F PREROUTING
     ip netns exec nat iptables -t filter -F FORWARD
     ip netns exec nat iptables -t filter -P FORWARD ACCEPT
     case "$mode" in
         cone)
             ip netns exec nat iptables -t nat -A POSTROUTING -s "$CLIENT_SUBNET" -o veth-n -p udp -j MASQUERADE
+            # A full-cone NAT forwards a stranger's datagram to the mapping. MASQUERADE
+            # only rewrites outbound traffic, so add the DNAT half explicitly. The
+            # filtering profiles below keep their FORWARD DROP, which rejects the
+            # stranger while conntrack still admits replies from contacted peers.
+            ip netns exec nat iptables -t nat -A PREROUTING -i veth-n -p udp --dport "$WG_PORT" \
+                -j DNAT --to-destination "${CLIENT_IP}:${WG_PORT}"
             ;;
         port-restricted|symmetric)
             if [ "$mode" = "symmetric" ]; then

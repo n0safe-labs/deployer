@@ -39,6 +39,7 @@ done
 # ── 2. THE ENTRYPOINT'S ONBOARDING WAIT IS A NO-OP ────────────────────────
 # It pointed at the BFF's readiness, and the BFF is released LAST by the gate:
 # svc-* -> bff -> gate -> svc-*. The gate is the only authority now.
+# shellcheck disable=SC2016 # the single quotes are intentional: match the literal placeholder
 if grep -q 'WAIT_FOR_SETUP_URL: ${WAIT_FOR_SETUP_URL:-}' "$DEV"; then
     ok 'dev: the onboarding wait is empty by default'
 else
