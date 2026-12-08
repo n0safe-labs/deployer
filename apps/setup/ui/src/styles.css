@@ -2,16 +2,17 @@
  * Dashboard tokens — the setup artifact is the first screen of the same
  * product, so it uses the same tokens as apps/dashboard.
  *
- * The vendor stylesheet is the Tailwind entry (`@import 'tailwindcss'`). It is
- * imported HERE so this file is part of the same compile: its `@source` and
- * `@theme inline` below only take effect in the stylesheet Tailwind processes.
+ * The shared UI stylesheet is the Tailwind entry (`@import 'tailwindcss'`). It
+ * is imported from the package export, not the monorepo vendor tree, so a
+ * standalone checkout resolves the copy that ships with `@n0safe-labs/ui`.
+ * Its own source directive scans that package, and the directives below cover
+ * this app and the product components it renders.
  */
-@import '../../../../vendor/packages/ui/src/styles/globals.css';
+@import '@n0safe-labs/ui/styles/globals.css';
 
 @source '../index.html';
 @source './**/*.{ts,tsx}';
 @source '../../../../packages/ui/src/dashboard/**/*.{ts,tsx}';
-@source '../../../../vendor/packages/ui/src/**/*.{ts,tsx}';
 
 :root {
     --background: #e8ebe6;
