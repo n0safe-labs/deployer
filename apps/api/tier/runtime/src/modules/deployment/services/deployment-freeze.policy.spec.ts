@@ -543,4 +543,26 @@ describe('evaluateFreezePolicy', () => {
             )
         ).toMatchObject({ decision: 'block' })
     })
+
+    it('blocks an unbounded queue window instead of releasing immediately', () => {
+        // Every day, all day: `nextFreezeWindowEnd` never finds a close. Releasing
+        // the job now would silently skip the queue the operator asked for.
+        expect(
+            evaluate(
+                [
+                    freezeWindow({
+                        days: [],
+                        from: '00:00',
+                        to: '00:00',
+                        action: 'queue',
+                    }),
+                ],
+                '2026-12-08T10:00:00Z'
+            )
+        ).toMatchObject({
+            decision: 'block',
+            code: 'freeze_window',
+            reason: expect.stringContaining('does not close'),
+        })
+    })
 })

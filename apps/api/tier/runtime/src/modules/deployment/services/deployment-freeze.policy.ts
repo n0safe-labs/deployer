@@ -511,14 +511,22 @@ export function evaluateFreezePolicy(
     }
     const window = chosen ?? queued[0]
     if (window === undefined) return { decision: 'allow' }
+    // A queue hold needs an end: without one the caller would have to release the
+    // job immediately, which is the silent drop this policy exists to prevent. An
+    // all-day queue window with every day selected is the shape that reaches here.
+    if (latest === undefined) {
+        return {
+            decision: 'block',
+            code: 'freeze_window',
+            window,
+            reason: `Release window '${window.name}' queues deployments but does not close within the supported horizon (${window.timezone}); make the window bounded or change it to a block.`,
+        }
+    }
     return {
         decision: 'queue',
         code: 'freeze_window',
         window,
-        ...(latest === undefined ? {} : { until: latest }),
-        reason:
-            latest === undefined
-                ? `Release window '${window.name}' queues deployments in ${window.timezone}.`
-                : `Release window '${window.name}' queues deployments until ${latest} (${window.timezone}).`,
+        until: latest,
+        reason: `Release window '${window.name}' queues deployments until ${latest} (${window.timezone}).`,
     }
 }
