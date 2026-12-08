@@ -10,15 +10,16 @@ import {
  *
  * `global` is the platform scope under a product name: it applies everywhere and is stored as
  * `platform` in the catalogue, because that is the vocabulary the gate, the tokens and the
- * seeded roles already use. The other three are resource scopes; a role declared for one is
+ * seeded roles already use. The other four are resource scopes; a role declared for one is
  * assignable at that kind of resource and nowhere else.
  */
-export type RoleScope = 'global' | 'project' | 'environment' | 'node'
+export type RoleScope = 'global' | 'project' | 'group' | 'environment' | 'node'
 
 /** Every scope, weakest (narrowest) last: the order the picker renders. */
 export const ROLE_SCOPES: readonly RoleScope[] = [
     'global',
     'project',
+    'group',
     'environment',
     'node',
 ]
@@ -55,11 +56,12 @@ export function roleScopeOfKind(
 /**
  * The capabilities a resource scope can meaningfully hold.
  *
- * This is the LEAST-PRIVILEGE intersection (`FEAT-112`): a project assignment can never grant
- * `user:delete`, an environment assignment can never administer the project, and a node
- * assignment can never reveal a platform secret. The check runs twice on purpose — when a role
- * is written (so the editor refuses what it cannot assign) and when capabilities are resolved
- * (so a row that predates a rule change still cannot widen).
+ * This is the LEAST-PRIVILEGE intersection (`FEAT-112`): a project (or group) assignment can
+ * never grant `user:delete`, an environment assignment can never administer the project, and a
+ * node assignment can never reveal a platform secret. A group holds the same resource set as a
+ * project while the two models run side by side. The check runs twice on purpose — when a role is
+ * written (so the editor refuses what it cannot assign) and when capabilities are resolved (so a
+ * row that predates a rule change still cannot widen).
  */
 const PROJECT_RESOURCES: ReadonlySet<string> = new Set([
     'project',
@@ -121,7 +123,7 @@ export function isPermissionAllowedAtScope(
 ): boolean {
     if (scope === 'global') return true
     if (!isPermission(permission)) return false
-    if (scope === 'project') {
+    if (scope === 'project' || scope === 'group') {
         const separator = permission.indexOf(':')
         const resource =
             separator < 0 ? permission : permission.slice(0, separator)

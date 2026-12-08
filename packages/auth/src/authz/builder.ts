@@ -21,7 +21,7 @@ export type Risk = 'read' | 'write' | 'destructive' | 'reveal' | 'admin'
 
 /** Scope kinds a role can be defined for. `platform` roles apply everywhere; the rest are scoped. */
 export type ScopeKind =
-    'platform' | 'project' | 'environment' | 'service' | 'node'
+    'platform' | 'project' | 'group' | 'environment' | 'service' | 'node'
 
 /** One action of a resource: what it is, and how damaging it is to grant. */
 export interface ActionDefinition {

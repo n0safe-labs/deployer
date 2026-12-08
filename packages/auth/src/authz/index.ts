@@ -64,6 +64,20 @@ export {
     type ScopedRoleGrant,
 } from './custom-role-scope'
 export {
+    GROUP_ROLE_ORDER,
+    GROUP_ROLE_RANK,
+    canAssignGroupRole,
+    groupRoleToProjectRole,
+    highestGroupRole,
+    isGroupRole,
+    resolveGroupEffectiveAccess,
+    type EffectiveGroupAccess,
+    type GroupChainNode,
+    type GroupGrantEntry,
+    type GroupGrantRecord,
+    type GroupRole,
+} from './group-access'
+export {
     generateAuthzSeed,
     renderSeedReport,
     type SeedGrant,

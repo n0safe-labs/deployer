@@ -14,7 +14,10 @@ type Permission = string
 export interface RoleDefinition {
     /** Stable name, also what `user.role` stores. */
     readonly name: string
-    /** `platform` roles apply everywhere; the rest are scoped to a project, environment, service or node. */
+    /**
+     * `platform` roles apply everywhere; the rest are scoped to a project, group,
+     * environment, service or node.
+     */
     readonly scope: ScopeKind
     /**
      * Position in the hierarchy. Higher outranks lower, and the number is what answers "may this actor act on that

@@ -12,7 +12,13 @@ export interface CatalogueRole {
     readonly name: string
     readonly permissions: readonly string[]
     /** The scope the role was declared for, when the source knows it (`FEAT-112`). */
-    readonly scope?: 'platform' | 'project' | 'environment' | 'service' | 'node'
+    readonly scope?:
+        | 'platform'
+        | 'project'
+        | 'group'
+        | 'environment'
+        | 'service'
+        | 'node'
     /** A custom role bound to one resource; null/absent means assignable anywhere at its scope. */
     readonly resourceId?: string | null
 }
@@ -31,7 +37,12 @@ export interface CatalogueAssignment {
     readonly role: string
     readonly scope: {
         readonly kind:
-            'platform' | 'project' | 'environment' | 'service' | 'node'
+            | 'platform'
+            | 'project'
+            | 'group'
+            | 'environment'
+            | 'service'
+            | 'node'
         readonly id?: string
     }
     readonly effect: 'allow' | 'deny'

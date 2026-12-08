@@ -16,15 +16,19 @@ describe('custom role scopes (FEAT-112)', () => {
     it('maps the product global scope to the stored platform kind', () => {
         expect(scopeKindOfRoleScope('global')).toBe('platform')
         expect(scopeKindOfRoleScope('project')).toBe('project')
+        expect(scopeKindOfRoleScope('group')).toBe('group')
         expect(roleScopeOfKind('platform')).toBe('global')
+        expect(roleScopeOfKind('group')).toBe('group')
         expect(roleScopeOfKind('service')).toBeNull()
         expect(normalizeRoleScope('platform')).toBe('global')
+        expect(normalizeRoleScope('group')).toBe('group')
         expect(normalizeRoleScope('nonsense')).toBeNull()
     })
 
     it('keeps platform-admin capabilities out of every resource scope', () => {
         expect(isPermissionAllowedAtScope('user:delete', 'global')).toBe(true)
         expect(isPermissionAllowedAtScope('user:delete', 'project')).toBe(false)
+        expect(isPermissionAllowedAtScope('user:delete', 'group')).toBe(false)
         expect(isPermissionAllowedAtScope('role:assign', 'project')).toBe(false)
         expect(isPermissionAllowedAtScope('settings:manage', 'node')).toBe(
             false
@@ -32,6 +36,8 @@ describe('custom role scopes (FEAT-112)', () => {
         expect(isPermissionAllowedAtScope('service:deploy', 'project')).toBe(
             true
         )
+        expect(isPermissionAllowedAtScope('service:deploy', 'group')).toBe(true)
+        expect(isPermissionAllowedAtScope('node:operate', 'group')).toBe(false)
         expect(
             isPermissionAllowedAtScope('service:deploy', 'environment')
         ).toBe(true)
