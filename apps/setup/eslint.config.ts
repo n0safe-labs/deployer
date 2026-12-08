@@ -1,5 +1,5 @@
 import nextjsConfig from '@deployer/config-eslint/nextjs'
-import { defineConfig } from '@n0safe-labs/config-eslint'
+import { defineConfig } from '@deployer/config-eslint'
 
 export default defineConfig([
     // `ui/` is its own workspace with its own `eslint.config.ts`; linting it

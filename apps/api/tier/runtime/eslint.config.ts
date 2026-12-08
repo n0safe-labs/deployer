@@ -1,6 +1,6 @@
 import libraryConfig from '@deployer/config-eslint/library'
 import nestjsConfig from '@deployer/config-eslint/nestjs'
-import { defineConfig } from '@n0safe-labs/config-eslint'
+import { defineConfig } from '@deployer/config-eslint'
 
 export default defineConfig([
     // Every Nest role the Effect + oRPC integration replaces is banned (docs/architecture/effect-orpc-conventions.md), file by file:

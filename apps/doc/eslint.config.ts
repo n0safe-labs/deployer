@@ -1,6 +1,6 @@
 import nextjsConfig from '@deployer/config-eslint/nextjs'
 // import mdxConfig from "@n0safe-labs/config-eslint/mdx";
-import { defineConfig } from '@n0safe-labs/config-eslint'
+import { defineConfig } from '@deployer/config-eslint'
 
 export default defineConfig([
     {

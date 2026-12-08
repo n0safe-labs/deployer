@@ -1,5 +1,5 @@
 import reactConfig from '@deployer/config-eslint/react'
-import { defineConfig } from '@n0safe-labs/config-eslint'
+import { defineConfig } from '@deployer/config-eslint'
 
 export default defineConfig([
     {
