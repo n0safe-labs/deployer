@@ -53,9 +53,9 @@ describe('runtime authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['database', 14],
-            // 70 is the DeploymentController's current surface; the extra route is the
+            // 71 is the DeploymentController's current surface; the extra route is the
             // concurrent queue-concurrency procedure, already pinned in its own spec.
-            ['deployment', 70],
+            ['deployment', 71],
             ['deploymentReleaseSet', 3],
             ['volumeBackup', 8],
             ['docker', 42],
