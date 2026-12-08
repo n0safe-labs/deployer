@@ -5,9 +5,12 @@ import {
     formRows,
     isCleanPatch,
     issuesByKey,
+    needsSaveConfirmation,
+    previewBlocksSave,
+    sameSettingsPatch,
 } from './model'
 
-import type { SettingsView } from './model'
+import type { SettingsImpactReport, SettingsView } from './model'
 
 const view = (overrides: Partial<SettingsView> = {}): SettingsView => ({
     etag: '1:1',
@@ -31,6 +34,17 @@ const view = (overrides: Partial<SettingsView> = {}): SettingsView => ({
             locked: false,
         },
     ],
+    ...overrides,
+})
+
+const impact = (
+    overrides: Partial<SettingsImpactReport> = {}
+): SettingsImpactReport => ({
+    readyToSave: true,
+    blocked: [],
+    confirmations: [],
+    notices: [],
+    truncated: false,
     ...overrides,
 })
 
@@ -94,5 +108,122 @@ describe('issuesByKey', () => {
         )
 
         expect(grouped.get('runtime.replicas')?.length).toBe(1)
+    })
+})
+
+describe('sameSettingsPatch', () => {
+    it('compares key and unset order insensitively', () => {
+        expect(
+            sameSettingsPatch(
+                {
+                    set: {
+                        'runtime.replicas': 3,
+                        'runtime.startCommand': 'node',
+                    },
+                    unset: ['runtime.healthCheck', 'runtime.ports'],
+                },
+                {
+                    set: {
+                        'runtime.startCommand': 'node',
+                        'runtime.replicas': 3,
+                    },
+                    unset: ['runtime.ports', 'runtime.healthCheck'],
+                }
+            )
+        ).toBe(true)
+    })
+
+    it('detects an added, a removed and an unset key', () => {
+        const base = { set: { 'runtime.replicas': 3 }, unset: [] }
+
+        expect(
+            sameSettingsPatch(base, {
+                set: { 'runtime.replicas': 3, 'runtime.startCommand': 'node' },
+                unset: [],
+            })
+        ).toBe(false)
+        expect(
+            sameSettingsPatch(
+                {
+                    set: {
+                        'runtime.replicas': 3,
+                        'runtime.startCommand': 'node',
+                    },
+                    unset: [],
+                },
+                base
+            )
+        ).toBe(false)
+        expect(
+            sameSettingsPatch(base, { set: base.set, unset: ['runtime.ports'] })
+        ).toBe(false)
+    })
+
+    it('detects a different value', () => {
+        expect(
+            sameSettingsPatch(
+                { set: { 'runtime.replicas': 3 }, unset: [] },
+                { set: { 'runtime.replicas': 4 }, unset: [] }
+            )
+        ).toBe(false)
+    })
+
+    it('treats a key set to undefined as present, not missing', () => {
+        expect(
+            sameSettingsPatch(
+                { set: { 'runtime.startCommand': undefined }, unset: [] },
+                { set: {}, unset: [] }
+            )
+        ).toBe(false)
+    })
+
+    it('treats two undefined values as the same', () => {
+        expect(
+            sameSettingsPatch(
+                { set: { 'runtime.startCommand': undefined }, unset: [] },
+                { set: { 'runtime.startCommand': undefined }, unset: [] }
+            )
+        ).toBe(true)
+    })
+})
+
+describe('previewBlocksSave', () => {
+    it('allows a ready report with no blockers', () => {
+        expect(previewBlocksSave(impact())).toBe(false)
+    })
+
+    it('blocks a report that is not ready to save', () => {
+        expect(previewBlocksSave(impact({ readyToSave: false }))).toBe(true)
+    })
+
+    it('blocks a report that lists a blocker, even when it claims to be ready', () => {
+        expect(
+            previewBlocksSave(
+                impact({
+                    readyToSave: true,
+                    blocked: [
+                        {
+                            path: 'runtime.replicas',
+                            code: 'refused',
+                            message: 'This service cannot scale.',
+                        },
+                    ],
+                })
+            )
+        ).toBe(true)
+    })
+})
+
+describe('needsSaveConfirmation', () => {
+    it('is false when the report lists no confirmation', () => {
+        expect(needsSaveConfirmation(impact())).toBe(false)
+    })
+
+    it('is true when the report lists a confirmation', () => {
+        expect(
+            needsSaveConfirmation(
+                impact({ confirmations: ['This recreates the container.'] })
+            )
+        ).toBe(true)
     })
 })

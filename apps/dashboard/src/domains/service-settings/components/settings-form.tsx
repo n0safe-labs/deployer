@@ -1,12 +1,14 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import type { ServiceSettingsImpactView } from '@deployer/bff-contracts'
 import { isSettable } from '@deployer/capabilities'
 import type { SettingSpec } from '@deployer/capabilities'
 import {
     Badge,
     Button,
+    ConfirmDialog,
     Field,
     InlineAlert,
     Panel,
@@ -27,9 +29,13 @@ import {
     formRows,
     isCleanPatch,
     issuesByKey,
+    needsSaveConfirmation,
+    previewBlocksSave,
+    sameSettingsPatch,
     type FormRow,
     type SettingsDraft,
     type SettingsIssue,
+    type SettingsPatch,
 } from '../model'
 
 import { JsonLane } from './json-lane'
@@ -236,6 +242,10 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
     const [draft, setDraft] = useState<SettingsDraft>({})
     const [jsonLane, setJsonLane] = useState(false)
     const [jsonSeed, setJsonSeed] = useState<Record<string, unknown>>({})
+    const [pendingConfirm, setPendingConfirm] = useState<{
+        readonly patch: SettingsPatch
+        readonly report: ServiceSettingsImpactView
+    } | null>(null)
 
     const view = query.data
     const rows = useMemo(
@@ -253,9 +263,27 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                 : buildSettingsPatch(view, draft),
         [view, draft]
     )
+    // The patch the form currently shows. A save captures the patch it previewed; an edit made
+    // while that request is in flight moves this ref, so the older patch is refused instead of
+    // writing a diff the operator has already changed. The sync runs after commit, so a handler
+    // always reads the patch of the latest rendered draft (refs are not touched during render).
+    const latestPatch = useRef(patch)
+    useEffect(() => {
+        latestPatch.current = patch
+    }, [patch])
     const save = usePatchServiceSettings(serviceId, environmentKind, view?.etag)
     const preview = usePreviewSettings(serviceId, environmentKind)
-    const impact = preview.data
+    // The preview report only describes the write it was asked about. A draft edit since then
+    // leaves `preview.data` in place, so compare its variables with the current patch; a report
+    // that does not match is shown as stale and never gates a save.
+    const currentImpact =
+        preview.data !== undefined &&
+        sameSettingsPatch(preview.variables, patch)
+            ? preview.data
+            : undefined
+    const shownImpact = currentImpact ?? preview.data
+    const staleImpact =
+        preview.data !== undefined && currentImpact === undefined
 
     if (query.isPending) {
         return <Panel>Reading the settings…</Panel>
@@ -282,6 +310,49 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
         setDraft((current) => ({ ...current, [key]: next }))
     }
 
+    /** Write exactly what the operator confirmed. Throws on refusal so an open dialog stays open. */
+    const commitSave = async (next: SettingsPatch) => {
+        await save.mutateAsync(next)
+        setPendingConfirm(null)
+        // An edit made while the save was in flight stays; only a draft that still matches the
+        // patch that was written is cleared.
+        if (!sameSettingsPatch(next, latestPatch.current)) return
+        setDraft({})
+        preview.reset()
+    }
+
+    /**
+     * Preview first, then decide: a blocked report never writes; a report with confirmations asks
+     * in a dialog; anything else saves. An existing report is reused only when it matches the
+     * current patch (see `currentImpact`), so a stale preview can never approve a newer edit.
+     */
+    const saveWithImpact = async () => {
+        if (isCleanPatch(patch) || save.isPending || preview.isPending) return
+        const capturedPatch = patch
+        let report: ServiceSettingsImpactView | undefined = currentImpact
+        if (report === undefined) {
+            try {
+                report = await preview.mutateAsync(capturedPatch)
+            } catch {
+                // `preview.isError` renders the failure inline; nothing is written.
+                return
+            }
+            // The form stayed editable during the preview. Saving the captured patch now would
+            // overwrite the newer edit, so leave the draft (and its stale preview) untouched.
+            if (!sameSettingsPatch(capturedPatch, latestPatch.current)) return
+        }
+        if (previewBlocksSave(report)) return
+        if (needsSaveConfirmation(report)) {
+            setPendingConfirm({ patch: capturedPatch, report })
+            return
+        }
+        try {
+            await commitSave(capturedPatch)
+        } catch {
+            // The toast names the refusal; the draft stays.
+        }
+    }
+
     return (
         <div className="space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -294,6 +365,8 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                         onValueChange={(next) => {
                             setEnvironment(next)
                             setDraft({})
+                            preview.reset()
+                            setPendingConfirm(null)
                         }}
                         options={[...ENVIRONMENTS]}
                     />
@@ -322,7 +395,11 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                     </Button>
                     <Button
                         variant="secondary"
-                        disabled={isCleanPatch(patch) || preview.isPending}
+                        disabled={
+                            isCleanPatch(patch) ||
+                            preview.isPending ||
+                            save.isPending
+                        }
                         onClick={() => {
                             preview.mutate(patch)
                         }}
@@ -334,23 +411,21 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                         disabled={isCleanPatch(patch)}
                         onClick={() => {
                             setDraft({})
+                            preview.reset()
                         }}
                     >
                         Reset
                     </Button>
                     <Button
                         variant="primary"
-                        loading={save.pending}
-                        disabled={isCleanPatch(patch)}
+                        loading={save.pending || preview.isPending}
+                        disabled={
+                            isCleanPatch(patch) ||
+                            save.pending ||
+                            preview.isPending
+                        }
                         onClick={() => {
-                            void save
-                                .mutateAsync(patch)
-                                .then(() => {
-                                    setDraft({})
-                                })
-                                .catch(() => {
-                                    // The toast names the refusal; the draft stays.
-                                })
+                            void saveWithImpact()
                         }}
                     >
                         Save{' '}
@@ -374,31 +449,94 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                 </div>
             ) : null}
 
-            {impact === undefined ? null : (
+            {preview.isError ? (
+                <InlineAlert
+                    tone="danger"
+                    title="The impact could not be previewed"
+                >
+                    {preview.error instanceof Error
+                        ? preview.error.message
+                        : 'Nothing was saved. Try again.'}
+                </InlineAlert>
+            ) : null}
+
+            {shownImpact === undefined ? null : (
                 <Panel title="What this change does" padded>
-                    <ul className="space-y-2">
-                        {impact.items.map((item, index) => (
-                            <li
-                                key={`${item.artifact}-${String(index)}`}
-                                className="flex flex-wrap items-center gap-2 text-sm"
+                    <div className="space-y-3">
+                        {staleImpact ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="This preview is out of date"
                             >
-                                <Badge>{item.severity}</Badge>
-                                <span className="font-mono text-xs">
-                                    {item.artifact}
-                                </span>
-                                <span className="text-muted-foreground">
-                                    {item.explanation}
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                    {impact.blocked.length > 0 ? (
-                        <InlineAlert tone="danger" title="This cannot be saved">
-                            {impact.blocked
-                                .map((item) => item.message)
-                                .join(' ')}
-                        </InlineAlert>
-                    ) : null}
+                                The impact below is for an earlier edit. Preview
+                                again.
+                            </InlineAlert>
+                        ) : null}
+                        <ul className="space-y-2">
+                            {shownImpact.items.map((item, index) => (
+                                <li
+                                    key={`${item.artifact}-${String(index)}`}
+                                    className="flex flex-wrap items-center gap-2 text-sm"
+                                >
+                                    <Badge>{item.severity}</Badge>
+                                    <span className="font-mono text-xs">
+                                        {item.artifact}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        {item.explanation}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                        {shownImpact.confirmations.length > 0 ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="This save needs confirmation"
+                            >
+                                <ul className="list-disc space-y-1 pl-4">
+                                    {shownImpact.confirmations.map(
+                                        (line, index) => (
+                                            <li
+                                                key={`${line}-${String(index)}`}
+                                            >
+                                                {line}
+                                            </li>
+                                        )
+                                    )}
+                                </ul>
+                            </InlineAlert>
+                        ) : null}
+                        {shownImpact.notices.length > 0 ? (
+                            <InlineAlert tone="info" title="Notes">
+                                <ul className="list-disc space-y-1 pl-4">
+                                    {shownImpact.notices.map((line, index) => (
+                                        <li key={`${line}-${String(index)}`}>
+                                            {line}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </InlineAlert>
+                        ) : null}
+                        {shownImpact.truncated ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="This preview is incomplete"
+                            >
+                                Some effects may be missing. Preview again after
+                                saving to see the rest.
+                            </InlineAlert>
+                        ) : null}
+                        {shownImpact.blocked.length > 0 ? (
+                            <InlineAlert
+                                tone="danger"
+                                title="This cannot be saved"
+                            >
+                                {shownImpact.blocked
+                                    .map((item) => item.message)
+                                    .join(' ')}
+                            </InlineAlert>
+                        ) : null}
+                    </div>
                 </Panel>
             )}
 
@@ -469,6 +607,50 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                           </div>
                       </Panel>
                   ))}
+
+            <ConfirmDialog
+                open={pendingConfirm !== null}
+                onOpenChange={(open) => {
+                    if (!open) setPendingConfirm(null)
+                }}
+                title="Save these settings?"
+                consequence="The impact preview lists effects that need your confirmation."
+                confirmLabel="Save settings"
+                destructive={
+                    pendingConfirm?.report.items.some(
+                        (item) => item.destructive === true
+                    ) ?? false
+                }
+                pending={save.pending}
+                onConfirm={async () => {
+                    if (pendingConfirm === null) return
+                    // The form stayed editable while the dialog was open. Confirm only the
+                    // patch the dialog was opened for; an edit since then discards the dialog.
+                    if (
+                        !sameSettingsPatch(
+                            pendingConfirm.patch,
+                            latestPatch.current
+                        )
+                    ) {
+                        setPendingConfirm(null)
+                        return
+                    }
+                    await commitSave(pendingConfirm.patch)
+                }}
+            >
+                <ul className="list-disc space-y-1 pl-4">
+                    {pendingConfirm?.report.confirmations.map((line, index) => (
+                        <li key={`${line}-${String(index)}`}>{line}</li>
+                    ))}
+                    {pendingConfirm?.report.items
+                        .filter((item) => item.confirmation === true)
+                        .map((item, index) => (
+                            <li key={`${item.path}-${String(index)}`}>
+                                {item.artifact}: {item.explanation}
+                            </li>
+                        ))}
+                </ul>
+            </ConfirmDialog>
         </div>
     )
 }

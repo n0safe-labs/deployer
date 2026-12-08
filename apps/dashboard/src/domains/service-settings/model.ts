@@ -71,6 +71,58 @@ export function isCleanPatch(patch: SettingsPatch): boolean {
     return Object.keys(patch.set).length === 0 && patch.unset.length === 0
 }
 
+/**
+ * Whether two writes describe the same change: key order and unset order do not matter.
+ *
+ * A key present with `undefined` is NOT the same as an absent key: `undefined` has no JSON
+ * representation, so one of the two patches would lose the key on the wire. `sameValue` compares
+ * the `set` records as objects (order-insensitively); the unset lists are sorted before comparing.
+ */
+export function sameSettingsPatch(
+    left: SettingsPatch,
+    right: SettingsPatch
+): boolean {
+    if (!sameValue(left.set, right.set)) return false
+    if (left.unset.length !== right.unset.length) return false
+    const leftUnset = [...left.unset].sort()
+    const rightUnset = [...right.unset].sort()
+    return leftUnset.every((key, index) => key === rightUnset[index])
+}
+
+/** The parts of an impact report the save gate reads; structural so no service contract is imported. */
+export interface SettingsImpactReport {
+    readonly readyToSave: boolean
+    readonly blocked: readonly {
+        readonly path: string
+        readonly code: string
+        readonly message: string
+        readonly fix?: string | undefined
+    }[]
+    readonly confirmations: readonly string[]
+    readonly notices: readonly string[]
+    readonly truncated: boolean
+}
+
+/**
+ * A save must not proceed while the preview lists a blocker.
+ *
+ * `readyToSave` already encodes "no blockers", but the explicit length check keeps a partial or
+ * older report from slipping past if the two ever disagree.
+ */
+export function previewBlocksSave(impact: SettingsImpactReport): boolean {
+    return !impact.readyToSave || impact.blocked.length > 0
+}
+
+/**
+ * A save needs explicit confirmation when the report lists consequences (`confirmations`).
+ * `readyToSave` does NOT cover this: a blocked-free report can still recreate a container.
+ */
+export function needsSaveConfirmation(
+    impact: Pick<SettingsImpactReport, 'confirmations'>
+): boolean {
+    return impact.confirmations.length > 0
+}
+
 export interface FormRow {
     readonly key: string
     readonly spec: SettingSpec
