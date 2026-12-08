@@ -10,7 +10,15 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import { services } from '@deployer/nest-schema/global/project/deployment'
-// Health check results table
+
+import { environments } from '../project/environment'
+
+/**
+ * Health probe history, written only by the fleet service-health probe runner.
+ *
+ * identity reads the latest row and the 24h probe ratio for analytics; the BFF reads
+ * bounded history/uptime to compose the service Health tab. Neither writes a probe.
+ */
 export const healthChecks = pgTable(
     'health_checks',
     {
@@ -18,6 +26,14 @@ export const healthChecks = pgTable(
         serviceId: uuid('service_id')
             .notNull()
             .references(() => services.id, { onDelete: 'cascade' }),
+        // Reserved for per-environment probes. The probe runner is service-scoped
+        // today, so this is written null until it can resolve an environment.
+        environmentId: uuid('environment_id').references(
+            () => environments.id,
+            {
+                onDelete: 'set null',
+            }
+        ),
         // Health check result data
         status: text('status', {
             enum: ['healthy', 'unhealthy', 'unknown', 'starting'],
@@ -40,10 +56,20 @@ export const healthChecks = pgTable(
         index('health_checks_service_id_idx').on(table.serviceId),
         index('health_checks_checked_at_idx').on(table.checkedAt),
         index('health_checks_status_idx').on(table.status),
+        index('health_checks_service_checked_at_idx').on(
+            table.serviceId,
+            table.checkedAt
+        ),
     ]
 )
 
-// Service health configuration table (stored as part of service configuration)
+/**
+ * Health probe configuration: cadence, timeout, retries and alert switches.
+ *
+ * The fleet probe runner is the single writer. The BFF reads alert state for the
+ * service Health tab; the identity notification dispatcher reads `alertOnFailure`
+ * and `alertWebhookUrl` through the existing planner when a probe fails.
+ */
 export const serviceHealthConfigs = pgTable(
     'service_health_configs',
     {
@@ -83,7 +109,7 @@ export const serviceHealthConfigs = pgTable(
     ]
 )
 
-// Cron job configuration for health checks
+// Durable sweep ledger for the fleet service-health probe runner.
 export const healthCheckJobs = pgTable('health_check_jobs', {
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull().unique(),

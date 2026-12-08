@@ -38,6 +38,7 @@ export type TableOwner =
     | 'runtime' // deployments, docker, runners
     | 'fleet' // cluster, nodes, providers, reachability
     | 'health' // probes and their history
+    | 'bff' // read-only composition for the console
     | 'platform' // app-wide config, versions, schema bookkeeping
 
 /**
@@ -242,10 +243,12 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     cloud_accounts: 'fleet',
     cloud_servers: 'fleet',
     bitbucket_webhook_events: 'fleet',
-    // ── health: probes and their history ────────────────────────────────────
-    health_checks: 'health',
-    health_check_jobs: 'health',
-    service_health_configs: 'health',
+    // Service health probes and their history. The probe writer lives in fleet — the
+    // health app has no schema/drizzle dependency, and fleet already hosts the
+    // lease/scheduler/egress stack the probe runner needs.
+    health_checks: 'fleet',
+    health_check_jobs: 'fleet',
+    service_health_configs: 'fleet',
 
     // ── platform: app-wide facts and schema bookkeeping ─────────────────────
     app_config: 'platform',
@@ -460,9 +463,15 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     },
     {
         table: 'health_checks',
-        writer: 'health',
-        readers: ['identity'],
-        reason: 'health owns probing: it decides what a check is, when it runs and whether a service is healthy, so it writes every row. identity reads the latest result and the probe ratio for the analytics service-health card (status plus 24h uptime); it never writes a check and cannot turn a probe into a second opinion about health.',
+        writer: 'fleet',
+        readers: ['identity', 'bff'],
+        reason: 'fleet is the sole writer of every probe row: it owns the declared health probe scheduler and the history its runner appends. identity reads the latest row and the 24h probe ratio for analytics only; the BFF reads bounded history and uptime to compose the service Health tab and never writes.',
+    },
+    {
+        table: 'service_health_configs',
+        writer: 'fleet',
+        readers: ['identity', 'bff'],
+        reason: 'the fleet probe runner owns probe cadence, timeouts, retries and the alert switches, so it is the only writer. The BFF reads the alert state to render the service Health tab. The identity process hosts the shared notification dispatcher, whose syncAlertRules reads alertOnFailure and alertWebhookUrl from this row when a service.down or service.up event is handled; it never writes.',
     },
     {
         table: 'github_deployment_rules',
