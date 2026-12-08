@@ -3,7 +3,13 @@ import { build } from '@n0safe-labs/pkg-build/config'
 /** Build configuration for `@deployer/runtime-contracts`. */
 export default build({
     root: '.',
-    entries: ['index.ts', 'mesh/index.ts'],
+    entries: [
+        'index.ts',
+        'mesh/index.ts',
+        'modules/requests.ts',
+        'modules/webhooks.ts',
+        'modules/secrets-providers.ts',
+    ],
     formats: ['esm'],
     flat: true,
     target: 'bun',

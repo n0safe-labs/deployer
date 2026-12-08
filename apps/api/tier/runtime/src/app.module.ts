@@ -28,6 +28,9 @@ import { DockerDomainModule } from './modules/docker/docker.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { ObservabilityModule } from './modules/observability/observability.module'
 import { RegistryDomainModule } from './modules/registry/registry.module'
+import { RequestsModule } from './modules/requests/requests.module'
+import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
+import { WebhooksModule } from './modules/webhooks/webhooks.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
@@ -114,6 +117,9 @@ export class RuntimeServiceModule extends createModuleContext({
         MeteringModule,
         DatabaseDomainModule,
         ObservabilityModule,
+        RequestsModule,
+        WebhooksModule,
+        SecretsProvidersModule,
         RegistryDomainModule,
         SchedulesModule,
     ],

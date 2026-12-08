@@ -1826,6 +1826,14 @@ export class DeploymentServiceImpl {
             secretKeys:
                 runtimeConfigurationSeed.service.secretEnvironmentVariables,
         })
+        // FEAT-143: a build secret may be an external reference. It is resolved
+        // HERE, before the job payload is sealed, because the builder needs the
+        // value and the worker must never receive a literal `vault://…`. The
+        // runtime environment is resolved later, at workload start, from the same
+        // provider documents.
+        const resolvedBuildSecrets = await resolveSecretEnvironment(
+            buildInputs.buildSecrets
+        )
         resolvedRuntimeConfiguration = {
             ...resolvedRuntimeConfiguration,
             effective: {
@@ -2131,8 +2139,8 @@ export class DeploymentServiceImpl {
                                     ? buildInputs.buildArgs
                                     : null,
                             buildSecrets:
-                                Object.keys(buildInputs.buildSecrets).length > 0
-                                    ? buildInputs.buildSecrets
+                                Object.keys(resolvedBuildSecrets).length > 0
+                                    ? resolvedBuildSecrets
                                     : null,
                             healthChecks: null,
                             // DEPLOY-054: the release phase travels with the job, so the executor

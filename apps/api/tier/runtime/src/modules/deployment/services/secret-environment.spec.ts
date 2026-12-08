@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import type { SecretProvider } from '@deployer/capabilities'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import {
+    registerExternalSecretProviders,
+    type ExternalSecretProvider,
+} from '../../secrets-providers/external-secret-reference'
 
 import {
     defaultSecretProviders,
@@ -146,6 +150,144 @@ describe('defaultSecretProviders', () => {
         expect(awsError).toBeInstanceOf(RuntimeInvalid)
         expect((awsError as RuntimeInvalid).publicMessage()).toContain(
             "no provider 'aws'"
+        )
+    })
+})
+
+const external = (
+    provider: 'vault' | 'infisical',
+    resolve: ExternalSecretProvider['resolve']
+): ExternalSecretProvider => ({ provider, resolve })
+
+afterEach(() => {
+    registerExternalSecretProviders([])
+})
+
+describe('resolveSecretEnvironment — managed providers', () => {
+    it('resolves vault:// and infisical:// references into the runtime env', async () => {
+        await expect(
+            resolveSecretEnvironment(
+                {
+                    DB_PASSWORD: 'vault://secret/prod/database#password',
+                    API_TOKEN: 'infisical://prod/api/API_TOKEN',
+                    PORT: '8080',
+                },
+                [],
+                [
+                    external('vault', (ref) =>
+                        Promise.resolve(
+                            ref.provider === 'vault'
+                                ? `vault:${ref.path}:${ref.key}`
+                                : null
+                        )
+                    ),
+                    external('infisical', (ref) =>
+                        Promise.resolve(
+                            ref.provider === 'infisical'
+                                ? `infisical:${ref.path}:${ref.key}`
+                                : null
+                        )
+                    ),
+                ]
+            )
+        ).resolves.toEqual({
+            DB_PASSWORD: 'vault:prod/database:password',
+            API_TOKEN: 'infisical:/prod/api:API_TOKEN',
+            PORT: '8080',
+        })
+    })
+
+    it('refuses a managed reference when no provider is registered', async () => {
+        const error = await resolveSecretEnvironment(
+            { DB_PASSWORD: 'vault://secret/prod/database#password' },
+            [],
+            []
+        ).catch((caught: unknown) => caught)
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        const message = (error as RuntimeInvalid).publicMessage()
+        expect(message).toContain("'DB_PASSWORD'")
+        expect(message).toContain('vault://secret/prod/database#password')
+        expect(message).toContain("no 'vault' provider is configured")
+    })
+
+    it('refuses a missing key instead of blanking the variable', async () => {
+        const error = await resolveSecretEnvironment(
+            { DB_PASSWORD: 'vault://secret/prod/database#password' },
+            [],
+            [external('vault', () => Promise.resolve(null))]
+        ).catch((caught: unknown) => caught)
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        expect((error as RuntimeInvalid).publicMessage()).toContain(
+            "provider 'vault' has no such key"
+        )
+    })
+
+    it('includes a provider failure without leaking a secret', async () => {
+        const error = await resolveSecretEnvironment(
+            { DB_PASSWORD: 'infisical://prod/database/DATABASE_PASSWORD' },
+            [],
+            [
+                external('infisical', () =>
+                    Promise.reject(
+                        new Error('infisical: key was refused (HTTP 403)')
+                    )
+                ),
+            ]
+        ).catch((caught: unknown) => caught)
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        const message = (error as RuntimeInvalid).publicMessage()
+        expect(message).toContain("provider 'infisical' failed")
+        expect(message).toContain('HTTP 403')
+        expect(message).not.toContain('hunter2')
+    })
+
+    it('leaves a string that merely starts with a scheme as a literal', async () => {
+        const values = { NOTE: 'vault://not a reference' }
+        await expect(resolveSecretEnvironment(values, [], [])).resolves.toBe(
+            values
+        )
+    })
+
+    it('uses the process-wide registry the providers module installs', async () => {
+        registerExternalSecretProviders([
+            external('vault', () => Promise.resolve('registered-value')),
+        ])
+        await expect(
+            resolveSecretEnvironment(
+                { DB_PASSWORD: 'vault://secret/prod/database#password' },
+                []
+            )
+        ).resolves.toEqual({ DB_PASSWORD: 'registered-value' })
+    })
+})
+
+describe('resolveSecretEnvironment — build secrets', () => {
+    it('resolves a build-secret map before the job payload is sealed', async () => {
+        const buildSecrets = {
+            NPM_TOKEN: 'vault://secret/build/npm#token',
+            OTHER: 'literal',
+        }
+        await expect(
+            resolveSecretEnvironment(
+                buildSecrets,
+                [],
+                [external('vault', () => Promise.resolve('npm_live_token'))]
+            )
+        ).resolves.toEqual({
+            NPM_TOKEN: 'npm_live_token',
+            OTHER: 'literal',
+        })
+    })
+
+    it('fails the build instead of mounting a reference literal', async () => {
+        const error = await resolveSecretEnvironment(
+            { NPM_TOKEN: 'vault://secret/build/npm#token' },
+            [],
+            []
+        ).catch((caught: unknown) => caught)
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        expect((error as RuntimeInvalid).publicMessage()).toContain(
+            'vault://secret/build/npm#token'
         )
     })
 })

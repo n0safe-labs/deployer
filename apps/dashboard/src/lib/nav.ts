@@ -94,6 +94,19 @@ export const WORK: readonly NavItem[] = [
         description: 'Nodes, containers, images and volumes',
     },
     {
+        href: '/settings/webhooks',
+        label: 'Webhooks',
+        icon: Webhook,
+        description: 'Signed outbound event deliveries',
+    },
+    {
+        href: '/requests',
+        label: 'Requests',
+        icon: Activity,
+        key: 'q',
+        description: 'Traefik access-log traffic, errors and latency',
+    },
+    {
         href: '/network',
         label: 'Network',
         icon: Globe,

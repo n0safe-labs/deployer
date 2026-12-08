@@ -1,0 +1,229 @@
+import { Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+
+import { DockerEngine } from '@deployer/docker'
+import type { RequestsQuery } from '@deployer/runtime-contracts/modules/requests'
+
+import { RequestsRepositoryPort } from '../requests.ports'
+import {
+    REQUEST_EVENT_MAX_ROWS,
+    statusClassOf,
+    type RequestEventFilters,
+    type RequestEventRecord,
+} from '../requests.types'
+import {
+    TraefikAccessLogSource,
+    type TraefikAccessLogSourceShape,
+    type TraefikIngress,
+} from '../traefik-access-log.source'
+
+import { RequestsReadService } from './requests-read.service'
+
+const NOW = Date.parse('2026-12-08T12:00:00.000Z')
+
+const INGRESS: TraefikIngress = {
+    containerId: 'container-1',
+    name: 'deployer-traefik',
+    image: 'traefik:v3.6',
+    accessLogEnabled: true,
+    accessLogFormat: 'json',
+    writesToFile: false,
+}
+
+function query(overrides: Partial<RequestsQuery> = {}): RequestsQuery {
+    return {
+        range: '1h',
+        limit: 100,
+        ...overrides,
+    }
+}
+
+function event(
+    overrides: Partial<RequestEventRecord> = {}
+): RequestEventRecord {
+    const status = overrides.status ?? 200
+    return {
+        id: overrides.id ?? '00000000-0000-4000-8000-000000000001',
+        occurredAt:
+            overrides.occurredAt ?? new Date('2026-12-08T11:59:30.000Z'),
+        method: overrides.method ?? 'GET',
+        host: overrides.host ?? 'api.example.com',
+        path: overrides.path ?? '/v1/items',
+        status,
+        statusClass: overrides.statusClass ?? statusClassOf(status),
+        durationMs: overrides.durationMs ?? 12,
+        bytes: overrides.bytes ?? 100,
+        clientAddress: overrides.clientAddress ?? '203.0.113.7',
+        userAgent: overrides.userAgent ?? null,
+        router: overrides.router ?? 'api@docker',
+        service: overrides.service ?? 'api-svc@docker',
+        entryPoint: overrides.entryPoint ?? 'public',
+        requestId: overrides.requestId ?? null,
+    }
+}
+
+function setup(options?: {
+    rows?: readonly RequestEventRecord[]
+    ingress?: TraefikIngress | null
+    reason?: string | null
+    latest?: Date | null
+}) {
+    const listEvents = vi.fn(
+        (
+            _filters: RequestEventFilters,
+            _limit: number
+        ): Promise<readonly RequestEventRecord[]> =>
+            Promise.resolve(options?.rows ?? [])
+    )
+    const repository = {
+        listEvents,
+        latestOccurredAt: vi.fn(() => Promise.resolve(options?.latest ?? null)),
+        recordEvents: vi.fn(() => Promise.resolve(0)),
+        prune: vi.fn(() => Promise.resolve(undefined)),
+    }
+    const source: TraefikAccessLogSourceShape = {
+        discover: vi.fn(() =>
+            Effect.succeed({
+                ingress:
+                    options?.ingress === undefined ? INGRESS : options.ingress,
+                reason: options?.reason ?? null,
+            })
+        ),
+        read: vi.fn(() => Effect.succeed(null)),
+    }
+    const service = new RequestsReadService.live({
+        now: () => new Date(NOW),
+    })
+
+    const run = (input: RequestsQuery) =>
+        Effect.runPromise(
+            service
+                .read(input)
+                .pipe(
+                    Effect.provideService(RequestsRepositoryPort, repository),
+                    Effect.provideService(TraefikAccessLogSource, source),
+                    Effect.provideService(DockerEngine, {} as never)
+                )
+        )
+
+    return { run, repository, source, service, listEvents }
+}
+
+describe('RequestsReadService', () => {
+    it('aggregates the bounded sample and maps events for the screen', async () => {
+        const { run, listEvents } = setup({
+            rows: [
+                event(),
+                event({
+                    id: '00000000-0000-4000-8000-000000000002',
+                    status: 503,
+                    durationMs: 90,
+                    bytes: 300,
+                }),
+            ],
+        })
+
+        const read = await run(
+            query({
+                host: 'API.EXAMPLE.COM',
+                method: 'GET',
+                statusClass: '2xx',
+            })
+        )
+
+        expect(read.summary.total).toBe(2)
+        expect(read.summary.errors).toBe(1)
+        expect(read.summary.errorRate).toBe(0.5)
+        expect(read.summary.bytes).toBe(400)
+        expect(read.events).toHaveLength(2)
+        expect(read.events[0]?.path).toBe('/v1/items')
+        expect(read.source).toMatchObject({
+            configured: true,
+            ingress: 'deployer-traefik',
+            accessLogEnabled: true,
+            format: 'json',
+            reason: null,
+            retentionDays: 7,
+            maxRows: 20_000,
+            lastEventAt: '2026-12-08T11:59:30.000Z',
+        })
+        expect(read.applied).toMatchObject({
+            host: 'API.EXAMPLE.COM',
+            method: 'GET',
+            statusClass: '2xx',
+            limit: 100,
+        })
+        expect(listEvents).toHaveBeenCalledWith(
+            expect.objectContaining({
+                host: 'API.EXAMPLE.COM',
+                method: 'GET',
+                statusClass: '2xx',
+            }),
+            REQUEST_EVENT_MAX_ROWS + 1
+        )
+    })
+
+    it('reports a not-configured ingress without inventing events', async () => {
+        const { run } = setup({
+            ingress: {
+                ...INGRESS,
+                accessLogEnabled: false,
+                accessLogFormat: null,
+            },
+            reason: 'The Traefik ingress is running without access logs.',
+        })
+
+        const read = await run(query())
+
+        expect(read.events).toEqual([])
+        expect(read.summary.total).toBe(0)
+        expect(read.summary.bytes).toBeNull()
+        expect(read.source).toMatchObject({
+            configured: false,
+            reason: 'The Traefik ingress is running without access logs.',
+            ingress: 'deployer-traefik',
+        })
+    })
+
+    it('reports a missing ingress as unknown, not as no traffic', async () => {
+        const { run } = setup({
+            ingress: null,
+            reason: 'No running Traefik ingress container was found on this node.',
+        })
+
+        const read = await run(query())
+
+        expect(read.source.configured).toBe(false)
+        expect(read.source.ingress).toBeNull()
+        expect(read.source.reason).toContain('No running Traefik ingress')
+    })
+
+    it('says when the aggregate sample was truncated at the row cap', async () => {
+        const rows = Array.from(
+            { length: REQUEST_EVENT_MAX_ROWS + 1 },
+            (_, index) =>
+                event({
+                    id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+                })
+        )
+        const { run } = setup({ rows })
+
+        const read = await run(query({ limit: 5 }))
+
+        expect(read.truncated).toBe(true)
+        expect(read.summary.total).toBe(REQUEST_EVENT_MAX_ROWS)
+        expect(read.events).toHaveLength(5)
+    })
+
+    it('bounds the requested page even when the contract input is out of range', async () => {
+        const { run, listEvents } = setup({
+            rows: [event()],
+        })
+
+        const read = await run(query({ limit: 10_000 }))
+
+        expect(read.applied.limit).toBe(200)
+        expect(read.events).toHaveLength(1)
+        expect(listEvents).toHaveBeenCalled()
+    })
+})

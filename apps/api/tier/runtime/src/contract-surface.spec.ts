@@ -22,6 +22,8 @@ import {
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
+import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
+import { secretsProviderContract } from '@deployer/runtime-contracts/modules/secrets-providers'
 import {
     collectControllerRoutes,
     collectContractRoutes,
@@ -51,6 +53,8 @@ const contract = oc.router({
     previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,
     requests: requestsContract,
+    webhooks: webhookContract,
+    secretsProviders: secretsProviderContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

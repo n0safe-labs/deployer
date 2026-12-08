@@ -16,6 +16,14 @@ import type { SecretProvider } from '@deployer/capabilities'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
+import {
+    externalSecretProviderFor,
+    externalSecretReferenceText,
+    parseExternalSecretReference,
+    registeredExternalSecretProviders,
+    type ExternalSecretProvider,
+} from '../../secrets-providers/external-secret-reference'
+
 /**
  * Where `file` references are read from. A deployment can point it at a mounted secret store
  * without a code change; docker secrets are at `/run/secrets` by default.
@@ -102,34 +110,89 @@ export function defaultSecretProviders(
 }
 
 /**
- * The deploy-time env assembly: every `secret://<provider>/<key>[#<label>]` value is replaced by
- * the provider's secret, in memory, right before the runner receives the map.
+ * The deploy-time env assembly: every external reference is replaced by the
+ * provider's secret, in memory, right before the runner receives the map.
  *
- * An unresolvable reference refuses the deployment with the env key, provider and secret key named.
- * It is never logged and never replaced by `''` — a workload that starts with a blank token is
- * worse than a deployment that says which secret is missing.
+ * Two grammars are accepted:
+ *   - `secret://<provider>/<key>[#<label>]` — the process/environment backends
+ *     (env, file, gcp, aws, and the legacy VAULT_ADDR/VAULT_TOKEN path);
+ *   - `vault://<mount>/<path>#<field>` and `infisical://<path>/<key>` — a
+ *     provider configured in Settings → Secrets → Providers, resolved through
+ *     the process-wide hand-off the providers module installs at boot.
+ *
+ * An unresolvable reference refuses the deployment with the env key, provider
+ * and secret key named. It is never logged and never replaced by `''` — a
+ * workload that starts with a blank token is worse than a deployment that says
+ * which secret is missing.
  */
 export async function resolveSecretEnvironment(
     values: Record<string, string>,
-    providers: readonly SecretProvider[] = defaultSecretProviders()
+    providers: readonly SecretProvider[] = defaultSecretProviders(),
+    externalProviders: readonly ExternalSecretProvider[] = registeredExternalSecretProviders()
 ): Promise<Record<string, string>> {
-    const hasReference = Object.values(values).some((value) =>
+    const hasLegacyReference = Object.values(values).some((value) =>
         value.startsWith(SECRET_REF_PREFIX)
     )
-    if (!hasReference) return values
+    const hasExternalReference = Object.values(values).some(
+        (value) => parseExternalSecretReference(value) !== null
+    )
+    if (!hasLegacyReference && !hasExternalReference) return values
 
-    const resolution = await resolveSecretRefs(values, providers)
-    const [first] = resolution.issues
-    if (first !== undefined) {
-        const version =
-            first.ref.version === null ? '' : `#${first.ref.version}`
-        throw new RuntimeInvalid({
-            reason:
-                `Environment variable '${first.key}' references ` +
-                `'${SECRET_REF_PREFIX}${first.ref.provider}/${first.ref.key}${version}', ` +
-                `which cannot be resolved: ${first.message}`,
-        })
+    let resolvedValues: Record<string, string> = { ...values }
+    if (hasLegacyReference) {
+        const resolution = await resolveSecretRefs(values, providers)
+        const [first] = resolution.issues
+        if (first !== undefined) {
+            const version =
+                first.ref.version === null ? '' : `#${first.ref.version}`
+            throw new RuntimeInvalid({
+                reason:
+                    `Environment variable '${first.key}' references ` +
+                    `'${SECRET_REF_PREFIX}${first.ref.provider}/${first.ref.key}${version}', ` +
+                    `which cannot be resolved: ${first.message}`,
+            })
+        }
+        resolvedValues = resolution.values
     }
 
-    return resolution.values
+    for (const [key, value] of Object.entries(values)) {
+        const reference = parseExternalSecretReference(value)
+        if (reference === null) continue
+        const text = externalSecretReferenceText(reference)
+        const provider = externalSecretProviderFor(
+            reference.provider,
+            externalProviders
+        )
+        if (provider === null) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Environment variable '${key}' references '${text}', which cannot be resolved: ` +
+                    `no '${reference.provider}' provider is configured. Add it in Settings → Secrets → Providers.`,
+            })
+        }
+        let secret: string | null
+        try {
+            secret = await provider.resolve(reference)
+        } catch (error) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Environment variable '${key}' references '${text}', ` +
+                    `which cannot be resolved: provider '${reference.provider}' failed: ${errorText(error)}`,
+            })
+        }
+        if (secret === null) {
+            throw new RuntimeInvalid({
+                reason:
+                    `Environment variable '${key}' references '${text}', ` +
+                    `which cannot be resolved: provider '${reference.provider}' has no such key.`,
+            })
+        }
+        resolvedValues[key] = secret
+    }
+
+    return resolvedValues
+}
+
+function errorText(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
 }

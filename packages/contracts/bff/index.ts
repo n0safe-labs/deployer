@@ -27,6 +27,9 @@ import { projectsContract } from './modules/projects'
 import { provisioningContract } from './modules/provisioning'
 import { registriesContract } from './modules/registries'
 import { releasesContract } from './modules/releases'
+import { bffRequestsContract } from './modules/requests'
+import { webhooksContract } from './modules/webhooks'
+import { secretsProvidersContract } from './modules/secrets-providers'
 import { serviceBuildContract } from './modules/service-build'
 import { serviceHealthContract } from './modules/service-health'
 import { serviceObservabilityContract } from './modules/service-observability'
@@ -81,6 +84,9 @@ type BffContractShape = {
     onCall: typeof onCallContract
     logDrains: typeof logDrainsContract
     projects: typeof projectsContract
+    requests: typeof bffRequestsContract
+    webhooks: typeof webhooksContract
+    secretsProviders: typeof secretsProvidersContract
     uploads: typeof uploadsContract
     usage: typeof usageContract
     metering: typeof bffMeteringContract
@@ -123,6 +129,9 @@ export const bffContract: BffContractShape = oc.router({
     onCall: onCallContract,
     logDrains: logDrainsContract,
     projects: projectsContract,
+    requests: bffRequestsContract,
+    webhooks: webhooksContract,
+    secretsProviders: secretsProvidersContract,
     uploads: uploadsContract,
     usage: usageContract,
     metering: bffMeteringContract,
@@ -167,6 +176,9 @@ export * from './modules/inbox'
 export * from './modules/integrations'
 export * from './modules/on-call'
 export * from './modules/projects'
+export * from './modules/requests'
+export * from './modules/webhooks'
+export * from './modules/secrets-providers'
 export * from './modules/uploads'
 export * from './modules/provisioning'
 // The setup module is the BFF's own (the wizard's client surface and the preflight report it

@@ -1,0 +1,33 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import { bffRequestsContract } from '@deployer/bff-contracts/modules/requests'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
+
+import {
+    requireAuth,
+    requirePlatformRole,
+} from '@/core/modules/auth/orpc/middlewares'
+
+import { RequestsService } from '../services/requests.service'
+
+const REQUESTS_ROLES = ['superAdmin', 'admin', 'operator'] as const
+
+const DELEGATED =
+    'the runtime owns the ingress log reader, the bounded event store and the aggregates; the BFF forwards the caller and re-checks the platform role'
+
+/** `/requests` — platform-wide ingress traffic. Only an operator role may read it. */
+@Controller()
+export class RequestsController {
+    @Implement(bffRequestsContract.get)
+    get() {
+        return procedure(bffRequestsContract.get)
+            .use(requireAuth())
+            .use(requirePlatformRole([...REQUESTS_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const requests = yield* RequestsService
+                return yield* requests.screen(input.query)
+            })
+    }
+}

@@ -53,6 +53,9 @@ import { PlatformMetricsModule } from './modules/platform-metrics/platform-metri
 import { ProjectsModule } from './modules/projects/projects.module'
 import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
+import { RequestsModule } from './modules/requests/requests.module'
+import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
+import { WebhooksModule } from './modules/webhooks/webhooks.module'
 import { ReleasesModule } from './modules/releases/releases.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 import { ServiceBuildModule } from './modules/service-build/service-build.module'
@@ -204,6 +207,9 @@ export class BffModule extends createModuleContext({
         UsageModule,
         MeteringModule,
         RegistriesModule,
+        RequestsModule,
+        WebhooksModule,
+        SecretsProvidersModule,
         ContainersModule,
         DatabasesModule,
         DockerCleanupModule,

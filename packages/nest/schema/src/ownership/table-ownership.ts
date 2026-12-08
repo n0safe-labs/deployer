@@ -203,6 +203,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // Read-only projections (the BFF's metering screen) go through runtime's contract.
     metering_samples: 'runtime',
     metering_rollups: 'runtime',
+    request_events: 'runtime',
+    webhook_subscriptions: 'runtime',
+    webhook_deliveries: 'runtime',
+    webhook_delivery_attempts: 'runtime',
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',
@@ -456,6 +460,18 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'health',
         readers: ['identity'],
         reason: 'health owns probing: it decides what a check is, when it runs and whether a service is healthy, so it writes every row. identity reads the latest result and the probe ratio for the analytics service-health card (status plus 24h uptime); it never writes a check and cannot turn a probe into a second opinion about health.',
+    },
+    {
+        table: 'github_deployment_rules',
+        writer: 'fleet',
+        readers: ['project'],
+        reason: 'FEAT-089 exports deployment rules as part of a project document. The project service reads the fleet-owned rows for that document and, during an import, inserts the copied rows inside the same project transaction so a half-imported project cannot publish rules for a project that was rolled back. Normal rule writes stay with fleet.',
+    },
+    {
+        table: 'service_schedules',
+        writer: 'runtime',
+        readers: ['project'],
+        reason: 'FEAT-089 exports a service schedule with its project. The project service reads the runtime-owned rows for the document and copies them inside the import transaction; a schedule is meaningless without the service row the same transaction creates, so the copy must commit or roll back with it. Normal schedule writes stay with runtime.',
     },
 ]
 

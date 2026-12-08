@@ -16,6 +16,9 @@ export * from './modules/observability'
 export * from './modules/schedule'
 export * from './modules/preview'
 export * from './modules/registry'
+export * from './modules/requests'
+export * from './modules/webhooks'
+export * from './modules/secrets-providers'
 
 import { oc } from '@orpc/contract'
 
@@ -31,6 +34,9 @@ import { logDrainContract } from './modules/log-drains'
 import { meteringContract } from './modules/metering'
 import { observabilityContract } from './modules/observability'
 import { embeddedRegistryContract } from './modules/registry'
+import { requestsContract } from './modules/requests'
+import { webhookContract } from './modules/webhooks'
+import { secretsProviderContract } from './modules/secrets-providers'
 import { scheduleContract } from './modules/schedule'
 
 /**
@@ -55,6 +61,9 @@ export const runtimeContract: {
     serviceVolumes: typeof serviceVolumeContract
     backups: typeof platformDbBackupContract
     buildServers: typeof buildServerContract
+    requests: typeof requestsContract
+    webhooks: typeof webhookContract
+    secretsProviders: typeof secretsProviderContract
     docker: typeof dockerContract
     observability: typeof observabilityContract
     schedules: typeof scheduleContract
@@ -66,6 +75,9 @@ export const runtimeContract: {
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,
     buildServers: buildServerContract,
+    requests: requestsContract,
+    webhooks: webhookContract,
+    secretsProviders: secretsProviderContract,
     docker: dockerContract,
     observability: observabilityContract,
     schedules: scheduleContract,

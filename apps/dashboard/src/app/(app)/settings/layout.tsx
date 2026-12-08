@@ -17,6 +17,8 @@ const TABS = [
     { href: '/settings/node', label: 'This node' },
     { href: '/settings/build-servers', label: 'Build servers' },
     { href: '/settings/secrets', label: 'Secrets' },
+    { href: '/settings/secrets/providers', label: 'Secrets providers' },
+    { href: '/settings/webhooks', label: 'Webhooks' },
     { href: '/settings/integrations', label: 'Integrations' },
     { href: '/settings/registries', label: 'Registries' },
     { href: '/settings/alerts', label: 'Alerts & incidents' },
