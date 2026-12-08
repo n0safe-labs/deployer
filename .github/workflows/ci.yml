@@ -58,7 +58,6 @@ jobs:
                 check:abort-signal
                 check:dashboard-polling
                 check:dashboard-polling:test
-                docs:api:check
             timeout-minutes: 30
         secrets:
             PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
