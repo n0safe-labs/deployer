@@ -650,6 +650,7 @@
         "@deployer/deployer-config": "*",
         "@deployer/orpc-utils": "workspace:*",
         "@deployer/ui": "*",
+        "@n0safe-labs/ui": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",

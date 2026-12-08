@@ -61,6 +61,9 @@ export default async function config(): Promise<NextConfig> {
         experimental: {
             turbopackRustReactCompiler: true,
             turbopackFileSystemCacheForDev: true,
+            // Never reuse a build cache from a failed run: Turbopack can panic on
+            // a partially written CSS graph. CI builds each app from clean output.
+            turbopackFileSystemCacheForBuild: false,
             ...(bunStoreRoots === undefined
                 ? {}
                 : { turbopackAdditionalRoots: bunStoreRoots }),

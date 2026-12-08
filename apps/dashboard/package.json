@@ -19,12 +19,16 @@
     "dependencies": {
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
+        "@deployer/capabilities": "*",
+        "@deployer/contracts-entities": "*",
+        "@deployer/deployer-config": "*",
+        "@deployer/orpc-utils": "workspace:*",
         "@deployer/ui": "*",
+        "@n0safe-labs/ui": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
         "@orpc/tanstack-query": "catalog:orpc",
-        "@deployer/orpc-utils": "workspace:*",
         "@tanstack/charts": "catalog:tanstack",
         "@tanstack/react-devtools": "catalog:tanstack",
         "@tanstack/react-form-devtools": "catalog:tanstack",
@@ -49,10 +53,7 @@
         "sonner": "catalog:ui",
         "tailwind-merge": "catalog:styling",
         "tw-animate-css": "catalog:ui",
-        "zod": "catalog:utils",
-        "@deployer/capabilities": "*",
-        "@deployer/contracts-entities": "*",
-        "@deployer/deployer-config": "*"
+        "zod": "catalog:utils"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

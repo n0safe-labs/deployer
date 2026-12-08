@@ -70,7 +70,9 @@ const result = Bun.spawnSync({
         'run',
         'test',
         '--filter=!@n0safe-labs/*',
-        '--concurrency=4',
+        // Two at a time: the test task builds its dependencies, and three Next
+        // apps plus a Vite build at four-way concurrency can exhaust the runner.
+        '--concurrency=2',
         '--continue',
         '--json',
     ],
@@ -96,7 +98,9 @@ if (WRITE) {
             4
         )}\n`
     )
-    console.log(`Wrote ${BASELINE_PATH} with ${String(tasks.length)} known-red task(s)`)
+    console.log(
+        `Wrote ${BASELINE_PATH} with ${String(tasks.length)} known-red task(s)`
+    )
     process.exit(0)
 }
 

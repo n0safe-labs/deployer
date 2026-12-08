@@ -12,11 +12,12 @@
  *   safety    IN MOTION only      hazard  failed / blocked
  */
 
-@import '../../../../vendor/packages/ui/src/styles/globals.css';
-/* The vendor stylesheet is the Tailwind entry (`@import 'tailwindcss'`). It is imported HERE, not from
-   `layout.tsx`, so this file is part of the same compile: its `@source` and `@theme inline` below
-   only take effect in the stylesheet Tailwind processes. As a separate plain CSS file they were
-   silently ignored (no status colours, no classes used only inside the design system). */
+@import '@n0safe-labs/ui/styles/globals.css';
+/* The shared UI stylesheet is the Tailwind entry (`@import 'tailwindcss'`). Import it through the
+   package export, not the monorepo vendor tree, so a standalone checkout resolves the copy that
+   ships with `@n0safe-labs/ui`. It is imported HERE, not from `layout.tsx`, so this file is part of
+   the same compile: its `@source` and `@theme inline` below only take effect in the stylesheet
+   Tailwind processes. */
 
 @source '../**/*.{ts,tsx}';
 /* The design system ships as TypeScript sources (`@deployer/ui/dashboard`): scan it so the

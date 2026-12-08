@@ -57,7 +57,9 @@ const config: NextConfig = {
         // compose mounts a named volume over `.next/dev` (dev) and
         // `.next/cache` (prod). See infra/infra/docker/compose/common/doc/.
         turbopackFileSystemCacheForDev: true,
-        turbopackFileSystemCacheForBuild: true,
+        // Off for the build: a cache restored from a failed run can carry a
+        // half-written CSS graph into the next prerender.
+        turbopackFileSystemCacheForBuild: false,
     },
     // React Compiler: automatic memoization.
     reactCompiler: true,
