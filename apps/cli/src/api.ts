@@ -1,4 +1,5 @@
 import type { Credentials } from './credentials'
+import { DEFAULT_API_URL } from './runtime/config'
 
 export class ApiError extends Error {
     constructor(
@@ -15,7 +16,7 @@ export function apiBase(
     credentials?: Pick<Credentials, 'apiUrl'> | null
 ): string {
     const configured = process.env.DEPLOYER_API_URL
-    const base = configured ?? credentials?.apiUrl ?? 'http://localhost:3001'
+    const base = configured ?? credentials?.apiUrl ?? DEFAULT_API_URL
     return base.replace(/\/+$/, '')
 }
 

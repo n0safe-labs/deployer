@@ -5,7 +5,7 @@
  * opens a browser session and never holds a cookie. One token, sent upstream on
  * every read, is the whole credential.
  */
-export const DEFAULT_API_URL = 'http://127.0.0.1:3007'
+export const DEFAULT_API_URL = 'http://api.deployer.localhost'
 
 export type McpConfig = {
     /** The BFF origin, with no trailing slash. May include a base path. */
@@ -64,7 +64,7 @@ export function normalizeApiUrl(raw: string): string {
         url = new URL(raw)
     } catch {
         throw new McpConfigError(
-            'DEPLOYER_API_URL must be an absolute http(s) URL, for example http://127.0.0.1:3007.'
+            'DEPLOYER_API_URL must be an absolute http(s) URL, for example http://api.deployer.localhost.'
         )
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {

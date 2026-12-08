@@ -75,8 +75,19 @@ export type DeployerEnvValues = {
     readonly stateDir?: string
 }
 
-/** The development API port. A release build supplies the hosted origin. */
-export const DEFAULT_API_URL = 'http://127.0.0.1:3007'
+/**
+ * The dev API, reached through the compose ingress (Traefik).
+ *
+ * Every host-facing route — console, setup, API — is on the same loopback ingress,
+ * so a host client uses the API hostname instead of a second published port.
+ */
+export const DEFAULT_API_URL = 'http://api.deployer.localhost'
+
+/**
+ * The direct loopback BFF, for a `native` Turbo stack where no ingress is running.
+ * Only chosen when `DEPLOYER_LOCAL_STACK=native`; compose stacks use the ingress.
+ */
+export const NATIVE_API_URL = 'http://127.0.0.1:3007'
 
 /** The local orchestration engine, published on loopback by the local override. */
 export const DEFAULT_ORCHESTRATOR_URL = 'http://127.0.0.1:3100'
@@ -99,6 +110,18 @@ export function defaultOrchestratorUrl(
     return environment === 'local'
         ? DEFAULT_ORCHESTRATOR_URL
         : DEFAULT_PRODUCTION_ORCHESTRATOR_URL
+}
+
+/**
+ * The BFF origin a local stack's host client should dial.
+ *
+ * Compose stacks (dev and prod) put the BFF behind Traefik, so the API hostname is
+ * the only stable origin. A `native` Turbo stack has no ingress, so it keeps the
+ * direct loopback port. An explicit `DEPLOYER_API_URL` always wins (handled by the
+ * caller).
+ */
+export function defaultApiUrl(localStack: LocalStack | undefined): string {
+    return localStack === 'native' ? NATIVE_API_URL : DEFAULT_API_URL
 }
 
 /** `$XDG_CONFIG_HOME/deployer`, else `~/.config/deployer`. */
@@ -214,7 +237,7 @@ export function environmentProfile(
     return {
         imageSource: values.imageSource ?? defaultImageSource(environment),
         endpoints: {
-            bffUrl: values.apiUrl ?? DEFAULT_API_URL,
+            bffUrl: values.apiUrl ?? defaultApiUrl(values.localStack),
             orchestratorUrl:
                 values.orchestratorUrl ?? defaultOrchestratorUrl(environment),
             setupUiUrl:
