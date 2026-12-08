@@ -160,6 +160,34 @@ fire-and-forget with a 5 s timeout and one retry on 5xx; a failure warns with th
 only. Deployment terminal transitions are emitted from the execution workflow's
 `emitTransition`, schedule execution failures from `ServiceScheduleRunner`.
 
+## Notification channels and the event matrix
+
+`core/modules/notifications` owns delivery for every channel. The registry is the
+extension point: `builtInChannelAdapters` registers Slack, Discord, the signed
+webhook, ntfy, Gotify, Pushover, Mattermost, Teams, Lark, Resend and Apprise;
+identity registers `push`; the module registers SMTP `email`. A new transport is
+an adapter + a `CHANNEL_SPECS` entry, never a second notification system.
+
+- Credentials live in `notification_channels.secrets`, one sealed JSON object
+  (`token`, `userKey`, `apiKey`, `larkSecret`). It is written through
+  `encryptedText` and never returned by a read; the read exposes `configured`
+  and `notConfiguredReason` instead.
+- `config` is non-secret (`topic`, `priority`, `from`, …) plus `eventRules` and
+  `severityThreshold`. The matrix is validated server-side against
+  `NOTIFIABLE_EVENT_TYPES`; an explicit rule wins over the stored `eventTypes`
+  allow-list, and `channelAcceptsEvent` is the one predicate the repository and
+  dispatcher both apply. A muted event or a below-threshold severity never
+  reaches an adapter; a switched-off channel never delivers.
+- Every HTTP adapter shares `postJson`/`postForm`: SSRF guard, redirect refusal,
+  capped response, timeout and a bounded retry. The ledger records `attempts`,
+  `status`, `statusCode` and `error`; cross-request retry and dead-lettering
+  stay with the event outbox.
+- The BFF (`modules/integrations`) forwards the screen's channel CRUD, test and
+  ledger reads to identity. Writes are operator-only (`push:stats`); the
+  dashboard reads the matrix from the same channel list and saves one rule at a
+  time through `integrations.channelUpdate`. There is no polling: the ledger is
+  read when the screen opens.
+
 ## Boot model: apps start behind setup, and onboarding belongs to `apps/setup`
 
 | Phase                                                           | Owner                             |
