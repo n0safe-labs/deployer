@@ -543,6 +543,7 @@
         "@deployer/swarm": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "@n0safe-labs/errors": "^1.0.0",
+        "@n0safe-labs/lifecycle": "^1.0.0",
         "@n0safe-labs/logger": "^1.0.0",
         "@n0safe-labs/type-guards": "^1.0.0",
         "@nestjs/common": "catalog:api:nest",
