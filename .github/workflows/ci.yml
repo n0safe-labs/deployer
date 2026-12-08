@@ -46,6 +46,11 @@ jobs:
                 # C6: a new Effect.tryPromise without an AbortSignal fails; the
                 # known backlog is `.abort-signal-baseline.json` and may only shrink.
                 check:abort-signal
+                # Transport standard: dashboard polling is a ratchet; a new
+                # `refetchInterval`/`setInterval` fails, and the guard's fixtures
+                # prove the ratchet itself.
+                check:dashboard-polling
+                check:dashboard-polling:test
         secrets: inherit
 
     build:

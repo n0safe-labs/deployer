@@ -1,0 +1,268 @@
+#!/usr/bin/env bun
+/**
+ * Fail on new client-side polling in `apps/dashboard/src`.
+ *
+ * ── WHY THIS EXISTS ─────────────────────────────────────────────────────────
+ * Realtime data is an oRPC stream (SSE) consumed through `ObservableLinkPlugin`
+ * (`docs/architecture/transport-standard.md`). A `refetchInterval` on a screen
+ * that already has a stream re-reads the same data in every open tab, ignores
+ * backpressure, and leaves a timer running for data the server already pushes.
+ * `setInterval` is the same mistake one level lower.
+ *
+ * The only approved dashboard interval is the live clock (`src/lib/use-now.ts`):
+ * it reads `Date.now()` for display, not platform data.
+ *
+ * ── THE LEGACY LIST IS A RATCHET ────────────────────────────────────────────
+ * The files below are the polling debt that existed when the rule was written.
+ * Each number is the count of `refetchInterval` sites in that file. Replace a
+ * poll with its stream, lower the number, and delete the entry at zero. Do not
+ * add an entry: a new poll fails the guard.
+ *
+ * Test files (`*.spec.*`, `*.test.*`, `__tests__/`, `__fixtures__/`) are skipped:
+ * they may drive fake timers and are not shipped.
+ *
+ * Usage: `bun --bun scripts/check-dashboard-polling.ts`
+ */
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
+const DASHBOARD = 'apps/dashboard'
+const SKIP = new Set(['node_modules', 'dist', '.next', '.turbo', 'coverage'])
+const SOURCE_FILE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
+const TEST_FILE =
+    /(?:^|\/)(?:__tests__|__fixtures__)\/|\.(?:spec|test)\.[^./]+$/
+
+export type PollingToken = 'refetchInterval' | 'setInterval'
+export type PollingViolationKind = 'new' | 'over-budget' | 'stale'
+
+export interface PollingSource {
+    /** Path relative to `apps/dashboard` (`src/...`). */
+    readonly file: string
+    readonly content: string
+}
+
+export interface PollingBaseline {
+    readonly refetchInterval: Readonly<Record<string, number>>
+    readonly setInterval: Readonly<Record<string, number>>
+}
+
+export interface PollingViolation {
+    readonly file: string
+    readonly line: number
+    readonly token: PollingToken
+    readonly kind: PollingViolationKind
+    readonly message: string
+}
+
+/**
+ * TODO(transport-standard): legacy client polling, counted per file.
+ *
+ * Every entry is debt, not permission. The matching stream replaces the poll;
+ * lower the count in the same change and delete the entry when it reaches zero.
+ */
+export const LEGACY_REFETCH_INTERVAL_SITES = {
+    'src/domains/access/hooks.ts': 1,
+    'src/domains/backups/hooks.ts': 1,
+    'src/domains/board/hooks.ts': 1,
+    'src/domains/containers/hooks.ts': 3,
+    'src/domains/email/hooks.ts': 1,
+    'src/domains/fleet/hooks.ts': 7,
+    'src/domains/fleet/provision-hooks.ts': 1,
+    'src/domains/fleet/swarm-hooks.ts': 5,
+    'src/domains/inbox/hooks.ts': 3,
+    'src/domains/log-drains/hooks.ts': 2,
+    'src/domains/network/hooks.ts': 2,
+    'src/domains/on-call/hooks.ts': 1,
+    'src/domains/platform-metrics/hooks.ts': 1,
+    'src/domains/releases/hooks.ts': 6,
+    'src/domains/service-config/observability-hooks.ts': 1,
+    'src/domains/settings/hooks.ts': 2,
+    'src/domains/swarm/hooks.ts': 1,
+    'src/domains/topology/internal-hooks.ts': 1,
+    'src/domains/upgrade/hooks.ts': 1,
+} as const satisfies Readonly<Record<string, number>>
+
+/**
+ * `useNow` refreshes a display clock through `useSyncExternalStore`. It is the
+ * one timer the dashboard may own; it is not data polling.
+ */
+export const APPROVED_SET_INTERVAL_SITES = {
+    'src/lib/use-now.ts': 1,
+} as const satisfies Readonly<Record<string, number>>
+
+const TOKENS: readonly PollingToken[] = ['refetchInterval', 'setInterval']
+
+const DEFAULT_BASELINE: PollingBaseline = {
+    refetchInterval: LEGACY_REFETCH_INTERVAL_SITES,
+    setInterval: APPROVED_SET_INTERVAL_SITES,
+}
+
+function normalizePath(file: string): string {
+    return file.replace(/\\/g, '/').replace(/^\.\//, '')
+}
+
+function lineOf(source: string, index: number): number {
+    let line = 1
+    for (let cursor = 0; cursor < index; cursor += 1) {
+        if (source[cursor] === '\n') line += 1
+    }
+    return line
+}
+
+/**
+ * The matching lines for one token. `\b` keeps `refetchIntervalInBackground`
+ * out: it only modifies a poll, it does not start one.
+ */
+function tokenLines(source: string, token: PollingToken): readonly number[] {
+    const pattern =
+        token === 'refetchInterval'
+            ? /\brefetchInterval\b/g
+            : /\bsetInterval\b/g
+    const lines: number[] = []
+    for (const match of source.matchAll(pattern)) {
+        lines.push(lineOf(source, match.index ?? 0))
+    }
+    return lines
+}
+
+function violationMessage(
+    token: PollingToken,
+    kind: PollingViolationKind,
+    allowed: number,
+    actual: number
+): string {
+    if (kind === 'stale') {
+        return `${token}: budget is ${String(allowed)} but the file has ${String(actual)}; lower it to ${String(actual)} (delete the entry at 0)`
+    }
+    if (kind === 'over-budget') {
+        return `${token}: legacy file budget is ${String(allowed)} but the file has ${String(actual)}; replace a poll with its stream instead of adding one`
+    }
+    if (token === 'refetchInterval') {
+        return 'new refetchInterval: realtime data belongs in an oRPC stream (docs/architecture/transport-standard.md)'
+    }
+    return 'new setInterval: use Effect Schedule/Stream for server work, or useNow for a display clock (docs/architecture/transport-standard.md)'
+}
+
+/**
+ * Violations in the supplied sources. Pure: the tests call this with fixtures,
+ * the CLI calls it with the real dashboard tree.
+ */
+export function findPollingViolations(
+    sources: readonly PollingSource[],
+    baseline: PollingBaseline = DEFAULT_BASELINE
+): readonly PollingViolation[] {
+    const counts = new Map<string, Map<PollingToken, readonly number[]>>()
+
+    for (const source of sources) {
+        const file = normalizePath(source.file)
+        if (TEST_FILE.test(file)) continue
+        const seen = new Map<PollingToken, readonly number[]>()
+        for (const token of TOKENS) {
+            const lines = tokenLines(source.content, token)
+            if (lines.length > 0) seen.set(token, lines)
+        }
+        if (seen.size > 0) counts.set(file, seen)
+    }
+
+    const violations: PollingViolation[] = []
+
+    for (const token of TOKENS) {
+        const budget = baseline[token]
+        for (const [file, seen] of counts) {
+            const lines = seen.get(token) ?? []
+            const allowed = budget[file] ?? 0
+            for (const line of lines.slice(allowed)) {
+                violations.push({
+                    file,
+                    line,
+                    token,
+                    kind: allowed === 0 ? 'new' : 'over-budget',
+                    message: violationMessage(
+                        token,
+                        allowed === 0 ? 'new' : 'over-budget',
+                        allowed,
+                        lines.length
+                    ),
+                })
+            }
+        }
+        for (const [file, allowed] of Object.entries(budget)) {
+            const actual = counts.get(file)?.get(token)?.length ?? 0
+            if (actual < allowed) {
+                violations.push({
+                    file,
+                    line: 1,
+                    token,
+                    kind: 'stale',
+                    message: violationMessage(token, 'stale', allowed, actual),
+                })
+            }
+        }
+    }
+
+    return violations
+}
+
+function walk(dir: string, out: string[] = []): string[] {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (SKIP.has(entry.name)) continue
+        const path = join(dir, entry.name)
+        if (entry.isDirectory()) walk(path, out)
+        else out.push(path)
+    }
+    return out
+}
+
+/** Every source file under `apps/dashboard/src`, with a deterministic order. */
+export function readDashboardSources(
+    root: string = ROOT
+): readonly PollingSource[] {
+    const base = join(root, DASHBOARD)
+    return walk(join(base, 'src'))
+        .filter((path) => SOURCE_FILE.test(path))
+        .sort()
+        .map((path) => ({
+            file: relative(base, path).split(sep).join('/'),
+            content: readFileSync(path, 'utf8'),
+        }))
+}
+
+function main(): number {
+    const violations = findPollingViolations(readDashboardSources())
+
+    if (violations.length > 0) {
+        console.error(
+            `FAIL: ${String(violations.length)} dashboard polling violation(s):\n`
+        )
+        for (const violation of violations) {
+            console.error(
+                `  ${violation.file}:${String(violation.line)}  ${violation.message}`
+            )
+        }
+        console.error(
+            '\nThe standard is docs/architecture/transport-standard.md. The legacy list is a ratchet:'
+        )
+        console.error(
+            'replace a poll with its stream and lower the count; never add a file or a site.'
+        )
+        return 1
+    }
+
+    const legacySites = Object.values(LEGACY_REFETCH_INTERVAL_SITES).reduce(
+        (total, sites) => total + sites,
+        0
+    )
+    const legacyFiles = Object.keys(LEGACY_REFETCH_INTERVAL_SITES).length
+    const clocks = Object.entries(APPROVED_SET_INTERVAL_SITES)
+        .map(([file, sites]) => `${file} (${String(sites)})`)
+        .join(', ')
+
+    console.log(
+        `PASS: no new dashboard polling — ${String(legacySites)} legacy refetchInterval site(s) in ${String(legacyFiles)} file(s); setInterval only in ${clocks}.`
+    )
+    return 0
+}
+
+if (import.meta.main) process.exit(main())

@@ -1,0 +1,18 @@
+import { createBaseConfig } from '@n0safe-labs/config-vitest/base'
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vitest/config'
+
+/**
+ * The root guard scripts are outside the app/package test projects, so their
+ * specs get their own tiny project. Run with `bun run check:dashboard-polling:test`.
+ */
+export default defineConfig(
+    createBaseConfig({
+        root: fileURLToPath(new URL('..', import.meta.url)),
+        test: {
+            environment: 'node',
+            globals: false,
+            include: ['scripts/check-dashboard-polling.spec.ts'],
+        },
+    })
+)

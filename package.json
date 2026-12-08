@@ -330,6 +330,8 @@
         "check:di-imports": "bun --bun scripts/check-di-imports.ts",
         "check:effect-runtime": "bun --bun scripts/check-effect-runtime.ts",
         "check:abort-signal": "bun --bun scripts/check-abort-signal.ts",
+        "check:dashboard-polling": "bun --bun scripts/check-dashboard-polling.ts",
+        "check:dashboard-polling:test": "bun --bun vitest run --config scripts/vitest.config.mts",
         "check:package-subpath-imports": "bun --bun scripts/check-package-subpath-imports.ts",
         "check:contract-errors": "bun --bun scripts/check-contract-errors.ts",
         "check:contract-implementations": "bun --bun scripts/check-contract-implementations.ts",
