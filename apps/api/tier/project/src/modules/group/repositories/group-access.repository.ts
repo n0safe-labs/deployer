@@ -10,7 +10,10 @@ import {
 import { DatabasePort } from '@project/core/database/database.port'
 
 import { ProjectConflict } from '../../project/domain/project.errors'
-import { conflictFromUniqueViolation } from '../../project/project-effects'
+import {
+    attempt,
+    conflictFromUniqueViolation,
+} from '../../project/project-effects'
 import { ProjectInfraFailure } from '../../project/project.failures'
 
 /** The same cap the group store enforces on the tree. */
@@ -81,9 +84,7 @@ export class GroupAccessRepository extends Context.Service<
     GroupAccessRepositoryShape
 >()('project/GroupAccessRepository') {
     static readonly live = class GroupAccessRepositoryImpl implements GroupAccessRepositoryShape {
-        list(
-            groupId: string
-        ): ReturnType<GroupAccessRepositoryShape['list']> {
+        list(groupId: string): ReturnType<GroupAccessRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* Effect.promise(() =>
@@ -195,28 +196,30 @@ export class GroupAccessRepository extends Context.Service<
                 ) {
                     seen.add(cursor)
                     const id = cursor
-                    const row = yield* Effect.tryPromise({
-                        try: async () => {
-                            const [found] = await db
-                                .select({
-                                    id: groups.id,
-                                    parentId: groups.parentId,
-                                    projectId: groups.projectId,
-                                    ownerId: groups.ownerId,
-                                    name: groups.name,
-                                    slug: groups.slug,
-                                })
-                                .from(groups)
-                                .where(eq(groups.id, id))
-                                .limit(1)
-                            return found
-                        },
-                        catch: (cause) => new ProjectInfraFailure({ cause }),
+                    /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return --
+                       The schema package's declaration build widens this Drizzle table to
+                       `any` under the type-aware rule; the row is annotated as
+                       GroupChainEntry and validated by the group service. */
+                    const row = yield* attempt(async () => {
+                        const [found] = await db
+                            .select({
+                                id: groups.id,
+                                parentId: groups.parentId,
+                                projectId: groups.projectId,
+                                ownerId: groups.ownerId,
+                                name: groups.name,
+                                slug: groups.slug,
+                            })
+                            .from(groups)
+                            .where(eq(groups.id, id))
+                            .limit(1)
+                        return found
                     })
                     if (row === undefined) break
                     rows.push(row)
                     if (row.parentId === null || row.projectId !== null) break
                     cursor = row.parentId
+                    /* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
                 }
                 return rows
             })

@@ -102,12 +102,12 @@ function parseWindow(
 
     const entryProblems: string[] = []
 
-    const rawName = window['name']
+    const rawName = window.name
     const name = typeof rawName === 'string' ? rawName.trim() : ''
     if (name === '') entryProblems.push(`${label} needs a name.`)
 
     const days: number[] = []
-    const rawDays = window['days']
+    const rawDays = window.days
     if (rawDays !== undefined) {
         if (!Array.isArray(rawDays)) {
             entryProblems.push(
@@ -137,16 +137,16 @@ function parseWindow(
         }
     }
 
-    const rawFrom = window['from']
+    const rawFrom = window.from
     const fromProblem = timeProblem('from', rawFrom)
     if (fromProblem !== null) entryProblems.push(`${label}: ${fromProblem}`)
 
-    const rawTo = window['to']
+    const rawTo = window.to
     const toProblem = timeProblem('to', rawTo)
     if (toProblem !== null) entryProblems.push(`${label}: ${toProblem}`)
 
     let timezone = ''
-    const rawTimezone = window['timezone']
+    const rawTimezone = window.timezone
     if (typeof rawTimezone !== 'string' || rawTimezone.trim() === '') {
         entryProblems.push(`${label}: timezone is required.`)
     } else if (!isKnownTimeZone(rawTimezone)) {
@@ -158,7 +158,7 @@ function parseWindow(
     }
 
     let action: FreezeWindowSetting['action'] = 'block'
-    const rawAction = window['action']
+    const rawAction = window.action
     if (rawAction === 'block' || rawAction === 'queue') {
         action = rawAction
     } else {
@@ -166,7 +166,7 @@ function parseWindow(
     }
 
     let enabled = true
-    const rawEnabled = window['enabled']
+    const rawEnabled = window.enabled
     if (rawEnabled !== undefined) {
         if (typeof rawEnabled !== 'boolean') {
             entryProblems.push(`${label}: enabled must be true or false.`)
@@ -175,7 +175,7 @@ function parseWindow(
         }
     }
 
-    const explicitId = window['id']
+    const explicitId = window.id
     const id =
         typeof explicitId === 'string' && explicitId.trim() !== ''
             ? explicitId.trim()
@@ -246,7 +246,7 @@ export function parseFreezeWindowsSetting(value: unknown): ParsedFreezeWindows {
 
     if (Array.isArray(setting)) {
         return parseWindowEntries(
-            setting.map((raw, index) => ({
+            (setting as unknown[]).map((raw, index) => ({
                 fallbackId: `window-${String(index + 1)}`,
                 raw,
                 position: index + 1,

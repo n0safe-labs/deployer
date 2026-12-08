@@ -74,7 +74,9 @@ function listKey(groupId: string): QueryKey {
 
 /** The list, the inherited view and the person view all move when one grant changes. */
 function invalidateGroupAccess(queryClient: ReturnType<typeof useQueryClient>) {
-    void queryClient.invalidateQueries({ queryKey: orpc.groupAccess.list.key() })
+    void queryClient.invalidateQueries({
+        queryKey: orpc.groupAccess.list.key(),
+    })
     void queryClient.invalidateQueries({
         queryKey: orpc.groupAccess.effective.key(),
     })
@@ -111,12 +113,7 @@ export function useGroupEffectiveAccess(groupId: string, userId?: string) {
  */
 export function useGrantGroupAccess() {
     const queryClient = useQueryClient()
-    return useMutation<
-        GroupGrantView,
-        Error,
-        GroupGrantInput,
-        CreateContext
-    >({
+    return useMutation<GroupGrantView, Error, GroupGrantInput, CreateContext>({
         ...orpc.groupAccess.create.mutationOptions(),
         onMutate: async (input) => {
             const key = listKey(input.groupId)
@@ -160,19 +157,15 @@ export function useGrantGroupAccess() {
             toast.error(error.message)
         },
         onSuccess: (grant, _input, context) => {
-            if (context !== undefined) {
-                queryClient.setQueryData<GroupGrantList>(
-                    context.key,
-                    (current) =>
-                        current === undefined
-                            ? current
-                            : {
-                                  grants: current.grants.map((entry) =>
-                                      entry.id === context.id ? grant : entry
-                                  ),
-                              }
-                )
-            }
+            queryClient.setQueryData<GroupGrantList>(context.key, (current) =>
+                current === undefined
+                    ? current
+                    : {
+                          grants: current.grants.map((entry) =>
+                              entry.id === context.id ? grant : entry
+                          ),
+                      }
+            )
             toast.success('Access granted')
         },
         onSettled: () => {
