@@ -12,15 +12,17 @@ import type {
     DatabaseTemplateConfig,
     DeploymentTemplate,
     TemplateCompatibilityValidationInput,
-    TemplateCompatibilityValidationResult,
     TemplateCreateInput,
     TemplateInstallInput,
+    TemplateMigrationSafetyCheck,
+    TemplateRequirements,
     TemplateResolveInput,
     TemplateSetResolveInput,
     TemplateSetResolveResult,
     TemplateSetValidationInput,
     TemplateSetValidationResult,
     TemplateUpdateInput,
+    TemplateValidationIssue,
     TemplateValidationResult,
     TemplateVersionMigrationApplyInput,
     TemplateVersionMigrationApplyResult,
@@ -50,6 +52,16 @@ import { ServiceService } from '@/modules/service/services/service.service'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'
+import {
+    TemplateIncompatible,
+    TemplateMigrationConfirmationRequired,
+    TemplateMigrationDirection,
+    TemplateMigrationGap,
+    TemplateMigrationIncompatible,
+    TemplateMigrationInvalid,
+    TemplateMigrationKindMismatch,
+    TemplateMigrationSourceMismatch,
+} from '../template.errors'
 
 import {
     TEMPLATE_CATALOGUE,
@@ -58,8 +70,9 @@ import {
 } from './template-catalogue'
 import {
     buildCompatibilityMatrix,
+    latestTemplateVersions,
     listVersionTransforms,
-    previewVersionMigration,
+    previewVersionMigration as previewVersionMigrationRules,
     resolveTemplateChain,
     validateCompatibility,
     validateTemplate,
@@ -139,6 +152,54 @@ function templateVolumeMounts(
     return mounts.map((mount) =>
         mount.readOnly ? `${mount.target}:ro` : mount.target
     )
+}
+
+/** A stored row as the create/validate contract accepts it. */
+function validationInputOf(template: DeploymentTemplate): TemplateCreateInput {
+    return {
+        key: template.key,
+        name: template.name,
+        ...(template.description === null
+            ? {}
+            : { description: template.description }),
+        kind: template.kind,
+        scope: template.scope,
+        version: template.version,
+        status: template.status,
+        isSystem: template.isSystem,
+        ...(template.metadata === null ? {} : { metadata: template.metadata }),
+        config: template.config,
+    } as TemplateCreateInput
+}
+
+/** The requirements an app/database config declares, if any. */
+function requirementsOf(config: unknown): TemplateRequirements | undefined {
+    const app = appTemplateConfigSchema.safeParse(config)
+    if (app.success) return app.data.requires
+    const database = databaseTemplateConfigSchema.safeParse(config)
+    return database.success ? database.data.requires : undefined
+}
+
+/** The first real issue names the typed refusal an apply raises. */
+function migrationFailure(
+    issues: readonly TemplateValidationIssue[]
+): Error | undefined {
+    const first = issues.find((entry) => entry.severity === 'error')
+    if (first === undefined) return undefined
+    switch (first.code) {
+        case 'template.migration.gap':
+        case 'template.migration.missing':
+            return new TemplateMigrationGap({ reason: first.message })
+        case 'template.migration.downgrade':
+        case 'template.migration.direction':
+            return new TemplateMigrationDirection({ reason: first.message })
+        case 'template.migration.kind':
+            return new TemplateMigrationKindMismatch({ reason: first.message })
+        case 'template.migration.incompatible':
+            return new TemplateMigrationIncompatible({ reason: first.message })
+        default:
+            return new TemplateMigrationInvalid({ reason: first.message })
+    }
 }
 
 /**
@@ -292,10 +353,25 @@ export class TemplateServiceImpl {
         return Effect.succeed(buildCompatibilityMatrix())
     }
 
-    validateCompatibility(
-        input: TemplateCompatibilityValidationInput
-    ): TemplateCompatibilityValidationResult {
-        return validateCompatibility(input)
+    validateCompatibility(input: TemplateCompatibilityValidationInput) {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* TemplateStore
+            const template =
+                input.templateId === undefined
+                    ? null
+                    : yield* store.findById(input.templateId)
+            if (input.templateId !== undefined && template === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Template',
+                        id: input.templateId,
+                    })
+                )
+            return validateCompatibility(
+                input,
+                template === null ? undefined : requirementsOf(template.config)
+            )
+        })
     }
 
     resolve(input: TemplateResolveInput) {
@@ -364,32 +440,193 @@ export class TemplateServiceImpl {
     listVersionMigrations(
         input: TemplateVersionMigrationListInput
     ): TemplateVersionMigrationListResult {
-        return { transforms: listVersionTransforms(input) }
+        return {
+            transforms: listVersionTransforms(input),
+            latestVersions: latestTemplateVersions(),
+        }
     }
 
-    previewVersionMigration(
-        input: TemplateVersionMigrationPreviewInput
-    ): TemplateVersionMigrationPreviewResult {
-        const preview = previewVersionMigration({
-            fromVersion: input.sourceVersion,
-            toVersion: input.targetVersion,
-            direction: input.direction,
-            config: input.sourceConfig,
-            kind: input.kind,
+    previewVersionMigration(input: TemplateVersionMigrationPreviewInput) {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* TemplateStore
+            const template = yield* store.findById(input.templateId)
+            if (template === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Template',
+                        id: input.templateId,
+                    })
+                )
+            if (template.kind !== input.kind)
+                return yield* Effect.fail(
+                    new TemplateMigrationKindMismatch({
+                        reason: `Template is a ${template.kind}, not a ${input.kind}; the transform was built for another kind`,
+                    })
+                )
+            if (template.version !== input.sourceVersion)
+                return yield* Effect.fail(
+                    new TemplateMigrationSourceMismatch({
+                        reason: `Template is at ${template.version}, not the source version ${input.sourceVersion}; a preview cannot reconstruct a config the row no longer stores`,
+                    })
+                )
+
+            const installation =
+                input.installationId === undefined
+                    ? null
+                    : yield* store.findInstallationById(input.installationId)
+            if (input.installationId !== undefined && installation === null)
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TemplateInstallation',
+                        id: input.installationId,
+                    })
+                )
+            if (
+                installation !== null &&
+                installation.templateId !== input.templateId
+            )
+                return yield* Effect.fail(
+                    new TemplateMigrationSourceMismatch({
+                        reason: `Installation ${installation.id} belongs to template ${installation.templateId}, not ${input.templateId}`,
+                    })
+                )
+            if (
+                installation !== null &&
+                installation.templateVersion !== input.sourceVersion
+            )
+                return yield* Effect.fail(
+                    new TemplateMigrationSourceMismatch({
+                        reason: `Installation ${installation.id} is at ${installation.templateVersion}, not the migration source ${input.sourceVersion}`,
+                    })
+                )
+
+            const preview = previewVersionMigrationRules({
+                fromVersion: input.sourceVersion,
+                toVersion: input.targetVersion,
+                direction: input.direction,
+                // The row is the source of truth: a caller echo never decides what
+                // an install reads.
+                config: template.config,
+                kind: input.kind,
+            })
+
+            const compatibility = validateCompatibility(
+                { templateId: template.id, target: input.target },
+                requirementsOf(template.config)
+            )
+            const issues = [...preview.issues]
+            if (compatibility.status === 'incompatible') {
+                for (const reason of compatibility.reasons) {
+                    issues.push({
+                        code: 'template.migration.incompatible',
+                        message: reason,
+                        severity: 'error',
+                        path: ['target'],
+                    })
+                }
+            } else {
+                for (const warning of compatibility.warnings) {
+                    issues.push({
+                        code: 'template.migration.compatibility.unknown',
+                        message: warning,
+                        severity: 'warning',
+                        path: ['target'],
+                    })
+                }
+            }
+
+            const safetyChecks: TemplateMigrationSafetyCheck[] = [
+                {
+                    id: 'source-version',
+                    severity: 'info',
+                    status:
+                        template.version === input.sourceVersion
+                            ? 'pass'
+                            : 'fail',
+                    title: 'Stored version',
+                    message:
+                        template.version === input.sourceVersion
+                            ? `The stored template is at the previewed source ${input.sourceVersion}`
+                            : `The stored template is at ${template.version}, not the previewed source ${input.sourceVersion}`,
+                },
+                {
+                    id: 'installation-version',
+                    severity: 'info',
+                    status:
+                        installation === null
+                            ? 'skip'
+                            : installation.templateVersion ===
+                                input.sourceVersion
+                              ? 'pass'
+                              : 'fail',
+                    title: 'Installation version',
+                    message:
+                        installation === null
+                            ? 'No installation was named; only the template row is being previewed'
+                            : `Installation ${installation.name} records version ${installation.templateVersion}`,
+                },
+                {
+                    id: 'compatibility',
+                    severity:
+                        compatibility.status === 'incompatible'
+                            ? 'error'
+                            : 'info',
+                    status:
+                        compatibility.status === 'compatible'
+                            ? 'pass'
+                            : compatibility.status === 'incompatible'
+                              ? 'fail'
+                              : 'unknown',
+                    title: 'Target compatibility',
+                    message:
+                        compatibility.status === 'compatible'
+                            ? 'Every declared requirement passed on the target node'
+                            : compatibility.status === 'incompatible'
+                              ? compatibility.reasons.join('; ')
+                              : compatibility.warnings.length > 0
+                                ? compatibility.warnings.join('; ')
+                                : 'No target facts were supplied, so compatibility is unknown',
+                },
+                {
+                    id: 'config-valid',
+                    severity: 'info',
+                    status:
+                        preview.migratedConfig === undefined ? 'fail' : 'pass',
+                    title: 'Migrated config',
+                    message:
+                        preview.migratedConfig === undefined
+                            ? 'The migration did not produce a config'
+                            : 'The migrated config matches the template contract',
+                },
+            ]
+
+            return {
+                canMigrate:
+                    preview.canMigrate &&
+                    compatibility.status !== 'incompatible',
+                selectedTransform: preview.selectedTransform,
+                transforms: preview.transforms,
+                safetyChecks,
+                issues,
+                migratedConfig: preview.migratedConfig as
+                    | TemplateVersionMigrationPreviewResult['migratedConfig']
+                    | undefined,
+                changes: preview.changes,
+            }
         })
-        return {
-            canMigrate: preview.canMigrate,
-            selectedTransform: preview.selectedTransform,
-            safetyChecks: [],
-            issues: preview.issues,
-            migratedConfig: preview.migratedConfig as
-                | TemplateVersionMigrationPreviewResult['migratedConfig']
-                | undefined,
-        }
     }
 
     applyVersionMigration(input: TemplateVersionMigrationApplyInput) {
         return Effect.gen({ self: this }, function* () {
+            const dryRun = input.dryRun ?? false
+            const confirm = input.confirm ?? false
+            if (!dryRun && !confirm)
+                return yield* Effect.fail(
+                    new TemplateMigrationConfirmationRequired({
+                        reason: `Applying the ${input.sourceVersion} → ${input.targetVersion} migration changes the stored template and its installations; preview it, then confirm the apply`,
+                    })
+                )
+
             const store = yield* TemplateStore
             const template = yield* store.findById(input.templateId)
             if (template === null)
@@ -402,59 +639,93 @@ export class TemplateServiceImpl {
             if (
                 input.expectedCurrentVersion !== undefined &&
                 template.version !== input.expectedCurrentVersion
-            ) {
+            )
                 return yield* Effect.fail(
-                    new ProjectInvalid({
+                    new TemplateMigrationSourceMismatch({
                         reason: `Template is at ${template.version}, not ${input.expectedCurrentVersion}`,
                     })
                 )
-            }
-            if (template.kind !== input.kind) {
+            if (template.kind !== input.kind)
                 return yield* Effect.fail(
-                    new ProjectInvalid({
+                    new TemplateMigrationKindMismatch({
                         reason: `Template is a ${template.kind}, not a ${input.kind}; the transform was built for another kind`,
                     })
                 )
-            }
-            if (template.version !== input.sourceVersion) {
+            if (template.version !== input.sourceVersion)
                 return yield* Effect.fail(
-                    new ProjectInvalid({
+                    new TemplateMigrationSourceMismatch({
                         reason: `Template is at ${template.version}, not the source version ${input.sourceVersion}; preview the migration against the stored version`,
                     })
                 )
-            }
+
             // The transform runs against what is STORED, not against a caller echo:
             // the row is what an install reads.
-            const preview = this.previewVersionMigration({
+            const preview = yield* this.previewVersionMigration({
                 ...input,
                 sourceConfig: template.config,
             })
             const result: TemplateVersionMigrationApplyResult = {
                 applied: false,
-                dryRun: input.dryRun,
+                dryRun,
                 templateId: input.templateId,
                 previousVersion: template.version,
                 nextVersion: input.targetVersion,
                 selectedTransform: preview.selectedTransform,
+                transforms: preview.transforms,
                 safetyChecks: preview.safetyChecks,
                 issues: preview.issues,
                 migratedConfig: preview.migratedConfig,
+                changes: preview.changes,
+                installationsUpdated: 0,
             }
-            if (!preview.canMigrate || input.dryRun) return result
 
-            const updated = yield* store.update(input.templateId, {
-                id: input.templateId,
-                version: input.targetVersion,
-                config: preview.migratedConfig,
-            })
-            if (updated === null)
+            if (dryRun) return result
+            if (!preview.canMigrate) {
+                const failure = migrationFailure(preview.issues)
                 return yield* Effect.fail(
-                    new ResourceNotFound({
-                        entity: 'Template',
-                        id: input.templateId,
+                    failure ??
+                        new TemplateMigrationInvalid({
+                            reason: 'The migration cannot be applied; see its issues',
+                        })
+                )
+            }
+            if (input.sourceVersion === input.targetVersion)
+                return {
+                    ...result,
+                    issues: [
+                        ...result.issues,
+                        {
+                            code: 'template.migration.current',
+                            message: `The template is already at ${input.targetVersion}; nothing changed`,
+                            severity: 'info' as const,
+                            path: ['targetVersion'],
+                        },
+                    ],
+                }
+            if (preview.migratedConfig === undefined)
+                return yield* Effect.fail(
+                    new TemplateMigrationInvalid({
+                        reason: 'The migration produced no migrated config',
                     })
                 )
-            return { ...result, applied: true }
+
+            const committed = yield* store.applyVersionMigration({
+                templateId: input.templateId,
+                expectedVersion: input.sourceVersion,
+                nextVersion: input.targetVersion,
+                config: preview.migratedConfig,
+                ...(input.installationId === undefined
+                    ? {}
+                    : { installationId: input.installationId }),
+                transformIds: preview.transforms.map(
+                    (transform) => transform.id
+                ),
+            })
+            return {
+                ...result,
+                applied: true,
+                installationsUpdated: committed.installationsUpdated,
+            }
         })
     }
 
@@ -500,6 +771,37 @@ export class TemplateServiceImpl {
             }
 
             const declared = yield* installConfig(template)
+
+            // A row that stopped satisfying the catalogue's semantic rules must not
+            // become a real service; the validation screen and the install agree.
+            const validation = validateTemplate(validationInputOf(template))
+            if (!validation.valid)
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Template "${template.key}" failed validation: ${validation.issues
+                            .filter((entry) => entry.severity === 'error')
+                            .map((entry) => entry.message)
+                            .join('; ')}`,
+                    })
+                )
+
+            // A template that declares node requirements must not be installed on a
+            // target that fails them. Unknown facts are warnings, never a fake pass.
+            const compatibility = validateCompatibility(
+                { templateId: template.id, target: input.target },
+                requirementsOf(template.config)
+            )
+            if (compatibility.status === 'incompatible')
+                return yield* Effect.fail(
+                    new TemplateIncompatible({
+                        reason: `Template "${template.key}" cannot run on the target node: ${compatibility.reasons.join('; ')}`,
+                    })
+                )
+            if (compatibility.status === 'unknown') {
+                yield* Effect.logWarning(
+                    `template ${template.key}: compatibility is unknown (${compatibility.warnings.join('; ')})`
+                )
+            }
 
             if (input.projectId !== undefined) {
                 yield* access.assertProjectAccess(

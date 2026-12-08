@@ -354,6 +354,181 @@ export class TemplateStoreImpl {
         })
     }
 
+    findInstallationById(installationId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(templateInstallations)
+                    .where(eq(templateInstallations.id, installationId))
+                    .limit(1)
+                return row === undefined ? null : toTemplateInstallation(row)
+            })
+        })
+    }
+
+    /**
+     * Write a migration's result in ONE transaction: the template row and the
+     * installation provenance rows move together. A version that is no longer
+     * the expected one is a conflict, so two callers cannot apply the same step
+     * twice or overwrite a concurrent edit.
+     */
+    applyVersionMigration(input: {
+        templateId: string
+        expectedVersion: string
+        nextVersion: string
+        config: Record<string, unknown>
+        installationId?: string
+        transformIds: readonly string[]
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const database = yield* ProjectDb
+            const now = new Date()
+            return yield* database.transaction(
+                Effect.gen(function* () {
+                    const outcome = yield* database.use(async (db) => {
+                        const installationRows =
+                            input.installationId === undefined
+                                ? await db
+                                      .select()
+                                      .from(templateInstallations)
+                                      .where(
+                                          and(
+                                              eq(
+                                                  templateInstallations.templateId,
+                                                  input.templateId
+                                              ),
+                                              eq(
+                                                  templateInstallations.templateVersion,
+                                                  input.expectedVersion
+                                              )
+                                          )
+                                      )
+                                : await db
+                                      .select()
+                                      .from(templateInstallations)
+                                      .where(
+                                          and(
+                                              eq(
+                                                  templateInstallations.id,
+                                                  input.installationId
+                                              ),
+                                              eq(
+                                                  templateInstallations.templateId,
+                                                  input.templateId
+                                              )
+                                          )
+                                      )
+                                      .limit(1)
+
+                        if (
+                            input.installationId !== undefined &&
+                            installationRows.length === 0
+                        ) {
+                            return {
+                                kind: 'installation-missing' as const,
+                            }
+                        }
+                        const wrongVersion = installationRows.find(
+                            (row) =>
+                                row.templateVersion !== input.expectedVersion
+                        )
+                        if (wrongVersion !== undefined) {
+                            return {
+                                kind: 'installation-version' as const,
+                                version: wrongVersion.templateVersion,
+                            }
+                        }
+
+                        const [row] = await db
+                            .update(deploymentTemplates)
+                            .set({
+                                version: input.nextVersion,
+                                config: input.config,
+                                updatedAt: now,
+                            })
+                            .where(
+                                and(
+                                    eq(
+                                        deploymentTemplates.id,
+                                        input.templateId
+                                    ),
+                                    eq(
+                                        deploymentTemplates.version,
+                                        input.expectedVersion
+                                    )
+                                )
+                            )
+                            .returning()
+                        if (row === undefined) {
+                            return { kind: 'template-version' as const }
+                        }
+
+                        for (const installation of installationRows) {
+                            await db
+                                .update(templateInstallations)
+                                .set({
+                                    templateVersion: input.nextVersion,
+                                    metadata: {
+                                        ...(installation.metadata ?? {}),
+                                        migration: {
+                                            fromVersion: input.expectedVersion,
+                                            toVersion: input.nextVersion,
+                                            transformIds: [
+                                                ...input.transformIds,
+                                            ],
+                                            appliedAt: now.toISOString(),
+                                        },
+                                    },
+                                    updatedAt: now,
+                                })
+                                .where(
+                                    eq(
+                                        templateInstallations.id,
+                                        installation.id
+                                    )
+                                )
+                        }
+
+                        return {
+                            kind: 'ok' as const,
+                            template: toDeploymentTemplate(row),
+                            installationsUpdated: installationRows.length,
+                        }
+                    })
+
+                    if (outcome.kind === 'installation-missing') {
+                        return yield* Effect.fail(
+                            new ResourceNotFound({
+                                entity: 'TemplateInstallation',
+                                id: input.installationId ?? input.templateId,
+                            })
+                        )
+                    }
+                    if (outcome.kind === 'installation-version') {
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `The installation is at ${outcome.version}, not the migration source ${input.expectedVersion}`,
+                            })
+                        )
+                    }
+                    if (outcome.kind === 'template-version') {
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `Template ${input.templateId} is no longer at ${input.expectedVersion}; reload it and preview the migration again`,
+                            })
+                        )
+                    }
+                    return {
+                        template: outcome.template,
+                        installationsUpdated: outcome.installationsUpdated,
+                    }
+                })
+            )
+        })
+    }
+
     /** Remove the provenance row of an install the runtime refused. */
     deleteInstallation(installationId: string) {
         return Effect.gen(function* () {

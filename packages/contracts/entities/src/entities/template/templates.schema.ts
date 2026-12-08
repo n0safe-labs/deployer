@@ -1,5 +1,6 @@
 import z from 'zod/v4'
 
+import { templateNodeFactsSchema } from './compatibility.schema'
 import {
     buildTemplateConfigSchema,
     databaseTemplateConfigSchema,
@@ -135,6 +136,8 @@ export const templateInstallInputSchema = z.object({
     env: z.record(z.string(), z.string()).default({}),
     /** Publish the service port while the install is verified. */
     publicPortTimeoutSeconds: z.number().int().min(60).max(86_400).optional(),
+    /** Facts about the node that would run the template; absent facts stay unknown. */
+    target: templateNodeFactsSchema.optional(),
 })
 export type TemplateInstallInput = z.infer<typeof templateInstallInputSchema>
 

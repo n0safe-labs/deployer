@@ -67,6 +67,15 @@ function app(
                           ],
                 homepage: options.homepage,
                 docsUrl: options.docs,
+                // Docker Swarm is the platform's runner, and every catalogue image
+                // is a Linux container. These are real requirements, not a claim
+                // about the node: a target that did not report them stays unknown.
+                requires: {
+                    architectures: [],
+                    engineVersions: ['>=20.10.0'],
+                    images: [],
+                    operatingSystems: ['linux'],
+                },
             },
         },
         metadata: {
@@ -109,6 +118,12 @@ function database(
                 databaseName: 'app',
                 username: 'app',
                 healthcheckTest: [...healthcheckTest],
+                requires: {
+                    architectures: [],
+                    engineVersions: ['>=20.10.0'],
+                    images: [],
+                    operatingSystems: ['linux'],
+                },
             },
         },
         metadata: {

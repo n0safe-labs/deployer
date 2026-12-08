@@ -2,6 +2,11 @@ import {
     appTemplateConfigSchema,
     databaseTemplateConfigSchema,
     type DeploymentTemplate,
+    type TemplateCompatibilityValidationResult,
+    type TemplateInstallation,
+    type TemplateRequirements,
+    type TemplateValidationResult,
+    type TemplateVersionTransform,
 } from '@deployer/contracts-entities'
 
 /**
@@ -62,6 +67,8 @@ export interface TemplateEntry {
     tags: string[]
     services: TemplateService[]
     variables: TemplateVariable[]
+    /** Node facts the template declares; null means it declares none. */
+    requires: TemplateRequirements | null
 }
 
 function stringMetadata(
@@ -161,6 +168,7 @@ export function toTemplateEntry(row: DeploymentTemplate): TemplateEntry | null {
                 }),
             ],
             variables: [],
+            requires: config.requires ?? null,
         }
     }
 
@@ -185,5 +193,243 @@ export function toTemplateEntry(row: DeploymentTemplate): TemplateEntry | null {
             }),
         ],
         variables: variablesOf(config.env, config.generatedSecrets),
+        requires: config.requires ?? null,
     }
+}
+
+// ── Validation, compatibility and version standing ──────────────────────────
+
+/** The input `template.validate` takes for a stored row. */
+export function toTemplateValidationInput(
+    row: DeploymentTemplate
+): Record<string, unknown> {
+    return {
+        key: row.key,
+        name: row.name,
+        ...(row.description === null ? {} : { description: row.description }),
+        kind: row.kind,
+        scope: row.scope,
+        version: row.version,
+        status: row.status,
+        isSystem: row.isSystem,
+        ...(row.metadata === null ? {} : { metadata: row.metadata }),
+        config: row.config,
+    }
+}
+
+export function compareVersions(left: string, right: string): number {
+    const parse = (value: string) => {
+        const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value)
+        return match === null
+            ? null
+            : [Number(match[1]), Number(match[2]), Number(match[3])]
+    }
+    const a = parse(left)
+    const b = parse(right)
+    if (a === null || b === null) return left.localeCompare(right)
+    for (let index = 0; index < 3; index += 1) {
+        const difference = (a[index] ?? 0) - (b[index] ?? 0)
+        if (difference !== 0) return difference
+    }
+    return 0
+}
+
+/** The newest version the registered up-transforms reach for a kind. */
+export function latestVersionForKind(
+    transforms: readonly TemplateVersionTransform[],
+    kind: string
+): string | null {
+    let latest: string | null = null
+    for (const transform of transforms) {
+        if (transform.kind !== kind || transform.direction !== 'up') continue
+        if (
+            latest === null ||
+            compareVersions(transform.toVersion, latest) > 0
+        ) {
+            latest = transform.toVersion
+        }
+    }
+    return latest
+}
+
+export type VersionStanding = 'current' | 'outdated' | 'ahead' | 'unknown'
+
+export function templateVersionStanding(
+    version: string,
+    latest: string | null
+): VersionStanding {
+    if (latest === null) return 'unknown'
+    const comparison = compareVersions(version, latest)
+    if (comparison === 0) return 'current'
+    return comparison < 0 ? 'outdated' : 'ahead'
+}
+
+export type InstallationStanding =
+    'current' | 'outdated' | 'mismatch' | 'unknown'
+
+/**
+ * Whether an install can be upgraded from the stored template. `mismatch` means
+ * the installation records a version the template row no longer carries, so the
+ * console cannot reconstruct the source config and must not offer a migration.
+ */
+export function installationStanding(
+    installation: Pick<TemplateInstallation, 'templateVersion'>,
+    templateVersion: string,
+    latest: string | null
+): InstallationStanding {
+    if (latest === null) return 'unknown'
+    if (installation.templateVersion === latest) return 'current'
+    if (installation.templateVersion === templateVersion) return 'outdated'
+    return 'mismatch'
+}
+
+export interface TemplateCompatibilitySummary {
+    tone: 'live' | 'fault' | 'idle'
+    word: string
+    reasons: string[]
+    warnings: string[]
+}
+
+export function compatibilitySummary(
+    result: TemplateCompatibilityValidationResult | undefined
+): TemplateCompatibilitySummary {
+    if (result === undefined)
+        return {
+            tone: 'idle',
+            word: 'Not checked',
+            reasons: [],
+            warnings: [],
+        }
+    if (result.status === 'incompatible')
+        return {
+            tone: 'fault',
+            word: 'Incompatible',
+            reasons: result.reasons,
+            warnings: result.warnings,
+        }
+    if (result.status === 'compatible')
+        return {
+            tone: 'live',
+            word: 'Compatible',
+            reasons: [],
+            warnings: result.warnings,
+        }
+    return {
+        tone: 'idle',
+        word: 'Unknown',
+        reasons: [],
+        warnings: result.warnings,
+    }
+}
+
+export interface TemplateValidationSummary {
+    tone: 'live' | 'fault' | 'idle'
+    word: string
+    errors: number
+    warnings: number
+}
+
+export function validationSummary(
+    result: TemplateValidationResult | undefined
+): TemplateValidationSummary {
+    if (result === undefined)
+        return {
+            tone: 'idle',
+            word: 'Not checked',
+            errors: 0,
+            warnings: 0,
+        }
+    const errors = result.issues.filter(
+        (issue) => issue.severity === 'error'
+    ).length
+    const warnings = result.issues.filter(
+        (issue) => issue.severity === 'warning'
+    ).length
+    if (!result.valid || errors > 0)
+        return { tone: 'fault', word: 'Invalid', errors, warnings }
+    if (warnings > 0)
+        return {
+            tone: 'idle',
+            word: 'Valid, with warnings',
+            errors,
+            warnings,
+        }
+    return { tone: 'live', word: 'Valid', errors, warnings }
+}
+
+export interface TemplateConfigChange {
+    path: (string | number)[]
+    change: 'added' | 'removed' | 'changed'
+    before?: unknown
+    after?: unknown
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function sameValue(left: unknown, right: unknown): boolean {
+    return JSON.stringify(left) === JSON.stringify(right)
+}
+
+/**
+ * The console's own diff, used when a preview did not carry `changes` (an older
+ * server) and by the model tests. It walks objects to leaf paths; an array is one
+ * value because replacing a list is what the migration does.
+ */
+export function diffTemplateConfig(
+    before: unknown,
+    after: unknown,
+    path: (string | number)[] = []
+): TemplateConfigChange[] {
+    if (isRecord(before) && isRecord(after)) {
+        const changes: TemplateConfigChange[] = []
+        const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+        for (const key of [...keys].sort()) {
+            const hasBefore = Object.hasOwn(before, key)
+            const hasAfter = Object.hasOwn(after, key)
+            if (hasBefore && !hasAfter) {
+                changes.push({
+                    path: [...path, key],
+                    change: 'removed',
+                    before: before[key],
+                })
+            } else if (!hasBefore && hasAfter) {
+                changes.push({
+                    path: [...path, key],
+                    change: 'added',
+                    after: after[key],
+                })
+            } else {
+                changes.push(
+                    ...diffTemplateConfig(before[key], after[key], [
+                        ...path,
+                        key,
+                    ])
+                )
+            }
+        }
+        return changes
+    }
+    if (sameValue(before, after)) return []
+    return [{ path, change: 'changed', before, after }]
+}
+
+export function changePath(path: readonly (string | number)[]): string {
+    if (path.length === 0) return 'config'
+    return path
+        .map((part, index) =>
+            typeof part === 'number'
+                ? `[${String(part)}]`
+                : index === 0
+                  ? part
+                  : `.${part}`
+        )
+        .join('')
+}
+
+export function formatConfigValue(value: unknown): string {
+    if (value === undefined) return 'not set'
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    return text.length > 120 ? `${text.slice(0, 117)}…` : text
 }

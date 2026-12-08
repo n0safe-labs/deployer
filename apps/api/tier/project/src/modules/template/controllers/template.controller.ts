@@ -164,7 +164,7 @@ export class TemplateController {
             )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
-                return templates.validateCompatibility(input)
+                return yield* templates.validateCompatibility(input)
             })
     }
 
@@ -292,7 +292,7 @@ export class TemplateController {
             )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
-                return templates.previewVersionMigration(input)
+                return yield* templates.previewVersionMigration(input)
             })
     }
 

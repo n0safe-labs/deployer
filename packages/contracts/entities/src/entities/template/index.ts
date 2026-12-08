@@ -25,9 +25,11 @@ export {
     appTemplateConfigSchema,
     databaseTemplateConfigSchema,
     templateConfigSchema,
+    templateRequirementsSchema,
 } from './config.schema'
 
 export type {
+    TemplateRequirements,
     ProviderTemplateConfig,
     BuildTemplateConfig,
     DeployTemplateConfig,
@@ -42,6 +44,9 @@ export type {
 } from './config.schema'
 
 export {
+    templateCompatibilityStatusSchema,
+    templateNodeFactsSchema,
+    templateCompatibilityCheckSchema,
     templateCompatibilityMatrixItemSchema,
     templateCompatibilityMatrixSchema,
     templateCompatibilityValidationInputSchema,
@@ -49,6 +54,9 @@ export {
 } from './compatibility.schema'
 
 export type {
+    TemplateCompatibilityStatus,
+    TemplateNodeFacts,
+    TemplateCompatibilityCheck,
     TemplateCompatibilityMatrixItem,
     TemplateCompatibilityMatrix,
     TemplateCompatibilityValidationInput,
@@ -127,7 +135,9 @@ export {
     templateMigrationDirectionSchema,
     templateMigrationOperationSchema,
     templateVersionTransformSchema,
+    templateConfigFieldChangeSchema,
     templateMigrationSafetyCheckSchema,
+    templateLatestVersionSchema,
     templateVersionMigrationPreviewInputSchema,
     templateVersionMigrationPreviewResultSchema,
     templateVersionMigrationApplyInputSchema,
@@ -140,7 +150,9 @@ export type {
     TemplateMigrationDirection,
     TemplateMigrationOperation,
     TemplateVersionTransform,
+    TemplateConfigFieldChange,
     TemplateMigrationSafetyCheck,
+    TemplateLatestVersion,
     TemplateVersionMigrationPreviewInput,
     TemplateVersionMigrationPreviewResult,
     TemplateVersionMigrationApplyInput,

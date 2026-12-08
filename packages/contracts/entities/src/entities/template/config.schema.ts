@@ -105,6 +105,25 @@ export type DependencyTemplateConfig = z.infer<
 >
 
 /**
+ * A fact a template can REQUIRE of the node that would run it (FEAT-004).
+ *
+ * Every list is optional, and an empty list means "no requirement declared".
+ * Compatibility evaluates only what is declared here: an absent requirement is
+ * never read as a pass, and a node fact that was not reported is `unknown`.
+ */
+export const templateRequirementsSchema = z.object({
+    /** Normalised CPU architecture names (`amd64`, `arm64`, …). */
+    architectures: z.array(nonEmptyString).default([]),
+    /** Container-engine semver ranges, e.g. `>=24.0.0` or `^25.0.0`. */
+    engineVersions: z.array(nonEmptyString).default([]),
+    /** Image references that must already be available on the target node. */
+    images: z.array(nonEmptyString).default([]),
+    /** Operating systems, e.g. `linux`. */
+    operatingSystems: z.array(nonEmptyString).default([]),
+})
+export type TemplateRequirements = z.infer<typeof templateRequirementsSchema>
+
+/**
  * An application template from the built-in catalogue (FEAT-002): a prebuilt
  * image, its port, its env and the volume it keeps data on. Installing one
  * creates a REAL service and optionally deploys it through the existing runner.
@@ -145,6 +164,8 @@ export const appTemplateConfigSchema = z.object({
     /** App metadata beyond the catalogue fields (docs URL, category…). */
     homepage: z.url().optional(),
     docsUrl: z.url().optional(),
+    /** Node facts this template needs before it can run safely (FEAT-004). */
+    requires: templateRequirementsSchema.optional(),
 })
 export type AppTemplateConfig = z.infer<typeof appTemplateConfigSchema>
 
@@ -161,6 +182,8 @@ export const databaseTemplateConfigSchema = z.object({
     healthcheckTest: z.array(z.string()).default([]),
     /** SQL/JS run once on an empty data volume. */
     initScript: z.string().optional(),
+    /** Node facts this template needs before it can run safely (FEAT-004). */
+    requires: templateRequirementsSchema.optional(),
 })
 export type DatabaseTemplateConfig = z.infer<
     typeof databaseTemplateConfigSchema
@@ -173,8 +196,11 @@ export const templateConfigSchema = z.union([
     routeTemplateConfigSchema,
     previewTemplateConfigSchema,
     dependencyTemplateConfigSchema,
-    appTemplateConfigSchema,
+    // Database before app: an app config only requires `image`, so the app branch
+    // would otherwise match a database config and silently strip `engine`,
+    // `volumePath` and the other database fields.
     databaseTemplateConfigSchema,
+    appTemplateConfigSchema,
 ])
 export type TemplateConfig = z.infer<typeof templateConfigSchema>
 

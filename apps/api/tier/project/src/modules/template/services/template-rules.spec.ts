@@ -5,9 +5,13 @@ import {
     TEMPLATE_CATALOGUE_BY_KEY,
 } from './template-catalogue'
 import {
+    compareTemplateVersions,
+    diffTemplateConfig,
+    latestTemplateVersions,
     mergeConfig,
     previewVersionMigration,
     resolveTemplateChain,
+    validateCompatibility,
     validateTemplate,
 } from './template-rules'
 
@@ -194,35 +198,283 @@ describe('resolveTemplateChain', () => {
     })
 })
 
+const legacyAppConfig = {
+    image: 'example/app:1',
+    command: [],
+    args: [],
+    env: { PORT: '3000', DATA_DIR: '/data' },
+    generatedSecrets: {},
+    mounts: [],
+}
+
+const modernAppConfig = {
+    image: 'example/app:2',
+    port: 3000,
+    command: [],
+    args: [],
+    env: {},
+    generatedSecrets: {},
+    mounts: [{ volume: 'data', target: '/data', readOnly: false }],
+}
+
+const legacyDatabaseConfig = {
+    engine: 'postgres' as const,
+    image: 'postgres:16-alpine',
+    port: 5432,
+    volumePath: '/var/lib/postgresql/data',
+    volumeSizeGb: 1,
+    databaseName: 'app',
+    username: 'app',
+    healthcheckTest: [],
+}
+
 describe('version migrations', () => {
-    it('applies a registered transform to the stored config', () => {
-        const preview = previewVersionMigration({
-            fromVersion: '1.0.0',
-            toVersion: '1.1.0',
-            direction: 'up',
-            config: appEntry.config,
-        })
-        expect(preview.canMigrate).toBe(true)
-        expect(preview.selectedTransform?.id).toBe(
-            'app-healthcheck-1.0.0-to-1.1.0'
-        )
-        expect(
-            (preview.migratedConfig as { healthcheck?: unknown }).healthcheck
-        ).toBeDefined()
-        expect(preview.migratedConfig).not.toEqual(appEntry.config)
+    it('orders semver releases and prereleases', () => {
+        expect(compareTemplateVersions('1.0.0', '1.1.0')).toBeLessThan(0)
+        expect(compareTemplateVersions('2.0.0', '1.9.9')).toBeGreaterThan(0)
+        expect(compareTemplateVersions('1.0.0-alpha', '1.0.0')).toBeLessThan(0)
     })
 
-    it('refuses a version gap with the missing transform named', () => {
+    it('chains two real app steps and moves env port + data dir into typed fields', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '1.0.0',
+            toVersion: '2.0.0',
+            direction: 'up',
+            config: legacyAppConfig,
+            kind: 'app',
+        })
+        expect(preview.canMigrate).toBe(true)
+        expect(preview.transforms.map((transform) => transform.id)).toEqual([
+            'app-port-env-1.0.0-to-1.1.0',
+            'app-data-mount-1.1.0-to-2.0.0',
+        ])
+        expect(preview.migratedConfig).toMatchObject({
+            port: 3000,
+            mounts: [{ volume: 'data', target: '/data', readOnly: false }],
+        })
+        expect(
+            (preview.migratedConfig as { env: Record<string, string> }).env
+        ).toEqual({})
+        expect(preview.changes.map((change) => change.path.join('.'))).toEqual(
+            expect.arrayContaining([
+                'env.PORT',
+                'env.DATA_DIR',
+                'port',
+                'mounts',
+            ])
+        )
+    })
+
+    it('round-trips the app steps down to the legacy shape', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '2.0.0',
+            toVersion: '1.0.0',
+            direction: 'down',
+            config: modernAppConfig,
+            kind: 'app',
+        })
+        expect(preview.canMigrate).toBe(true)
+        expect(preview.migratedConfig).toEqual({
+            image: 'example/app:2',
+            command: [],
+            args: [],
+            env: { DATA_DIR: '/data', PORT: '3000' },
+            generatedSecrets: {},
+            mounts: [],
+        })
+    })
+
+    it('round-trips the database healthcheck and volume steps', () => {
+        const up = previewVersionMigration({
+            fromVersion: '1.0.0',
+            toVersion: '2.0.0',
+            direction: 'up',
+            config: legacyDatabaseConfig,
+            kind: 'database',
+        })
+        expect(up.canMigrate).toBe(true)
+        expect(up.migratedConfig).toMatchObject({
+            volumeSizeGb: 5,
+        })
+        expect(
+            (up.migratedConfig as { healthcheckTest: string[] }).healthcheckTest
+        ).toEqual(['CMD-SHELL', 'pg_isready -U app -d app'])
+
+        const down = previewVersionMigration({
+            fromVersion: '2.0.0',
+            toVersion: '1.0.0',
+            direction: 'down',
+            config: up.migratedConfig,
+            kind: 'database',
+        })
+        expect(down.canMigrate).toBe(true)
+        expect(down.migratedConfig).toEqual(legacyDatabaseConfig)
+    })
+
+    it('refuses a version gap instead of inventing a step', () => {
         const preview = previewVersionMigration({
             fromVersion: '1.0.0',
             toVersion: '9.9.9',
             direction: 'up',
-            config: appEntry.config,
+            config: legacyAppConfig,
+            kind: 'app',
         })
         expect(preview.canMigrate).toBe(false)
-        expect(preview.issues[0]?.code).toBe('template.migration.missing')
+        expect(preview.issues[0]?.code).toBe('template.migration.gap')
         expect(preview.issues[0]?.message).toContain(
             'TEMPLATE_VERSION_TRANSFORMS'
         )
+    })
+
+    it('refuses an up migration that would downgrade', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '2.0.0',
+            toVersion: '1.0.0',
+            direction: 'up',
+            config: modernAppConfig,
+            kind: 'app',
+        })
+        expect(preview.canMigrate).toBe(false)
+        expect(preview.issues[0]?.code).toBe('template.migration.downgrade')
+    })
+
+    it('refuses a down migration that would upgrade', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '1.0.0',
+            toVersion: '2.0.0',
+            direction: 'down',
+            config: legacyAppConfig,
+            kind: 'app',
+        })
+        expect(preview.canMigrate).toBe(false)
+        expect(preview.issues[0]?.code).toBe('template.migration.direction')
+    })
+
+    it('refuses a kind that has no registered version history', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '1.0.0',
+            toVersion: '1.1.0',
+            direction: 'up',
+            config: { strategy: 'rolling' },
+            kind: 'route',
+        })
+        expect(preview.canMigrate).toBe(false)
+        expect(preview.issues[0]?.code).toBe('template.migration.kind')
+    })
+
+    it('refuses a lossy downgrade that would drop a second mount', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '2.0.0',
+            toVersion: '1.1.0',
+            direction: 'down',
+            config: {
+                ...modernAppConfig,
+                mounts: [
+                    ...modernAppConfig.mounts,
+                    { volume: 'cache', target: '/cache', readOnly: false },
+                ],
+            },
+            kind: 'app',
+        })
+        expect(preview.canMigrate).toBe(false)
+        expect(preview.issues.map((issue) => issue.code)).toContain(
+            'template.migration.ambiguous'
+        )
+    })
+
+    it('reports the latest version the registry reaches per kind', () => {
+        expect(latestTemplateVersions()).toEqual(
+            expect.arrayContaining([
+                { kind: 'app', version: '2.0.0' },
+                { kind: 'database', version: '2.0.0' },
+            ])
+        )
+    })
+
+    it('diffs exact config paths', () => {
+        const changes = diffTemplateConfig(
+            { env: { PORT: '3000' }, port: null },
+            { env: {}, port: 3000 }
+        )
+        expect(changes).toEqual([
+            { path: ['env', 'PORT'], change: 'removed', before: '3000' },
+            { path: ['port'], change: 'changed', before: null, after: 3000 },
+        ])
+    })
+})
+
+describe('compatibility', () => {
+    const requirements = {
+        architectures: ['amd64'],
+        engineVersions: ['>=24.0.0'],
+        images: ['postgres:16-alpine'],
+        operatingSystems: ['linux'],
+    }
+
+    it('reports unknown when the node facts were not reported', () => {
+        const result = validateCompatibility(
+            { templateId: '11111111-1111-4111-8111-111111111111' },
+            requirements
+        )
+        expect(result.compatible).toBe(false)
+        expect(result.status).toBe('unknown')
+        expect(result.warnings).toHaveLength(4)
+        expect(result.checks.every((check) => check.status === 'unknown')).toBe(
+            true
+        )
+    })
+
+    it('fails every declared requirement against a mismatched node', () => {
+        const result = validateCompatibility(
+            {
+                templateId: '11111111-1111-4111-8111-111111111111',
+                target: {
+                    architecture: 'arm64',
+                    engineVersion: '23.0.0',
+                    os: 'windows',
+                    availableImages: ['other:1'],
+                },
+            },
+            requirements
+        )
+        expect(result.compatible).toBe(false)
+        expect(result.status).toBe('incompatible')
+        expect(result.reasons).toHaveLength(4)
+    })
+
+    it('passes only when every declared fact matches', () => {
+        const result = validateCompatibility(
+            {
+                templateId: '11111111-1111-4111-8111-111111111111',
+                target: {
+                    architecture: 'x86_64',
+                    engineVersion: '25.0.2',
+                    os: 'linux',
+                    availableImages: ['docker.io/library/postgres:16-alpine'],
+                },
+            },
+            requirements
+        )
+        expect(result.compatible).toBe(true)
+        expect(result.status).toBe('compatible')
+        expect(result.reasons).toEqual([])
+    })
+
+    it('does not invent compatibility when nothing was supplied', () => {
+        const result = validateCompatibility({})
+        expect(result.compatible).toBe(false)
+        expect(result.status).toBe('unknown')
+        expect(result.warnings).toHaveLength(1)
+    })
+
+    it('still evaluates the provider/build/deploy pairing', () => {
+        const result = validateCompatibility({
+            provider: 'static',
+            buildStrategy: 'dockerfile',
+            deployStrategy: 'recreate',
+            environment: 'production',
+        })
+        expect(result.status).toBe('incompatible')
+        expect(result.reasons[0]).toContain('static provider')
     })
 })

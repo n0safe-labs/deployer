@@ -11,7 +11,11 @@ import {
     templateCompatibilityValidationInputSchema,
     templateUpdateInputSchema,
     templateMigrationDirectionSchema,
+    templateVersionMigrationApplyInputSchema,
     templateVersionMigrationPreviewInputSchema,
+    templateVersionMigrationPreviewResultSchema,
+    templateCompatibilityValidationResultSchema,
+    templateRequirementsSchema,
 } from '@/entities/template/index'
 
 const providerId = providersCatalog[0]?.id
@@ -171,6 +175,89 @@ describe('template schema exhaustive validation', () => {
                 }
             )
             expect(result.success).toBe(true)
+        })
+
+        it('accepts a template + node facts without the provider pairing', () => {
+            const result = templateCompatibilityValidationInputSchema.safeParse(
+                {
+                    templateId: '11111111-1111-4111-8111-111111111111',
+                    target: {
+                        architecture: 'amd64',
+                        engineVersion: '25.0.2',
+                        availableImages: ['postgres:16-alpine'],
+                    },
+                }
+            )
+            expect(result.success).toBe(true)
+        })
+
+        it('reports compatibility only as compatible, incompatible or unknown', () => {
+            const result =
+                templateCompatibilityValidationResultSchema.safeParse({
+                    compatible: false,
+                    status: 'unknown',
+                    reasons: [],
+                    warnings: ['Architecture was not reported'],
+                    checks: [],
+                    evaluated: {},
+                })
+            expect(result.success).toBe(true)
+            expect(
+                templateCompatibilityValidationResultSchema.safeParse({
+                    compatible: true,
+                    status: 'probably',
+                    reasons: [],
+                    evaluated: {},
+                }).success
+            ).toBe(false)
+        })
+
+        it('defaults the migration apply confirmation to false', () => {
+            const parsed = templateVersionMigrationApplyInputSchema.parse({
+                templateId: '11111111-1111-4111-8111-111111111111',
+                kind: 'app',
+                direction: 'up',
+                sourceVersion: '1.0.0',
+                targetVersion: '1.1.0',
+                sourceConfig: {
+                    image: 'example/app:1',
+                    command: [],
+                    args: [],
+                    env: {},
+                    generatedSecrets: {},
+                    mounts: [],
+                },
+            })
+            expect(parsed.confirm).toBe(false)
+            expect(parsed.dryRun).toBe(false)
+        })
+
+        it('carries exact field changes in a preview result', () => {
+            const result =
+                templateVersionMigrationPreviewResultSchema.safeParse({
+                    canMigrate: true,
+                    transforms: [],
+                    safetyChecks: [],
+                    issues: [],
+                    changes: [
+                        {
+                            path: ['env', 'PORT'],
+                            change: 'removed',
+                            before: '3000',
+                        },
+                        { path: ['port'], change: 'added', after: 3000 },
+                    ],
+                })
+            expect(result.success).toBe(true)
+        })
+
+        it('parses declared requirements without inventing arrays', () => {
+            const parsed = templateRequirementsSchema.parse({
+                images: ['postgres:16-alpine'],
+            })
+            expect(parsed.architectures).toEqual([])
+            expect(parsed.engineVersions).toEqual([])
+            expect(parsed.images).toEqual(['postgres:16-alpine'])
         })
 
         it('rejects invalid update id', () => {

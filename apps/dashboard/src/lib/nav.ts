@@ -13,6 +13,7 @@ import {
     HardDrive,
     KeyRound,
     LayoutDashboard,
+    LayoutTemplate,
     Network,
     Rocket,
     Route,
@@ -78,6 +79,13 @@ export const WORK: readonly NavItem[] = [
         icon: Database,
         key: 't',
         description: 'Managed Postgres, MySQL, MariaDB, MongoDB and Redis',
+    },
+    {
+        href: '/templates',
+        label: 'Templates',
+        icon: LayoutTemplate,
+        key: 'l',
+        description: 'One-click apps and databases with validation and upgrades',
     },
     {
         href: '/releases',
