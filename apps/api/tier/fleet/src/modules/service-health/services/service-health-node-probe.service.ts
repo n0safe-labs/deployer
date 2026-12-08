@@ -6,6 +6,7 @@ import { nodeAgentLink } from '@deployer/mesh-client'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 import type { ServiceHealthContainerProbe } from '../service-health.model'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /**
  * The fleet's one door to an in-container probe.
@@ -103,13 +104,13 @@ export class ServiceHealthNodeProbe extends Context.Service<
             const link = this.link()
             if (link === undefined) return Effect.succeed(UNAVAILABLE)
             const timeoutMs = Math.max(1_000, input.timeoutMs)
-            return Effect.tryPromise({
-                try: () =>
+            return fromAbortable(
+                () =>
                     link.call(['probe', 'exec'], payloadOf(input), {
                         context: {},
                     }),
-                catch: (error) => error,
-            }).pipe(
+                (error) => error
+            ).pipe(
                 Effect.timeoutOption(Duration.millis(timeoutMs)),
                 Effect.match({
                     onFailure: () => ({

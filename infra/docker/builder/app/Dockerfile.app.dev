@@ -171,7 +171,8 @@ COPY patches ./patches
 # package whose peer link is removed can fail to resolve `next` from its own
 # `dist`. Plain `bun prune` still removes wrong-platform native packages.
 ARG DEV_OMIT_PEERS=0
-RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+RUN --mount=type=secret,id=node_auth_token,env=NODE_AUTH_TOKEN \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
     bun ci && \
     if [ "$DEV_OMIT_PEERS" = "1" ]; then bun prune --omit=peer; else bun prune; fi && \

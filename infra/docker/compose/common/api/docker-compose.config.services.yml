@@ -437,6 +437,13 @@ x-api-service-common: &api-service-common
 x-api-service-build: &api-service-build
   context: ../../../../..
   dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+  secrets:
+    - node_auth_token
+
+secrets:
+  # GitHub Packages auth for `bun ci`; the dev build never bakes the token.
+  node_auth_token:
+    environment: NODE_AUTH_TOKEN
 
 services:
   # ─── svc-orchestrator: the node's boot authority ────────────────────────

@@ -32,6 +32,7 @@ import {
     type SsoProviderRecord,
     type UpdateSsoProviderInput,
 } from './sso.repository'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** The last time the auth runtime loaded the provider list, so a save can say "restart to apply". */
 let providersLoadedAt = new Date(0)
@@ -444,15 +445,15 @@ export class SsoService extends Context.Service<SsoService, SsoServiceShape>()(
         }
 
         probe(discoveryUrl: string): ReturnType<SsoServiceShape['probe']> {
-            return Effect.tryPromise({
-                try: () => probeSsoDiscovery(discoveryUrl),
-                catch: (cause) =>
+            return fromAbortable(
+                () => probeSsoDiscovery(discoveryUrl),
+                (cause) =>
                     cause instanceof SsoDiscoveryFailed
                         ? cause
                         : new SsoDiscoveryFailed({
                               reason: 'the discovery document could not be read',
-                          }),
-            })
+                          })
+            )
         }
     }
 }
@@ -486,21 +487,21 @@ function guardSsoEndpoints(endpoints: {
     readonly tokenUrl?: string | null | undefined
     readonly userInfoUrl?: string | null | undefined
 }): Effect.Effect<void, SsoFailure> {
-    return Effect.tryPromise({
-        try: () =>
+    return fromAbortable(
+        () =>
             assertSafeSsoEndpoints([
                 endpoints.discoveryUrl,
                 endpoints.authorizationUrl,
                 endpoints.tokenUrl,
                 endpoints.userInfoUrl,
             ]),
-        catch: (cause) =>
+        (cause) =>
             cause instanceof SsoDiscoveryFailed
                 ? cause
                 : new SsoDiscoveryFailed({
                       reason: 'an SSO endpoint could not be validated',
-                  }),
-    })
+                  })
+    )
 }
 
 /** Reject two providers that would both claim the same email domain, or two catch-alls. */

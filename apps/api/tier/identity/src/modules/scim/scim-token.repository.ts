@@ -11,6 +11,7 @@ import {
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { ScimRepositoryFailure } from './scim.errors'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** A token row without its digest: the digest never leaves the repository. */
 export type ScimTokenRecord = {
@@ -49,10 +50,10 @@ function toRecord(row: ScimTokenRow): ScimTokenRecord {
 function attempt<T>(
     operation: () => Promise<T>
 ): Effect.Effect<T, ScimRepositoryFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new ScimRepositoryFailure({ cause }),
-    })
+    return fromAbortable(
+        operation,
+        (cause) => new ScimRepositoryFailure({ cause })
+    )
 }
 
 export type ScimTokenRepositoryShape = {

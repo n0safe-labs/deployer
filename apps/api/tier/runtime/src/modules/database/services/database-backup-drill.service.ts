@@ -31,6 +31,7 @@ import { ManagedDatabaseStore } from '../repositories/managed-database.repositor
 
 import { databaseBackupRoot } from './database-backup.service'
 import { ManagedDatabaseService } from './managed-database.service'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl
 
@@ -285,13 +286,13 @@ export class DatabaseBackupDrillServiceImpl {
                 )
             }
 
-            const sealed = yield* Effect.tryPromise({
-                try: () => readFile(artifactPath(this.root, storageKey)),
-                catch: (cause) =>
+            const sealed = yield* fromAbortable(
+                () => readFile(artifactPath(this.root, storageKey)),
+                (cause) =>
                     new RuntimeConflict({
                         reason: `The encrypted artifact could not be read: ${reasonOf(cause)}`,
-                    }),
-            })
+                    })
+            )
             const actual = backupChecksum(sealed)
             if (actual !== recorded) {
                 return yield* Effect.fail(

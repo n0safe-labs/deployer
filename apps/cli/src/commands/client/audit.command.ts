@@ -21,6 +21,7 @@ import type { BffClient } from '../../client/bff-client'
 import type { CredentialStore } from '../../client/credential-store'
 import type { CommandResult } from '../../runtime/cli-output'
 import type { CommandError } from '../../runtime/effect-command'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 type Requirements = AuditCommandService | BffClient | CredentialStore
 
@@ -199,16 +200,16 @@ export class AuditExportCommand extends CliCommand<Requirements> {
                     : { action: parsed.data.options.action }),
             })
             const path = parsed.data.options.out ?? exported.data.filename
-            yield* Effect.tryPromise({
-                try: () => writeFile(path, exported.data.text, 'utf8'),
-                catch: (error) =>
+            yield* fromAbortable(
+                () => writeFile(path, exported.data.text, 'utf8'),
+                (error) =>
                     new CommandUsageError([
                         {
                             path: ['options', 'out'],
                             message: `could not write ${path}: ${error instanceof Error ? error.message : String(error)}`,
                         },
-                    ]),
-            })
+                    ])
+            )
             return {
                 data: { ...exported.data, path },
                 human: `${exported.human}\nWrote ${path}`,

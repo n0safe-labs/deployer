@@ -15,6 +15,7 @@ import {
 
 import type { CliError } from '../runtime/errors'
 import type { ContractRouterClient } from '@orpc/contract'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type BffEffectClient = EffectClient<
     ContractRouterClient<typeof bffContract>
@@ -179,11 +180,11 @@ function effectify(node: object): object {
      */
     if (typeof node === 'function') {
         const invoke = (...args: unknown[]) =>
-            Effect.tryPromise({
-                try: () =>
+            fromAbortable(
+                () =>
                     Promise.resolve(node.apply(node, args) as Promise<unknown>),
-                catch: (error) => error,
-            })
+                (error) => error
+            )
         return new Proxy(invoke, {
             get(_target, property) {
                 const value = Reflect.get(node, property) as unknown

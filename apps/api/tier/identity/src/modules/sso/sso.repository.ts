@@ -9,6 +9,7 @@ import {
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { SsoRepositoryFailure } from './sso.errors'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type SsoProviderRecord = {
     readonly id: string
@@ -73,10 +74,10 @@ function toRecord(row: SsoProviderRow): SsoProviderRecord {
 function attempt<T>(
     operation: () => Promise<T>
 ): Effect.Effect<T, SsoRepositoryFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new SsoRepositoryFailure({ cause }),
-    })
+    return fromAbortable(
+        operation,
+        (cause) => new SsoRepositoryFailure({ cause })
+    )
 }
 
 export type SsoRepositoryShape = {

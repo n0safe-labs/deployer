@@ -16,6 +16,7 @@ import {
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { ScimRepositoryFailure } from './scim.errors'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type ScimUserRecord = {
     readonly id: string
@@ -64,10 +65,10 @@ function toGroupRecord(row: ScimGroupRow): ScimGroupRecord {
 function attempt<T>(
     operation: () => Promise<T>
 ): Effect.Effect<T, ScimRepositoryFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new ScimRepositoryFailure({ cause }),
-    })
+    return fromAbortable(
+        operation,
+        (cause) => new ScimRepositoryFailure({ cause })
+    )
 }
 
 export type ScimUserWrite = {

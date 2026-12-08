@@ -8,6 +8,7 @@ import {
 } from '@deployer/nest-schema/global/identity/auth-email'
 
 import { DatabasePort } from '@identity/core/database/database.port'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** A durable failure of the outbox store, not of a delivery. */
 export class EmailOutboxFailure {
@@ -43,10 +44,7 @@ function toPending(row: AuthEmailOutboxRow): PendingEmail {
 function attempt<T>(
     operation: () => Promise<T>
 ): Effect.Effect<T, EmailOutboxFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new EmailOutboxFailure(cause),
-    })
+    return fromAbortable(operation, (cause) => new EmailOutboxFailure(cause))
 }
 
 export type EnqueueEmailInput = {

@@ -112,8 +112,6 @@ export const observabilityLogsContract = logsOps
     .build()
 
 export const observabilityContract = oc
-    // No `prefix`: the procedure path is already absolute, and a prefix would make the
-    // contract-surface walker concatenate it twice.
     .meta(openapi({ tags: ['Observability'] }))
     .router({
         scrape: observabilityScrapeContract,

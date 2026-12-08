@@ -7,6 +7,7 @@ import {
     resolveSmtpConfig,
     sendSmtpMail,
 } from '@deployer/shared/core/modules/notifications/index'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** One scheduled report's mail. The rendered file is attached as text in the body. */
 export type ReportDeliveryInput = {
@@ -80,8 +81,8 @@ export class ReportDeliveryPort extends Context.Service<
                 }
 
                 const text = input.text.slice(0, 300_000)
-                const result = yield* Effect.tryPromise({
-                    try: () =>
+                const result = yield* fromAbortable(
+                    () =>
                         sendSmtpMail(config.config, {
                             to: recipients,
                             subject: input.subject,
@@ -90,7 +91,7 @@ export class ReportDeliveryPort extends Context.Service<
                                 text
                             )}</pre>`,
                         }),
-                    catch: (error) => ({
+                    (error) => ({
                         delivered: false,
                         statusCode: null,
                         error:
@@ -98,8 +99,8 @@ export class ReportDeliveryPort extends Context.Service<
                                 ? error.message
                                 : String(error),
                         permanent: false,
-                    }),
-                }).pipe(
+                    })
+                ).pipe(
                     Effect.catch(() =>
                         Effect.succeed({
                             delivered: false,

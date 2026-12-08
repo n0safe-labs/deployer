@@ -24,6 +24,7 @@ import {
     type ApiKeyScopeRecord,
 } from './api-key.repository'
 import { statementOfScopes } from './api-key.utils'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** What `create` answers: the row plus the raw key, which is shown exactly once. */
 export type IssuedApiKey = {
@@ -231,8 +232,8 @@ export class ApiKeyService extends Context.Service<
                 const core = yield* AuthCoreService
                 const role = yield* repository.findPlatformRole(input.role)
                 const credentialScope = scopeMetadata(input.scope)
-                const created = yield* Effect.tryPromise({
-                    try: () =>
+                const created = yield* fromAbortable(
+                    () =>
                         core.api.createApiKey({
                             body: {
                                 name: input.name,
@@ -258,8 +259,8 @@ export class ApiKeyService extends Context.Service<
                                 },
                             },
                         }),
-                    catch: (cause) => new ApiKeyRepositoryFailure({ cause }),
-                })
+                    (cause) => new ApiKeyRepositoryFailure({ cause })
+                )
 
                 const columns = scopeColumns(input.scope)
                 if (columns.scopeType !== 'platform') {

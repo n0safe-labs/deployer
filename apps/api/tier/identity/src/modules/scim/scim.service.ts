@@ -20,6 +20,7 @@ import {
     type ScimUserRecord,
 } from './scim.repository'
 import { ScimTokenRepository, hashScimToken } from './scim-token.repository'
+import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** The token that authenticated a SCIM request: enough to attribute writes, nothing more. */
 export type ScimActor = {
@@ -574,8 +575,8 @@ export class ScimService extends Context.Service<
                 }
 
                 const core = yield* AuthCoreService
-                const userId = yield* Effect.tryPromise({
-                    try: () =>
+                const userId = yield* fromAbortable(
+                    () =>
                         provisionUserAccount(core.instance, {
                             email,
                             name: displayNameFromScimUser(body, email),
@@ -584,8 +585,8 @@ export class ScimService extends Context.Service<
                             password: randomPassword(),
                             role,
                         }),
-                    catch: (cause) => new ScimRepositoryFailure({ cause }),
-                })
+                    (cause) => new ScimRepositoryFailure({ cause })
+                )
 
                 const mapping = yield* repository.insertUserMapping({
                     userId,

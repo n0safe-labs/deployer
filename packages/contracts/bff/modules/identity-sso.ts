@@ -125,7 +125,7 @@ export type AuthEmailOutboxView = z.output<typeof authEmailOutboxSchema>
 
 const providerOps = standard.zod(ssoProviderSchema, 'ssoProvider')
 
-export const ssoProviderListContract = providerOps
+export const bffSsoProviderListContract = providerOps
     .list()
     .path('/identity-sso/providers')
     .output(
@@ -138,7 +138,7 @@ export const ssoProviderListContract = providerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const ssoProviderCreateContract = providerOps
+export const bffSsoProviderCreateContract = providerOps
     .create()
     .path('/identity-sso/providers')
     .input((b) => b.body(ssoProviderCreateBody))
@@ -147,7 +147,7 @@ export const ssoProviderCreateContract = providerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const ssoProviderUpdateContract = providerOps
+export const bffSsoProviderUpdateContract = providerOps
     .patch()
     .path('/identity-sso/providers/{id}')
     .input((b) =>
@@ -158,7 +158,7 @@ export const ssoProviderUpdateContract = providerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const ssoProviderRemoveContract = providerOps
+export const bffSsoProviderRemoveContract = providerOps
     .delete()
     .path('/identity-sso/providers/{id}')
     .input((b) => b.params(z.object({ id: z.uuid() })))
@@ -167,7 +167,7 @@ export const ssoProviderRemoveContract = providerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const ssoProviderProbeContract = providerOps
+export const bffSsoProviderProbeContract = providerOps
     .create()
     .path('/identity-sso/providers/probe')
     .input((b) => b.body(z.object({ discoveryUrl: z.url() })))
@@ -184,7 +184,7 @@ export const ssoProviderProbeContract = providerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const ssoPublicProvidersContract = providerOps
+export const bffSsoPublicProvidersContract = providerOps
     .list()
     .path('/identity-sso/public/providers')
     .output(z.object({ items: z.array(ssoPublicProviderSchema) }))
@@ -194,7 +194,7 @@ export const ssoPublicProvidersContract = providerOps
 
 const tokenOps = standard.zod(scimTokenSchema, 'scimToken')
 
-export const scimTokenListContract = tokenOps
+export const bffScimTokenListContract = tokenOps
     .list()
     .path('/identity-sso/scim-tokens')
     .output(z.object({ items: z.array(scimTokenSchema) }))
@@ -202,7 +202,7 @@ export const scimTokenListContract = tokenOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const scimTokenCreateContract = tokenOps
+export const bffScimTokenCreateContract = tokenOps
     .create()
     .path('/identity-sso/scim-tokens')
     .input((b) => b.body(scimTokenCreateBody))
@@ -211,7 +211,7 @@ export const scimTokenCreateContract = tokenOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const scimTokenRevokeContract = tokenOps
+export const bffScimTokenRevokeContract = tokenOps
     .delete()
     .path('/identity-sso/scim-tokens/{id}')
     .input((b) => b.params(z.object({ id: z.uuid() })))
@@ -222,17 +222,17 @@ export const scimTokenRevokeContract = tokenOps
 
 export const identitySsoContract = oc.router({
     providers: {
-        list: ssoProviderListContract,
-        create: ssoProviderCreateContract,
-        update: ssoProviderUpdateContract,
-        remove: ssoProviderRemoveContract,
-        probe: ssoProviderProbeContract,
+        list: bffSsoProviderListContract,
+        create: bffSsoProviderCreateContract,
+        update: bffSsoProviderUpdateContract,
+        remove: bffSsoProviderRemoveContract,
+        probe: bffSsoProviderProbeContract,
     },
-    publicProviders: ssoPublicProvidersContract,
+    publicProviders: bffSsoPublicProvidersContract,
     scimTokens: {
-        list: scimTokenListContract,
-        create: scimTokenCreateContract,
-        revoke: scimTokenRevokeContract,
+        list: bffScimTokenListContract,
+        create: bffScimTokenCreateContract,
+        revoke: bffScimTokenRevokeContract,
     },
 })
 
