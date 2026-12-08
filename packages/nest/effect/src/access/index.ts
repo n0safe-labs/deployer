@@ -64,6 +64,7 @@ export {
 } from './subject'
 export {
     EnvironmentScope,
+    GroupScope,
     NodeScope,
     ProjectScope,
     ScopeNotFound,

@@ -3,11 +3,12 @@ import z from 'zod/v4'
 /**
  * The scopes a custom role can be declared for (`FEAT-112`).
  *
- * `global` is the platform level; the other three name the resource the grant is bounded to.
+ * `global` is the platform level; the other four name the resource the grant is bounded to.
  */
 export const roleScopeSchema = z.enum([
     'global',
     'project',
+    'group',
     'environment',
     'node',
 ])

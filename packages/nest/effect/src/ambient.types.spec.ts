@@ -135,6 +135,7 @@ describe('Ambient R', () => {
     it('covers every scope tag', () => {
         expect(Object.keys(scopeTags).sort()).toEqual([
             'environment',
+            'group',
             'node',
             'project',
             'service',

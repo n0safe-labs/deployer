@@ -12,7 +12,14 @@ export const accessDescriptor = Symbol.for('deployer/access-descriptor')
 
 const requirementSchema = z.object({
     resource: z.string(),
-    scope: z.enum(['platform', 'project', 'environment', 'service', 'node']),
+    scope: z.enum([
+        'platform',
+        'project',
+        'group',
+        'environment',
+        'service',
+        'node',
+    ]),
     permission: z.string(),
     key: z.string().nullable(),
     mapped: z.boolean(),

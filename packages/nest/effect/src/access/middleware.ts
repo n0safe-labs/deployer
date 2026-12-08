@@ -17,6 +17,7 @@ import { isStrictSubset, SubjectCapabilities } from './subject'
 import type { Marked } from '../requirements'
 import type {
     EnvironmentScope,
+    GroupScope,
     NodeScope,
     ProjectScope,
     ScopeRef,
@@ -165,6 +166,7 @@ function specsOfMapping(
 type AccessDeps =
     | AccessPolicy
     | ProjectScope
+    | GroupScope
     | EnvironmentScope
     | ServiceScope
     | NodeScope

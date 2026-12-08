@@ -16,6 +16,7 @@ import { AccessPolicy } from './policy'
 import { SubjectCapabilities } from './subject'
 import {
     EnvironmentScope,
+    GroupScope,
     NodeScope,
     ProjectScope,
     ServiceScope,
@@ -360,12 +361,20 @@ export function resolverService(
 ): Effect.Effect<
     ScopeResolverShape,
     never,
-    ProjectScope | EnvironmentScope | ServiceScope | NodeScope
+    | ProjectScope
+    | GroupScope
+    | EnvironmentScope
+    | ServiceScope
+    | NodeScope
 > {
     switch (kind) {
         case 'project':
             return Effect.gen(function* () {
                 return yield* ProjectScope
+            })
+        case 'group':
+            return Effect.gen(function* () {
+                return yield* GroupScope
             })
         case 'environment':
             return Effect.gen(function* () {

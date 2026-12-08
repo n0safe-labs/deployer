@@ -43,6 +43,11 @@ export class ProjectScope extends Context.Service<
     ProjectScope,
     ScopeResolverShape
 >()('access/ProjectScope') {}
+/** Machinery only: no procedure declares a `group` scope yet; the project service owns the eventual resolver. */
+export class GroupScope extends Context.Service<
+    GroupScope,
+    ScopeResolverShape
+>()('access/GroupScope') {}
 export class EnvironmentScope extends Context.Service<
     EnvironmentScope,
     ScopeResolverShape
@@ -58,6 +63,7 @@ export class NodeScope extends Context.Service<NodeScope, ScopeResolverShape>()(
 /** The tag a scope kind resolves through. The platform has none: it is always the root. */
 export const scopeTags = {
     project: ProjectScope,
+    group: GroupScope,
     environment: EnvironmentScope,
     service: ServiceScope,
     node: NodeScope,

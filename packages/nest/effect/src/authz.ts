@@ -410,6 +410,7 @@ export function resolveScope(
     const kindFromPath = scope.kind ?? scope.path.replace(/Id$/, '')
     const known: ReadonlySet<string> = new Set([
         'project',
+        'group',
         'environment',
         'service',
         'node',
