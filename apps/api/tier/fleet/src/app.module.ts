@@ -36,8 +36,11 @@ import { PlatformModule } from './modules/platform/platform.module'
 import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
 import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
-import { StatusChecksModule } from './modules/status-checks/status-checks.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
+// The same class name as the shared `ServiceHealthModule` (`/health`); this one is the
+// declared service-health probe runner.
+import { ServiceHealthModule as ServiceHealthProbeModule } from './modules/service-health/service-health.module'
+import { StatusChecksModule } from './modules/status-checks/status-checks.module'
 
 // ── THE NODE INVENTORY: WHAT MAKES `/nodes/servers` NON-EMPTY ──────────────
 // `SwarmInventoryModule` owns `NodeInventoryService`, the only writer of the
@@ -172,5 +175,6 @@ export class FleetServiceModule extends createModuleContext({
         ProviderSchemaModule,
         ReachabilityModule,
         StatusChecksModule,
+        ServiceHealthProbeModule,
     ],
 }) {}
