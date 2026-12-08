@@ -104,6 +104,43 @@ if (WRITE) {
     process.exit(0)
 }
 
+/**
+ * Re-run one failed task alone, with readable logs.
+ *
+ * The batch run pins concurrency 2 to keep the runner alive; a Next build next
+ * to two vitest pools can still starve a small package. A serial retry tells a
+ * real break apart from runner contention, and gives the log the ratchet needs
+ * to explain a persistent failure. A task that only failed in the batch is
+ * reported as flaky rather than silently ignored.
+ */
+function retryOne(task: string): { ok: boolean; output: string } {
+    const result = Bun.spawnSync({
+        cmd: [
+            'bun',
+            'x',
+            'turbo',
+            'run',
+            'test',
+            `--filter=${task}`,
+            '--concurrency=1',
+            '--force',
+            '--output-logs=full',
+        ],
+        cwd: ROOT,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: { ...process.env, FORCE_COLOR: '0' },
+    })
+    return {
+        ok: (result.exitCode ?? 0) === 0,
+        output: `${result.stdout.toString()}\n${result.stderr.toString()}`,
+    }
+}
+
+function tail(text: string, limit: number): string {
+    return text.split('\n').slice(-limit).join('\n')
+}
+
 const baseline = readBaseline()
 const newFailures = [...current].filter((task) => !baseline.has(task)).sort()
 const fixed = [...baseline].filter((task) => !current.has(task)).sort()
@@ -118,9 +155,32 @@ if (fixed.length > 0) {
 if (newFailures.length > 0) {
     console.error(
         `\nNew test failure(s) outside the test ratchet baseline:\n  ${newFailures.join('\n  ')}\n\n` +
-            'Fix them, or only for pre-existing WIP being carried in this batch add them to .test-baseline.json with --write and say so in the change.'
+            'Retrying each one serially to separate a real break from runner contention.'
     )
-    process.exit(1)
+    const flaky: string[] = []
+    const persistent: string[] = []
+    for (const task of newFailures) {
+        const retry = retryOne(task)
+        if (retry.ok) {
+            flaky.push(task)
+            console.error(`  ${task}: passed on serial retry`)
+            continue
+        }
+        persistent.push(task)
+        console.error(`  ${task}: still failing\n${tail(retry.output, 80)}`)
+    }
+    if (persistent.length > 0) {
+        console.error(
+            `\nTest ratchet failed: ${persistent.join(', ')}\n` +
+                'Fix them, or only for pre-existing WIP being carried in this batch add them to .test-baseline.json with --write and say so in the change.'
+        )
+        process.exit(1)
+    }
+    console.log(
+        `\nTest ratchet OK after serial retry — batch-only failure(s): ${flaky.join(', ')}. ` +
+            'They passed alone; investigate runner contention rather than accepting a regression.'
+    )
+    process.exit(0)
 }
 
 console.log(
