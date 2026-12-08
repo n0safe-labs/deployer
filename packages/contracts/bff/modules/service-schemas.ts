@@ -534,7 +534,7 @@ export const projectVariableCreateInputSchema = z
         // A dynamic row's literal `value` is unused — the template is the source
         // — so `''` is its correct, and only, wire state. Refusing it would make
         // a dynamic secret uncreatable; a blank FIXED secret is still refused.
-        if (variable.value === '' && variable.isDynamic !== true) {
+        if (variable.value === '' && !variable.isDynamic) {
             ctx.addIssue({
                 code: 'custom',
                 path: ['value'],
