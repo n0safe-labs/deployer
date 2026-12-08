@@ -43,9 +43,9 @@ const ENVIRONMENT_OPTIONS = templateEnvironmentSchema.options.map(
  * first result instead of creating a second database. Closing and reopening is a
  * new install, so it mints a new key.
  *
- * Compatibility shown here is a PREVIEW. The install gate is evaluated server-side
- * against facts the platform reports; the preview can block the submit when it
- * proves an incompatibility, but typed facts never travel with the install.
+ * Compatibility shown here is the INSTALL GATE: evaluated server-side from facts
+ * the platform reports. Unknown facts warn but do not block; the what-if facts in
+ * the panel above are a separate preview and never travel with the install.
  */
 export function InstallTemplateSheet({
     template,
@@ -122,7 +122,7 @@ export function InstallTemplateSheet({
             {compatibility.tone === 'fault' ? (
                 <InlineAlert
                     tone="danger"
-                    title="The preview fails a declared requirement"
+                    title="The install gate fails a declared requirement"
                 >
                     {compatibility.reasons.join('; ')}
                 </InlineAlert>
@@ -130,7 +130,7 @@ export function InstallTemplateSheet({
                 <InlineAlert tone="warn" title="Compatibility is unknown">
                     {compatibility.warnings.length > 0
                         ? compatibility.warnings.join('; ')
-                        : 'The server reports no node fact this template declares, so the install gate cannot check it.'}
+                        : 'The server reports no node fact this template declares, so the install gate cannot check it. Unknown does not block the install.'}
                 </InlineAlert>
             ) : null}
 

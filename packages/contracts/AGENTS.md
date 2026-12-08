@@ -17,7 +17,7 @@ boundary between a producer (a service, or the BFF) and its consumers.
 | `@deployer/node-agent-contracts` | `svc-node-agent` | `mesh/directory` (internal: never composed into the BFF router) |
 | `@deployer/orchestrator-contracts` | `svc-orchestrator` | setup/upgrade orchestration |
 | `@deployer/setup-contracts` | `svc-orchestrator` | setup session, relay and security envelopes |
-| `@deployer/bff-contracts` | `svc-bff` | `setup`, `test`, `template` — the BFF's screen contract; `template` is served by `svc-project` and delegated by the BFF |
+| `@deployer/bff-contracts` | `svc-bff` | `setup`, `test`, `template` — the BFF's screen contract. The full template contract is owned by `@deployer/project-contracts`; the BFF mounts only the composed template reads and gated writes. |
 
 ## Dependency direction (no cycles)
 

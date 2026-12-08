@@ -91,7 +91,7 @@ class TemplateServiceImpl {
                     : { target: input.body.target }),
             }
 
-            const [installations, migrations, validation, compatibility] =
+            const [installations, migrations, validation, gateCompatibility] =
                 yield* Effect.all(
                     [
                         optional(
@@ -113,14 +113,32 @@ class TemplateServiceImpl {
                                 template: validationInputOf(template),
                             })
                         ),
+                        // The install gate is server-sourced; the what-if below
+                        // never replaces it.
                         optional(
                             sections,
-                            'compatibility',
-                            templates.validateCompatibility(compatibilityInput)
+                            'installCompatibility',
+                            templates.validateCompatibility({
+                                templateId: template.id,
+                            })
                         ),
                     ] as const,
                     { concurrency: 'unbounded' }
                 )
+
+            const compatibility =
+                input.body.target === undefined
+                    ? gateCompatibility
+                    : yield* optional(
+                          sections,
+                          'compatibility',
+                          templates.validateCompatibility(compatibilityInput)
+                      )
+
+            const installCompatibility = track(
+                'installCompatibility',
+                gateCompatibility
+            )
 
             return {
                 template,
@@ -131,7 +149,11 @@ class TemplateServiceImpl {
                     latestVersions: [],
                 },
                 validation: track('validation', validation),
-                compatibility: track('compatibility', compatibility),
+                installCompatibility,
+                compatibility:
+                    input.body.target === undefined
+                        ? installCompatibility
+                        : track('compatibility', compatibility),
                 compatibilitySource:
                     input.body.target === undefined
                         ? ('none' as const)

@@ -70,6 +70,7 @@ export default function TemplatePage() {
     const installations = detail?.installations ?? []
     const transforms = detail?.migrations.transforms ?? []
     const compatibility = detail?.compatibility ?? undefined
+    const installCompatibility = detail?.installCompatibility ?? undefined
     const validation = detail?.validation ?? undefined
     const compatibilitySource = detail?.compatibilitySource
     const [installOpen, setInstallOpen] = useState(false)
@@ -131,6 +132,7 @@ export default function TemplatePage() {
     const latest = latestVersionForKind(transforms, row.kind)
     const standing = templateVersionStanding(row.version, latest)
     const summary = compatibilitySummary(compatibility)
+    const installSummary = compatibilitySummary(installCompatibility)
     const validationView = validationSummary(validation)
     const installable = INSTALLABLE.has(row.kind)
     const installs = installations
@@ -563,7 +565,7 @@ export default function TemplatePage() {
                 <InstallTemplateSheet
                     template={row}
                     validation={validationView}
-                    compatibility={summary}
+                    compatibility={installSummary}
                     open={installOpen}
                     onOpenChange={setInstallOpen}
                 />

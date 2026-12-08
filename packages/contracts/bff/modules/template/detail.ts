@@ -30,6 +30,7 @@ export const templateDetailSectionSchema = z.enum([
     'installations',
     'migrations',
     'validation',
+    'installCompatibility',
     'compatibility',
 ])
 export type TemplateDetailSection = z.infer<typeof templateDetailSectionSchema>
@@ -53,6 +54,16 @@ export const templateDetailSchema = z.object({
     installations: z.array(templateInstallationSchema),
     migrations: templateVersionMigrationListResultSchema,
     validation: templateValidationResultSchema.nullable(),
+    /**
+     * The install gate's own verdict: server-sourced facts only, never the
+     * what-if `target`. The screen shows it as install eligibility.
+     */
+    installCompatibility:
+        templateCompatibilityValidationResultSchema.nullable(),
+    /**
+     * The what-if verdict against `target`. It is a preview; it never decides an
+     * install. Equal to `installCompatibility` when no target was supplied.
+     */
     compatibility: templateCompatibilityValidationResultSchema.nullable(),
     compatibilitySource: templateDetailCompatibilitySourceSchema,
     /** Sections whose read failed. Section names only — never an error message. */

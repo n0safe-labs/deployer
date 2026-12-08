@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { TemplateListInput } from '@deployer/project-contracts/modules/template/index'
-import type { TemplateInstallInput } from '@deployer/project-contracts/modules/template/index'
+import type {
+    TemplateInstallInput,
+    TemplateListInput,
+} from '@deployer/project-contracts/modules/template/index'
 import type {
     DeploymentTemplate,
     TemplateCreateInput,

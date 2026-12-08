@@ -113,6 +113,7 @@ describe('BFF template screen reads', () => {
             { kind: 'app', version: '2.0.0' },
         ])
         expect(detail.validation).toEqual(validation)
+        expect(detail.installCompatibility).toEqual(compatibility)
         expect(detail.compatibility).toEqual(compatibility)
         expect(detail.compatibilitySource).toBe('none')
         expect(detail.notChecked).toEqual([])
@@ -136,6 +137,11 @@ describe('BFF template screen reads', () => {
         )
 
         expect(detail.compatibilitySource).toBe('operator-what-if')
+        expect(detail.installCompatibility).toEqual(compatibility)
+        expect(h.client.validateCompatibility).toHaveBeenCalledTimes(2)
+        expect(h.client.validateCompatibility).toHaveBeenCalledWith({
+            templateId,
+        })
         expect(h.client.validateCompatibility).toHaveBeenCalledWith({
             templateId,
             target: { architecture: 'arm64' },
@@ -165,6 +171,7 @@ describe('BFF template screen reads', () => {
         expect(detail.notChecked).toEqual(['installations', 'validation'])
         expect(detail.installations).toEqual([])
         expect(detail.validation).toBeNull()
+        expect(detail.installCompatibility).toEqual(compatibility)
         // Redaction: the failure text (which can carry a credential) is logged,
         // never returned in the screen payload.
         expect(JSON.stringify(detail)).not.toContain('super-secret')

@@ -13,7 +13,7 @@
 
 import { oc } from '@orpc/contract'
 
-import { templateContract, setupContract } from '@deployer/bff-contracts'
+import { bffTemplateContract, setupContract } from '@deployer/bff-contracts'
 import {
     providerSchemaContract,
     nodesContract,
@@ -53,7 +53,7 @@ export const appContract = oc.router({
     deployment: deploymentContract,
     analytics: analyticsContract,
     providerSchema: providerSchemaContract,
-    template: templateContract,
+    template: bffTemplateContract,
     docker: dockerContract,
     setup: setupContract,
     // Node-scoped surface: fleet servers, per-node allocations, admission.

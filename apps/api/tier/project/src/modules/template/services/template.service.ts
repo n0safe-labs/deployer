@@ -3,10 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { Cause, Context, Effect, Exit } from 'effect'
 
 import type { HttpRequest } from '@n0safe-labs/effect-core'
-import type { ContractRouterClient } from '@orpc/contract'
 
-import type { TemplateListInput } from '@deployer/project-contracts/modules/template/index'
-import type { TemplateInstallInput } from '@deployer/project-contracts/modules/template/index'
 import {
     appTemplateConfigSchema,
     databaseTemplateConfigSchema,
@@ -35,6 +32,10 @@ import type {
     TemplateVersionMigrationPreviewResult,
 } from '@deployer/contracts-entities'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
+import type {
+    TemplateInstallInput,
+    TemplateListInput,
+} from '@deployer/project-contracts/modules/template/index'
 import {
     databaseContract,
     deploymentContract,
@@ -89,6 +90,8 @@ import {
     validateTemplateSet,
     validateTemplateStructural,
 } from './template-rules'
+
+import type { ContractRouterClient } from '@orpc/contract'
 
 export type TemplateServiceShape = TemplateServiceImpl
 
@@ -854,6 +857,57 @@ export class TemplateServiceImpl {
                 )
             }
 
+            // A retried request with the same key returns the first installation.
+            // The key is unguessable and access to its project is re-proved, so a
+            // reused key cannot read another caller's install.
+            if (input.idempotencyKey !== undefined) {
+                const existing = yield* store.findInstallationByIdempotencyKey(
+                    input.idempotencyKey
+                )
+                if (existing !== null) {
+                    if (existing.templateId !== input.templateId)
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `The install key ${input.idempotencyKey} already belongs to another template`,
+                            })
+                        )
+                    if (
+                        input.projectId !== undefined &&
+                        existing.projectId !== input.projectId
+                    )
+                        return yield* Effect.fail(
+                            new ProjectConflict({
+                                reason: `The install key ${input.idempotencyKey} already belongs to a different project`,
+                            })
+                        )
+                    yield* access.assertProjectAccess(
+                        existing.projectId,
+                        requesterId,
+                        ['owner', 'maintainer']
+                    )
+                    if (existing.status === 'failed') {
+                        const failure = existing.metadata?.installFailure
+                        const databaseId =
+                            typeof failure === 'object' &&
+                            failure !== null &&
+                            'databaseId' in failure &&
+                            typeof failure.databaseId === 'string'
+                                ? failure.databaseId
+                                : null
+                        return yield* Effect.fail(
+                            new TemplateInstallCompensationFailed({
+                                databaseId,
+                                reason:
+                                    databaseId === null
+                                        ? 'The install attempt failed; its rows were kept so nothing is orphaned silently'
+                                        : `The install attempt failed and managed database (${databaseId}) could not be removed; its rows were kept`,
+                            })
+                        )
+                    }
+                    return existing
+                }
+            }
+
             const declared = yield* installConfig(template)
 
             // A row that stopped satisfying the catalogue's semantic rules must not
@@ -871,9 +925,10 @@ export class TemplateServiceImpl {
 
             // Server-sourced facts only: the install contract carries no caller
             // `target`. Requirements the platform cannot verify are `unknown`.
+            const requirements = requirementsOf(template.config)
             const compatibility = validateCompatibility(
                 { templateId: template.id },
-                requirementsOf(template.config)
+                requirements
             )
             if (compatibility.status === 'incompatible')
                 return yield* Effect.fail(
@@ -881,7 +936,10 @@ export class TemplateServiceImpl {
                         reason: `Template "${template.key}" cannot run on the target node: ${compatibility.reasons.join('; ')}`,
                     })
                 )
-            if (compatibility.status === 'unknown') {
+            if (
+                compatibility.status === 'unknown' &&
+                requirements !== undefined
+            ) {
                 yield* Effect.logWarning(
                     `template ${template.key}: compatibility is unknown (${compatibility.warnings.join('; ')})`
                 )
@@ -893,32 +951,6 @@ export class TemplateServiceImpl {
                     requesterId,
                     ['owner', 'maintainer']
                 )
-            }
-
-            // A retried request with the same key returns the first installation.
-            // The key is unguessable and access to its project is re-proved, so a
-            // reused key cannot read another caller's install.
-            if (input.idempotencyKey !== undefined) {
-                const existing = yield* store.findInstallationByIdempotencyKey(
-                    input.idempotencyKey
-                )
-                if (existing !== null) {
-                    if (
-                        input.projectId !== undefined &&
-                        existing.projectId !== input.projectId
-                    )
-                        return yield* Effect.fail(
-                            new ProjectConflict({
-                                reason: `The install key ${input.idempotencyKey} already belongs to a different project`,
-                            })
-                        )
-                    yield* access.assertProjectAccess(
-                        existing.projectId,
-                        requesterId,
-                        ['owner', 'maintainer']
-                    )
-                    return existing
-                }
             }
 
             // The project is created first, outside the install transaction, because

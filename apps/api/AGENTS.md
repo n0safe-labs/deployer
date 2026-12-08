@@ -81,7 +81,7 @@ Each service has its own contract package, and a service imports **only its own*
 | `@deployer/node-agent-contracts` | `svc-node-agent` |
 | `@deployer/orchestrator-contracts` | `svc-orchestrator` |
 | `@deployer/setup-contracts` | `svc-orchestrator` (setup session/relay) |
-| `@deployer/bff-contracts` | the BFF's own procedures (setup/test) + the template contract (served by `svc-project`) + screens |
+| `@deployer/bff-contracts` | the BFF's own procedures (setup/test), screens, and the template SCREEN contract (composed reads + gated writes); the full template contract is owned by `@deployer/project-contracts` |
 
 `@deployer/contracts-entities` is the shared entity (Zod) package; there is no
 combined all-services API contract package. A router combining every service
