@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    serviceRuntimeApplyEnvironmentChangesBodySchema,
+    serviceRuntimeApplyEnvironmentChangesResultSchema,
     serviceRuntimePlacementConfigSchema,
     serviceRuntimeSaveBodySchema,
     serviceRuntimeUpdateConfigSchema,
@@ -93,5 +95,59 @@ describe('advanced scheduling save contract (FEAT-045)', () => {
             serviceRuntimeSaveBodySchema.safeParse({ stopGraceSeconds: 0 })
                 .success
         ).toBe(true)
+    })
+})
+
+/**
+ * Applying saved environment changes: the screen sends the environment it edited
+ * and the BFF answers with the release it queued. An empty environment value
+ * would resolve nothing, so the body refuses it; the result carries the release
+ * id, its status, the environment name and how many env keys differed.
+ */
+describe('apply environment changes contract', () => {
+    it('accepts a non-empty environmentId', () => {
+        expect(
+            serviceRuntimeApplyEnvironmentChangesBodySchema.safeParse({
+                environmentId: '44444444-4444-4444-8444-444444444444',
+            }).success
+        ).toBe(true)
+    })
+
+    it('refuses an empty environmentId', () => {
+        expect(
+            serviceRuntimeApplyEnvironmentChangesBodySchema.safeParse({
+                environmentId: '',
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeApplyEnvironmentChangesBodySchema.safeParse({})
+                .success
+        ).toBe(false)
+    })
+
+    it('accepts the result shape', () => {
+        const parsed =
+            serviceRuntimeApplyEnvironmentChangesResultSchema.safeParse({
+                releaseId: '33333333-3333-4333-8333-333333333333',
+                status: 'queued',
+                environment: 'Production',
+                affectedKeys: 2,
+                message:
+                    "Redeployed the release in force for 'Production'; no build ran.",
+            })
+
+        expect(parsed.success).toBe(true)
+    })
+
+    it('refuses a negative affected-key count', () => {
+        expect(
+            serviceRuntimeApplyEnvironmentChangesResultSchema.safeParse({
+                releaseId: '33333333-3333-4333-8333-333333333333',
+                status: 'queued',
+                environment: 'Production',
+                affectedKeys: -1,
+                message: 'Redeployed',
+            }).success
+        ).toBe(false)
     })
 })

@@ -105,6 +105,20 @@ export class ServiceRuntimeController {
             })
     }
 
+    @Implement(contract.applyEnvironmentChanges)
+    applyEnvironmentChanges() {
+        return procedure(contract.applyEnvironmentChanges)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.applyEnvironmentChanges(
+                    input.params.serviceId,
+                    input.body.environmentId
+                )
+            })
+    }
+
     @Implement(contract.checkImageUpdate)
     checkImageUpdate() {
         return procedure(contract.checkImageUpdate)

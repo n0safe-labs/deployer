@@ -15,3 +15,21 @@ export class ServiceRuntimeNoSuccessfulReleaseError extends domainError(
         return 'This service has no successful release to restart from. Deploy it once, then restart it.'
     }
 }
+
+/**
+ * The runtime could not compare the saved environment with the release in force,
+ * so there is nothing to apply. `needed: null` is a real answer, not a failure of
+ * the request: a preview is resolved per run and may carry no sealed plan.
+ *
+ * `conflict`, like the missing-release case: the request is well-formed, but the
+ * environment has no comparable release and replaying one would be a guess. The
+ * runtime's own `reason` is what the operator sees.
+ */
+export class ServiceRuntimeEnvironmentNotComparableError extends domainError(
+    'ServiceRuntimeEnvironmentNotComparableError',
+    'conflict'
+)<{ readonly serviceId: string; readonly reason: string }>() {
+    override publicMessage() {
+        return this.reason
+    }
+}

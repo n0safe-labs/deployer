@@ -59,6 +59,13 @@ import { serviceIdSchema } from './services'
  * asks the runtime to roll back to it. The runtime still owns the access check and
  * the refusal; when there is no successful release the BFF answers a conflict
  * instead of queueing a build that would not be the release the operator restarted.
+ * `applyEnvironmentChanges` is that same replay narrowed to one environment: it asks
+ * `redeployStatus` which successful release is in force there, then rolls it back to
+ * itself so the saved env values are resolved fresh. No build runs either way. It
+ * inherits exactly the rollback path's checks (service access, the rollback state
+ * machine, the sealed manifest and recorded image, project deployment capacity) and
+ * adds none; approval and freeze gates are not part of that path, so neither
+ * procedure promises them.
  *
  * Every exported symbol is prefixed `serviceRuntime…` so `index.ts` can `export *`
  * without collisions.
@@ -792,6 +799,72 @@ export const serviceRuntimeRestartContract = serviceRuntimeRestartOps
     ])
     .build()
 
+// ─── Apply saved environment changes ────────────────────────────────────────
+
+/**
+ * Apply the environment variables saved for ONE project environment now.
+ *
+ * This is the restart replay, scoped to an environment: the runtime's
+ * `redeployStatus` read resolves the environment and names the successful
+ * deployment in force for it, then `rollback` replays that sealed release with
+ * its recorded image. Env values are resolved fresh from the store when the
+ * release is replayed, so the saved values take effect without a rebuild.
+ *
+ * It reuses the same `deployment.rollback` replay path as `restart`, so it
+ * inherits exactly that path's checks — service access, the rollback state
+ * machine, the sealed manifest and recorded image, and the project's deployment
+ * capacity — and adds no bypass of its own. Approval and freeze gates are NOT
+ * part of the rollback path today, so this procedure does not promise them;
+ * adding them there is the runtime's call. An environment the runtime cannot
+ * compare (`needed: null`, e.g. a preview with no sealed plan) or that has no
+ * successful release to replay is a conflict here, never a fresh build.
+ */
+export const serviceRuntimeApplyEnvironmentChangesResultSchema = z.object({
+    /** The release this apply queued; the screen opens it next. */
+    releaseId: z.string(),
+    status: releaseStatusSchema,
+    /** The project environment whose release was redeployed. */
+    environment: z.string(),
+    /** How many environment-variable keys differed from the release in force. */
+    affectedKeys: z.number().int().nonnegative(),
+    message: z.string(),
+})
+export type ServiceRuntimeApplyEnvironmentChangesResult = z.output<
+    typeof serviceRuntimeApplyEnvironmentChangesResultSchema
+>
+
+/**
+ * The environment to apply. The runtime's `redeployStatus` takes the same
+ * free-form reference the trigger does, so this accepts a project environment
+ * id, a slug or a name — as long as it is not empty.
+ */
+export const serviceRuntimeApplyEnvironmentChangesBodySchema = z.object({
+    environmentId: z.string().min(1),
+})
+
+const serviceRuntimeApplyEnvironmentChangesOps = standard.zod(
+    serviceRuntimeApplyEnvironmentChangesResultSchema,
+    'serviceRuntimeApplyEnvironmentChanges'
+)
+
+export const serviceRuntimeApplyEnvironmentChangesContract =
+    serviceRuntimeApplyEnvironmentChangesOps
+        .create()
+        .summary(
+            'Redeploy the release in force to apply saved environment changes (no build)'
+        )
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/runtime/apply-environment-changes`
+                )
+                .body(serviceRuntimeApplyEnvironmentChangesBodySchema)
+        )
+        .output(serviceRuntimeApplyEnvironmentChangesResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 // ─── Image auto-update ──────────────────────────────────────────────────────
 
 export const serviceRuntimeCheckImageUpdateResultSchema = z.object({
@@ -1131,6 +1204,7 @@ export const serviceRuntimeContract = oc.router({
     wakePreview: serviceRuntimeWakeContract,
     scale: serviceRuntimeScaleContract,
     restart: serviceRuntimeRestartContract,
+    applyEnvironmentChanges: serviceRuntimeApplyEnvironmentChangesContract,
     checkImageUpdate: serviceRuntimeCheckImageUpdateContract,
     volumes: serviceRuntimeVolumesContract,
     backups: serviceRuntimeVolumeBackupsContract,

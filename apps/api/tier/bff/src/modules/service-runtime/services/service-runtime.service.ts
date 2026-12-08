@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 
 import {
     serviceRuntimeAutoSleepScheduleSchema,
+    type ServiceRuntimeApplyEnvironmentChangesResult,
     type ServiceRuntimeAutoscaling,
     type ServiceRuntimeAutoSleepOverride,
     type ServiceRuntimeAutoSleepSchedule,
@@ -45,7 +46,10 @@ import {
 } from '../../projects/services/projects-write.service'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { ServiceRuntimeNoSuccessfulReleaseError } from '../service-runtime.errors'
+import {
+    ServiceRuntimeEnvironmentNotComparableError,
+    ServiceRuntimeNoSuccessfulReleaseError,
+} from '../service-runtime.errors'
 import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -1410,6 +1414,69 @@ class ServiceRuntimeServiceImpl {
                 status: started?.status ?? 'queued',
                 message: `Redeployed the last successful release (${source.id}); no build ran.`,
             } satisfies ServiceRuntimeRestartResult
+        })
+    }
+
+    /**
+     * Apply the environment variables saved for one environment NOW.
+     *
+     * `redeployStatus` is the runtime read that resolves the environment and names
+     * the successful deployment in force for it; rolling that deployment back to
+     * itself is the same sealed-artifact replay `restart` uses, so no build runs
+     * and the saved env values are resolved fresh from the store. The environment
+     * must be comparable (`needed !== null`) and have a successful release;
+     * anything else is a conflict here. The replay runs exactly the checks the
+     * rollback path owns (service access, the rollback state machine, the sealed
+     * manifest/image and project deployment capacity); it does not add approval or
+     * freeze gates, and this method does not claim them.
+     */
+    applyEnvironmentChanges(serviceId: string, environmentId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+
+            const status = yield* deployments.redeployStatus({
+                // The read builder carries its generic `id` beside the route's
+                // `serviceId`; the runtime ignores it.
+                params: { id: serviceId, serviceId },
+                query: { environment: environmentId },
+            })
+            if (status.needed === null) {
+                return yield* new ServiceRuntimeEnvironmentNotComparableError({
+                    serviceId,
+                    reason: status.reason,
+                })
+            }
+            if (status.deployedDeploymentId === null) {
+                return yield* new ServiceRuntimeNoSuccessfulReleaseError({
+                    serviceId,
+                })
+            }
+
+            const restarted = yield* deployments.rollback({
+                params: { id: status.deployedDeploymentId },
+                body: {
+                    targetDeploymentId: status.deployedDeploymentId,
+                    reason: 'environment variables changed',
+                },
+            })
+
+            // Same as restart: the acknowledgement carries the id but not the
+            // status, so a null read means the row is already gone while the id
+            // itself is real and the release page will say what happened.
+            const started = yield* deployments.findById({
+                params: { id: restarted.rollbackDeploymentId },
+            })
+
+            return {
+                releaseId: restarted.rollbackDeploymentId,
+                status: started?.status ?? 'queued',
+                environment: status.environment,
+                affectedKeys: status.changes.filter(
+                    (change) => change.kind === 'environment'
+                ).length,
+                message: `Redeployed the release in force for '${status.environment}'; no build ran.`,
+            } satisfies ServiceRuntimeApplyEnvironmentChangesResult
         })
     }
 

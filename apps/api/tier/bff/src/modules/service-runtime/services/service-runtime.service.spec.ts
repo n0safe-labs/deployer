@@ -5,7 +5,10 @@ import { provideTo } from '@n0safe-labs/effect-core'
 
 import { ProjectsWriteService } from '../../projects/services/projects-write.service'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { ServiceRuntimeNoSuccessfulReleaseError } from '../service-runtime.errors'
+import {
+    ServiceRuntimeEnvironmentNotComparableError,
+    ServiceRuntimeNoSuccessfulReleaseError,
+} from '../service-runtime.errors'
 import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 
 import { ServiceRuntimeService } from './service-runtime.service'
@@ -25,10 +28,30 @@ import type { ScreenReadServiceShape } from '../../shared/services/screen-read.s
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const SOURCE_ID = '22222222-2222-4222-8222-222222222222'
 const RESTART_ID = '33333333-3333-4333-8333-333333333333'
+const ENV_ID = '44444444-4444-4444-8444-444444444444'
+
+/** What the runtime answers for a comparable environment with one env change. */
+const redeployStatusAnswer = {
+    serviceId: SERVICE_ID,
+    environment: 'Production',
+    environmentId: ENV_ID,
+    needed: true,
+    currentHash: 'current',
+    deployedHash: 'deployed',
+    changes: [
+        { kind: 'environment' as const, key: 'API_TOKEN' },
+        { kind: 'config' as const, key: 'port' },
+    ],
+    truncated: false,
+    deployedDeploymentId: SOURCE_ID,
+    deployedAt: '2026-01-01T00:00:00.000Z',
+    reason: 'Saved environment differs from the release in force',
+}
 
 function makeService(
     options: {
         list?: ReturnType<typeof vi.fn>
+        redeployStatus?: ReturnType<typeof vi.fn>
         rollback?: ReturnType<typeof vi.fn>
         findById?: ReturnType<typeof vi.fn>
     } = {}
@@ -40,6 +63,9 @@ function makeService(
                 data: [{ id: SOURCE_ID, status: 'success' as const }],
             })
         )
+    const redeployStatus =
+        options.redeployStatus ??
+        vi.fn(() => Effect.succeed(redeployStatusAnswer))
     const rollback =
         options.rollback ??
         vi.fn(() =>
@@ -57,7 +83,12 @@ function makeService(
     const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(ServiceRuntimeClientsPort, {
-                effectFor: () => ({ list, rollback, findById }),
+                effectFor: () => ({
+                    list,
+                    redeployStatus,
+                    rollback,
+                    findById,
+                }),
             } as unknown as ServiceRuntimeClientsPort['Service'])
         )
     )
@@ -72,8 +103,21 @@ function makeService(
             },
             unknown
         >
+        applyEnvironmentChanges: (
+            serviceId: string,
+            environmentId: string
+        ) => Effect.Effect<
+            {
+                releaseId: string
+                status: string
+                environment: string
+                affectedKeys: number
+                message: string
+            },
+            unknown
+        >
     }
-    return { service: handle, list, rollback, findById }
+    return { service: handle, list, redeployStatus, rollback, findById }
 }
 
 describe('restart', () => {
@@ -135,6 +179,100 @@ describe('restart', () => {
         )
 
         expect(error).toBe(refusal)
+    })
+})
+
+describe('applyEnvironmentChanges', () => {
+    it('redeploys the release in force for the environment and carries the reason', async () => {
+        const { service, redeployStatus, rollback, findById, list } =
+            makeService()
+
+        const answer = await Effect.runPromise(
+            service.applyEnvironmentChanges(SERVICE_ID, ENV_ID)
+        )
+
+        expect(redeployStatus).toHaveBeenCalledWith({
+            params: { id: SERVICE_ID, serviceId: SERVICE_ID },
+            query: { environment: ENV_ID },
+        })
+        expect(rollback).toHaveBeenCalledWith({
+            params: { id: SOURCE_ID },
+            body: {
+                targetDeploymentId: SOURCE_ID,
+                // The reason is what the release timeline shows for this replay.
+                reason: 'environment variables changed',
+            },
+        })
+        // `redeployStatus` already named the release in force: no second list.
+        expect(list).not.toHaveBeenCalled()
+        expect(findById).toHaveBeenCalledWith({ params: { id: RESTART_ID } })
+        expect(answer).toEqual({
+            releaseId: RESTART_ID,
+            status: 'queued',
+            environment: 'Production',
+            affectedKeys: 1,
+            message:
+                "Redeployed the release in force for 'Production'; no build ran.",
+        })
+    })
+
+    it('answers a conflict when the environment cannot be compared', async () => {
+        const { service, rollback } = makeService({
+            redeployStatus: vi.fn(() =>
+                Effect.succeed({
+                    ...redeployStatusAnswer,
+                    needed: null,
+                    deployedDeploymentId: null,
+                    reason: 'This environment has no sealed plan to compare',
+                })
+            ),
+        })
+
+        const error = await Effect.runPromise(
+            Effect.flip(service.applyEnvironmentChanges(SERVICE_ID, ENV_ID))
+        )
+
+        expect(error).toBeInstanceOf(
+            ServiceRuntimeEnvironmentNotComparableError
+        )
+        expect((error as Error).message).toBe(
+            'This environment has no sealed plan to compare'
+        )
+        expect(rollback).not.toHaveBeenCalled()
+    })
+
+    it('answers a conflict when the environment has no successful release', async () => {
+        const { service, rollback } = makeService({
+            redeployStatus: vi.fn(() =>
+                Effect.succeed({
+                    ...redeployStatusAnswer,
+                    deployedDeploymentId: null,
+                })
+            ),
+        })
+
+        const error = await Effect.runPromise(
+            Effect.flip(service.applyEnvironmentChanges(SERVICE_ID, ENV_ID))
+        )
+
+        expect(error).toBeInstanceOf(ServiceRuntimeNoSuccessfulReleaseError)
+        expect(rollback).not.toHaveBeenCalled()
+    })
+
+    it('surfaces a runtime refusal from the status read unchanged', async () => {
+        const refusal = new Error(
+            'Environment is frozen by a change freeze; redeploy refused'
+        )
+        const { service, rollback } = makeService({
+            redeployStatus: vi.fn(() => Effect.fail(refusal)),
+        })
+
+        const error = await Effect.runPromise(
+            Effect.flip(service.applyEnvironmentChanges(SERVICE_ID, ENV_ID))
+        )
+
+        expect(error).toBe(refusal)
+        expect(rollback).not.toHaveBeenCalled()
     })
 })
 
