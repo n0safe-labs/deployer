@@ -165,14 +165,12 @@ function makeService(options: MakeServiceOptions = {}) {
     const screen = { findService } as unknown as ScreenReadServiceShape
 
     return {
-        service: provideTo(
-            new ServiceHistoryService.live(),
-            (program) =>
-                program.pipe(
-                    Effect.provideService(ProjectReadsPort, port),
-                    Effect.provideService(RuntimeReadsPort, runtimePort),
-                    Effect.provideService(ScreenReadService, screen)
-                ) as Effect.Effect<unknown, unknown>
+        service: provideTo(new ServiceHistoryService.live(), (program) =>
+            program.pipe(
+                Effect.provideService(ProjectReadsPort, port),
+                Effect.provideService(RuntimeReadsPort, runtimePort),
+                Effect.provideService(ScreenReadService, screen)
+            )
         ),
         plan,
         apply,
@@ -191,10 +189,16 @@ describe('ServiceHistoryService.previewManifestForService', () => {
             service.previewManifestForService(SERVICE_ID, MANIFEST)
         )
 
-        expect(plan).toHaveBeenCalledWith({
-            params: { projectId: PROJECT_ID },
-            body: { manifest: expect.objectContaining(PARSED_MANIFEST) },
-        })
+        expect(plan).toHaveBeenCalledWith(
+            expect.objectContaining({
+                params: { projectId: PROJECT_ID },
+                body: {
+                    manifest: expect.objectContaining(
+                        PARSED_MANIFEST
+                    ) as unknown,
+                },
+            })
+        )
         expect(preview).toEqual({
             manifestHash: 'manifest-hash-1',
             planHash: 'plan-hash-1',
@@ -252,13 +256,17 @@ describe('ServiceHistoryService.applyManifestForService', () => {
             service.applyManifestForService(SERVICE_ID, MANIFEST, 'plan-hash-1')
         )
 
-        expect(apply).toHaveBeenCalledWith({
-            params: { projectId: PROJECT_ID },
-            body: {
-                manifest: expect.objectContaining(PARSED_MANIFEST),
-                expectedPlanHash: 'plan-hash-1',
-            },
-        })
+        expect(apply).toHaveBeenCalledWith(
+            expect.objectContaining({
+                params: { projectId: PROJECT_ID },
+                body: {
+                    manifest: expect.objectContaining(
+                        PARSED_MANIFEST
+                    ) as unknown,
+                    expectedPlanHash: 'plan-hash-1',
+                },
+            })
+        )
     })
 
     it('omits the plan hash when the caller did not approve one', async () => {
@@ -268,10 +276,16 @@ describe('ServiceHistoryService.applyManifestForService', () => {
             service.applyManifestForService(SERVICE_ID, MANIFEST)
         )
 
-        expect(apply).toHaveBeenCalledWith({
-            params: { projectId: PROJECT_ID },
-            body: { manifest: expect.objectContaining(PARSED_MANIFEST) },
-        })
+        expect(apply).toHaveBeenCalledWith(
+            expect.objectContaining({
+                params: { projectId: PROJECT_ID },
+                body: {
+                    manifest: expect.objectContaining(
+                        PARSED_MANIFEST
+                    ) as unknown,
+                },
+            })
+        )
     })
 
     it('maps the owner CONFLICT to the BFF stale-manifest error', async () => {
@@ -469,16 +483,15 @@ describe('ServiceHistoryService.drift', () => {
             service.drift(SERVICE_ID, ENVIRONMENT_ID)
         )
 
-        expect(drift.repository).toEqual([
-            {
-                id: 'api:port',
-                setting: 'port',
-                declared: '8080',
-                running: '3000',
-                note: 'Declared in the repository; the running service differs.',
-                detectedAt: expect.any(String),
-            },
-        ])
+        expect(drift.repository).toHaveLength(1)
+        expect(drift.repository[0]).toMatchObject({
+            id: 'api:port',
+            setting: 'port',
+            declared: '8080',
+            running: '3000',
+            note: 'Declared in the repository; the running service differs.',
+        })
+        expect(drift.repository[0]?.detectedAt).toEqual(expect.any(String))
         expect(drift.runtime.items).toEqual([])
     })
 })

@@ -729,7 +729,7 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     This caller was refused the running release. Ask an
                     administrator for access.
                 </InlineAlert>
-            ) : runtime && runtime.needed === null ? (
+            ) : runtime?.needed === null ? (
                 <InlineAlert
                     tone="info"
                     title="The running release could not be compared"

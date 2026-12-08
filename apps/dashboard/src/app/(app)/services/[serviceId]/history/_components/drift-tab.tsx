@@ -249,7 +249,7 @@ export function DriftTab({ serviceId }: { serviceId: string }) {
                             />
                         ) : notCheckedRuntime ? (
                             false
-                        ) : runtime && runtime.needed === null ? (
+                        ) : runtime?.needed === null ? (
                             <EmptyState
                                 title="Runtime drift unknown"
                                 hint={

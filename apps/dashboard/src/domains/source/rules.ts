@@ -507,7 +507,7 @@ export function releasePolicyOf(source: SourceDecl): ReleasePolicy {
         fallback: policy.fallback,
         windows: policy.windows.map((window) => ({
             ...window,
-            enabled: window.enabled !== false,
+            enabled: window.enabled,
         })),
         approvalsRequired: policy.approvalsRequired,
         webhooks: policy.webhooks.map((hook) => ({
@@ -721,7 +721,7 @@ function windowProblem(window: FreezeWindow): string | null {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(window.to))
         return 'a window ends at HH:MM'
     if (window.timezone.trim() === '') return 'a window needs a time zone'
-    if (window.action !== 'block' && window.action !== 'queue')
+    if (!['block', 'queue'].includes(window.action))
         return 'a window blocks or queues the deployment'
     if (typeof window.enabled !== 'boolean')
         return 'a window is either on or off'
@@ -1084,7 +1084,7 @@ function storedWindowEntries(value: unknown): StoredWindowEntry[] | null {
         if (setting === undefined) return null
     }
     if (Array.isArray(setting)) {
-        return setting.map((raw, index) => ({
+        return (setting as unknown[]).map((raw, index) => ({
             fallbackId: `win_${String(index + 1)}`,
             raw,
             position: index + 1,
