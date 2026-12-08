@@ -75,8 +75,8 @@ jobs:
               with:
                   bun-version: ${{ env.BUN_VERSION }}
 
-            - name: Set up Docker Buildx
-              uses: docker/setup-buildx-action@v3
+            - name: Setup Blacksmith Builder
+              uses: useblacksmith/setup-docker-builder@v1
 
             - name: Cache Bun dependencies
               uses: actions/cache@v4
