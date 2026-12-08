@@ -37,6 +37,7 @@ import { DockerCleanupModule } from './modules/docker-cleanup/docker-cleanup.mod
 import { DocsModule } from './modules/docs/docs.module'
 import { EmailModule } from './modules/email/email.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { GroupAccessModule } from './modules/group-access/group-access.module'
 import { GroupsModule } from './modules/groups/groups.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
 import { InboxModule } from './modules/inbox/inbox.module'
@@ -184,6 +185,7 @@ export class BffModule extends createModuleContext({
         BackupsModule,
         BitbucketIntegrationsModule,
         BuildServersModule,
+        GroupAccessModule,
         GroupsModule,
         ServicesModule,
         ServiceBuildModule,

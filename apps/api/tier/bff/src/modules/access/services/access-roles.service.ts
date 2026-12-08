@@ -34,7 +34,7 @@ export interface RoleDraft {
     label: string
     rank: number
     description: string | null
-    scope: 'global' | 'project' | 'environment' | 'node'
+    scope: 'global' | 'project' | 'group' | 'environment' | 'node'
     resourceId: string | null
     permissions: string[]
 }
@@ -44,7 +44,7 @@ export interface RolePatch {
     label?: string | undefined
     rank?: number | undefined
     description?: string | null | undefined
-    scope?: 'global' | 'project' | 'environment' | 'node' | undefined
+    scope?: 'global' | 'project' | 'group' | 'environment' | 'node' | undefined
     resourceId?: string | null | undefined
     permissions?: string[] | undefined
 }
@@ -284,7 +284,7 @@ class AccessRolesServiceImpl {
         subjectType: 'user' | 'organization'
         subjectId: string
         roleId: string
-        scope: 'global' | 'project' | 'environment' | 'node'
+        scope: 'global' | 'project' | 'group' | 'environment' | 'node'
         scopeId: string | null
     }) {
         return Effect.gen(function* () {
@@ -304,7 +304,7 @@ class AccessRolesServiceImpl {
 
     effective(query: {
         subjectId: string
-        scope: 'global' | 'project' | 'environment' | 'node'
+        scope: 'global' | 'project' | 'group' | 'environment' | 'node'
         scopeId?: string | undefined
     }): Effect.Effect<AccessRoleEffective, unknown, IdentityReadsPort> {
         return Effect.gen(function* () {

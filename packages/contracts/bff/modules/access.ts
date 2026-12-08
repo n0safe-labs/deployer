@@ -177,6 +177,7 @@ export const accessRiskSchema = z.enum([
 export const accessRoleScopeSchema = z.enum([
     'global',
     'project',
+    'group',
     'environment',
     'node',
 ])

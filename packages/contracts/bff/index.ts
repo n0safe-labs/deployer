@@ -11,6 +11,7 @@ import { databasesContract } from './modules/databases'
 import { dockerCleanupBffContract } from './modules/docker-cleanup'
 import { emailContract } from './modules/email'
 import { fleetContract } from './modules/fleet'
+import { groupAccessContract } from './modules/group-access'
 import { groupsContract } from './modules/groups'
 import { inboxContract } from './modules/inbox'
 import { bffIngressContract } from './modules/ingress'
@@ -68,6 +69,7 @@ import { usageContract } from './modules/usage'
 type BffContractShape = {
     board: typeof boardContract
     groups: typeof groupsContract
+    groupAccess: typeof groupAccessContract
     services: typeof servicesContract
     releases: typeof releasesContract
     fleet: typeof fleetContract
@@ -113,6 +115,7 @@ type BffContractShape = {
 export const bffContract: BffContractShape = oc.router({
     board: boardContract,
     groups: groupsContract,
+    groupAccess: groupAccessContract,
     services: servicesContract,
     releases: releasesContract,
     fleet: fleetContract,
@@ -160,6 +163,7 @@ export type BffContract = typeof bffContract
 export * from './modules/attention'
 export * from './modules/board'
 export * from './modules/groups'
+export * from './modules/group-access'
 export * from './modules/services'
 export * from './modules/schedules'
 export * from './modules/service-schemas'

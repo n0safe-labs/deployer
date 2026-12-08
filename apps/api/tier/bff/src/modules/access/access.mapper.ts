@@ -62,22 +62,30 @@ export function platformRoles(
         .sort((a, b) => b.rank - a.rank)
 }
 
+/**
+ * A stored scope in the screen's vocabulary. The catalogue names the platform level `platform`
+ * and the screen calls it `global`; every resource scope, group included, keeps its own name. An
+ * unknown value falls back to `global`, the level a caller of the old shape assumed.
+ */
+function roleScopeOf(value: string): AccessRoleBase['scope'] {
+    return value === 'platform'
+        ? 'global'
+        : value === 'project' ||
+            value === 'group' ||
+            value === 'environment' ||
+            value === 'node'
+          ? value
+          : 'global'
+}
+
 export function toRoleBase(role: CatalogueRole): AccessRoleBase {
-    const scope =
-        role.scope === 'platform'
-            ? 'global'
-            : role.scope === 'project' ||
-                role.scope === 'environment' ||
-                role.scope === 'node'
-              ? role.scope
-              : 'global'
     return {
         id: role.id,
         name: role.name,
         label: role.label,
         description: role.description,
         rank: role.rank,
-        scope,
+        scope: roleScopeOf(role.scope),
         resourceId: role.resourceId ?? null,
         isSystem: role.isSystem,
         permissions: [...role.permissions],
@@ -132,12 +140,6 @@ export function toAssignmentRow(
     subjectLabel: string | null = null,
     scopeLabel: string | null = null
 ): AccessRoleAssignment {
-    const scopeOf = (value: string): AccessRoleAssignment['scope'] =>
-        value === 'platform'
-            ? 'global'
-            : value === 'project' || value === 'environment' || value === 'node'
-              ? value
-              : 'global'
     return {
         id: row.id,
         subjectType: row.subjectType,
@@ -146,9 +148,9 @@ export function toAssignmentRow(
         roleId: row.roleId,
         roleName: row.roleName,
         roleLabel: row.roleLabel,
-        roleScope: scopeOf(row.roleScope),
+        roleScope: roleScopeOf(row.roleScope),
         resourceId: row.resourceId,
-        scope: scopeOf(row.scope),
+        scope: roleScopeOf(row.scope),
         scopeId: row.scopeId,
         scopeLabel,
         effect: row.effect,
