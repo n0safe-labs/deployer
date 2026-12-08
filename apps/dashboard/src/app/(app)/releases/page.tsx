@@ -253,6 +253,14 @@ export default function ReleasesPage() {
 
     const rowActions = (row: ReleaseRow): ActionMenuItem[] => [
         { label: 'Open deployment', href: `/releases/${row.id}` },
+        ...(row.inFlight
+            ? []
+            : [
+                  {
+                      label: 'Roll back…',
+                      href: `/releases/${row.id}#rollbacks`,
+                  },
+              ]),
         ...(row.canRetry
             ? [
                   {

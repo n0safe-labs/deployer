@@ -43,6 +43,7 @@ import {
 import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
 import { GraphLink } from '@/components/graph-link'
 import { nodeIds } from '@/domains/infra/types'
+import { useRestartService } from '@/domains/service-config/runtime-hooks'
 import {
     useAttachServiceDomain,
     useDetachServiceDomain,
@@ -403,7 +404,13 @@ export default function ServicePage() {
             router.push(`/groups/${groupPath}`)
         },
     })
+    const redeploy = useRestartService(serviceId, {
+        onStarted: (releaseId) => {
+            router.push(`/releases/${releaseId}`)
+        },
+    })
     const [deploying, setDeploying] = useState(false)
+    const [redeploying, setRedeploying] = useState(false)
     const [editing, setEditing] = useState(false)
     const [moving, setMoving] = useState(false)
     const [addingAddress, setAddingAddress] = useState(false)
@@ -687,6 +694,15 @@ export default function ServicePage() {
                             }}
                         >
                             Deploy
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            loading={redeploy.pending}
+                            onClick={() => {
+                                setRedeploying(true)
+                            }}
+                        >
+                            Redeploy last build
                         </Button>
                         <Button
                             onClick={() => {
@@ -1090,6 +1106,16 @@ export default function ServicePage() {
                 confirmPhrase={service.name}
                 pending={remove.pending}
                 onConfirm={() => remove.mutateAsync()}
+            />
+            <ConfirmDialog
+                open={redeploying}
+                onOpenChange={setRedeploying}
+                title="Redeploy the last build?"
+                consequence="The runtime deploys the last successful release again from its recorded image; nothing is rebuilt. If the service has no successful release, nothing is queued."
+                confirmLabel="Redeploy last build"
+                destructive={false}
+                pending={redeploy.pending}
+                onConfirm={() => redeploy.mutateAsync()}
             />
             <NewReleaseSheet
                 open={deploying}

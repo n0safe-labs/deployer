@@ -10,7 +10,7 @@ import { orpc, orpcClient } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import { mergeReleaseLogLines } from './models'
+import { mergeReleaseLogLines, releaseQueueJob } from './models'
 
 /** Every releases query: invalidating it refreshes the ledger, a release, its logs and the queue. */
 const ALL = [orpc.releases.key()] as const
@@ -117,6 +117,29 @@ export function useReleaseQueue() {
             input: { query: { limit: 100 } },
         }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The queue row for one release, read only while it is in flight.
+ *
+ * The snapshot is the same read the queue page uses; `readable` lies beside the job so the
+ * detail can say "not in the snapshot" only when the queue actually answered. A caller who
+ * may not read the platform queue gets `readable: false`, not an empty queue.
+ */
+export function useReleaseQueueJob(releaseId: string, enabled: boolean) {
+    return useQuery({
+        ...orpc.releases.queueSnapshot.queryOptions({
+            input: { query: { limit: 100 } },
+        }),
+        enabled,
+        placeholderData: keepPreviousData,
+        select: (snapshot) => ({
+            job: releaseQueueJob(snapshot.jobs, releaseId),
+            readable:
+                !snapshot.denied.includes('queue') &&
+                !snapshot.notChecked.includes('queue'),
+        }),
     })
 }
 

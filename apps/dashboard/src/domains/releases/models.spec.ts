@@ -10,8 +10,12 @@ import {
     ledgerInput,
     mergeReleaseLogLines,
     percentLabel,
+    projectLimit,
+    projectSlotText,
     rangeWords,
     releaseFailure,
+    releaseQueueJob,
+    releaseRedeployable,
     releaseSourceFacts,
     releaseTitle,
     releaseWhere,
@@ -200,6 +204,71 @@ describe('what a release row shows', () => {
         expect(
             releaseFailure({ status: 'success', summary: 'boom' })
         ).toBeNull()
+    })
+})
+
+describe('queue visibility', () => {
+    it('finds the live job for a release, not a settled one', () => {
+        const jobs = [
+            {
+                id: 'old',
+                releaseId: 'release-1',
+                status: 'succeeded',
+                attempts: 1,
+                maxAttempts: 3,
+            },
+            {
+                id: 'live',
+                releaseId: 'release-1',
+                status: 'running',
+                attempts: 1,
+                maxAttempts: 3,
+            },
+            {
+                id: 'other',
+                releaseId: 'release-2',
+                status: 'queued',
+                attempts: 1,
+                maxAttempts: 3,
+            },
+            {
+                id: 'unowned',
+                releaseId: null,
+                status: 'queued',
+                attempts: 1,
+                maxAttempts: 3,
+            },
+        ]
+
+        expect(releaseQueueJob(jobs, 'release-1')?.id).toBe('live')
+        expect(releaseQueueJob(jobs, 'release-2')?.id).toBe('other')
+        expect(releaseQueueJob(jobs, 'release-3')).toBeNull()
+        expect(releaseQueueJob(jobs, '')).toBeNull()
+    })
+
+    it('reads the per-project limit, including when it is not reported', () => {
+        expect(projectLimit({ slots: { perProject: 3 } })).toBe(3)
+        expect(projectLimit({ slots: { perProject: null } })).toBeNull()
+    })
+
+    it('words the project slots with or without a limit', () => {
+        expect(projectSlotText(2, 1, 3)).toBe('2 of 3 running · 1 waiting')
+        expect(projectSlotText(2, 1, null)).toBe('2 running · 1 waiting')
+    })
+
+    it('offers redeploy only for a settled success', () => {
+        expect(
+            releaseRedeployable({ status: 'success', inFlight: false })
+        ).toBe(true)
+        expect(releaseRedeployable({ status: 'success', inFlight: true })).toBe(
+            false
+        )
+        expect(releaseRedeployable({ status: 'failed', inFlight: false })).toBe(
+            false
+        )
+        expect(releaseRedeployable({ status: 'queued', inFlight: true })).toBe(
+            false
+        )
     })
 })
 

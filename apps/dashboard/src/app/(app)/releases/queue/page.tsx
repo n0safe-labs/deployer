@@ -21,16 +21,18 @@ import {
 
 import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
 import { useReleaseQueue } from '@/domains/releases/hooks'
+import { projectLimit, projectSlotText } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
 
 /**
  * The release queue: what the runtime is waiting to build or roll out, and the retry policies it
  * will use.
  *
- * Every number is the runtime's own queue (`releases.queueSnapshot`). The runtime serves no
- * concurrency-limit procedure, so the limits are shown as "Not reported" rather than a default,
- * and there is no save control to fake one. A queue read this caller may not perform (the
- * platform-wide queue is operator-only) is named as denied, never drawn as an empty queue.
+ * Every number is the runtime's own queue (`releases.queueSnapshot`). The runtime reports the
+ * concurrency limits it enforces when it knows them; a limit it does not report is shown as
+ * "Not reported" rather than a default, and there is no save control to fake one. A queue read
+ * this caller may not perform (the platform-wide queue is operator-only) is named as denied,
+ * never drawn as an empty queue.
  */
 
 const STATUS_TONE: Record<string, 'live' | 'motion' | 'fault' | 'idle'> = {
@@ -105,6 +107,8 @@ export default function ReleaseQueuePage() {
     }
     const policies = snapshot?.policies ?? []
     const projects = snapshot?.projects ?? []
+    const perProjectLimit =
+        snapshot === undefined ? null : projectLimit(snapshot)
 
     return (
         <PageFrame>
@@ -272,10 +276,10 @@ export default function ReleaseQueuePage() {
                             ]}
                         />
                         <p className="text-muted-foreground mt-3 text-xs">
-                            The runtime does not report or accept a concurrency
-                            limit today, so there is nothing to save here. A
-                            missing limit is shown as “Not reported”, never as
-                            0.
+                            {slots.globalMax === null &&
+                            slots.perProject === null
+                                ? 'The runtime does not report a concurrency limit today, so there is nothing to save here. A missing limit is shown as “Not reported”, never as 0.'
+                                : 'The runtime reports the limits it enforces; a missing one is shown as “Not reported”, never as 0. There is nothing to edit here.'}
                         </p>
                     </Panel>
 
@@ -326,7 +330,7 @@ export default function ReleaseQueuePage() {
                     {projects.length === 0 ? null : (
                         <Panel title="Per project" className="mt-3">
                             <ul className="divide-border divide-y text-sm">
-                                {projects.slice(0, 6).map((project) => (
+                                {projects.map((project) => (
                                     <li
                                         key={project.projectId ?? 'unknown'}
                                         className="flex items-center justify-between gap-3 py-2"
@@ -337,8 +341,11 @@ export default function ReleaseQueuePage() {
                                                 'Unknown project'}
                                         </span>
                                         <span className="text-muted-foreground shrink-0 tabular-nums">
-                                            {project.running} running ·{' '}
-                                            {project.waiting} waiting
+                                            {projectSlotText(
+                                                project.running,
+                                                project.waiting,
+                                                perProjectLimit
+                                            )}
                                             {project.blocked === 0
                                                 ? ''
                                                 : ` · ${String(project.blocked)} blocked`}

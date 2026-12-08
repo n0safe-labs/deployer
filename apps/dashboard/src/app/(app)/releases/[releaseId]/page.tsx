@@ -63,6 +63,7 @@ import {
     useRelease,
     useReleaseLogs,
     useReleaseLogStream,
+    useReleaseQueueJob,
     useLiveUsage,
     useRetryRelease,
     useRollbackRelease,
@@ -71,6 +72,7 @@ import {
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
+    releaseRedeployable,
     releaseTitle,
     shortCommit,
     sourceLabel,
@@ -78,6 +80,7 @@ import {
 } from '@/domains/releases/models'
 import { useServiceLogStream } from '@/domains/service-config/observability-hooks'
 import { AppLink } from '@/lib/app-link'
+import { useNow } from '@/lib/use-now'
 
 import { ReplicasPanel } from './_components/replicas-panel'
 
@@ -91,6 +94,17 @@ const PHASE_STATE: Record<
     cancelled: { tone: 'idle', word: 'Cancelled' },
     waiting: { tone: 'idle', word: 'Waiting' },
 }
+
+/** The queue job's status as the shared status mark reads it. */
+const QUEUE_STATUS_TONE: Record<string, 'live' | 'motion' | 'fault' | 'idle'> =
+    {
+        queued: 'idle',
+        claimed: 'motion',
+        running: 'motion',
+        succeeded: 'live',
+        failed: 'fault',
+        cancelled: 'idle',
+    }
 
 /** When a phase happened: its start, else its end, else nothing recorded. */
 function phaseTime(phase: ReleasePhase): string | null {
@@ -185,10 +199,13 @@ function ReleaseView({
     const [cancelOpen, setCancelOpen] = useState(false)
     const [cancelReason, setCancelReason] = useState('')
     const [rollbackOpen, setRollbackOpen] = useState(false)
+    const [rollbackReason, setRollbackReason] = useState('')
+    const [redeployOpen, setRedeployOpen] = useState(false)
     const [targetId, setTargetId] = useState('')
     const [approveOpen, setApproveOpen] = useState(false)
     const [rejectOpen, setRejectOpen] = useState(false)
     const [promoteOpen, setPromoteOpen] = useState(false)
+    const now = useNow()
 
     const open = (releaseId: string) => {
         router.push(`/releases/${releaseId}`)
@@ -203,9 +220,17 @@ function ReleaseView({
     const rollback = useRollbackRelease({
         onStarted: (started) => {
             setRollbackOpen(false)
+            setRollbackReason('')
             open(started)
         },
     })
+    const redeploy = useRollbackRelease({
+        onStarted: (started) => {
+            setRedeployOpen(false)
+            open(started)
+        },
+    })
+    const queue = useReleaseQueueJob(release.id, release.inFlight)
     const approve = useApproveRelease({
         onDone: () => {
             setApproveOpen(false)
@@ -234,6 +259,16 @@ function ReleaseView({
         rollbackTargets[0]
     const rollbackUnread = release.notChecked.includes('rollbackTargets')
     const canRollBack = !release.inFlight && chosenTarget !== undefined
+
+    const queueJob = queue.data?.job ?? null
+    const queueReadable = queue.data?.readable ?? false
+    // A queued job whose eligibility is still ahead of the clock is in a retry backoff.
+    const queueBackoffUntil =
+        queueJob !== null &&
+        queueJob.status === 'queued' &&
+        Date.parse(queueJob.availableAt) > now
+            ? queueJob.availableAt
+            : null
 
     const approval = release.approval
     const awaitingDecision = approval?.status === 'pending'
@@ -400,6 +435,16 @@ function ReleaseView({
                                 }}
                             >
                                 {`Roll back to ${chosenTarget.name}`}
+                            </Button>
+                        ) : null}
+                        {releaseRedeployable(release) ? (
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setRedeployOpen(true)
+                                }}
+                            >
+                                Redeploy this build
                             </Button>
                         ) : null}
                         {release.status === 'success' &&
@@ -641,11 +686,65 @@ function ReleaseView({
                                 showValue
                             />
                         ) : null}
+                        {release.inFlight && release.etaSeconds !== null ? (
+                            <p className="text-muted-foreground text-sm">
+                                {`About ${String(Math.max(0, Math.round(release.etaSeconds)))} s remaining`}
+                            </p>
+                        ) : null}
                         <KeyValueList items={facts} />
                     </div>
                 </Panel>
 
                 <div className="space-y-6">
+                    {release.inFlight ? (
+                        <Panel
+                            title="Queue"
+                            description="The runtime's queue job for this deployment."
+                            padded
+                        >
+                            {queue.data === undefined ? (
+                                <p className="text-muted-foreground text-sm">
+                                    {queue.isError
+                                        ? 'The queue could not be read.'
+                                        : 'Reading the queue…'}
+                                </p>
+                            ) : queueJob === null ? (
+                                <p className="text-muted-foreground text-sm">
+                                    {queueReadable
+                                        ? 'Not in the queue snapshot'
+                                        : 'The queue snapshot is not readable for this caller.'}
+                                </p>
+                            ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+                                    <span className="flex items-center gap-3">
+                                        <StatusMark
+                                            tone={
+                                                QUEUE_STATUS_TONE[
+                                                    queueJob.status
+                                                ] ?? 'idle'
+                                            }
+                                            word={queueJob.status}
+                                        />
+                                        <span className="text-muted-foreground tabular-nums">
+                                            Attempt {queueJob.attempts} of{' '}
+                                            {queueJob.maxAttempts}
+                                        </span>
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        {queueJob.workerId ??
+                                            'Waiting for a worker'}
+                                    </span>
+                                    {queueBackoffUntil === null ? null : (
+                                        <span className="text-muted-foreground w-full">
+                                            Retry backoff · eligible{' '}
+                                            <Time value={queueBackoffUntil} />
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                        </Panel>
+                    ) : null}
+
                     <Panel title="Timeline">
                         <ol className="divide-border divide-y">
                             {release.phases.map((phase) => (
@@ -788,100 +887,107 @@ function ReleaseView({
                 revision={revision}
             />
 
-            <Panel
-                title="Rollbacks"
-                meta={
-                    release.notChecked.includes('rollbacks')
-                        ? undefined
-                        : String(release.rollbacks.length)
-                }
-            >
-                {release.notChecked.includes('rollbacks') ? (
-                    <div className="p-4">
-                        <NotChecked
-                            sources={['rollback history']}
-                            onRetry={refresh}
+            <div id="rollbacks" className="scroll-mt-4">
+                <Panel
+                    title="Rollbacks"
+                    meta={
+                        release.notChecked.includes('rollbacks')
+                            ? undefined
+                            : String(release.rollbacks.length)
+                    }
+                >
+                    {release.notChecked.includes('rollbacks') ? (
+                        <div className="p-4">
+                            <NotChecked
+                                sources={['rollback history']}
+                                onRetry={refresh}
+                            />
+                        </div>
+                    ) : release.rollbacks.length === 0 ? (
+                        <EmptyState
+                            title="No rollbacks involve this deployment"
+                            hint={
+                                rollbackUnread
+                                    ? 'Rollback options could not be read, so none is offered above.'
+                                    : chosenTarget === undefined
+                                      ? 'There is no earlier live deployment of this service in this environment to restore.'
+                                      : 'Roll back from the actions above if this deployment should not stay live.'
+                            }
                         />
-                    </div>
-                ) : release.rollbacks.length === 0 ? (
-                    <EmptyState
-                        title="No rollbacks involve this deployment"
-                        hint={
-                            rollbackUnread
-                                ? 'Rollback options could not be read, so none is offered above.'
-                                : chosenTarget === undefined
-                                  ? 'There is no earlier live deployment of this service in this environment to restore.'
-                                  : 'Roll back from the actions above if this deployment should not stay live.'
-                        }
-                    />
-                ) : (
-                    <ul className="divide-border divide-y">
-                        {release.rollbacks.map((entry) => (
-                            <li
-                                key={entry.id}
-                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                            >
-                                <div className="min-w-0 space-y-1">
-                                    <p className="text-sm">
-                                        From{' '}
-                                        <AppLink
-                                            href={`/releases/${entry.fromReleaseId}`}
-                                            className="font-medium hover:underline"
-                                        >
-                                            {entry.fromReleaseId.slice(0, 8)}
-                                        </AppLink>{' '}
-                                        to{' '}
-                                        <AppLink
-                                            href={`/releases/${entry.toReleaseId}`}
-                                            className="font-medium hover:underline"
-                                        >
-                                            {entry.toReleaseId.slice(0, 8)}
-                                        </AppLink>
-                                    </p>
-                                    {entry.reason === null ? null : (
-                                        <p className="text-muted-foreground text-sm">
-                                            {entry.reason}
-                                        </p>
-                                    )}
-                                    {entry.errorMessage === null ? null : (
+                    ) : (
+                        <ul className="divide-border divide-y">
+                            {release.rollbacks.map((entry) => (
+                                <li
+                                    key={entry.id}
+                                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                                >
+                                    <div className="min-w-0 space-y-1">
                                         <p className="text-sm">
-                                            {entry.errorMessage}
+                                            From{' '}
+                                            <AppLink
+                                                href={`/releases/${entry.fromReleaseId}`}
+                                                className="font-medium hover:underline"
+                                            >
+                                                {entry.fromReleaseId.slice(
+                                                    0,
+                                                    8
+                                                )}
+                                            </AppLink>{' '}
+                                            to{' '}
+                                            <AppLink
+                                                href={`/releases/${entry.toReleaseId}`}
+                                                className="font-medium hover:underline"
+                                            >
+                                                {entry.toReleaseId.slice(0, 8)}
+                                            </AppLink>
                                         </p>
-                                    )}
-                                </div>
-                                <div className="flex items-center gap-4">
-                                    <span className="text-muted-foreground text-sm">
-                                        <Time value={entry.createdAt} />
-                                    </span>
-                                    <StatusMark
-                                        tone={
-                                            entry.status === 'completed'
-                                                ? 'live'
-                                                : entry.status === 'failed'
-                                                  ? 'fault'
-                                                  : entry.status === 'cancelled'
-                                                    ? 'idle'
-                                                    : 'motion'
-                                        }
-                                        word={
-                                            entry.status === 'completed'
-                                                ? 'Completed'
-                                                : entry.status === 'failed'
-                                                  ? 'Failed'
-                                                  : entry.status === 'cancelled'
-                                                    ? 'Cancelled'
-                                                    : entry.status ===
-                                                        'in_progress'
-                                                      ? 'In progress'
-                                                      : 'Pending'
-                                        }
-                                    />
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </Panel>
+                                        {entry.reason === null ? null : (
+                                            <p className="text-muted-foreground text-sm">
+                                                {entry.reason}
+                                            </p>
+                                        )}
+                                        {entry.errorMessage === null ? null : (
+                                            <p className="text-sm">
+                                                {entry.errorMessage}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-4">
+                                        <span className="text-muted-foreground text-sm">
+                                            <Time value={entry.createdAt} />
+                                        </span>
+                                        <StatusMark
+                                            tone={
+                                                entry.status === 'completed'
+                                                    ? 'live'
+                                                    : entry.status === 'failed'
+                                                      ? 'fault'
+                                                      : entry.status ===
+                                                          'cancelled'
+                                                        ? 'idle'
+                                                        : 'motion'
+                                            }
+                                            word={
+                                                entry.status === 'completed'
+                                                    ? 'Completed'
+                                                    : entry.status === 'failed'
+                                                      ? 'Failed'
+                                                      : entry.status ===
+                                                          'cancelled'
+                                                        ? 'Cancelled'
+                                                        : entry.status ===
+                                                            'in_progress'
+                                                          ? 'In progress'
+                                                          : 'Pending'
+                                            }
+                                        />
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Panel>
+            </div>
 
             <ConfirmDialog
                 open={cancelOpen}
@@ -919,7 +1025,10 @@ function ReleaseView({
 
             <ConfirmDialog
                 open={rollbackOpen && chosenTarget !== undefined}
-                onOpenChange={setRollbackOpen}
+                onOpenChange={(next) => {
+                    setRollbackOpen(next)
+                    if (!next) setRollbackReason('')
+                }}
                 title={`Roll back ${releaseTitle(release)}?`}
                 consequence={
                     chosenTarget === undefined
@@ -942,6 +1051,9 @@ function ReleaseView({
                         : rollback.mutateAsync({
                               id: release.id,
                               targetId: chosenTarget.id,
+                              ...(rollbackReason.trim() === ''
+                                  ? {}
+                                  : { reason: rollbackReason.trim() }),
                           })
                 }
                 pending={rollback.pending}
@@ -967,7 +1079,37 @@ function ReleaseView({
                         />
                     </Field>
                 ) : null}
+                <Field
+                    label="Reason"
+                    optional
+                    hint="Stored with the rollback, so the record says why it happened."
+                >
+                    <Textarea
+                        rows={3}
+                        value={rollbackReason}
+                        onChange={(event) => {
+                            setRollbackReason(event.target.value)
+                        }}
+                    />
+                </Field>
             </ConfirmDialog>
+
+            <ConfirmDialog
+                open={redeployOpen}
+                onOpenChange={setRedeployOpen}
+                title={`Redeploy ${releaseTitle(release)}?`}
+                consequence="The runtime deploys this exact image again; nothing is rebuilt."
+                confirmLabel="Redeploy this build"
+                destructive={false}
+                onConfirm={() =>
+                    redeploy.mutateAsync({
+                        id: release.id,
+                        targetId: release.id,
+                        reason: 'Redeploy requested from the release detail',
+                    })
+                }
+                pending={redeploy.pending}
+            />
 
             <ConfirmDialog
                 open={approveOpen}

@@ -187,6 +187,57 @@ export function releaseFailure(row: {
     return summary === '' ? null : summary
 }
 
+/** The queue job statuses that mean the job is still moving. */
+const LIVE_QUEUE_STATUS = new Set(['queued', 'claimed', 'running'])
+
+/**
+ * The runtime's live queue job for one release, or null when the snapshot has none.
+ *
+ * A release keeps its job rows after it settles, so only the live statuses match anything:
+ * a succeeded job is history, not "where this release is now".
+ */
+export function releaseQueueJob<
+    T extends { releaseId: string | null; status: string },
+>(jobs: readonly T[], releaseId: string): T | null {
+    return (
+        jobs.find(
+            (job) =>
+                job.releaseId === releaseId && LIVE_QUEUE_STATUS.has(job.status)
+        ) ?? null
+    )
+}
+
+/** The per-project concurrency limit the runtime reports, or null when it reports none. */
+export function projectLimit(snapshot: {
+    slots: { perProject: number | null }
+}): number | null {
+    return snapshot.slots.perProject
+}
+
+/** "2 of 3 running · 1 waiting", or "2 running · 1 waiting" without a reported limit. */
+export function projectSlotText(
+    running: number,
+    waiting: number,
+    limit: number | null
+): string {
+    return limit === null
+        ? `${String(running)} running · ${String(waiting)} waiting`
+        : `${String(running)} of ${String(limit)} running · ${String(waiting)} waiting`
+}
+
+/**
+ * Whether this release's build can be deployed again without rebuilding.
+ *
+ * Only a settled success has a sealed image the runtime recorded; a release that is
+ * still moving (or never succeeded) has nothing to replay.
+ */
+export function releaseRedeployable(release: {
+    status: string
+    inFlight: boolean
+}): boolean {
+    return release.status === 'success' && !release.inFlight
+}
+
 /**
  * How a diagnosis finding's severity reads. A blocker is the failed release; a
  * warning is a probable cause the evidence cannot fully prove; info is context
