@@ -87,6 +87,25 @@ describe('project schema validation', () => {
         ).toBe(true)
     })
 
+    it('accepts a deployment concurrency of 1–50 and rejects anything else', () => {
+        for (const maxConcurrentDeployments of [1, 50]) {
+            expect(
+                projectSettingsSchema.safeParse({ maxConcurrentDeployments })
+                    .success
+            ).toBe(true)
+        }
+
+        for (const maxConcurrentDeployments of [0, 51, 1.5]) {
+            expect(
+                projectSettingsSchema.safeParse({ maxConcurrentDeployments })
+                    .success
+            ).toBe(false)
+        }
+
+        // Optional, so a settings write that omits it never resets a stored value.
+        expect(projectSettingsSchema.safeParse({}).success).toBe(true)
+    })
+
     it('accepts settings without a production environment configuration', () => {
         const result = projectEnvironmentSettingsSchema.safeParse({
             previewEnabled: false,

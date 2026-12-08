@@ -6,6 +6,7 @@ import {
     type EnvName,
 } from '@deployer/contracts-common'
 import {
+    PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS,
     environmentRulesSchema,
     serviceEnvironmentExecutionOverrideSchema,
     type ProjectNetworkConfig,
@@ -1542,6 +1543,9 @@ export class ProjectServiceImpl {
                 deploymentStrategy: resolved.effective.deployment.strategy,
                 healthCheckTimeout: s.healthCheckTimeout ?? 60,
                 deploymentTimeout: s.deploymentTimeout ?? 600,
+                maxConcurrentDeployments:
+                    s.maxConcurrentDeployments ??
+                    PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS.maxConcurrentDeployments,
                 enableRollback: s.enableRollback ?? true,
                 requireApprovalForProduction:
                     resolved.effective.deployment.requireApprovalForProduction,
@@ -1561,6 +1565,7 @@ export class ProjectServiceImpl {
                 | 'deploymentStrategy'
                 | 'healthCheckTimeout'
                 | 'deploymentTimeout'
+                | 'maxConcurrentDeployments'
                 | 'enableRollback'
                 | 'requireApprovalForProduction'
                 | 'allowForkPrPreviews'
@@ -1587,6 +1592,9 @@ export class ProjectServiceImpl {
                 deploymentStrategy: s.deploymentStrategy ?? 'rolling',
                 healthCheckTimeout: s.healthCheckTimeout ?? 60,
                 deploymentTimeout: s.deploymentTimeout ?? 600,
+                maxConcurrentDeployments:
+                    s.maxConcurrentDeployments ??
+                    PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS.maxConcurrentDeployments,
                 enableRollback: s.enableRollback ?? true,
                 requireApprovalForProduction:
                     s.requireApprovalForProduction ?? false,

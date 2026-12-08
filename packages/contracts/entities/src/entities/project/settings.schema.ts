@@ -90,6 +90,16 @@ export const PROJECT_PREVIEW_POLICY_DEFAULTS = {
     maxPreviewEnvironments: 10,
 } as const
 
+/**
+ * How many deployments one project may have live (queued + running) at once.
+ * The deployment config read and the runtime queue's resolver both fall back to
+ * this value, so a project that never saved the setting is limited to 3
+ * everywhere.
+ */
+export const PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS = {
+    maxConcurrentDeployments: 3,
+} as const
+
 export const projectDeploymentSettingsSchema = z
     .object({
         autoCleanupDays: z
@@ -103,6 +113,11 @@ export const projectDeploymentSettingsSchema = z
         deploymentStrategy: projectDeploymentStrategySchema,
         healthCheckTimeout: z.number().min(5).max(600),
         deploymentTimeout: z.number().min(60).max(3600),
+        /**
+         * How many deployments this project may have live at once. Optional on
+         * writes so an update that omits it never resets a stored value.
+         */
+        maxConcurrentDeployments: z.int().min(1).max(50).optional(),
         enableRollback: z.boolean(),
         requireApprovalForProduction: z.boolean(),
         /**

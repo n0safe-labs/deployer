@@ -3,6 +3,7 @@ import { EMPTY } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+    PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS,
     PROJECT_PREVIEW_POLICY_DEFAULTS,
     type EnvironmentRules,
 } from '@deployer/contracts-entities'
@@ -1870,26 +1871,30 @@ describe('ProjectService', () => {
         })
     })
 
-    describe('preview policy settings (PROJ-071)', () => {
-        const withStoredSettings = (initial: Record<string, unknown>) => {
-            let stored = initial
-            // The write path proves access before it patches, so the fake row
-            // has to exist and reflect what was stored.
-            repository.findById.mockImplementation(() =>
-                Effect.succeed({ ...mockProject, settings: stored })
-            )
-            repository.patchSettings.mockImplementation(
-                (_id: string, patch: object) => {
-                    stored = { ...stored, ...patch }
-                    return Effect.succeed({
-                        ...mockProject,
-                        settings: stored,
-                    })
-                }
-            )
-            return () => stored
-        }
+    /**
+     * The store applies each patch to the stored row (JSONB `||`), so the fake
+     * keeps state across calls; a read of a default is then visible as a no-op.
+     */
+    const withStoredSettings = (initial: Record<string, unknown>) => {
+        let stored = initial
+        // The write path proves access before it patches, so the fake row
+        // has to exist and reflect what was stored.
+        repository.findById.mockImplementation(() =>
+            Effect.succeed({ ...mockProject, settings: stored })
+        )
+        repository.patchSettings.mockImplementation(
+            (_id: string, patch: object) => {
+                stored = { ...stored, ...patch }
+                return Effect.succeed({
+                    ...mockProject,
+                    settings: stored,
+                })
+            }
+        )
+        return () => stored
+    }
 
+    describe('preview policy settings (PROJ-071)', () => {
         it('reports the same defaults the fleet enforces when nothing is stored', async () => {
             const stored = withStoredSettings({})
 
@@ -1962,6 +1967,36 @@ describe('ProjectService', () => {
             )
             expect(disabled.allowForkPrPreviews).toBe(false)
             expect(stored()).toMatchObject({ allowForkPrPreviews: false })
+        })
+    })
+
+    describe('deployment concurrency setting', () => {
+        it('reports the runtime default and does not write it when nothing is stored', async () => {
+            const stored = withStoredSettings({})
+
+            const result = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {})
+            )
+
+            expect(result.maxConcurrentDeployments).toBe(
+                PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS.maxConcurrentDeployments
+            )
+            // A read of the default is not a write of it: the queue resolver
+            // applies the same fallback when the key is absent.
+            expect(stored()).toEqual({})
+        })
+
+        it('persists an explicit limit and echoes it', async () => {
+            const stored = withStoredSettings({})
+
+            const result = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {
+                    maxConcurrentDeployments: 5,
+                })
+            )
+
+            expect(result.maxConcurrentDeployments).toBe(5)
+            expect(stored()).toEqual({ maxConcurrentDeployments: 5 })
         })
     })
 

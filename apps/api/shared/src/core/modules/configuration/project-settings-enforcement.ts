@@ -105,6 +105,11 @@ export const PROJECT_SETTING_ENFORCEMENT = {
         readBy: 'apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy.ts#resolveDeployTimeoutMs',
         visibleInUi: true,
     },
+    maxConcurrentDeployments: {
+        enforced: true,
+        readBy: 'apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency.ts#resolveProjectConcurrencyLimit',
+        visibleInUi: true,
+    },
     enableRollback: {
         enforced: false,
         visibleInUi: true,

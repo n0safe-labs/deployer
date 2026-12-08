@@ -27,6 +27,7 @@ export {
     projectDeploymentSettingsSchema,
     PROJECT_PREVIEW_POLICY_BOUNDS,
     PROJECT_PREVIEW_POLICY_DEFAULTS,
+    PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS,
     projectSecuritySettingsSchema,
     projectResourceSettingsSchema,
     projectNotificationSettingsSchema,
