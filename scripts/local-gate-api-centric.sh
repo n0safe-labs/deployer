@@ -68,18 +68,22 @@ while true; do
 done
 ok "managed web container is running — spawned by the API, not compose"
 
-docker ps --format '{{.Names}}' | grep -q "^deployer-traefik" \
+names=$(docker ps --format '{{.Names}}')
+# shellcheck disable=SC2015 # ok() never fails; the && || reads as if/else
+grep -q '^deployer-traefik' <<<"$names" \
   && ok "platform Traefik supervised by API" \
   || bad "platform Traefik container missing"
 
-curl -s "$API/health/detailed" | grep -q '"supervisors"' \
+health=$(curl -s "$API/health/detailed")
+# shellcheck disable=SC2015 # ok() never fails; the && || reads as if/else
+grep -q '"supervisors"' <<<"$health" \
   && ok "detailed health reports supervisors[]" \
   || bad "detailed health missing supervisors[]"
 
 echo "toggling flag OFF via console → container must disappear"
 curl -s -X POST "$API/manage/web-app/toggle" >/dev/null
 deadline=$(( $(date +%s) + 60 ))
-while docker inspect -f '{{.State.Running}}' "$PROJ-managed-web" 2>/dev/null | grep -q true; do
+while [ "$(docker inspect -f '{{.State.Running}}' "$PROJ-managed-web" 2>/dev/null)" = "true" ]; do
   [ "$(date +%s)" -gt "$deadline" ] && { bad "managed web still running after disable"; exit 1; }
   sleep 3
 done
@@ -97,6 +101,7 @@ MANAGED_WEB_APP_EXTERNAL=true SETUP_AUTO=true docker compose --env-file "$ROOT/.
 wait_for "$API/health" 180 || { bad "API (side-by-side) not healthy"; exit 1; }
 
 code=$(curl -s -o /dev/null -w '%{http_code}' "$API/manage/web-app")
+# shellcheck disable=SC2015 # ok() never fails; the && || reads as if/else
 [ "$code" = "404" ] && ok "/manage/web-app hidden in external mode (404)" \
                     || bad "/manage/web-app returned $code, expected 404"
 

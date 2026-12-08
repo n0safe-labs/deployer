@@ -9,11 +9,13 @@
 # This file INCLUDES `docker-compose.services.dev.yml` (the tier, the infrastructure and
 # the builder) and adds the applications that face a human.
 #
-# Reachable at:
-#   http://web.deployer.localhost                 the console, through Traefik
+# Reachable at (all on 127.0.0.1, through Traefik):
+#   http://web.deployer.localhost                 the console
 #   http://api.deployer.localhost                 bff, the only public API
-#   http://127.0.0.1:${BFF_PORT:-3007}            bff directly
 #   http://setup.deployer.localhost               the first-run wizard, until the node is configured
+#
+# Nothing is published on a LAN interface. The BFF has no direct host port; host
+# clients (the CLI, MCP) use the same `api.deployer.localhost` origin.
 # =====================================================================
 include:
   - path: ./docker-compose.services.dev.yml
@@ -103,8 +105,9 @@ services:
             - "**/node_modules/"
             - "**/dist/"
             - "**/.turbo/"
-    ports:
-      - "127.0.0.1:${BFF_PORT:-3007}:${BFF_PORT:-3007}"
+    # NO `ports:` — the BFF is reached through the ingress (`api.deployer.localhost`),
+    # exactly like the dashboard and setup. Publishing 3007 here was a second host
+    # entrypoint that existed only for the host CLI; the CLI now uses the ingress too.
     # No Traefik labels: every route (local, private, public, per-service and custom
     # domains) is generated from the database by `ManagedIngressConfigPublisher` and
     # read from the shared file volume. A docker label would be a second, static source

@@ -9,8 +9,10 @@
  * backpressure, and leaves a timer running for data the server already pushes.
  * `setInterval` is the same mistake one level lower.
  *
- * The only approved dashboard interval is the live clock (`src/lib/use-now.ts`):
- * it reads `Date.now()` for display, not platform data.
+ * The approved dashboard intervals are the live clock (`src/lib/use-now.ts`),
+ * which reads `Date.now()` for display, and the stream liveness watchdog in
+ * `src/domains/service-config/observability-hooks.ts`, which resets a quiet SSE
+ * connection and never reads platform data.
  *
  * ── THE LEGACY LIST IS A RATCHET ────────────────────────────────────────────
  * The files below are the polling debt that existed when the rule was written.
@@ -64,14 +66,19 @@ export interface PollingViolation {
  */
 export const LEGACY_REFETCH_INTERVAL_SITES = {
     'src/domains/access/hooks.ts': 1,
+    // Bounded settle fallback while a deployment is in flight. The release log
+    // stream is the primary transport; this stops as soon as the release
+    // settles and is not a durable-screen poll.
+    'src/domains/releases/hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 /**
- * `useNow` refreshes a display clock through `useSyncExternalStore`. It is the
- * one timer the dashboard may own; it is not data polling.
+ * Timers that are not data polling: the display clock, and the stream liveness
+ * watchdog that resets a quiet SSE connection.
  */
 export const APPROVED_SET_INTERVAL_SITES = {
     'src/lib/use-now.ts': 1,
+    'src/domains/service-config/observability-hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 const TOKENS: readonly PollingToken[] = ['refetchInterval', 'setInterval']

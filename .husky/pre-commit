@@ -61,7 +61,5 @@ fi
 # touched. Linting the diff is the version that can be enforced today.
 LINTABLE=$(printf '%s\n' "$STAGED" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' || true)
 if [ -n "$LINTABLE" ]; then
-    printf '%s\n' "$LINTABLE" > "$GIT_DIR/opencode-staged-lint.txt"
-    xargs -a "$GIT_DIR/opencode-staged-lint.txt" bun lint --no-script --type-aware
-    rm -f "$GIT_DIR/opencode-staged-lint.txt"
+    printf '%s\n' "$LINTABLE" | tr '\n' '\0' | xargs -0 bun lint --no-script --type-aware
 fi

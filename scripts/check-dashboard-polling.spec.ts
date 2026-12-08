@@ -122,7 +122,7 @@ describe('findPollingViolations', () => {
                     'const timer = setInterval(onChange, intervalMs)\n'
                 ),
             ],
-            baseline({ setInterval: APPROVED_SET_INTERVAL_SITES })
+            baseline({ setInterval: { 'src/lib/use-now.ts': 1 } })
         )
 
         expect(violations).toEqual([])
@@ -140,7 +140,7 @@ describe('findPollingViolations', () => {
                     'const timer = setInterval(refresh, 5_000)\n'
                 ),
             ],
-            baseline({ setInterval: APPROVED_SET_INTERVAL_SITES })
+            baseline({ setInterval: { 'src/lib/use-now.ts': 1 } })
         )
 
         expect(violations).toHaveLength(1)

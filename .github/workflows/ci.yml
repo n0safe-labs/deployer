@@ -59,17 +59,26 @@ jobs:
                 check:dashboard-polling
                 check:dashboard-polling:test
             timeout-minutes: 30
-        secrets: inherit
+        secrets:
+            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
     build:
         needs: checks
         uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
         with:
-            # `test:build` runs the build with mock environment variables (see packages/config/env).
+            # `test:build` runs the build with mock environment variables (see packages/config/env)
+            # and `NODE_ENV=production`. Without an explicit production value, Next's parallel
+            # prerender workers can resolve React's dev and prod entries inconsistently and crash
+            # with a null dispatcher (`useMemo`/`useContext`) on a different page each run.
             scripts: |
                 test:build
             timeout-minutes: 45
-        secrets: inherit
+        secrets:
+            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
     tests:
         needs: checks
@@ -83,7 +92,10 @@ jobs:
                 format:check
                 check:test-ratchet
             timeout-minutes: 45
-        secrets: inherit
+        secrets:
+            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
     architecture:
         needs: checks
@@ -94,7 +106,10 @@ jobs:
             scripts: |
                 lint:architecture
             timeout-minutes: 30
-        secrets: inherit
+        secrets:
+            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
     terraform:
         name: terraform-provider
@@ -120,6 +135,7 @@ jobs:
     infra:
         name: infra
         runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 15
         steps:
             - uses: useblacksmith/checkout@v1
 
@@ -144,6 +160,7 @@ jobs:
                       scripts/e2e/prod-handover.sh
                       scripts/__tests__/phase1-scripts.test.sh
                       scripts/__tests__/compose-start-order.test.sh
+                      scripts/local-gate-api-centric.sh
 
             - name: Phase-1 script self-test
               run: bash scripts/__tests__/phase1-scripts.test.sh
@@ -209,6 +226,7 @@ jobs:
     secrets:
         name: secrets
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v4
             - name: gitleaks
@@ -239,6 +257,7 @@ jobs:
     audit:
         name: audit
         runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 10
         continue-on-error: true
         steps:
             - uses: useblacksmith/checkout@v1

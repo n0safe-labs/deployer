@@ -10,11 +10,11 @@
   "globalDependencies": [
     "**/.env.*local",
     "**/.env",
-    ".env.local"
+    ".env.local",
+    "bunfig.toml",
+    "prettier.config.ts"
   ],
   "globalPassThroughEnv": [
-    ".env.local",
-    ".env",
     "HOSTNAME",
     "TURBO_TOKEN",
     "TURBO_TEAM",
