@@ -195,7 +195,7 @@ export class DatabaseBackupDrillServiceImpl {
                 // Leave the artifact undrilled rather than recording a failure
                 // that says the backup is bad when the server is simply down.
                 const database = yield* store.findById(candidate.databaseId)
-                if (database === null || database.status !== 'running') {
+                if (database?.status !== 'running') {
                     continue
                 }
                 const result = yield* this.drillBackup({

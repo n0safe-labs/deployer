@@ -14,7 +14,6 @@ import { DatabasePort } from '@identity/core/database/database.port'
 import {
     EmailOutboxRepository,
     type EmailOutboxFailure,
-    type PendingEmail,
 } from './email-outbox.repository'
 
 /** The two calls the outbox needs from a transport. Injected so a spec never opens a socket. */

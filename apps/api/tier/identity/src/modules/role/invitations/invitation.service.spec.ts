@@ -16,6 +16,7 @@ import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
+import { EmailOutboxService } from './email/email-outbox.service'
 import {
     InvitationForbidden,
     InvitationInvalid,
@@ -23,10 +24,8 @@ import {
 } from './invitation.errors'
 import {
     InvitationRepository,
-    type InvitationRepositoryShape,
     type InvitationRow,
 } from './invitation.repository'
-import { EmailOutboxService } from './email/email-outbox.service'
 import {
     assertRoleInvitable,
     hashInvitationToken,
@@ -140,24 +139,17 @@ describe('InvitationService', () => {
                 Layer.mergeAll(
                     Layer.succeed(
                         InvitationService,
-                        new InvitationService.live(
-                            repo as unknown as InvitationRepositoryShape,
-                            {
-                                queueInvitation: () =>
-                                    Effect.succeed({
-                                        outboxId: 'outbox-1',
-                                        delivered: true,
-                                        reason: null,
-                                    }),
-                                flush: () =>
-                                    Effect.succeed({ sent: 0, failed: 0 }),
-                            } as unknown as EmailOutboxService['Service']
-                        )
+                        new InvitationService.live(repo, {
+                            queueInvitation: () =>
+                                Effect.succeed({
+                                    outboxId: 'outbox-1',
+                                    delivered: true,
+                                    reason: null,
+                                }),
+                            flush: () => Effect.succeed({ sent: 0, failed: 0 }),
+                        })
                     ),
-                    Layer.succeed(
-                        InvitationRepository,
-                        repo as unknown as InvitationRepositoryShape
-                    ),
+                    Layer.succeed(InvitationRepository, repo),
                     Layer.succeed(CurrentActor, actor),
                     Layer.succeed(Correlation, { id: 'test' }),
                     Layer.succeed(HttpRequest, systemRequest),

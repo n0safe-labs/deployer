@@ -2,7 +2,12 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { ssoContract } from '@deployer/identity-contracts'
-import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
+import {
+    accessDelegated,
+    accessPublic,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import {
     publicAccess,
     requireAuth,
@@ -26,7 +31,11 @@ export class SsoController {
     list() {
         return procedure(ssoContract.providers.list)
             .use(requireAuth())
-            .use(accessRequired(Settings.can('read')))
+            .use(
+                accessDelegated(
+                    'the identity service checks settings:read; this read has no input to scope'
+                )
+            )
             .effect(function* () {
                 const sso = yield* SsoService
                 return yield* sso.list()
@@ -107,7 +116,11 @@ export class SsoController {
     scimTokens() {
         return procedure(ssoContract.scimTokens.list)
             .use(requireAuth())
-            .use(accessRequired(Settings.can('read')))
+            .use(
+                accessDelegated(
+                    'the identity service checks settings:read; this read has no input to scope'
+                )
+            )
             .effect(function* () {
                 const tokens = yield* ScimTokenService
                 return { items: yield* tokens.list() }

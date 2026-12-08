@@ -90,7 +90,10 @@ const MAX_APPROVERS = 10
 function jsonSetting(value: unknown): unknown {
     if (typeof value !== 'string') return value
     const trimmed = value.trim()
-    if (trimmed === '' || (trimmed[0] !== '{' && trimmed[0] !== '[')) {
+    if (
+        trimmed === '' ||
+        (!trimmed.startsWith('{') && !trimmed.startsWith('['))
+    ) {
         return value
     }
     try {

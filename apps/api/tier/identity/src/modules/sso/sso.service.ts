@@ -227,7 +227,7 @@ export type SsoServiceShape = {
     >
     readonly probe: (
         discoveryUrl: string
-    ) => Effect.Effect<SsoDiscoveryProbe, SsoFailure, never>
+    ) => Effect.Effect<SsoDiscoveryProbe, SsoFailure>
 }
 
 /** The provider catalogue and its write rules (`SEC-080`). */

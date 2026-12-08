@@ -13,7 +13,7 @@
  */
 
 /** One group/role claim value → platform role. First match wins; an explicit mapping beats the default. */
-export type SsoRoleMapping = {
+export interface SsoRoleMapping {
     /** The claim value (a group id, a group name, a role name — whatever the IdP emits). */
     readonly value: string
     /** A platform role slug (`viewer`, `operator`, `admin`, …). Validated against the role catalogue where it is written. */
@@ -21,7 +21,7 @@ export type SsoRoleMapping = {
 }
 
 /** The fields every provider needs, before a template decides the endpoints. */
-export type SsoProviderShape = {
+export interface SsoProviderShape {
     /** Stable slug, also the Better Auth `providerId` and the `signIn.social` key. Unique across providers. */
     readonly providerId: string
     /** What the sign-in button says. */
@@ -55,7 +55,7 @@ export type SsoProviderShape = {
 export type SsoProviderConfig = SsoProviderShape
 
 /** What a sign-in screen may know: no discovery URL, no client id, no secret. */
-export type SsoProviderSummary = {
+export interface SsoProviderSummary {
     readonly providerId: string
     readonly name: string
     readonly emailDomains: readonly string[]

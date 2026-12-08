@@ -77,14 +77,11 @@ export function roleFromScimUser(
     if (!Array.isArray(roles)) return undefined
     for (const entry of roles) {
         if (typeof entry === 'string' && entry.trim() !== '') return entry
-        if (
-            typeof entry === 'object' &&
-            entry !== null &&
-            'value' in entry &&
-            typeof entry.value === 'string' &&
-            entry.value.trim() !== ''
-        ) {
-            return entry.value
+        if (typeof entry === 'object' && entry !== null && 'value' in entry) {
+            const value = (entry as Record<string, unknown>).value
+            if (typeof value === 'string' && value.trim() !== '') {
+                return value
+            }
         }
     }
     return undefined
@@ -125,10 +122,11 @@ export function emailFromScimUser(
             if (
                 typeof entry === 'object' &&
                 entry !== null &&
-                'value' in entry &&
-                typeof entry.value === 'string'
-            )
-                return entry.value.toLowerCase()
+                'value' in entry
+            ) {
+                const value = (entry as Record<string, unknown>).value
+                if (typeof value === 'string') return value.toLowerCase()
+            }
         }
     }
     const userName = body.userName
@@ -230,13 +228,10 @@ export function memberIds(body: Record<string, unknown>): string[] {
     if (!Array.isArray(members)) return []
     return members.flatMap((entry) => {
         if (typeof entry === 'string') return [entry]
-        if (
-            typeof entry === 'object' &&
-            entry !== null &&
-            'value' in entry &&
-            typeof entry.value === 'string'
-        )
-            return [entry.value]
+        if (typeof entry === 'object' && entry !== null && 'value' in entry) {
+            const value = (entry as Record<string, unknown>).value
+            if (typeof value === 'string') return [value]
+        }
         return []
     })
 }
@@ -680,6 +675,7 @@ export class ScimService extends Context.Service<
             query: ScimListQuery
         ): ReturnType<ScimServiceShape['listGroups']> {
             const repository = this.repository
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
             const self = this
             return Effect.gen(function* () {
                 const { rows, total } = yield* repository.listGroups(
@@ -702,6 +698,7 @@ export class ScimService extends Context.Service<
 
         getGroup(id: string): ReturnType<ScimServiceShape['getGroup']> {
             const repository = this.repository
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
             const self = this
             return Effect.gen(function* () {
                 const row = yield* repository.findGroup(id)
@@ -715,6 +712,7 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['createGroup']> {
             const repository = this.repository
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
             const self = this
             return Effect.gen(function* () {
                 const displayName =
@@ -756,6 +754,7 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['patchGroup']> {
             const repository = this.repository
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
             const self = this
             return Effect.gen(function* () {
                 const existing = yield* repository.findGroup(id)
@@ -824,6 +823,7 @@ export class ScimService extends Context.Service<
             DatabasePort
         > {
             const repository = this.repository
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
             const self = this
             return Effect.gen(function* () {
                 if (!Array.isArray(body.Operations)) {
@@ -926,7 +926,7 @@ export class ScimService extends Context.Service<
         ): Effect.Effect<void, ScimRepositoryFailure, DatabasePort> {
             const repository = this.repository
             return Effect.gen(function* () {
-                if (group.role === null || group.role === undefined) {
+                if (group.role == null) {
                     yield* repository.revokeGroupGrantsExcept(group.id, [])
                     return
                 }

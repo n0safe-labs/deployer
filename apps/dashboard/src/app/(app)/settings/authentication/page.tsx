@@ -1,6 +1,6 @@
 'use client'
 
-import { KeyRound, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import { KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import {
@@ -55,7 +55,14 @@ function mappingsOf(value: string): { value: string; role: string }[] {
         .filter((entry) => entry.value !== '' && entry.role !== '')
 }
 
-type FormState = {
+/** The provider save error as the operator sees it; a non-Error is the API's own refusal. */
+function messageOf(error: unknown): string {
+    return error instanceof Error
+        ? error.message
+        : 'The API refused the provider.'
+}
+
+interface FormState {
     providerId: string
     name: string
     kind: 'oidc' | 'oauth2'
@@ -562,15 +569,7 @@ export default function AuthenticationSettingsPage() {
                                     tone="danger"
                                     title="Could not save"
                                 >
-                                    {String(
-                                        (create.error ??
-                                            update.error) instanceof Error
-                                            ? (
-                                                  (create.error ??
-                                                      update.error) as Error
-                                              ).message
-                                            : 'The API refused the provider.'
-                                    )}
+                                    {messageOf(create.error ?? update.error)}
                                 </InlineAlert>
                             ) : null}
                         </div>

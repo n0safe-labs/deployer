@@ -883,9 +883,9 @@ export class ServiceServiceImpl {
      */
     catalogServices(input: ServiceCatalogQuery, actor: Actor) {
         return Effect.gen({ self: this }, function* () {
-            const limit = input.limit ?? 50
-            const offset = input.offset ?? 0
-            const serviceIds = input.serviceIds ?? []
+            const limit = input.limit
+            const offset = input.offset
+            const serviceIds = input.serviceIds
             const filter: NonNullable<ServiceListInput['filter']> = {}
             if (input.projectId !== undefined) {
                 filter.projectId = {
@@ -901,7 +901,7 @@ export class ServiceServiceImpl {
                     limit,
                     offset,
                     ...(Object.keys(filter).length === 0 ? {} : { filter }),
-                } as ServiceListInput,
+                },
                 actor
             )
             const ids = page.data.map((service) => service.id)

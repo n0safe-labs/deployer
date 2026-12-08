@@ -1,3 +1,4 @@
+/* eslint-disable deployer-effect/noNestExceptionFilter -- SCIM is a plain SCIM 2.0 HTTP API, not an oRPC procedure; its contract is the SCIM error schema, so Nest HTTP exceptions are the transport it deliberately serves. */
 import {
     BadRequestException,
     ConflictException,
@@ -16,7 +17,7 @@ import {
     Param,
     UnauthorizedException,
 } from '@nestjs/common'
-import { Context, Effect } from 'effect'
+import { Effect } from 'effect'
 
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
@@ -101,7 +102,7 @@ function scimFailure(error: unknown): never {
 export class ScimController {
     constructor(@Inject(EffectHost) private readonly host: EffectHostShape) {}
 
-    private run<A>(effect: Effect.Effect<A, unknown, never>): Promise<A> {
+    private run<A>(effect: Effect.Effect<A, unknown>): Promise<A> {
         return this.host
             .runUnwrapped(effect)
             .catch((error: unknown) => scimFailure(error))
@@ -112,18 +113,12 @@ export class ScimController {
         use: (actor: ScimActor) => Effect.Effect<unknown, unknown, unknown>
     ): Promise<unknown> {
         const token = authorization?.replace(/^Bearer\s+/i, '')
-        const context = this.host.contextFor(
-            ScimController
-        ) as Context.Context<never>
+        const context = this.host.contextFor(ScimController)
         const program = Effect.gen(function* () {
             const scim = yield* ScimService
             const actor = yield* scim.authorize(token)
             return yield* use(actor)
-        }).pipe(Effect.provide(context)) as Effect.Effect<
-            unknown,
-            unknown,
-            never
-        >
+        }).pipe(Effect.provide(context))
         return this.run(program)
     }
 

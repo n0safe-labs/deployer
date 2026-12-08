@@ -42,7 +42,7 @@ export function useUpdateSsoProvider() {
         mutationFn: (input: { id: string; body: Record<string, unknown> }) =>
             orpcClient.identitySso.providers.update({
                 params: { id: input.id },
-                body: input.body as never,
+                body: input.body,
             }),
         onSuccess: () =>
             queryClient.invalidateQueries({ queryKey: [...SSO_KEY] }),

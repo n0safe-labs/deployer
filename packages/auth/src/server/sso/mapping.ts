@@ -112,7 +112,7 @@ export class SsoSignInRefused extends Error {
     }
 }
 
-export type SsoProfile = {
+export interface SsoProfile {
     readonly email?: unknown
     readonly emailVerified?: unknown
     readonly name?: unknown
@@ -121,7 +121,7 @@ export type SsoProfile = {
 }
 
 /** What a mapped profile contributes to the local account. */
-export type SsoProfileResult = {
+export interface SsoProfileResult {
     readonly email: string
     readonly name: string
     readonly emailVerified: boolean

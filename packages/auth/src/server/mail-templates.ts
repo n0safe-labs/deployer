@@ -8,7 +8,7 @@ import type { MailKind, MailMessage } from '../mail'
  * send (reset/verify) and the identity service's outbox (invitations).
  */
 
-export type RenderedMail = {
+export interface RenderedMail {
     readonly subject: string
     readonly text: string
     readonly html: string
@@ -53,10 +53,7 @@ export function renderInvitationEmail(input: {
     readonly invitedBy?: string | null
     readonly expiresAt: Date
 }): RenderedMail {
-    const inviter =
-        input.invitedBy === null || input.invitedBy === undefined
-            ? 'An administrator'
-            : input.invitedBy
+    const inviter = input.invitedBy ?? 'An administrator'
     const expiry = input.expiresAt.toISOString().replace('T', ' ').slice(0, 16)
     return {
         subject: 'You have been invited to Deployer',

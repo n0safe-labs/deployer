@@ -76,7 +76,7 @@ describe('EmailOutboxService', () => {
                 status: 'configured',
                 config: {} as never,
             }),
-            send: vi.fn(async () => ({ delivered: true })),
+            send: vi.fn(() => Promise.resolve({ delivered: true })),
         }
         const service = new EmailOutboxService.live(
             repo as unknown as EmailOutboxRepositoryShape,
@@ -135,7 +135,7 @@ describe('EmailOutboxService', () => {
         const repo = repository()
         const service = new EmailOutboxService.live(
             repo as unknown as EmailOutboxRepositoryShape,
-            { resolveConfig: vi.fn(), send: vi.fn() } as never
+            { resolveConfig: vi.fn(), send: vi.fn() }
         )
         const result = await run(service, service.queueInvitation(invitation))
 
