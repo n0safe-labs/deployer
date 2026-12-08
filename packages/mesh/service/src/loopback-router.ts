@@ -112,7 +112,7 @@ export function loopbackRouter(
                             await call.next()
                         ),
                 ],
-            } as never
+            }
         )
 
         const build = (node: unknown, path: readonly string[]): unknown => {
