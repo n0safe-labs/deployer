@@ -119,9 +119,9 @@ jobs:
     # release workflow — see OPS-044.
     infra:
         name: infra
-        runs-on: ubuntu-latest
+        runs-on: blacksmith-2vcpu-ubuntu-2604
         steps:
-            - uses: actions/checkout@v4
+            - uses: useblacksmith/checkout@v1
 
             - name: Compose config
               run: |
@@ -165,14 +165,14 @@ jobs:
     # codec and the reverse tunnel agree.
     hosted-setup-e2e:
         name: hosted-setup-e2e
-        runs-on: ubuntu-latest
+        runs-on: blacksmith-2vcpu-ubuntu-2604
         timeout-minutes: 15
         env:
             # This job installs directly (the reusable workflow's setup action
             # is not involved), and .npmrc requires NODE_AUTH_TOKEN.
             NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: useblacksmith/checkout@v1
             - uses: oven-sh/setup-bun@v2
               with:
                   bun-version: 1.4.4
@@ -190,10 +190,10 @@ jobs:
     nat-e2e:
         name: nat-e2e
         if: github.event_name != 'pull_request'
-        runs-on: ubuntu-latest
+        runs-on: blacksmith-2vcpu-ubuntu-2604
         timeout-minutes: 15
         steps:
-            - uses: actions/checkout@v4
+            - uses: useblacksmith/checkout@v1
             - uses: oven-sh/setup-bun@v2
               with:
                   bun-version: 1.4.4
@@ -226,10 +226,10 @@ jobs:
     e2e-prod:
         name: e2e-prod
         if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-        runs-on: ubuntu-latest
+        runs-on: blacksmith-2vcpu-ubuntu-2604
         timeout-minutes: 60
         steps:
-            - uses: actions/checkout@v4
+            - uses: useblacksmith/checkout@v1
             - name: Prod-profile handover
               run: scripts/e2e/prod-handover.sh --require --build
 
@@ -238,10 +238,10 @@ jobs:
     # OPS-030; promoting this job to blocking is the last step of OPS-027.
     audit:
         name: audit
-        runs-on: ubuntu-latest
+        runs-on: blacksmith-2vcpu-ubuntu-2604
         continue-on-error: true
         steps:
-            - uses: actions/checkout@v4
+            - uses: useblacksmith/checkout@v1
             - uses: oven-sh/setup-bun@v2
               with:
                   bun-version: 1.4.4
