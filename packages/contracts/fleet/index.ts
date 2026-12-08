@@ -16,6 +16,7 @@ export * from './modules/previews'
 export * from './modules/providers'
 export * from './modules/reachability'
 export * from './modules/secret'
+export * from './modules/status-checks'
 
 import { oc } from '@orpc/contract'
 
@@ -29,6 +30,7 @@ import { providerSchemaContract } from './modules/provider-schema'
 import { providersContract } from './modules/providers'
 import { reachabilityContract } from './modules/reachability'
 import { secretContract } from './modules/secret'
+import { statusChecksContract } from './modules/status-checks'
 
 /**
  * The WHOLE fleet service, as one contract.
@@ -53,6 +55,7 @@ export const fleetServiceContract = oc.router({
     providers: providersContract,
     reachability: reachabilityContract,
     secrets: secretContract,
+    statusChecks: statusChecksContract,
 })
 
 export type FleetServiceContract = typeof fleetServiceContract

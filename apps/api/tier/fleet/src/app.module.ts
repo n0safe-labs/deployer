@@ -36,6 +36,7 @@ import { PlatformModule } from './modules/platform/platform.module'
 import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
 import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
+import { StatusChecksModule } from './modules/status-checks/status-checks.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
 
 // ── THE NODE INVENTORY: WHAT MAKES `/nodes/servers` NON-EMPTY ──────────────
@@ -170,5 +171,6 @@ export class FleetServiceModule extends createModuleContext({
         ProvidersModule,
         ProviderSchemaModule,
         ReachabilityModule,
+        StatusChecksModule,
     ],
 }) {}

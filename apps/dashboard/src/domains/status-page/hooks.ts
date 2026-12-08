@@ -1,9 +1,12 @@
 'use client'
 
+import { keepPreviousData } from '@tanstack/react-query'
+
 import { useTree } from '@/domains/tree/store'
 import type { TreeState } from '@/domains/tree/types'
-import { orpc } from '@/lib/orpc'
-import { useQueries } from '@/lib/query'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useQueries, useQuery } from '@/lib/query'
+import { useMutationToast } from '@/lib/use-mutation-toast'
 
 /**
  * The status page preview's service reads.
@@ -65,4 +68,50 @@ export function useStatusServiceReads(): StatusServiceReads {
             for (const detail of details) void detail.refetch()
         },
     }
+}
+
+/**
+ * The synthetic checks of the published services, in one read.
+ *
+ * No polling: the scheduler on fleet is the cadence, so the screen only re-reads when the
+ * operator refreshes, toggles a check, or another mutation invalidates the status-page
+ * scope. `serviceIds` keeps the read to published services; fleet still resolves the
+ * target from the ingress it publishes, never from anything the browser sends.
+ */
+export function useStatusChecks(serviceIds: readonly string[]) {
+    const ids = [...serviceIds].sort()
+    return useQuery({
+        ...orpc.statusPage.checks.queryOptions({
+            input: ids.length === 0 ? {} : { serviceIds: ids },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useRefreshStatusChecks() {
+    return useMutationToast({
+        label: 'Run status checks',
+        success: 'Status checks ran',
+        mutationFn: (serviceIds: readonly string[]) =>
+            orpcClient.statusPage.refreshChecks(
+                serviceIds.length === 0 ? {} : { serviceIds: [...serviceIds] }
+            ),
+        invalidate: [orpc.statusPage.key()],
+    })
+}
+
+export function useSetStatusCheck() {
+    return useMutationToast({
+        label: 'Save synthetic check',
+        success: (row) =>
+            row.enabled
+                ? `Synthetic check enabled for ${row.serviceName}`
+                : `Synthetic check disabled for ${row.serviceName}`,
+        mutationFn: (input: { serviceId: string; enabled: boolean }) =>
+            orpcClient.statusPage.setCheck({
+                params: { serviceId: input.serviceId },
+                body: { enabled: input.enabled },
+            }),
+        invalidate: [orpc.statusPage.key()],
+    })
 }

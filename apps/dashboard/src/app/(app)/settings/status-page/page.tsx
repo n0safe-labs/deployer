@@ -38,6 +38,7 @@ import { serviceTypeLabel } from '@/lib/service-labels'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
 
+import { ChecksPanel } from './_components/checks-panel'
 import { PublishingPanel } from './_components/publishing-panel'
 
 const SERVICES = {
@@ -231,6 +232,15 @@ export default function StatusPagePreview() {
             />
 
             <PublishingPanel />
+
+            <ChecksPanel
+                services={reads.tree.services
+                    .filter((service) => service.projectId !== null)
+                    .map((service) => ({
+                        id: service.id,
+                        name: service.name,
+                    }))}
+            />
 
             <Panel
                 title="Overall"

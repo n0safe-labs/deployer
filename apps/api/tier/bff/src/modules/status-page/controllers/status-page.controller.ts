@@ -2,9 +2,9 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
-import { accessPublic, procedure } from '@deployer/nest-effect'
+import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
 import { StatusPageService } from '../services/status-page.service'
 
@@ -13,12 +13,16 @@ const contract = bffContract.statusPage
 const PUBLIC_REASON =
     'a status page exists to be read by people who are not signed in; the payload carries no ids, hosts, variables or user data'
 
+const CHECKS_REASON =
+    'fleet enforces edge read/manage and its operator roles on the checks procedures; the BFF forwards the caller credentials'
+
 /**
- * The published status page.
+ * The published status page, and the settings screen's synthetic checks.
  *
- * The only anonymous read of a project tree in the BFF. The service resolves the root
- * settings itself and answers 404 for a disabled page or a slug that matches no published
- * root; the controller never forwards the visitor's credentials because there may be none.
+ * The public read resolves the published root itself and answers 404 for a disabled page
+ * or a slug that matches no published root; it never forwards the visitor's credentials
+ * because there may be none. The checks reads are authenticated and delegated: fleet
+ * decides what the caller may see and change, and the BFF only forwards.
  */
 @Controller()
 export class StatusPageController {
@@ -30,6 +34,52 @@ export class StatusPageController {
             .effect(function* ({ input }) {
                 const statusPage = yield* StatusPageService
                 return yield* statusPage.get(input.params.slug)
+            })
+    }
+
+    @Implement(contract.checks)
+    checks() {
+        return procedure(contract.checks)
+            .use(requireAuth())
+            .use(accessDelegated(CHECKS_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.checks(
+                    input.serviceIds === undefined ||
+                        input.serviceIds.length === 0
+                        ? undefined
+                        : input.serviceIds
+                )
+            })
+    }
+
+    @Implement(contract.refreshChecks)
+    refreshChecks() {
+        return procedure(contract.refreshChecks)
+            .use(requireAuth())
+            .use(accessDelegated(CHECKS_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.refreshChecks(
+                    input.serviceIds === undefined ||
+                        input.serviceIds.length === 0
+                        ? undefined
+                        : input.serviceIds
+                )
+            })
+    }
+
+    @Implement(contract.setCheck)
+    setCheck() {
+        return procedure(contract.setCheck)
+            .use(requireAuth())
+            .use(accessDelegated(CHECKS_REASON))
+            .effect(function* ({ input }) {
+                const statusPage = yield* StatusPageService
+                return yield* statusPage.setCheck(
+                    input.params.serviceId,
+                    input.body.enabled
+                )
             })
     }
 }

@@ -1,6 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import type { StatusPageView } from '@deployer/bff-contracts'
+import type {
+    StatusCheckService,
+    StatusCheckView,
+} from '@deployer/fleet-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { failedSources } from '../../inbox/inbox-items'
@@ -15,7 +19,11 @@ import {
     toPublicIncident,
     toPublicService,
 } from '../status-page.model'
-import { StatusPageProjectPort } from '../status-page.port'
+import {
+    StatusPageChecksPort,
+    StatusPageClientsPort,
+    StatusPageProjectPort,
+} from '../status-page.port'
 
 import type { AttentionClientsPort } from '../../attention/attention.ports'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'
@@ -30,10 +38,36 @@ export type StatusPageServiceShape = {
         StatusPageView,
         unknown,
         | StatusPageProjectPort
+        | StatusPageChecksPort
+        | StatusPageClientsPort
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
         | DatabasePort
+    >
+    /** The operator view, forwarded from fleet. Hosts and errors are allowed here. */
+    readonly checks: (
+        serviceIds?: readonly string[]
+    ) => Effect.Effect<
+        StatusCheckView,
+        unknown,
+        StatusPageChecksPort | StatusPageClientsPort
+    >
+    /** Probe the enabled services now; the scheduler remains the normal cadence. */
+    readonly refreshChecks: (
+        serviceIds?: readonly string[]
+    ) => Effect.Effect<
+        StatusCheckView,
+        unknown,
+        StatusPageChecksPort | StatusPageClientsPort
+    >
+    readonly setCheck: (
+        serviceId: string,
+        enabled: boolean
+    ) => Effect.Effect<
+        StatusCheckService,
+        unknown,
+        StatusPageChecksPort | StatusPageClientsPort
     >
 }
 
@@ -80,6 +114,32 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 project.services.map((service) => [service.id, service.name])
             )
 
+            // The check read can fail independently of the ledger. The page then says
+            // "checks were not read" and every component is `not-checked`; it never
+            // promotes a component to operational on missing evidence.
+            const checksPort = yield* StatusPageChecksPort
+            const checkView = yield* optional(
+                sections,
+                'checks',
+                checksPort.publicView(
+                    project.services.map((service) => service.id)
+                )
+            )
+            const checkById = new Map(
+                (checkView?.services ?? []).map((check) => [
+                    check.serviceId,
+                    check,
+                ])
+            )
+            const checked = [...checkById.values()]
+            const checkedServices = checked.filter(
+                (check) =>
+                    check.state === 'operational' || check.state === 'degraded'
+            ).length
+            const degradedChecks = checked.filter(
+                (check) => check.state === 'degraded'
+            ).length
+
             return {
                 title: project.settings.title,
                 message: project.settings.message,
@@ -88,13 +148,49 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                     services: project.services,
                     incidents: openIncidents,
                     openTotal: open?.meta.total ?? null,
+                    checksUnread: checkView === null,
+                    checkedServices,
+                    degradedChecks,
                 }),
-                services: project.services.map(toPublicService),
+                services: project.services.map((service) =>
+                    toPublicService(service, checkById.get(service.id))
+                ),
                 incidents: openIncidents.map((incident) =>
                     toPublicIncident(incident, serviceNames)
                 ),
-                notChecked: failedSources(sections, ['incidents'] as const),
+                notChecked: failedSources(sections, [
+                    'incidents',
+                    'checks',
+                ] as const),
             }
+        })
+    }
+
+    checks(
+        serviceIds?: readonly string[]
+    ): ReturnType<StatusPageServiceShape['checks']> {
+        return Effect.gen(function* () {
+            const checks = yield* StatusPageChecksPort
+            return yield* checks.list(serviceIds ?? [])
+        })
+    }
+
+    refreshChecks(
+        serviceIds?: readonly string[]
+    ): ReturnType<StatusPageServiceShape['refreshChecks']> {
+        return Effect.gen(function* () {
+            const checks = yield* StatusPageChecksPort
+            return yield* checks.refresh(serviceIds)
+        })
+    }
+
+    setCheck(
+        serviceId: string,
+        enabled: boolean
+    ): ReturnType<StatusPageServiceShape['setCheck']> {
+        return Effect.gen(function* () {
+            const checks = yield* StatusPageChecksPort
+            return yield* checks.setEnabled(serviceId, enabled)
         })
     }
 }

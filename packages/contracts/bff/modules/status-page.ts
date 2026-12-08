@@ -1,7 +1,33 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    statusCheckRefreshInputSchema,
+    statusCheckServiceSchema,
+    statusCheckUpdateInputSchema,
+    statusCheckViewSchema,
+} from '@deployer/fleet-contracts/modules/status-checks/contracts'
+
+import type { StatusCheckView as FleetStatusCheckView } from '@deployer/fleet-contracts/modules/status-checks/contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+/**
+ * The operator checks view is fleet's own shape, re-exported under the status-page
+ * vocabulary so the dashboard can name it without importing the fleet package.
+ */
+export type {
+    StatusCheckCertificate as StatusPageCheckCertificate,
+    StatusCheckLastProbe as StatusPageLastProbe,
+    StatusCheckService as StatusPageCheckService,
+    StatusCheckServiceState as StatusPageCheckState,
+    StatusCheckTargetView as StatusPageCheckTarget,
+    StatusCheckUptime as StatusPageCheckUptime,
+    StatusCheckView as StatusPageChecksView,
+} from '@deployer/fleet-contracts/modules/status-checks/contracts'
+
+/** The three uptime windows of one service (`day`, `week`, `month`). */
+export type StatusPageCheckUptimes =
+    FleetStatusCheckView['services'][number]['uptime']
 
 /**
  * Status page — the anonymous page a customer reads when they want to know whether the
@@ -41,9 +67,32 @@ export type StatusPageServiceState = z.output<
     typeof statusPageServiceStateSchema
 >
 
+/**
+ * Uptime, as the public page may show it.
+ *
+ * A window is `null` when there are too few samples. That is deliberately not `0`: an
+ * unknown percentage and a service that never answered are different claims, and the
+ * page renders them differently.
+ */
+export const statusPageUptimeSchema = z.object({
+    day: z.number().min(0).max(100).nullable(),
+    week: z.number().min(0).max(100).nullable(),
+    month: z.number().min(0).max(100).nullable(),
+})
+export type StatusPageUptime = z.output<typeof statusPageUptimeSchema>
+
+/** The certificate's public facts: its state and the exact expiry, never the host or issuer. */
+export const statusPageCertificateSchema = z.object({
+    state: z.enum(['valid', 'expiring', 'expired', 'unknown']),
+    expiresAt: z.iso.datetime().nullable(),
+})
+export type StatusPageCertificate = z.output<typeof statusPageCertificateSchema>
+
 export const statusPageServiceSchema = z.object({
     name: z.string(),
     state: statusPageServiceStateSchema,
+    uptime: statusPageUptimeSchema,
+    certificate: statusPageCertificateSchema,
 })
 export type StatusPageService = z.output<typeof statusPageServiceSchema>
 
@@ -56,7 +105,7 @@ export const statusPageIncidentSchema = z.object({
 export type StatusPageIncident = z.output<typeof statusPageIncidentSchema>
 
 /** A read that could not answer. Named, never turned into an empty list. */
-export const statusPageNotCheckedSchema = z.enum(['incidents'])
+export const statusPageNotCheckedSchema = z.enum(['incidents', 'checks'])
 export type StatusPageNotChecked = z.output<typeof statusPageNotCheckedSchema>
 
 export const statusPageViewSchema = z.object({
@@ -93,6 +142,52 @@ export const statusPageGetContract = statusPageOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+//
+// ─── Operator surface: the settings screen's synthetic checks ────────────────
+//
+// These are authenticated. They carry the host and the error text because an operator
+// needs them; the public procedure above maps those away before a visitor sees anything.
+//
+const statusChecksOps = standard.zod(statusCheckViewSchema, 'statusChecks')
+const statusCheckOps = standard.zod(statusCheckServiceSchema, 'statusCheck')
+
+/** The checks of the published services the console names (all when omitted). */
+export const statusPageChecksGetContract = statusChecksOps
+    .create()
+    .path('/status-checks/list')
+    .input((b) => b.body(statusCheckRefreshInputSchema))
+    .output(statusCheckViewSchema)
+    .summary('Synthetic check state, uptime and certificate facts')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Probe the enabled services now. The normal cadence is the scheduler; this is the button. */
+export const statusPageChecksRefreshContract = statusChecksOps
+    .create()
+    .path('/status-checks/refresh')
+    .input((b) => b.body(statusCheckRefreshInputSchema))
+    .output(statusCheckViewSchema)
+    .summary('Run the synthetic checks now')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Turn one service's synthetic check on or off. */
+export const statusPageCheckUpdateContract = statusCheckOps
+    .update({ idFieldName: 'serviceId', idSchema: z.uuid() })
+    .path('/status-checks/{serviceId}')
+    .input((b) =>
+        b
+            .params(z.object({ serviceId: z.uuid() }))
+            .body(statusCheckUpdateInputSchema)
+    )
+    .output(statusCheckServiceSchema)
+    .summary('Enable or disable a service synthetic check')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const statusPageContract = oc.router({
     get: statusPageGetContract,
+    checks: statusPageChecksGetContract,
+    refreshChecks: statusPageChecksRefreshContract,
+    setCheck: statusPageCheckUpdateContract,
 })

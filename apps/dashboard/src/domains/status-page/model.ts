@@ -1,4 +1,9 @@
-import type { InboxIncident } from '@deployer/bff-contracts'
+import type {
+    InboxIncident,
+    StatusPageCertificate,
+    StatusPageCheckService,
+    StatusPageCheckState,
+} from '@deployer/bff-contracts'
 import type { SortState, Tone } from '@deployer/ui/dashboard'
 
 import { pathOfGroup } from '@/domains/tree/path'
@@ -311,4 +316,110 @@ export function deriveOverallVerdict(input: {
         tone: 'live',
         summary: `No open incidents. ${plural(active, 'service is active', 'services are active')}.`,
     }
+}
+
+// ─── Synthetic checks (operator panel + public warnings) ────────────────────
+
+export interface StatusPageCheckMark {
+    readonly word: string
+    readonly tone: Tone
+}
+
+/** The check's word and tone, shared by the console and the public component list. */
+export function checkStateMark(
+    state: StatusPageCheckState
+): StatusPageCheckMark {
+    switch (state) {
+        case 'operational':
+            return { word: 'Operational', tone: 'live' }
+        case 'degraded':
+            return { word: 'Degraded', tone: 'fault' }
+        case 'not-checked':
+            return { word: 'Not checked', tone: 'idle' }
+    }
+}
+
+/**
+ * `null` is "too few samples", not zero.
+ *
+ * One decimal is enough to tell 99.9% from 100%; more would claim precision hourly
+ * samples do not have, and `0%` would claim a failure that may not have happened.
+ */
+export function uptimePercentLabel(percentage: number | null): string {
+    return percentage === null ? 'Unknown' : `${percentage.toFixed(1)}%`
+}
+
+/** A percentage's tone: unknown is idle, not a fault; below 95% is a fault. */
+export function uptimeTone(percentage: number | null): Tone {
+    if (percentage === null) return 'idle'
+    if (percentage >= 99.9) return 'live'
+    if (percentage >= 95) return 'motion'
+    return 'fault'
+}
+
+/** The certificate's operator mark; `expiring` is a fault because the page warns. */
+export function certificateMark(
+    certificate: Pick<StatusPageCertificate, 'state'>
+): StatusPageCheckMark {
+    switch (certificate.state) {
+        case 'valid':
+            return { word: 'Valid', tone: 'live' }
+        case 'expiring':
+            return { word: 'Expiring', tone: 'fault' }
+        case 'expired':
+            return { word: 'Expired', tone: 'fault' }
+        case 'unknown':
+            return { word: 'Unknown', tone: 'idle' }
+    }
+}
+
+/** The three windows of one check row; derived so the contract stays the one source. */
+export type StatusPageCheckUptimes = StatusPageCheckService['uptime']
+
+/** "24h / 7d / 30d" as one row, so the table cell is one line. */
+export function uptimeTripletLabel(uptime: StatusPageCheckUptimes): string {
+    return `${uptimePercentLabel(uptime.day.percentage)} / ${uptimePercentLabel(uptime.week.percentage)} / ${uptimePercentLabel(uptime.month.percentage)}`
+}
+
+export interface StatusCheckRow {
+    readonly serviceId: string
+    readonly serviceName: string
+    readonly check: StatusPageCheckService | null
+}
+
+/**
+ * One row per published service, joined to its check by id.
+ *
+ * A service with no check row keeps its place: "no check has been saved" is different
+ * from "this service is not in the tree", and hiding the row would hide the switch an
+ * operator needs.
+ */
+export function buildStatusCheckRows(
+    services: readonly { readonly id: string; readonly name: string }[],
+    checks: readonly StatusPageCheckService[] | undefined
+): StatusCheckRow[] {
+    const byService = new Map(
+        (checks ?? []).map((check) => [check.serviceId, check])
+    )
+    return services
+        .map((service) => ({
+            serviceId: service.id,
+            serviceName: service.name,
+            check: byService.get(service.id) ?? null,
+        }))
+        .sort((a, b) => a.serviceName.localeCompare(b.serviceName))
+}
+
+/**
+ * The warning the public component may carry.
+ *
+ * Only an expiring/expired certificate produces a sentence; `valid` and `unknown` stay
+ * quiet. The exact expiry travels with it so the page can render the date with `Time`.
+ */
+export function publicCertificateWarning(
+    certificate: StatusPageCertificate
+): 'expiring' | 'expired' | null {
+    if (certificate.state === 'expiring') return 'expiring'
+    if (certificate.state === 'expired') return 'expired'
+    return null
 }

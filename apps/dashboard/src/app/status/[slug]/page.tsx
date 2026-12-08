@@ -20,6 +20,10 @@ import {
 } from '@deployer/ui/dashboard'
 import type { Tone } from '@deployer/ui/dashboard'
 
+import {
+    publicCertificateWarning,
+    uptimePercentLabel,
+} from '@/domains/status-page/model'
 import { isNotFound, orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 
@@ -111,6 +115,14 @@ function StatusContent({ data }: { data: StatusPageView }) {
                 </InlineAlert>
             ) : null}
 
+            {data.notChecked.includes('checks') ? (
+                <InlineAlert tone="warn" title="Synthetic checks were not read">
+                    The checker did not answer, so the components below cannot
+                    say whether their published routes are answering. This is
+                    not an all-clear.
+                </InlineAlert>
+            ) : null}
+
             <Panel
                 title="Components"
                 meta={
@@ -128,18 +140,76 @@ function StatusContent({ data }: { data: StatusPageView }) {
                     <ul className="divide-border divide-y">
                         {data.services.map((service, index) => {
                             const state = SERVICE[service.state]
+                            const certificate = publicCertificateWarning(
+                                service.certificate
+                            )
+                            const measured =
+                                service.uptime.day !== null ||
+                                service.uptime.week !== null ||
+                                service.uptime.month !== null
                             return (
                                 <li
                                     key={`${service.name}-${String(index)}`}
-                                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                                    className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
                                 >
-                                    <span className="font-medium break-words">
-                                        {service.name}
-                                    </span>
-                                    <StatusMark
-                                        tone={state.tone}
-                                        word={state.word}
-                                    />
+                                    <div className="min-w-0 space-y-1">
+                                        <p className="font-medium break-words">
+                                            {service.name}
+                                        </p>
+                                        {measured ? (
+                                            <p className="text-muted-foreground text-sm">
+                                                Uptime 24h{' '}
+                                                {uptimePercentLabel(
+                                                    service.uptime.day
+                                                )}{' '}
+                                                · 7d{' '}
+                                                {uptimePercentLabel(
+                                                    service.uptime.week
+                                                )}{' '}
+                                                · 30d{' '}
+                                                {uptimePercentLabel(
+                                                    service.uptime.month
+                                                )}
+                                            </p>
+                                        ) : (
+                                            <p className="text-muted-foreground text-sm">
+                                                Uptime not measured yet.
+                                            </p>
+                                        )}
+                                        {certificate === null ||
+                                        service.certificate.expiresAt ===
+                                            null ? null : (
+                                            <p className="text-muted-foreground text-sm">
+                                                {certificate === 'expired'
+                                                    ? 'The TLS certificate expired on '
+                                                    : 'The TLS certificate expires on '}
+                                                <Time
+                                                    value={
+                                                        service.certificate
+                                                            .expiresAt
+                                                    }
+                                                    mode="absolute"
+                                                />
+                                                .
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                        {certificate === null ? null : (
+                                            <StatusMark
+                                                tone="fault"
+                                                word={
+                                                    certificate === 'expired'
+                                                        ? 'Certificate expired'
+                                                        : 'Certificate expiring'
+                                                }
+                                            />
+                                        )}
+                                        <StatusMark
+                                            tone={state.tone}
+                                            word={state.word}
+                                        />
+                                    </div>
                                 </li>
                             )
                         })}
@@ -193,8 +263,9 @@ function StatusContent({ data }: { data: StatusPageView }) {
 
             <footer className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span>
-                    This page reports stored service state and open incidents.
-                    It does not show uptime, probe history or traffic.
+                    This page reports synthetic check state, uptime, certificate
+                    warnings and open incidents. It does not show traffic or
+                    request history.
                 </span>
                 <span>Powered by Deployer</span>
             </footer>
