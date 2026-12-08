@@ -15,6 +15,8 @@ export type FakeSmtpOptions = {
     readonly rejectAuth?: boolean
     /** Accept the connection but never send the 220 greeting. */
     readonly stallGreeting?: boolean
+    /** Answer DATA with 354, read the body, then never send the final 250. */
+    readonly stallData?: boolean
     /** Send a greeting line larger than the client's reply cap. */
     readonly oversizedGreeting?: boolean
 }
@@ -87,6 +89,9 @@ export async function startFakeSmtpServer(
                 if (mode === 'data') {
                     const end = buffer.indexOf('\r\n.\r\n')
                     if (end === -1) return
+                    // The body arrived but the server never acknowledges it: a live
+                    // session stalled between phases, not a dead one.
+                    if (options.stallData === true) return
                     messages.push({
                         from: state.from,
                         recipients: [...state.recipients],

@@ -13,6 +13,7 @@ import {
 
 import type {
     ChannelAdapter,
+    ChannelSendOptions,
     ChannelTarget,
     DeliveryOutcome,
     NotificationMessage,
@@ -35,7 +36,8 @@ export function createEmailChannelAdapter(env: SmtpEnvSource): ChannelAdapter {
         kind: 'email',
         send: (
             target: ChannelTarget,
-            message: NotificationMessage
+            message: NotificationMessage,
+            options?: ChannelSendOptions
         ): Effect.Effect<DeliveryOutcome> =>
             Effect.promise(async (): Promise<DeliveryOutcome> => {
                 const recipients = normalizeRecipients(target.recipients)
@@ -54,7 +56,13 @@ export function createEmailChannelAdapter(env: SmtpEnvSource): ChannelAdapter {
                         error: 'email channel has an invalid recipient address',
                     }
 
-                const resolved = resolveSmtpConfig(env)
+                const budgetMs = options?.budgetMs
+                // The budget becomes the per-phase timeout too, so a test does not
+                // sit through the 10 s default waiting for a stalled server.
+                const resolved = resolveSmtpConfig(
+                    env,
+                    budgetMs === undefined ? {} : { timeoutMs: budgetMs }
+                )
                 if (resolved.status !== 'configured')
                     return {
                         delivered: false,
@@ -63,10 +71,14 @@ export function createEmailChannelAdapter(env: SmtpEnvSource): ChannelAdapter {
 
                 try {
                     const rendered = renderNotificationEmail(message)
-                    const result = await sendSmtpMail(resolved.config, {
-                        to: recipients,
-                        ...rendered,
-                    })
+                    const result = await sendSmtpMail(
+                        resolved.config,
+                        {
+                            to: recipients,
+                            ...rendered,
+                        },
+                        budgetMs === undefined ? {} : { budgetMs }
+                    )
                     return result
                 } catch (error) {
                     if (

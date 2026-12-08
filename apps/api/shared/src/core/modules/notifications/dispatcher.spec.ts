@@ -11,6 +11,12 @@ import type {
     NotificationIncidentRow,
     NotificationRepositoryShape,
 } from './repository'
+import type {
+    ChannelSendOptions,
+    ChannelTarget,
+    DeliveryOutcome,
+    NotificationMessage,
+} from './types'
 
 const NOW = new Date('2026-11-16T10:00:00.000Z')
 
@@ -55,6 +61,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
             status: 'delivered' | 'failed' | 'suppressed'
             eventId: string
             channelId: string
+            attempts: number
         }
     >()
 
@@ -120,6 +127,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
                     status: record.status,
                     eventId: record.eventId,
                     channelId: record.channelId,
+                    attempts: record.attempts ?? 1,
                 })
             }),
         listDeliveries: () => Effect.succeed([]),
@@ -138,16 +146,24 @@ function makeRepository(channels: NotificationChannelRow[]) {
 
 function makeDispatcher(
     repository: NotificationRepositoryShape,
-    delivered = true
+    delivered = true,
+    testBudgetMs?: number
 ) {
-    const send = vi.fn(() => Effect.succeed({ delivered }))
+    const send = vi.fn(
+        (
+            _target: ChannelTarget,
+            _message: NotificationMessage,
+            _options?: ChannelSendOptions
+        ) => Effect.succeed({ delivered })
+    )
     const adapters = new ChannelAdapterRegistry.live()
     Effect.runSync(adapters.register({ kind: 'slack', send }))
     const dispatcher = new NotificationDispatcher.live(
         repository,
         adapters,
         15 * 60 * 1000,
-        () => NOW.getTime()
+        () => NOW.getTime(),
+        testBudgetMs
     )
     return { dispatcher, send }
 }
@@ -426,6 +442,92 @@ describe('NotificationDispatcher', () => {
         )
 
         expect(outcome.delivered).toBe(false)
+    })
+
+    it('passes the one-attempt send budget to the adapter on a test', async () => {
+        const { repository } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(repository, true, 25)
+
+        await Effect.runPromise(dispatcher.testChannel('channel-1'))
+
+        expect(send.mock.calls[0]?.[2]).toEqual({
+            maxAttempts: 1,
+            budgetMs: 25,
+        })
+    })
+
+    it('cuts off a never-settling adapter and writes exactly one failed row', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const adapters = new ChannelAdapterRegistry.live()
+        Effect.runSync(
+            adapters.register({
+                kind: 'slack',
+                // An adapter whose Effect never completes on its own: only the
+                // dispatcher's backstop can turn it into an answer.
+                send: () => Effect.never,
+            })
+        )
+        const dispatcher = new NotificationDispatcher.live(
+            repository,
+            adapters,
+            15 * 60 * 1000,
+            () => NOW.getTime(),
+            25
+        )
+
+        const outcome = await Effect.runPromise(
+            dispatcher.testChannel('channel-1')
+        )
+
+        expect(outcome).toEqual({
+            delivered: false,
+            error: 'test timed out after 25ms',
+            attempts: 1,
+        })
+        const rows = [...deliveries.values()]
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({ status: 'failed', attempts: 1 })
+    })
+
+    it('does not write a second row when an interrupted adapter answers later', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const adapters = new ChannelAdapterRegistry.live()
+        // `Effect.promise` cannot be cancelled by fiber interruption: the promise
+        // keeps running and settles after the dispatcher already answered.
+        const deferred: { resolve: (outcome: DeliveryOutcome) => void } = {
+            resolve: () => undefined,
+        }
+        const pending = new Promise<DeliveryOutcome>((resolve) => {
+            deferred.resolve = resolve
+        })
+        Effect.runSync(
+            adapters.register({
+                kind: 'slack',
+                send: () => Effect.promise(() => pending),
+            })
+        )
+        const dispatcher = new NotificationDispatcher.live(
+            repository,
+            adapters,
+            15 * 60 * 1000,
+            () => NOW.getTime(),
+            25
+        )
+
+        const outcome = await Effect.runPromise(
+            dispatcher.testChannel('channel-1')
+        )
+
+        expect(outcome.delivered).toBe(false)
+        expect([...deliveries.values()]).toHaveLength(1)
+
+        // Settle the abandoned promise: nothing may observe it a second time.
+        deferred.resolve({ delivered: true })
+        await pending
+        await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0)
+        })
+        expect([...deliveries.values()]).toHaveLength(1)
     })
 
     it('delivers one escalation message outside the incident cooldown', async () => {

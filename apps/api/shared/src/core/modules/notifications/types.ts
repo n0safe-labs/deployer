@@ -80,6 +80,18 @@ export type ChannelTarget = {
     readonly recipients: readonly string[]
 }
 
+/**
+ * Bounds for ONE send. Omitted on the real alert path, where the adapter's
+ * production retry behaviour applies. A channel test passes one attempt and a
+ * total budget so the request cannot outlive the screen that triggered it.
+ */
+export type ChannelSendOptions = {
+    /** Attempts inside the adapter's own retry budget; 1 means no retry. */
+    readonly maxAttempts?: number
+    /** Total time the adapter may spend, including every phase. */
+    readonly budgetMs?: number
+}
+
 /** The outcome of ONE delivery attempt. A non-2xx answer is an outcome, not a defect. */
 export type DeliveryOutcome = {
     readonly delivered: boolean
@@ -96,7 +108,8 @@ export type ChannelAdapter = {
     readonly kind: ChannelKind
     readonly send: (
         target: ChannelTarget,
-        message: NotificationMessage
+        message: NotificationMessage,
+        options?: ChannelSendOptions
     ) => Effect.Effect<DeliveryOutcome>
 }
 

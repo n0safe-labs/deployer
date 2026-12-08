@@ -44,6 +44,11 @@ export {
     NotificationDispatchFailed,
 } from './dispatcher'
 export {
+    CHANNEL_TEST_BUDGET_MS,
+    CHANNEL_TEST_MAX_ATTEMPTS,
+    CHANNEL_TEST_OVERRUN_MS,
+} from './channels/test-budget'
+export {
     NotificationChannelNotFound,
     NotificationChannelInvalid,
 } from './errors'
@@ -198,6 +203,7 @@ export {
     type ChannelAdapter,
     type ChannelKind,
     type ChannelScope,
+    type ChannelSendOptions,
     type ChannelTarget,
     type DeliveryOutcome,
     type NotificationMessage,

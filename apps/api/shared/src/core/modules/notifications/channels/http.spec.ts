@@ -87,6 +87,25 @@ describe('the notification HTTP transport', () => {
         expect(result.error).toBe('HTTP 500')
     })
 
+    it('makes exactly one request on a 5xx when the budget has no retry', async () => {
+        const request = boundary(() => Promise.resolve(response(503)))
+
+        const result = await postJson(
+            PUBLIC_URL,
+            {},
+            {},
+            { ...options(request), maxAttempts: 1 }
+        )
+
+        expect(result).toEqual({
+            delivered: false,
+            statusCode: 503,
+            error: 'HTTP 503',
+            attempts: 1,
+        })
+        expect(request).toHaveBeenCalledTimes(1)
+    })
+
     it('does not retry a permanent 4xx and never echoes its body', async () => {
         const request = boundary(() =>
             Promise.resolve({

@@ -145,4 +145,22 @@ describe('email channel adapter', () => {
             await server.close()
         }
     })
+
+    it('bounds a stalled server by the test send budget', async () => {
+        const server = await startFakeSmtpServer({ stallGreeting: true })
+        try {
+            const adapter = createEmailChannelAdapter(envFor(server.port))
+            const started = Date.now()
+            const outcome = await Effect.runPromise(
+                adapter.send(target(), message, { budgetMs: 40 })
+            )
+            const elapsed = Date.now() - started
+
+            expect(outcome.delivered).toBe(false)
+            expect(outcome.error).toMatch(/budget|did not answer|timed out/)
+            expect(elapsed).toBeLessThan(1_000)
+        } finally {
+            await server.close()
+        }
+    })
 })

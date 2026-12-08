@@ -7,6 +7,11 @@ import { domainError } from '@n0safe-labs/effect-core'
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
 import { channelAcceptsEvent, parseChannelSecrets } from './channel-config'
+import {
+    CHANNEL_TEST_BUDGET_MS,
+    CHANNEL_TEST_MAX_ATTEMPTS,
+    CHANNEL_TEST_OVERRUN_MS,
+} from './channels/test-budget'
 import { NotificationChannelNotFound } from './errors'
 import { buildNotificationMessage } from './event-message'
 import {
@@ -114,7 +119,13 @@ export class NotificationDispatcher extends Context.Service<
             private readonly repository: NotificationRepositoryShape,
             private readonly adapters: ChannelAdapterRegistryShape,
             private readonly cooldownMs: number = DEFAULT_COOLDOWN_MS,
-            private readonly now: () => number = () => Date.now()
+            private readonly now: () => number = () => Date.now(),
+            /**
+             * The adapter budget for a channel TEST (never the alert path). The
+             * dispatcher stops waiting `CHANNEL_TEST_OVERRUN_MS` later, so a test
+             * still answers inside the dashboard proxy's 10 s abort.
+             */
+            private readonly testBudgetMs: number = CHANNEL_TEST_BUDGET_MS
         ) {}
 
         /** Once per project per process: settings name email recipients but no channel row carries them (`OBS-016`). */
@@ -365,7 +376,7 @@ export class NotificationDispatcher extends Context.Service<
             DeliveryOutcome,
             StorageFailure | NotificationChannelNotFound
         > {
-            const { repository, adapters } = this
+            const { repository, adapters, testBudgetMs } = this
             return Effect.gen(function* () {
                 const channel = yield* repository.findChannel(channelId)
                 if (channel === null)
@@ -374,24 +385,52 @@ export class NotificationDispatcher extends Context.Service<
                 // A test IS a delivery attempt: writing the row before returning is
                 // what makes "last attempt" survive a reload (`OBS-024`).
                 const eventId = randomUUID()
+                // The adapter gets a tighter budget than the dispatcher's own answer
+                // deadline: the adapter can stop on its own terms (HTTP timeout, SMTP
+                // watchdog), and the backstop covers an adapter that cannot be
+                // interrupted (an `Effect.promise` still waiting on a socket).
                 const outcome: DeliveryOutcome =
                     adapter === null
                         ? {
                               delivered: false,
                               error: `no adapter registered for '${channel.kind}'`,
                           }
-                        : yield* adapter.send(targetOf(channel), {
-                              eventId,
-                              eventType: 'notification.test',
-                              severity: 'info',
-                              title: `Test notification — ${channel.name}`,
-                              body: 'This is a real delivery from Deployer: your channel is configured correctly.',
-                              resourceKey: `notification-channel:${channel.id}`,
-                              projectId: channel.projectId,
-                              occurredAt: new Date().toISOString(),
-                              link: null,
-                          })
+                        : yield* adapter
+                              .send(
+                                  targetOf(channel),
+                                  {
+                                      eventId,
+                                      eventType: 'notification.test',
+                                      severity: 'info',
+                                      title: `Test notification — ${channel.name}`,
+                                      body: 'This is a real delivery from Deployer: your channel is configured correctly.',
+                                      resourceKey: `notification-channel:${channel.id}`,
+                                      projectId: channel.projectId,
+                                      occurredAt: new Date().toISOString(),
+                                      link: null,
+                                  },
+                                  {
+                                      maxAttempts: CHANNEL_TEST_MAX_ATTEMPTS,
+                                      budgetMs: testBudgetMs,
+                                  }
+                              )
+                              .pipe(
+                                  Effect.timeoutOrElse({
+                                      duration:
+                                          testBudgetMs +
+                                          CHANNEL_TEST_OVERRUN_MS,
+                                      orElse: () =>
+                                          Effect.succeed({
+                                              delivered: false,
+                                              error: `test timed out after ${String(testBudgetMs)}ms`,
+                                              attempts:
+                                                  CHANNEL_TEST_MAX_ATTEMPTS,
+                                          }),
+                                  })
+                              )
 
+                // Outside the timed scope on purpose: a timed-out test still has to
+                // write one failed row, or the screen would show nothing at all.
                 yield* repository.recordDelivery({
                     eventId,
                     channelId: channel.id,

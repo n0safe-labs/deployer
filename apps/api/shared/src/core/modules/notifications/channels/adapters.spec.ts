@@ -11,11 +11,15 @@ import { postJson } from './http'
 
 import type { ChannelTarget, NotificationMessage } from '../types'
 
-vi.mock('./http', () => ({
-    postJson: vi.fn(() =>
-        Promise.resolve({ delivered: true, statusCode: 200 })
-    ),
-}))
+vi.mock('./http', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./http')>()
+    return {
+        ...actual,
+        postJson: vi.fn(() =>
+            Promise.resolve({ delivered: true, statusCode: 200 })
+        ),
+    }
+})
 
 const message: NotificationMessage = {
     eventId: '11111111-1111-4111-8111-111111111111',
@@ -91,6 +95,18 @@ describe('chat adapters', () => {
 
         expect(outcome.delivered).toBe(false)
         expect(postJson).not.toHaveBeenCalled()
+    })
+
+    it('forwards the test send budget to the transport', async () => {
+        await Effect.runPromise(
+            slackAdapter.send(target(), message, {
+                maxAttempts: 1,
+                budgetMs: 40,
+            })
+        )
+
+        const [, , , retry] = vi.mocked(postJson).mock.calls[0] ?? []
+        expect(retry).toEqual({ maxAttempts: 1, timeoutMs: 40 })
     })
 })
 

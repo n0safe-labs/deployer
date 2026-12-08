@@ -2,11 +2,12 @@ import { createHmac } from 'node:crypto'
 
 import { Effect } from 'effect'
 
-import { postJson } from './http'
+import { postJson, retryOptionsOf } from './http'
 import { providerChannelAdapters } from './providers'
 
 import type {
     ChannelAdapter,
+    ChannelSendOptions,
     ChannelTarget,
     DeliveryOutcome,
     NotificationMessage,
@@ -20,23 +21,36 @@ const noTarget: DeliveryOutcome = {
 /** Slack incoming webhook. `mrkdwn` is the format Slack renders in `text`. */
 export const slackAdapter: ChannelAdapter = {
     kind: 'slack',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noTarget
             const link =
                 message.link === null
                     ? ''
                     : `\n<${message.link}|Open in Deployer>`
-            return postJson(target.url, {
-                text: `*${message.title}*\n${message.body}${link}`,
-            })
+            return postJson(
+                target.url,
+                {
+                    text: `*${message.title}*\n${message.body}${link}`,
+                },
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
 /** Discord webhook, with an embed so the severity colour is visible in the channel. */
 export const discordAdapter: ChannelAdapter = {
     kind: 'discord',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noTarget
             const color =
@@ -45,18 +59,23 @@ export const discordAdapter: ChannelAdapter = {
                     : message.severity === 'resolved'
                       ? 0x1e8e3e
                       : 0xf9ab00
-            return postJson(target.url, {
-                content: `**${message.title}**\n${message.body}`,
-                embeds: [
-                    {
-                        title: message.eventType,
-                        description: message.body,
-                        url: message.link ?? undefined,
-                        color,
-                        timestamp: message.occurredAt,
-                    },
-                ],
-            })
+            return postJson(
+                target.url,
+                {
+                    content: `**${message.title}**\n${message.body}`,
+                    embeds: [
+                        {
+                            title: message.eventType,
+                            description: message.body,
+                            url: message.link ?? undefined,
+                            color,
+                            timestamp: message.occurredAt,
+                        },
+                    ],
+                },
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
@@ -79,7 +98,11 @@ export function signWebhookPayload(
 /** Generic signed webhook (`OBS-014`). */
 export const webhookAdapter: ChannelAdapter = {
     kind: 'webhook',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noTarget
             const payload = {
@@ -105,13 +128,18 @@ export const webhookAdapter: ChannelAdapter = {
                           JSON.stringify(payload)
                       )
 
-            return postJson(target.url, payload, {
-                'x-deployer-event': message.eventType,
-                'x-deployer-timestamp': timestamp,
-                ...(signature === null
-                    ? {}
-                    : { 'x-deployer-signature': `sha256=${signature}` }),
-            })
+            return postJson(
+                target.url,
+                payload,
+                {
+                    'x-deployer-event': message.eventType,
+                    'x-deployer-timestamp': timestamp,
+                    ...(signature === null
+                        ? {}
+                        : { 'x-deployer-signature': `sha256=${signature}` }),
+                },
+                retryOptionsOf(options)
+            )
         }),
 }
 

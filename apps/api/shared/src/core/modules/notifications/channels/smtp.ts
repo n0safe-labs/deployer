@@ -588,6 +588,11 @@ class SmtpSession {
         this.socket.destroy()
     }
 
+    /** Stop the session from outside its current phase: the overall-budget watchdog. */
+    abort(reason: Error): void {
+        this.fail(reason)
+    }
+
     private pump(): void {
         if (this.waiter === null || this.failure !== null) return
         const reply = this.takeReply()
@@ -787,7 +792,10 @@ class SmtpSession {
 const tlsServername = (host: string): string | undefined =>
     isIP(host) === 0 ? host : undefined
 
-function openSocket(config: SmtpConfig): Promise<Socket> {
+function openSocket(
+    config: SmtpConfig,
+    timeoutMs = config.timeoutMs
+): Promise<Socket> {
     return new Promise((resolve, reject) => {
         const socket = config.secure
             ? tlsConnect({
@@ -805,7 +813,7 @@ function openSocket(config: SmtpConfig): Promise<Socket> {
                     `SMTP connection to ${config.host}:${String(config.port)} timed out`
                 )
             )
-        }, config.timeoutMs)
+        }, timeoutMs)
 
         const onError = (error: Error): void => {
             clearTimeout(timer)
@@ -826,7 +834,11 @@ function openSocket(config: SmtpConfig): Promise<Socket> {
     })
 }
 
-function upgradeToTls(socket: Socket, config: SmtpConfig): Promise<TLSSocket> {
+function upgradeToTls(
+    socket: Socket,
+    config: SmtpConfig,
+    timeoutMs = config.timeoutMs
+): Promise<TLSSocket> {
     return new Promise((resolve, reject) => {
         const secure = tlsConnect({
             socket,
@@ -840,7 +852,7 @@ function upgradeToTls(socket: Socket, config: SmtpConfig): Promise<TLSSocket> {
                     'SMTP TLS handshake timed out'
                 )
             )
-        }, config.timeoutMs)
+        }, timeoutMs)
 
         const onError = (error: Error): void => {
             clearTimeout(timer)
@@ -871,14 +883,29 @@ const describeFailure = (error: unknown): string => {
  * Deliver one message. Transport failures are RETURNED, not thrown: the dispatcher
  * records them and lets the outbox retry, exactly like an HTTP channel.
  *
+ * `budgetMs` bounds the WHOLE delivery, not one phase: every phase timeout is
+ * clamped to what is left and one unref'd watchdog aborts the live session when
+ * the budget runs out. Without it, each of the 8-13 phases gets the per-phase
+ * timeout and a stalled server can hold the request far past any proxy deadline.
+ *
  * No command line, credential, header value or body ever appears in the error: an
  * SMTP rejection is reported as its phase and numeric status only.
  */
 export async function sendSmtpMail(
     config: SmtpConfig,
-    message: SmtpMessage
+    message: SmtpMessage,
+    options: { readonly budgetMs?: number } = {}
 ): Promise<SmtpSendResult> {
+    const budgetMs = options.budgetMs
+    const deadline =
+        budgetMs === undefined ? null : Date.now() + Math.max(1, budgetMs)
+    /** The phase timeout: the configured limit, clamped to what the budget has left. */
+    const phaseTimeoutMs = (): number =>
+        deadline === null
+            ? config.timeoutMs
+            : Math.max(1, Math.min(config.timeoutMs, deadline - Date.now()))
     let session: SmtpSession | null = null
+    let watchdog: ReturnType<typeof setTimeout> | null = null
     try {
         const mime = buildMimeMessage(config, message)
         if (Buffer.byteLength(mime, 'utf8') > MAX_MESSAGE_BYTES)
@@ -886,8 +913,22 @@ export async function sendSmtpMail(
                 'email message exceeds the SMTP size limit'
             )
 
-        const socket = await openSocket(config)
-        session = new SmtpSession(socket, config.timeoutMs)
+        const socket = await openSocket(config, phaseTimeoutMs())
+        session = new SmtpSession(socket, phaseTimeoutMs())
+        if (deadline !== null && budgetMs !== undefined) {
+            watchdog = setTimeout(
+                () => {
+                    session?.abort(
+                        new SmtpProtocolError(
+                            'deadline',
+                            `SMTP delivery exceeded its ${String(budgetMs)}ms budget`
+                        )
+                    )
+                },
+                Math.max(1, deadline - Date.now())
+            )
+            watchdog.unref()
+        }
 
         const greeting = await session.readReply()
         session.expect(greeting, [220], 'greeting')
@@ -901,8 +942,8 @@ export async function sendSmtpMail(
                 )
             await session.command('STARTTLS', [220], 'starttls')
             const raw = session.releaseForTls()
-            const secure = await upgradeToTls(raw, config)
-            session = new SmtpSession(secure, config.timeoutMs)
+            const secure = await upgradeToTls(raw, config, phaseTimeoutMs())
+            session = new SmtpSession(secure, phaseTimeoutMs())
             capabilities = await session.ehlo(config.clientName)
         }
 
@@ -926,7 +967,8 @@ export async function sendSmtpMail(
         const accepted = await session.sendData(payload)
         session.expect(accepted, [250], 'data')
 
-        // A failed QUIT does not undo an accepted message.
+        // A failed QUIT does not undo an accepted message. A watchdog firing while
+        // QUIT is in flight is swallowed here too: the message is already queued.
         try {
             await session.quit()
         } catch {
@@ -943,6 +985,9 @@ export async function sendSmtpMail(
             error: describeFailure(error),
         }
     } finally {
+        // Clear before closing: a timer that fired while the socket was being
+        // released must not abort the session after the attempt is recorded.
+        if (watchdog !== null) clearTimeout(watchdog)
         session?.close()
     }
 }

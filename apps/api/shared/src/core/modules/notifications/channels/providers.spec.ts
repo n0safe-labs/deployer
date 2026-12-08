@@ -17,14 +17,18 @@ import {
 
 import type { ChannelTarget, NotificationMessage } from '../types'
 
-vi.mock('./http', () => ({
-    postJson: vi.fn(() =>
-        Promise.resolve({ delivered: true, statusCode: 200, attempts: 1 })
-    ),
-    postForm: vi.fn(() =>
-        Promise.resolve({ delivered: true, statusCode: 200, attempts: 1 })
-    ),
-}))
+vi.mock('./http', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./http')>()
+    return {
+        ...actual,
+        postJson: vi.fn(() =>
+            Promise.resolve({ delivered: true, statusCode: 200, attempts: 1 })
+        ),
+        postForm: vi.fn(() =>
+            Promise.resolve({ delivered: true, statusCode: 200, attempts: 1 })
+        ),
+    }
+})
 
 const message: NotificationMessage = {
     eventId: '11111111-1111-4111-8111-111111111111',
@@ -92,6 +96,19 @@ describe('the ntfy adapter', () => {
             error: expect.stringContaining('topic') as unknown,
         })
         expect(postJson).not.toHaveBeenCalled()
+    })
+
+    it('forwards the test send budget to the transport', async () => {
+        await Effect.runPromise(
+            ntfyAdapter.send(
+                target({ config: { topic: 'deployer' } }),
+                message,
+                { maxAttempts: 1, budgetMs: 40 }
+            )
+        )
+
+        const [, , , retry] = vi.mocked(postJson).mock.calls[0] ?? []
+        expect(retry).toEqual({ maxAttempts: 1, timeoutMs: 40 })
     })
 })
 
@@ -173,6 +190,23 @@ describe('the pushover adapter', () => {
         expect(outcome.delivered).toBe(false)
         expect(outcome.error).toContain('user key')
         expect(postForm).not.toHaveBeenCalled()
+    })
+
+    it('forwards the test send budget to the form transport', async () => {
+        await Effect.runPromise(
+            pushoverAdapter.send(
+                target({
+                    kind: 'pushover',
+                    url: null,
+                    secrets: { token: 'app-token', userKey: 'user-key' },
+                }),
+                message,
+                { maxAttempts: 1, budgetMs: 40 }
+            )
+        )
+
+        const [, , , retry] = vi.mocked(postForm).mock.calls[0] ?? []
+        expect(retry).toEqual({ maxAttempts: 1, timeoutMs: 40 })
     })
 })
 

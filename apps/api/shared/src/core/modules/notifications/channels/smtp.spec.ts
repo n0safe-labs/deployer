@@ -435,6 +435,31 @@ describe('SMTP transport', () => {
         }
     })
 
+    it('aborts a live session that stalls between phases when the budget runs out', async () => {
+        const server = await startFakeSmtpServer({ stallData: true })
+        try {
+            const started = Date.now()
+            const result = await sendSmtpMail(
+                // Each phase may take 5 s: only the total budget can stop this.
+                configured(server.port, {}, 5_000),
+                {
+                    to: ['ops@example.com'],
+                    subject: 'hello',
+                    text: 'body',
+                    html: '<p>body</p>',
+                },
+                { budgetMs: 40 }
+            )
+            const elapsed = Date.now() - started
+
+            expect(result.delivered).toBe(false)
+            expect(result.error).toContain('budget')
+            expect(elapsed).toBeLessThan(1_000)
+        } finally {
+            await server.close()
+        }
+    })
+
     it('bounds an oversized reply', async () => {
         const server = await startFakeSmtpServer({ oversizedGreeting: true })
         try {

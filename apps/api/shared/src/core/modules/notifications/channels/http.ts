@@ -35,10 +35,38 @@ export type RetryOptions = Pick<TargetGuardOptions, 'resolve'> & {
     readonly maxAttempts?: number
     /** Base delay; doubled after each retry. */
     readonly retryDelayMs?: number
+    /** Per-call override of the policy timeout (a channel test's send budget). */
+    readonly timeoutMs?: number
     /** Injectable for tests. */
     readonly sleep?: (ms: number) => Promise<void>
     /** Injectable for tests; production uses `SafeHttpClient`. */
     readonly request?: NotificationHttpRequest
+}
+
+/**
+ * The send budget a dispatcher may pass down. Spelled structurally instead of
+ * importing `ChannelSendOptions` so the leaf transport does not reach back into
+ * the adapter type set.
+ */
+export type RetryBudget = {
+    readonly maxAttempts?: number
+    readonly budgetMs?: number
+}
+
+/**
+ * Project a send budget onto the HTTP retry policy: the attempt cap stays a cap,
+ * and the total budget becomes the per-call timeout.
+ */
+export function retryOptionsOf(options?: RetryBudget): RetryOptions {
+    if (options === undefined) return {}
+    return {
+        ...(options.maxAttempts === undefined
+            ? {}
+            : { maxAttempts: options.maxAttempts }),
+        ...(options.budgetMs === undefined
+            ? {}
+            : { timeoutMs: options.budgetMs }),
+    }
 }
 
 export const NOTIFICATION_HTTP_TIMEOUT_MS = 10_000
@@ -48,9 +76,10 @@ export const DEFAULT_MAX_ATTEMPTS = 3
 export const DEFAULT_RETRY_DELAY_MS = 300
 
 /**
- * Worst-case wall clock for one channel test's HTTP retry budget. The BFF's service
- * deadline must be larger than this (plus SMTP's own phases), or the edge gives up
- * while identity is still sending.
+ * Worst-case wall clock for one HTTP delivery at the production retry budget
+ * (`DEFAULT_MAX_ATTEMPTS`): the timeout times the attempts plus the backoff
+ * between them. A channel test overrides both with `retryOptionsOf`, so its own
+ * ceiling is `CHANNEL_TEST_BUDGET_MS`, not this one.
  */
 export const NOTIFICATION_HTTP_BUDGET_MS =
     NOTIFICATION_HTTP_TIMEOUT_MS * DEFAULT_MAX_ATTEMPTS +
@@ -73,6 +102,18 @@ export const NOTIFICATION_HTTP_POLICY: Policy = {
 }
 
 const safeHttp = new SafeHttpClient()
+
+/**
+ * The policy for THIS call: the shared production policy, or the same policy with
+ * the caller's budget as its timeout (a test send does not get the 10 s default).
+ */
+function policyFor(options: RetryOptions): Policy {
+    if (options.timeoutMs === undefined) return NOTIFICATION_HTTP_POLICY
+    return {
+        ...NOTIFICATION_HTTP_POLICY,
+        timeout: Duration.millis(options.timeoutMs),
+    }
+}
 
 /** A 5xx, a timeout, 408 and 429 are worth another call; every other 4xx is not. */
 function retryableStatus(status: number): boolean {
@@ -125,6 +166,7 @@ async function requestWithRetry(
     const send =
         options.request ??
         ((req: HttpReq, policy: Policy) => client.request(req, policy))
+    const policy = policyFor(options)
     let attempts = 0
 
     for (;;) {
@@ -132,7 +174,7 @@ async function requestWithRetry(
 
         let response: HttpRes
         try {
-            response = await send(request, NOTIFICATION_HTTP_POLICY)
+            response = await send(request, policy)
         } catch (error) {
             if (!retryableFailure(error) || attempts >= maxAttempts)
                 return {

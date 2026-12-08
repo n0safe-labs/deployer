@@ -2,10 +2,11 @@ import { createHmac } from 'node:crypto'
 
 import { Effect } from 'effect'
 
-import { postForm, postJson } from './http'
+import { postForm, postJson, retryOptionsOf } from './http'
 
 import type {
     ChannelAdapter,
+    ChannelSendOptions,
     ChannelTarget,
     DeliveryOutcome,
     NotificationMessage,
@@ -42,7 +43,11 @@ const escaped = (value: string): string =>
  */
 export const ntfyAdapter: ChannelAdapter = {
     kind: 'ntfy',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
             const topic = target.config.topic?.trim() ?? ''
@@ -82,7 +87,8 @@ export const ntfyAdapter: ChannelAdapter = {
                         : {
                               authorization: `Bearer ${target.secrets.token}`,
                           }),
-                }
+                },
+                retryOptionsOf(options)
             )
         }),
 }
@@ -90,7 +96,11 @@ export const ntfyAdapter: ChannelAdapter = {
 /** Gotify: an application token travels in the query, the server origin is the sealed target. */
 export const gotifyAdapter: ChannelAdapter = {
     kind: 'gotify',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
             const token = target.secrets.token?.trim() ?? ''
@@ -120,7 +130,8 @@ export const gotifyAdapter: ChannelAdapter = {
                 },
                 // Gotify's header form keeps the token out of the URL, so a
                 // transport error cannot echo it through the query string.
-                { 'x-gotify-key': token }
+                { 'x-gotify-key': token },
+                retryOptionsOf(options)
             )
         }),
 }
@@ -134,7 +145,11 @@ export const gotifyAdapter: ChannelAdapter = {
  */
 export const pushoverAdapter: ChannelAdapter = {
     kind: 'pushover',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             const token = target.secrets.token?.trim() ?? ''
             const userKey = target.secrets.userKey?.trim() ?? ''
@@ -160,84 +175,108 @@ export const pushoverAdapter: ChannelAdapter = {
                 fields.url = message.link
                 fields.url_title = 'Open in Deployer'
             }
-            return postForm('https://api.pushover.net/1/messages.json', fields)
+            return postForm(
+                'https://api.pushover.net/1/messages.json',
+                fields,
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
 /** Mattermost incoming webhook: Markdown in `text`, optional channel/username overrides. */
 export const mattermostAdapter: ChannelAdapter = {
     kind: 'mattermost',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
-            return postJson(target.url, {
-                text: `**${message.title}**\n${withLink(message)}`,
-                ...(target.config.channel === undefined
-                    ? {}
-                    : { channel: target.config.channel }),
-                ...(target.config.username === undefined
-                    ? {}
-                    : { username: target.config.username }),
-            })
+            return postJson(
+                target.url,
+                {
+                    text: `**${message.title}**\n${withLink(message)}`,
+                    ...(target.config.channel === undefined
+                        ? {}
+                        : { channel: target.config.channel }),
+                    ...(target.config.username === undefined
+                        ? {}
+                        : { username: target.config.username }),
+                },
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
 /** Microsoft Teams: the Workflows webhook shape (adaptive card wrapped in a message). */
 export const teamsAdapter: ChannelAdapter = {
     kind: 'teams',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
             const fact = (title: string, value: string) => ({
                 type: 'FactSet',
                 facts: [{ title, value }],
             })
-            return postJson(target.url, {
-                type: 'message',
-                attachments: [
-                    {
-                        contentType: 'application/vnd.microsoft.card.adaptive',
-                        contentUrl: null,
-                        content: {
-                            $schema:
-                                'http://adaptivecards.io/schemas/adaptive-card.json',
-                            type: 'AdaptiveCard',
-                            version: '1.4',
-                            body: [
-                                {
-                                    type: 'TextBlock',
-                                    size: 'Medium',
-                                    weight: 'Bolder',
-                                    text: message.title,
-                                    wrap: true,
-                                },
-                                {
-                                    type: 'TextBlock',
-                                    text: message.body,
-                                    wrap: true,
-                                },
-                                fact('Event', message.eventType),
-                                fact('Severity', message.severity),
-                                fact('Occurred', message.occurredAt),
-                                ...(message.link === null
-                                    ? []
-                                    : [
-                                          {
-                                              type: 'ActionSet',
-                                              actions: [
-                                                  {
-                                                      type: 'Action.OpenUrl',
-                                                      title: 'Open in Deployer',
-                                                      url: message.link,
-                                                  },
-                                              ],
-                                          },
-                                      ]),
-                            ],
+            return postJson(
+                target.url,
+                {
+                    type: 'message',
+                    attachments: [
+                        {
+                            contentType:
+                                'application/vnd.microsoft.card.adaptive',
+                            contentUrl: null,
+                            content: {
+                                $schema:
+                                    'http://adaptivecards.io/schemas/adaptive-card.json',
+                                type: 'AdaptiveCard',
+                                version: '1.4',
+                                body: [
+                                    {
+                                        type: 'TextBlock',
+                                        size: 'Medium',
+                                        weight: 'Bolder',
+                                        text: message.title,
+                                        wrap: true,
+                                    },
+                                    {
+                                        type: 'TextBlock',
+                                        text: message.body,
+                                        wrap: true,
+                                    },
+                                    fact('Event', message.eventType),
+                                    fact('Severity', message.severity),
+                                    fact('Occurred', message.occurredAt),
+                                    ...(message.link === null
+                                        ? []
+                                        : [
+                                              {
+                                                  type: 'ActionSet',
+                                                  actions: [
+                                                      {
+                                                          type: 'Action.OpenUrl',
+                                                          title: 'Open in Deployer',
+                                                          url: message.link,
+                                                      },
+                                                  ],
+                                              },
+                                          ]),
+                                ],
+                            },
                         },
-                    },
-                ],
-            })
+                    ],
+                },
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
@@ -249,7 +288,11 @@ export const teamsAdapter: ChannelAdapter = {
  */
 export const larkAdapter: ChannelAdapter = {
     kind: 'lark',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
             const secret =
@@ -269,47 +312,53 @@ export const larkAdapter: ChannelAdapter = {
                       : message.severity === 'resolved'
                         ? 'green'
                         : 'blue'
-            return postJson(target.url, {
-                msg_type: 'interactive',
-                ...(sign === null ? {} : { timestamp, sign }),
-                card: {
-                    config: { wide_screen_mode: true },
-                    header: {
-                        template,
-                        title: {
-                            tag: 'plain_text',
-                            content: message.title,
-                        },
-                    },
-                    elements: [
-                        {
-                            tag: 'div',
-                            text: {
-                                tag: 'lark_md',
-                                content: message.body,
+            return postJson(
+                target.url,
+                {
+                    msg_type: 'interactive',
+                    ...(sign === null ? {} : { timestamp, sign }),
+                    card: {
+                        config: { wide_screen_mode: true },
+                        header: {
+                            template,
+                            title: {
+                                tag: 'plain_text',
+                                content: message.title,
                             },
                         },
-                        ...(message.link === null
-                            ? []
-                            : [
-                                  {
-                                      tag: 'action',
-                                      actions: [
-                                          {
-                                              tag: 'button',
-                                              type: 'primary',
-                                              text: {
-                                                  tag: 'plain_text',
-                                                  content: 'Open in Deployer',
+                        elements: [
+                            {
+                                tag: 'div',
+                                text: {
+                                    tag: 'lark_md',
+                                    content: message.body,
+                                },
+                            },
+                            ...(message.link === null
+                                ? []
+                                : [
+                                      {
+                                          tag: 'action',
+                                          actions: [
+                                              {
+                                                  tag: 'button',
+                                                  type: 'primary',
+                                                  text: {
+                                                      tag: 'plain_text',
+                                                      content:
+                                                          'Open in Deployer',
+                                                  },
+                                                  url: message.link,
                                               },
-                                              url: message.link,
-                                          },
-                                      ],
-                                  },
-                              ]),
-                    ],
+                                          ],
+                                      },
+                                  ]),
+                        ],
+                    },
                 },
-            })
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
@@ -323,7 +372,11 @@ export const larkAdapter: ChannelAdapter = {
  */
 export const resendAdapter: ChannelAdapter = {
     kind: 'resend',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             const apiKey = target.secrets.apiKey?.trim() ?? ''
             const from = target.config.from?.trim() ?? ''
@@ -374,7 +427,8 @@ export const resendAdapter: ChannelAdapter = {
                     text,
                     html,
                 },
-                { authorization: `Bearer ${apiKey}` }
+                { authorization: `Bearer ${apiKey}` },
+                retryOptionsOf(options)
             )
         }),
 }
@@ -388,7 +442,11 @@ export const resendAdapter: ChannelAdapter = {
  */
 export const appriseAdapter: ChannelAdapter = {
     kind: 'apprise',
-    send: (target: ChannelTarget, message: NotificationMessage) =>
+    send: (
+        target: ChannelTarget,
+        message: NotificationMessage,
+        options?: ChannelSendOptions
+    ) =>
         Effect.promise(async (): Promise<DeliveryOutcome> => {
             if (target.url === null) return noUrl
             // Destination URLs are credentials for Apprise, so they live in the
@@ -404,15 +462,20 @@ export const appriseAdapter: ChannelAdapter = {
                       : message.severity === 'warning'
                         ? 'warning'
                         : 'info'
-            return postJson(target.url, {
-                ...(urls.length === 0 ? {} : { urls: [...urls] }),
-                ...(target.config.tag === undefined
-                    ? {}
-                    : { tag: target.config.tag }),
-                title: message.title,
-                body: withLink(message),
-                type,
-            })
+            return postJson(
+                target.url,
+                {
+                    ...(urls.length === 0 ? {} : { urls: [...urls] }),
+                    ...(target.config.tag === undefined
+                        ? {}
+                        : { tag: target.config.tag }),
+                    title: message.title,
+                    body: withLink(message),
+                    type,
+                },
+                {},
+                retryOptionsOf(options)
+            )
         }),
 }
 
