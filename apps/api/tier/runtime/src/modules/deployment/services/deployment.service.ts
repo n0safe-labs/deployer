@@ -2224,6 +2224,11 @@ export class DeploymentServiceImpl {
             environmentVariables: declaredEnvironment,
         })
 
+        await this.assertProjectDeploymentCapacity(
+            runtimeConfigurationSeed.projectId,
+            input.serviceId
+        )
+
         const deployment = await this.deploymentRepository.create({
             id: deploymentId,
             serviceId: input.serviceId,
@@ -3471,18 +3476,50 @@ export class DeploymentServiceImpl {
                 comment: reason ?? 'Deployment cancelled by its requester',
             })
         }
-        await this.deploymentRepository.updateStatus(id, 'cancelled', {
-            // `updateStatus` replaces `metadata`; merge so the build/artifact/container facts the deploy wrote
-            // survive a cancel (every other path merges for the same reason).
-            ...(deployment.metadata ?? {}),
-            cancelReason: reason ?? 'user_requested',
-            cancelledAt,
-        })
+        const cancelled = await this.deploymentRepository.updateStatus(
+            id,
+            'cancelled',
+            {
+                // `updateStatus` replaces `metadata`; merge so the build/artifact/container facts the deploy wrote
+                // survive a cancel (every other path merges for the same reason).
+                ...(deployment.metadata ?? {}),
+                cancelReason: reason ?? 'user_requested',
+                cancelledAt,
+            }
+        )
+        // DEPLOY-018: the guarded write returns null when the run reached a terminal state
+        // between the read above and this write. The caller asked to cancel a run that already
+        // finished, so nothing was cancelled and no event may claim otherwise.
+        if (cancelled === null) {
+            throw new RuntimeConflict({
+                reason: `Deployment ${id} finished before it could be cancelled.`,
+            })
+        }
         // Stop the work, not just the label: the queued job is cancelled and the worker interrupts the fiber that
         // is building it (killing its child processes).
         await this.host.runUnwrapped(
             this.queue.cancelJobsForDeployment(id, reason ?? 'user_requested')
         )
+        // A rollback deployment's ledger follows its run: cancelling the run must not leave the
+        // `deployment_rollbacks` row pending/in_progress forever.
+        if (
+            isRecord(deployment.metadata) &&
+            typeof deployment.metadata.rollbackFrom === 'string'
+        ) {
+            const ledger =
+                await this.deploymentRepository.findRollbackByToDeploymentId(id)
+            if (ledger !== null) {
+                await this.deploymentRepository.updateRollbackStatus(
+                    ledger.id,
+                    'cancelled',
+                    {
+                        failedAt: cancelledAt,
+                        errorMessage:
+                            reason ?? 'Deployment cancelled by its requester',
+                    }
+                )
+            }
+        }
         const cancelLog = await this.deploymentRepository.insertLog(id, {
             level: 'warn',
             message: 'Deployment cancelled',
@@ -3655,46 +3692,6 @@ export class DeploymentServiceImpl {
                 })
             }
 
-            const rollbackDeploymentId = randomUUID()
-            const rollback = await this.deploymentRepository.create({
-                id: rollbackDeploymentId,
-                serviceId: fromDeployment.serviceId,
-                triggeredBy: userId,
-                environment: fromDeployment.environment,
-                environmentId: fromDeployment.environmentId,
-                sourceType: targetDeployment.sourceType,
-                sourceConfig: targetDeployment.sourceConfig ?? undefined,
-                releaseManifest: copyReleaseManifestForRollback({
-                    manifest: targetManifest,
-                    deploymentId: rollbackDeploymentId,
-                    parentDeploymentId: fromDeploymentId,
-                }),
-                metadata: {
-                    rollbackFrom: fromDeploymentId,
-                    targetDeploymentId,
-                    ...(reason ? { rollbackReason: reason } : {}),
-                },
-            })
-            const rollbackRecord =
-                await this.deploymentRepository.createRollback({
-                    fromDeploymentId,
-                    toDeploymentId: rollback.id,
-                    triggeredBy: userId,
-                    reason: reason ?? null,
-                    metadata: { targetDeploymentId },
-                })
-
-            const projectId =
-                await this.deploymentRepository.getServiceProjectId(
-                    rollback.serviceId
-                )
-
-            await this.emitLifecycleQueued(
-                rollback,
-                fromDeployment.status,
-                'Rollback deployment queued'
-            )
-
             // The target's persisted job names the storage binding the failed run used. DEPLOY-023: its
             // environment is NOT copied — it was stored as references, and the executor resolves the values
             // when the rollback's workload starts, from the service's encrypted store.
@@ -3714,36 +3711,94 @@ export class DeploymentServiceImpl {
                     ? targetContext.storageBinding
                     : null
 
-            await this.enqueueQueueJobRun({
-                type: 'rollback',
-                idempotencyKey: `rollback:${rollbackRecord.id}`,
-                payload: {
-                    deploymentId: rollback.id,
-                    serviceId: rollback.serviceId,
-                    projectId:
-                        targetJob?.payload.projectId ?? projectId ?? undefined,
-                    environment: rollback.environment,
-                    observability: {
-                        correlationId: randomUUID(),
-                        source: 'deployment.rollback',
+            await this.assertProjectDeploymentCapacity(
+                runtimeConfigurationSeed.projectId,
+                fromDeployment.serviceId
+            )
+
+            const rollbackDeploymentId = randomUUID()
+            const rollbackRecordId = randomUUID()
+            const projectId =
+                await this.deploymentRepository.getServiceProjectId(
+                    fromDeployment.serviceId
+                )
+            const created =
+                await this.deploymentRepository.createRollbackAttempt({
+                    deployment: {
+                        id: rollbackDeploymentId,
+                        serviceId: fromDeployment.serviceId,
+                        triggeredBy: userId,
+                        environment: fromDeployment.environment,
+                        environmentId: fromDeployment.environmentId,
+                        sourceType: targetDeployment.sourceType,
+                        sourceConfig:
+                            targetDeployment.sourceConfig ?? undefined,
+                        releaseManifest: copyReleaseManifestForRollback({
+                            manifest: targetManifest,
+                            deploymentId: rollbackDeploymentId,
+                            parentDeploymentId: fromDeploymentId,
+                        }),
+                        metadata: {
+                            rollbackFrom: fromDeploymentId,
+                            targetDeploymentId,
+                            ...(reason ? { rollbackReason: reason } : {}),
+                        },
                     },
-                    context: {
-                        rollbackId: rollbackRecord.id,
+                    rollback: {
+                        id: rollbackRecordId,
                         fromDeploymentId,
-                        targetDeploymentId,
-                        planHash: targetManifest.planHash ?? null,
-                        ...(isRecord(targetContext) && targetContext.timeouts
-                            ? { timeouts: targetContext.timeouts }
-                            : {}),
-                        ...(storageBinding ? { storageBinding } : {}),
+                        toDeploymentId: rollbackDeploymentId,
+                        triggeredBy: userId,
+                        reason: reason ?? null,
+                        metadata: { targetDeploymentId },
                     },
-                },
-                maxAttempts: deploymentRetryPolicyFor('rollback').maxAttempts,
-                metadata: {
-                    reason: 'deployment_rollback',
-                    source: 'deployment.rollback',
-                },
-            })
+                    job: {
+                        idempotencyKey: `rollback:${rollbackRecordId}`,
+                        payload: referencedQueueJobPayload({
+                            deploymentId: rollbackDeploymentId,
+                            serviceId: fromDeployment.serviceId,
+                            projectId:
+                                targetJob?.payload.projectId ??
+                                projectId ??
+                                undefined,
+                            environment: fromDeployment.environment,
+                            observability: {
+                                correlationId: randomUUID(),
+                                source: 'deployment.rollback',
+                            },
+                            context: {
+                                rollbackId: rollbackRecordId,
+                                fromDeploymentId,
+                                targetDeploymentId,
+                                planHash: targetManifest.planHash ?? null,
+                                ...(isRecord(targetContext) &&
+                                targetContext.timeouts
+                                    ? { timeouts: targetContext.timeouts }
+                                    : {}),
+                                ...(storageBinding ? { storageBinding } : {}),
+                            },
+                        }),
+                        maxAttempts:
+                            deploymentRetryPolicyFor('rollback').maxAttempts,
+                        metadata: {
+                            reason: 'deployment_rollback',
+                            source: 'deployment.rollback',
+                        },
+                    },
+                })
+            const rollback = created.deployment
+            const rollbackRecord = created.rollback
+            const rollbackJob = created.job
+
+            await this.emitLifecycleQueued(
+                rollback,
+                fromDeployment.status,
+                'Rollback deployment queued'
+            )
+            // The row and its job were written by ONE transaction; the lifecycle only announces it.
+            await this.host.runUnwrapped(
+                this.queue.announceStoredJob(rollbackJob)
+            )
 
             await this.deploymentRepository.insertLog(rollback.id, {
                 level: 'info',
@@ -3940,6 +3995,11 @@ export class DeploymentServiceImpl {
                 requireApprovalForProduction:
                     resolved.effective.deployment.requireApprovalForProduction,
             })
+
+            await this.assertProjectDeploymentCapacity(
+                seed.projectId,
+                source.serviceId
+            )
 
             const deploymentId = randomUUID()
             const promoted = await this.deploymentRepository.create({
@@ -4288,6 +4348,10 @@ export class DeploymentServiceImpl {
                     retrySeed?.projectSettings?.requireApprovalForProduction ===
                     true,
             })
+            await this.assertProjectDeploymentCapacity(
+                retrySeed?.projectId,
+                deployment.serviceId
+            )
             const retry = await this.deploymentRepository.create({
                 id: retryId,
                 serviceId: deployment.serviceId,
@@ -5013,6 +5077,23 @@ export class DeploymentServiceImpl {
      */
     enqueueQueueJob(input: DeploymentQueueEnqueueInput) {
         return attempt(() => this.enqueueQueueJobRun(input))
+    }
+
+    /**
+     * The pre-create capacity gate: refuse BEFORE a deployment row exists, so an over-limit
+     * project never leaves an orphaned deployment (and never reaches the queue's own enqueue gate).
+     * A deployment with no project id (a legacy fixture) is not gated.
+     */
+    private async assertProjectDeploymentCapacity(
+        projectId: string | null | undefined,
+        serviceId: string
+    ): Promise<void> {
+        if (projectId === null || projectId === undefined || projectId === '') {
+            return
+        }
+        await this.host.runUnwrapped(
+            this.queue.assertProjectCapacity({ projectId, serviceId })
+        )
     }
 
     private enqueueQueueJobRun(

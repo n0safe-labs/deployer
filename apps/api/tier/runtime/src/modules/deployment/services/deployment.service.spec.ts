@@ -147,6 +147,7 @@ const environmentVariableRow = (
 describe('DeploymentService', () => {
     let service: Awaitable<DeploymentServiceShape>
     let deploymentRuns: InMemoryDeploymentRunRepository
+    let queueRepository: InMemoryDeploymentQueueRepository
     let workflow: DeploymentExecutionWorkflowShape
     let mockRepository: any
     let mockDeploymentEventService: any
@@ -376,6 +377,7 @@ describe('DeploymentService', () => {
 
     beforeEach(() => {
         deploymentRuns = new InMemoryDeploymentRunRepository()
+        queueRepository = new InMemoryDeploymentQueueRepository()
         mockRepository = {
             findMany: vi.fn(),
             findById: vi.fn(),
@@ -388,6 +390,8 @@ describe('DeploymentService', () => {
             countLogs: vi.fn(),
             findRollbacks: vi.fn(),
             createRollback: vi.fn(),
+            createRollbackAttempt: vi.fn(),
+            findRollbackByToDeploymentId: vi.fn().mockResolvedValue(null),
             updateRollbackStatus: vi.fn(),
             updatePhase: vi.fn(),
             updateMetadata: vi.fn(),
@@ -642,7 +646,7 @@ describe('DeploymentService', () => {
             new StoragePolicyResolverRegistry.live(),
             workflow,
             new DeploymentQueueLifecycle.live(
-                new InMemoryDeploymentQueueRepository(),
+                queueRepository,
                 mockDeploymentQueueEventService
             ),
             deploymentRuns,
@@ -728,20 +732,65 @@ describe('DeploymentService', () => {
         mockRepository.updatePhase.mockResolvedValue(mockDeployment)
         mockRepository.persistBuildArtifacts.mockResolvedValue(mockDeployment)
         mockRepository.insertLog.mockResolvedValue(mockEventLog)
-        mockRepository.createRollback.mockResolvedValue({
-            id: 'rb-1',
-            fromDeploymentId: 'deploy-1',
-            toDeploymentId: 'deploy-3',
-            triggeredBy: 'user-1',
-            status: 'pending',
-            reason: null,
-            startedAt: null,
-            completedAt: null,
-            failedAt: null,
-            errorMessage: null,
-            metadata: null,
-            createdAt: now,
-            updatedAt: now,
+        mockRepository.createRollbackAttempt.mockResolvedValue({
+            deployment: {
+                ...mockDeployment,
+                id: 'deploy-rollback-1',
+                status: 'queued',
+                metadata: {
+                    rollbackFrom: 'deploy-1',
+                    targetDeploymentId: 'deploy-2',
+                },
+            },
+            rollback: {
+                id: 'rb-1',
+                fromDeploymentId: 'deploy-1',
+                toDeploymentId: 'deploy-rollback-1',
+                triggeredBy: 'user-1',
+                status: 'pending',
+                reason: null,
+                startedAt: null,
+                completedAt: null,
+                failedAt: null,
+                errorMessage: null,
+                metadata: { targetDeploymentId: 'deploy-2' },
+                createdAt: now,
+                updatedAt: now,
+            },
+            job: {
+                id: 'job-rollback-1',
+                type: 'rollback',
+                status: 'queued',
+                idempotencyKey: 'rollback:rb-1',
+                workerId: null,
+                lockToken: null,
+                payload: {
+                    deploymentId: 'deploy-rollback-1',
+                    serviceId: 'service-1',
+                    projectId: 'proj-1',
+                    environment: 'production',
+                    context: {
+                        rollbackId: 'rb-1',
+                        fromDeploymentId: 'deploy-1',
+                        targetDeploymentId: 'deploy-2',
+                    },
+                },
+                attempts: 0,
+                maxAttempts: 5,
+                availableAt: now,
+                lastHeartbeatAt: null,
+                leaseExpiresAt: null,
+                connectivityStatus: null,
+                startedAt: null,
+                completedAt: null,
+                lastError: null,
+                metadata: {
+                    reason: 'deployment_rollback',
+                    source: 'deployment.rollback',
+                },
+                createdAt: now,
+                updatedAt: now,
+            },
         })
         mockRepository.updateRollbackStatus.mockResolvedValue({
             id: 'rb-1',
@@ -2554,6 +2603,71 @@ describe('DeploymentService', () => {
             )
         })
 
+        it('refuses to cancel when the run finished first, and emits no cancellation', async () => {
+            // The guarded status write matches 0 rows: the run reached a terminal state between
+            // the read above and the cancel. Nothing was cancelled, so no event may say it was.
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            mockRepository.updateStatus.mockResolvedValue(null)
+
+            await expect(
+                service.cancelDeployment('deploy-1', 'user-1', 'user_requested')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeConflict',
+                reason: expect.stringContaining(
+                    'finished before it could be cancelled'
+                ),
+            })
+            expect(mockDeploymentEventService.emit).not.toHaveBeenCalledWith(
+                'deploymentCancelled',
+                expect.anything(),
+                expect.anything()
+            )
+        })
+
+        it('marks a rollback ledger cancelled with its run', async () => {
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                metadata: { rollbackFrom: 'deploy-parent' },
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'cancelled',
+            })
+            mockRepository.findRollbackByToDeploymentId.mockResolvedValue({
+                id: 'rb-cancelled-1',
+                fromDeploymentId: 'deploy-parent',
+                toDeploymentId: 'deploy-1',
+                triggeredBy: 'user-1',
+                status: 'pending',
+                reason: null,
+                startedAt: null,
+                completedAt: null,
+                failedAt: null,
+                errorMessage: null,
+                metadata: null,
+                createdAt: now,
+                updatedAt: now,
+            })
+
+            await service.cancelDeployment(
+                'deploy-1',
+                'user-1',
+                'user_requested'
+            )
+
+            expect(
+                mockRepository.findRollbackByToDeploymentId
+            ).toHaveBeenCalledWith('deploy-1')
+            expect(mockRepository.updateRollbackStatus).toHaveBeenCalledWith(
+                'rb-cancelled-1',
+                'cancelled',
+                {
+                    failedAt: expect.any(Date),
+                    errorMessage: 'user_requested',
+                }
+            )
+        })
+
         it('should throw RuntimeNotFound when deployment not found', async () => {
             mockRepository.findById.mockResolvedValue(null)
 
@@ -2627,13 +2741,6 @@ describe('DeploymentService', () => {
                     return Promise.resolve(mockSuccessDeployment)
                 return Promise.resolve(null)
             })
-            const rollbackRow = {
-                ...mockDeployment,
-                id: 'deploy-rollback-1',
-                status: 'queued' as const,
-            }
-            mockRepository.create.mockResolvedValue(rollbackRow)
-
             const created = await service.rollbackDeployment(
                 'deploy-1',
                 'deploy-2',
@@ -2642,8 +2749,32 @@ describe('DeploymentService', () => {
             )
 
             expect(created.id).toBe('deploy-rollback-1')
-            expect(mockRepository.create).toHaveBeenCalledWith(
+            // The row, the ledger and the job are ONE atomic write; nothing is created twice.
+            expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(mockRepository.createRollback).not.toHaveBeenCalled()
+            expect(mockRepository.createRollbackAttempt).toHaveBeenCalledTimes(
+                1
+            )
+            const attempt = mockRepository.createRollbackAttempt.mock
+                .calls[0][0] as {
+                deployment: { id: string }
+                rollback: { id: string; toDeploymentId: string }
+                job: {
+                    idempotencyKey: string
+                    maxAttempts: number
+                    metadata: Record<string, unknown>
+                    payload: {
+                        deploymentId?: string
+                        serviceId?: string
+                        projectId?: string
+                        context: Record<string, unknown>
+                    }
+                }
+            }
+            expect(attempt.deployment).toEqual(
                 expect.objectContaining({
+                    id: attempt.rollback.toDeploymentId,
+                    serviceId: 'service-1',
                     releaseManifest: expect.objectContaining({
                         parentDeploymentId: 'deploy-1',
                         planHash: 'sealed-plan-hash',
@@ -2658,23 +2789,42 @@ describe('DeploymentService', () => {
                     }),
                 })
             )
-
-            const jobs = await service.listQueueJobs({
-                limit: 100,
-                offset: 0,
-            })
-            const rollbackJob = jobs.items.find(
-                (job) => job.type === 'rollback'
-            )
-            expect(rollbackJob?.payload.context).toEqual(
+            expect(attempt.rollback).toEqual(
                 expect.objectContaining({
-                    rollbackId: 'rb-1',
                     fromDeploymentId: 'deploy-1',
-                    targetDeploymentId: 'deploy-2',
+                    toDeploymentId: attempt.deployment.id,
+                    metadata: { targetDeploymentId: 'deploy-2' },
                 })
             )
-            // Queuing is not a revert: the row stays queued until the executor runs.
-            expect(rollbackJob?.status).toBe('queued')
+            expect(attempt.rollback.id).toEqual(expect.any(String))
+            expect(attempt.job).toEqual(
+                expect.objectContaining({
+                    idempotencyKey: `rollback:${attempt.rollback.id}`,
+                    maxAttempts: 5,
+                    metadata: {
+                        reason: 'deployment_rollback',
+                        source: 'deployment.rollback',
+                    },
+                    payload: expect.objectContaining({
+                        deploymentId: attempt.deployment.id,
+                        serviceId: 'service-1',
+                        projectId: 'proj-1',
+                        context: expect.objectContaining({
+                            rollbackId: attempt.rollback.id,
+                            fromDeploymentId: 'deploy-1',
+                            targetDeploymentId: 'deploy-2',
+                        }),
+                    }),
+                })
+            )
+            // The stored job is announced through the lifecycle, not enqueued a second time.
+            expect(mockDeploymentQueueEventService.emit).toHaveBeenCalledWith(
+                'jobEnqueued',
+                { queue: 'deployment' },
+                expect.objectContaining({
+                    job: expect.objectContaining({ id: 'job-rollback-1' }),
+                })
+            )
         })
 
         it('refuses when the target has no sealed release manifest (DEPLOY-074)', async () => {
@@ -2696,6 +2846,42 @@ describe('DeploymentService', () => {
             })
             expect(mockRepository.create).not.toHaveBeenCalled()
             expect(mockRepository.createRollback).not.toHaveBeenCalled()
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
+        })
+
+        it('refuses an over-limit project BEFORE the rollback rows are written', async () => {
+            mockRepository.findById.mockImplementation((id: string) => {
+                if (id === 'deploy-1') return Promise.resolve(mockDeployment)
+                if (id === 'deploy-2')
+                    return Promise.resolve(mockSuccessDeployment)
+                return Promise.resolve(null)
+            })
+            // Fill the project to its default cap of three live jobs without going through the
+            // service (the enqueue gate would refuse the fourth one).
+            for (const key of ['capacity-1', 'capacity-2', 'capacity-3']) {
+                await Effect.runPromise(
+                    queueRepository.enqueue({
+                        type: 'deploy',
+                        idempotencyKey: key,
+                        payload: {
+                            deploymentId: key,
+                            serviceId: 'service-1',
+                            projectId: 'proj-1',
+                            environment: 'production',
+                            context: {},
+                        },
+                        maxAttempts: 3,
+                    })
+                )
+            }
+
+            await expect(
+                service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeConflict',
+                reason: expect.stringContaining('concurrency limit'),
+            })
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
         })
 
         it('refuses when the target image is gone (pruned) instead of pretending to revert (DEPLOY-074)', async () => {
@@ -2716,6 +2902,7 @@ describe('DeploymentService', () => {
                 reason: expect.stringContaining('no recorded container image'),
             })
             expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
         })
 
         it('should throw RuntimeNotFound when from-deployment not found', async () => {
@@ -2816,6 +3003,7 @@ describe('DeploymentService', () => {
                 service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
             ).rejects.toThrow(RuntimeConflict)
             expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(mockRepository.createRollbackAttempt).not.toHaveBeenCalled()
         })
     })
 

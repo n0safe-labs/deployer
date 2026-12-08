@@ -2,7 +2,13 @@ import { PgDialect } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { environmentPromotions } from '@deployer/nest-schema/global/runtime/deployment'
+import {
+    deploymentRollbacks,
+    deployments,
+    environmentPromotions,
+} from '@deployer/nest-schema/global/runtime/deployment'
+import { deploymentQueueJobs } from '@deployer/nest-schema/global/runtime/deployment-queue'
+import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 
 const tx = vi.hoisted((): { value: unknown } => ({ value: undefined }))
 
@@ -262,5 +268,223 @@ describe('DeploymentRepository — environment promotion ledger', () => {
             targetDeploymentId: '55555555-5555-4555-8555-555555555555',
             metadata: { reason: 'rehearsal', approvalRequired: true },
         })
+    })
+})
+
+describe('DeploymentRepository — rollback history', () => {
+    it('lists ledger rows that involve the deployment in either direction, newest first', async () => {
+        const where: unknown[] = []
+        const orderBy: unknown[] = []
+        type FakeSelect = {
+            select: () => FakeSelect
+            from: () => FakeSelect
+            where: (fragment: unknown) => FakeSelect
+            orderBy: (fragment: unknown) => Promise<unknown[]>
+        }
+        const chain = {} as FakeSelect
+        Object.assign(chain, {
+            select: () => chain,
+            from: () => chain,
+            where: (fragment: unknown) => {
+                where.push(fragment)
+                return chain
+            },
+            orderBy: (fragment: unknown) => {
+                orderBy.push(fragment)
+                return Promise.resolve([])
+            },
+        })
+        const repository = new DeploymentRepository({ db: chain } as never)
+        const deploymentId = '11111111-1111-4111-8111-111111111111'
+
+        await repository.findRollbacks(deploymentId)
+
+        // The dashboard copy says the ledger "involves" the deployment: both the attempt it
+        // rolled back FROM and the attempt it rolled back TO match.
+        const filter = dialect.sqlToQuery(where[0] as never)
+        expect(filter.sql).toMatch(/from_deployment_id/i)
+        expect(filter.sql).toMatch(/to_deployment_id/i)
+        expect(filter.sql).toMatch(/\bor\b/i)
+        expect(filter.params).toEqual([deploymentId, deploymentId])
+
+        const order = dialect.sqlToQuery(orderBy[0] as never)
+        expect(order.sql).toMatch(/created_at"?\s+desc/i)
+    })
+})
+
+describe('DeploymentRepository — atomic rollback attempt', () => {
+    it('inserts the deployment, outbox, ledger and queue job in one transaction', async () => {
+        const deploymentId = '11111111-1111-4111-8111-111111111111'
+        const rollbackId = '22222222-2222-4222-8222-222222222222'
+        const fromDeploymentId = '33333333-3333-4333-8333-333333333333'
+        const createdAt = new Date('2026-12-08T10:00:00.000Z')
+        const deploymentRow = {
+            id: deploymentId,
+            serviceId: '44444444-4444-4444-8444-444444444444',
+            triggeredBy: 'user-1',
+            status: 'queued',
+            environment: 'production',
+            environmentId: null,
+            sourceType: 'github',
+            sourceConfig: null,
+            releaseManifest: { planHash: 'h' },
+            metadata: { rollbackFrom: fromDeploymentId },
+            createdAt,
+            updatedAt: createdAt,
+        }
+        const rollbackRow = {
+            id: rollbackId,
+            fromDeploymentId,
+            toDeploymentId: deploymentId,
+            triggeredBy: 'user-1',
+            status: 'pending',
+            reason: 'operator asked',
+            startedAt: null,
+            completedAt: null,
+            failedAt: null,
+            errorMessage: null,
+            metadata: { targetDeploymentId: deploymentId },
+            createdAt,
+            updatedAt: createdAt,
+        }
+        const jobPayload = {
+            deploymentId,
+            serviceId: '44444444-4444-4444-8444-444444444444',
+            projectId: '55555555-5555-4555-8555-555555555555',
+            environment: 'production' as const,
+            context: {
+                rollbackId,
+                fromDeploymentId,
+                targetDeploymentId: deploymentId,
+            },
+        }
+        const jobRow = {
+            id: '66666666-6666-4666-8666-666666666666',
+            type: 'rollback',
+            status: 'queued',
+            idempotencyKey: `rollback:${rollbackId}`,
+            workerId: null,
+            lockToken: null,
+            payload: jobPayload,
+            attempts: 0,
+            maxAttempts: 5,
+            availableAt: createdAt,
+            lastHeartbeatAt: null,
+            leaseExpiresAt: null,
+            connectivityStatus: null,
+            startedAt: null,
+            completedAt: null,
+            lastError: null,
+            metadata: {
+                reason: 'deployment_rollback',
+                source: 'deployment.rollback',
+            },
+            createdAt,
+            updatedAt: createdAt,
+        }
+
+        const inserted: { table: unknown; values: Record<string, unknown> }[] =
+            []
+        let currentTable: unknown
+        type FakeTx = {
+            insert: (table: unknown) => FakeTx
+            values: (values: Record<string, unknown>) => FakeTx
+            returning: () => Promise<unknown[]>
+        }
+        const chain = {} as FakeTx
+        Object.assign(chain, {
+            insert: (table: unknown) => {
+                currentTable = table
+                return chain
+            },
+            values: (values: Record<string, unknown>) => {
+                inserted.push({ table: currentTable, values })
+                return chain
+            },
+            returning: () => {
+                if (currentTable === deployments)
+                    return Promise.resolve([deploymentRow])
+                if (currentTable === deploymentRollbacks)
+                    return Promise.resolve([rollbackRow])
+                if (currentTable === deploymentQueueJobs)
+                    return Promise.resolve([jobRow])
+                return Promise.resolve([])
+            },
+        })
+        tx.value = chain
+        const repository = new DeploymentRepository({ db: chain } as never)
+
+        const result = await repository.createRollbackAttempt({
+            deployment: {
+                id: deploymentId,
+                serviceId: deploymentRow.serviceId,
+                triggeredBy: 'user-1',
+                environment: 'production',
+                sourceType: 'github',
+                metadata: { rollbackFrom: fromDeploymentId },
+            },
+            rollback: {
+                id: rollbackId,
+                fromDeploymentId,
+                toDeploymentId: deploymentId,
+                triggeredBy: 'user-1',
+                reason: 'operator asked',
+                metadata: { targetDeploymentId: deploymentId },
+            },
+            job: {
+                idempotencyKey: `rollback:${rollbackId}`,
+                payload: jobPayload,
+                maxAttempts: 5,
+                metadata: {
+                    reason: 'deployment_rollback',
+                    source: 'deployment.rollback',
+                },
+            },
+        })
+
+        expect(inserted.map((entry) => entry.table)).toEqual([
+            deployments,
+            localEventOutbox,
+            deploymentRollbacks,
+            deploymentQueueJobs,
+        ])
+        const outbox = inserted[1]
+        const ledger = inserted[2]
+        const queueJob = inserted[3]
+        expect(outbox?.values.topic).toBe('deployment.created')
+        expect(ledger?.values).toEqual(
+            expect.objectContaining({
+                id: rollbackId,
+                fromDeploymentId,
+                toDeploymentId: deploymentId,
+                status: 'pending',
+                reason: 'operator asked',
+                metadata: { targetDeploymentId: deploymentId },
+            })
+        )
+        expect(queueJob?.values).toEqual(
+            expect.objectContaining({
+                type: 'rollback',
+                idempotencyKey: `rollback:${rollbackId}`,
+                payload: jobPayload,
+                deploymentId,
+                projectId: jobPayload.projectId,
+                maxAttempts: 5,
+                metadata: {
+                    reason: 'deployment_rollback',
+                    source: 'deployment.rollback',
+                },
+            })
+        )
+        expect(result.deployment.id).toBe(deploymentId)
+        expect(result.rollback.id).toBe(rollbackId)
+        expect(result.job).toEqual(
+            expect.objectContaining({
+                id: jobRow.id,
+                type: 'rollback',
+                idempotencyKey: `rollback:${rollbackId}`,
+                payload: jobPayload,
+            })
+        )
     })
 })

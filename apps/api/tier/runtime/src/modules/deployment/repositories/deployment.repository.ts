@@ -24,6 +24,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     deploymentStreamSchema,
+    type DeploymentQueueJobPayload,
     type DeploymentStream,
     type EnvironmentTrigger,
     type ServicePatch,
@@ -61,6 +62,7 @@ import {
     deploymentStreams,
     environmentPromotions,
 } from '@deployer/nest-schema/global/runtime/deployment'
+import { deploymentQueueJobs } from '@deployer/nest-schema/global/runtime/deployment-queue'
 import { meteringRollups } from '@deployer/nest-schema/global/runtime/metering'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type {
@@ -91,6 +93,7 @@ import {
 import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
+import { toQueueJob } from '../queue/repositories/deployment-queue.repository'
 
 import type { DeploymentLogSink } from '../log-drains/log-drain.sink'
 import type { DynamicEnvironmentRow } from '../services/dynamic-environment'
@@ -172,6 +175,26 @@ type CreateRollbackInput = {
     triggeredBy: string | null
     reason?: string | null
     metadata?: DeploymentRollbackRow['metadata']
+}
+
+/** The row, its ledger entry and its queue job, all written by one transaction. */
+type CreateRollbackAttemptInput = {
+    deployment: DeploymentCreateInput
+    rollback: {
+        id: string
+        fromDeploymentId: string
+        toDeploymentId: string
+        triggeredBy: string | null
+        reason: string | null
+        metadata: Record<string, unknown> | null
+    }
+    job: {
+        idempotencyKey: string
+        payload: DeploymentQueueJobPayload
+        maxAttempts: number
+        metadata: Record<string, unknown> | null
+        availableAt?: Date
+    }
 }
 
 type UpdateRollbackStatusInput = {
@@ -1673,55 +1696,66 @@ export class DeploymentRepository {
     }
 
     async create(data: DeploymentCreateInput) {
-        const [row] = await this.inTransaction(async (tx: GlobalDatabase) => {
-            const [created] = await tx
-                .insert(deployments)
-                .values({
-                    ...(data.id ? { id: data.id } : {}),
-                    serviceId: data.serviceId,
-                    triggeredBy: data.triggeredBy,
-                    status: data.status ?? 'queued',
-                    environment: data.environment,
-                    environmentId: data.environmentId ?? null,
-                    sourceType: data.sourceType,
-                    sourceConfig: data.sourceConfig ?? null,
-                    releaseManifest: data.releaseManifest ?? null,
-                    metadata: data.metadata ?? null,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                })
-                .returning()
-
-            if (!created) {
-                return []
-            }
-
-            await tx.insert(localEventOutbox).values({
-                id: randomUUID(),
-                nodeId: resolveNodeId(),
-                topic: 'deployment.created',
-                payload: this.buildDomainEventEnvelope({
-                    aggregateType: 'deployment',
-                    aggregateId: created.id,
-                    eventType: 'deployment.created',
-                    payload: {
-                        deploymentId: created.id,
-                        serviceId: created.serviceId,
-                        status: created.status,
-                    },
-                }),
-                state: 'pending',
-                retryCount: 0,
-                nextRetryAt: new Date(),
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            })
-
-            return [created]
-        })
+        const row = await this.inTransaction((tx: GlobalDatabase) =>
+            this.insertDeploymentRow(tx, data)
+        )
         if (!row)
             throw new RuntimeConflict({ reason: 'Failed to create deployment' })
         return toDto(row)
+    }
+
+    /**
+     * The deployment row and its `deployment.created` outbox entry, on the caller's transaction.
+     * Shared by `create` and `createRollbackAttempt`, so every creation path emits the same event.
+     */
+    private async insertDeploymentRow(
+        tx: GlobalDatabase,
+        data: DeploymentCreateInput
+    ): Promise<DeploymentRow | null> {
+        const [created] = await tx
+            .insert(deployments)
+            .values({
+                ...(data.id ? { id: data.id } : {}),
+                serviceId: data.serviceId,
+                triggeredBy: data.triggeredBy,
+                status: data.status ?? 'queued',
+                environment: data.environment,
+                environmentId: data.environmentId ?? null,
+                sourceType: data.sourceType,
+                sourceConfig: data.sourceConfig ?? null,
+                releaseManifest: data.releaseManifest ?? null,
+                metadata: data.metadata ?? null,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .returning()
+
+        if (!created) {
+            return null
+        }
+
+        await tx.insert(localEventOutbox).values({
+            id: randomUUID(),
+            nodeId: resolveNodeId(),
+            topic: 'deployment.created',
+            payload: this.buildDomainEventEnvelope({
+                aggregateType: 'deployment',
+                aggregateId: created.id,
+                eventType: 'deployment.created',
+                payload: {
+                    deploymentId: created.id,
+                    serviceId: created.serviceId,
+                    status: created.status,
+                },
+            }),
+            state: 'pending',
+            retryCount: 0,
+            nextRetryAt: new Date(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        })
+
+        return created
     }
 
     async updateStatus(
@@ -2514,14 +2548,30 @@ export class DeploymentRepository {
         return `deployment.lifecycle.${stage}.${step}`
     }
 
-    async findRollbacks(fromDeploymentId: string) {
+    async findRollbacks(id: string) {
         const db = this.databaseService.db
         const rows = await db
             .select()
             .from(deploymentRollbacks)
-            .where(eq(deploymentRollbacks.fromDeploymentId, fromDeploymentId))
-            .orderBy(deploymentRollbacks.createdAt)
+            .where(
+                or(
+                    eq(deploymentRollbacks.fromDeploymentId, id),
+                    eq(deploymentRollbacks.toDeploymentId, id)
+                )
+            )
+            .orderBy(desc(deploymentRollbacks.createdAt))
         return rows.map(toRollbackDto)
+    }
+
+    /** The ledger entry that created this rollback deployment, if it is one. */
+    async findRollbackByToDeploymentId(id: string) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select()
+            .from(deploymentRollbacks)
+            .where(eq(deploymentRollbacks.toDeploymentId, id))
+            .limit(1)
+        return row ? toRollbackDto(row) : null
     }
 
     async createRollback(input: CreateRollbackInput) {
@@ -2548,6 +2598,70 @@ export class DeploymentRepository {
         }
 
         return toRollbackDto(row)
+    }
+
+    /**
+     * Create a rollback attempt in ONE transaction: the deployment row, its `deployment.created`
+     * outbox entry, the `deployment_rollbacks` ledger row and the queue job that drives it. A
+     * failure anywhere rolls the whole attempt back, so the caller never sees a row without its job.
+     */
+    async createRollbackAttempt(input: CreateRollbackAttemptInput) {
+        return this.inTransaction(async (tx: GlobalDatabase) => {
+            const created = await this.insertDeploymentRow(tx, input.deployment)
+            if (!created) {
+                throw new RuntimeConflict({
+                    reason: 'Failed to create deployment',
+                })
+            }
+
+            const now = new Date()
+            const [rollback] = await tx
+                .insert(deploymentRollbacks)
+                .values({
+                    id: input.rollback.id,
+                    fromDeploymentId: input.rollback.fromDeploymentId,
+                    toDeploymentId: input.rollback.toDeploymentId,
+                    triggeredBy: input.rollback.triggeredBy,
+                    status: 'pending',
+                    reason: input.rollback.reason,
+                    metadata: input.rollback.metadata,
+                    createdAt: now,
+                    updatedAt: now,
+                })
+                .returning()
+            if (!rollback) {
+                throw new RuntimeConflict({
+                    reason: 'Failed to create deployment rollback',
+                })
+            }
+
+            const [job] = await tx
+                .insert(deploymentQueueJobs)
+                .values({
+                    type: 'rollback',
+                    idempotencyKey: input.job.idempotencyKey,
+                    payload: input.job.payload,
+                    deploymentId: created.id,
+                    projectId: input.job.payload.projectId ?? null,
+                    maxAttempts: input.job.maxAttempts,
+                    metadata: input.job.metadata,
+                    ...(input.job.availableAt === undefined
+                        ? {}
+                        : { availableAt: input.job.availableAt }),
+                })
+                .returning()
+            if (!job) {
+                throw new RuntimeConflict({
+                    reason: 'Failed to create deployment queue job',
+                })
+            }
+
+            return {
+                deployment: toDto(created),
+                rollback: toRollbackDto(rollback),
+                job: toQueueJob(job),
+            }
+        })
     }
 
     async updateRollbackStatus(
