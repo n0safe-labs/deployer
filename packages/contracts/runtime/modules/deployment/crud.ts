@@ -130,8 +130,12 @@ export const deploymentTriggerInputSchema = z.object({
      * slug or free-form name (`qa`, `feature-x`, `production`, …). Resolved
      * against the service's project when the trigger runs; an unknown one is a
      * typed 404, never a silent fallback.
+     *
+     * Omitted is NOT "production": a trigger must name its target here or in
+     * `environmentId`. The runtime rejects a request that names neither with a
+     * typed 400 instead of inventing one.
      */
-    environment: deploymentEnvironmentSchema.default('production'),
+    environment: deploymentEnvironmentSchema.optional(),
     /**
      * The picker resolves an environment's `id`, not its name: two projects can
      * name an environment the same, and a rename must not retarget the run. The

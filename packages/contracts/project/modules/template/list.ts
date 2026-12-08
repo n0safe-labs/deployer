@@ -13,7 +13,9 @@ const templateOps = standard.zod(deploymentTemplateSchema, 'deploymentTemplate')
 export const templateListQuery = createFilterConfig(templateOps)
     .withPagination({
         defaultLimit: 20,
-        maxLimit: 100,
+        // The catalogue stores one row per version; the dashboard groups a key's
+        // rows into its cards, so it must fetch a key's whole timeline in one page.
+        maxLimit: 250,
         includeOffset: true,
     } as const)
     .withSorting(

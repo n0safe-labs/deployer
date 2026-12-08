@@ -18,6 +18,10 @@ import {
     templateListVersionMigrationsContract,
     templatePreviewVersionMigrationContract,
 } from './migration'
+import {
+    templateImportRegistryManifestContract,
+    templateListRegistryManifestsContract,
+} from './registry'
 import { templateResolveContract, templateResolveSetContract } from './resolver'
 import { templateUpdateContract } from './update'
 import {
@@ -26,6 +30,7 @@ import {
     templateValidateSetContract,
     templateValidateStructuralContract,
 } from './validation'
+import { templateVersionViewContract } from './versioning'
 
 /**
  * Templates (FEAT-001), owned and served by the project service.
@@ -42,6 +47,7 @@ export const templateContract = oc
     .router({
         list: templateListContract,
         findById: templateFindByIdContract,
+        versionView: templateVersionViewContract,
         create: templateCreateContract,
         update: templateUpdateContract,
         delete: templateDeleteContract,
@@ -58,6 +64,8 @@ export const templateContract = oc
         applyVersionMigration: templateApplyVersionMigrationContract,
         install: templateInstallContract,
         listInstallations: templateListInstallationsContract,
+        listRegistryManifests: templateListRegistryManifestsContract,
+        importRegistryManifest: templateImportRegistryManifestContract,
     })
 
 export type TemplateContract = typeof templateContract
@@ -72,3 +80,5 @@ export * from './validation'
 export * from './resolver'
 export * from './migration'
 export * from './install'
+export * from './versioning'
+export * from './registry'

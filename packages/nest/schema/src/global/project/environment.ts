@@ -448,39 +448,3 @@ export const environmentAccessLogs = pgTable('environment_access_logs', {
         .$defaultFn(() => new Date())
         .notNull(),
 })
-
-// Environment promotions - track environment-to-environment promotions
-export const environmentPromotions = pgTable('environment_promotions', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    sourceEnvironmentId: uuid('source_environment_id')
-        .notNull()
-        .references(() => environments.id, { onDelete: 'cascade' }),
-    targetEnvironmentId: uuid('target_environment_id')
-        .notNull()
-        .references(() => environments.id, { onDelete: 'cascade' }),
-    serviceId: uuid('service_id').references(() => services.id, {
-        onDelete: 'cascade',
-    }), // Optional: specific service promotion
-    status: text('status').default('pending').notNull(), // pending, success, failed, cancelled
-    promotedBy: text('promoted_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    // Promotion details
-    sourceDeploymentId: uuid('source_deployment_id'), // Source deployment being promoted
-    targetDeploymentId: uuid('target_deployment_id'), // Resulting deployment in target
-    metadata: jsonb('metadata').$type<{
-        reason?: string
-        approvedBy?: string
-        approvalRequired?: boolean
-        rollbackPlan?: string
-        duration?: number
-        errorMessage?: string
-    }>(),
-    startedAt: timestamp('started_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    completedAt: timestamp('completed_at'),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})

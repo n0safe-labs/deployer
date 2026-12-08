@@ -26,6 +26,11 @@ export const deploymentDeployHookInputSchema = z.object({
     token: z.string().min(1).optional(),
     /** Optional caller label (a commit SHA, a CI run URL), stored with the deployment. */
     tag: z.string().min(1).max(256).optional(),
+    /**
+     * The environment the CI job deploys to. Required by the runtime when the
+     * hook fires: a hook must name its target, never inherit `production`.
+     */
+    environment: z.string().trim().min(1).max(128).optional(),
 })
 export type DeploymentDeployHookInput = z.infer<
     typeof deploymentDeployHookInputSchema

@@ -12,7 +12,7 @@ import { deployerManifestSchema, manifestPlanSchema } from './schemas'
 export const manifestPlanInputSchema = z.object({
     manifest: deployerManifestSchema,
     /** Environment name used for preview resolution and env refs. */
-    environment: z.string().min(1).default('production'),
+    environment: z.string().min(1).optional(),
     pullRequestNumber: z.int().positive().optional(),
     branch: z.string().optional(),
     /**

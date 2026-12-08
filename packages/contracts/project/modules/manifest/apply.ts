@@ -12,7 +12,7 @@ export const manifestApplyInputSchema = z.object({
      * against state that changed underneath it must not be applied silently.
      */
     expectedPlanHash: z.string().min(1).optional(),
-    environment: z.string().min(1).default('production'),
+    environment: z.string().min(1).optional(),
     pullRequestNumber: z.int().positive().optional(),
     branch: z.string().optional(),
     environmentVariables: z.record(z.string(), z.string()).optional(),

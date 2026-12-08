@@ -1,4 +1,5 @@
 import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
 import {
@@ -6,11 +7,13 @@ import {
     dockerImageSecurityScanStageSchema,
     dockerVulnerabilityScannerSchema,
     dockerVulnerabilitySeveritySchema,
+    nodeAgentScopeSchema,
 } from '@deployer/contracts-entities'
 import {
     clusterNodeEvacuationStatusSchema,
     clusterNodeEvacuationSweepSchema,
     clusterTriggerNodeEvacuationInputSchema,
+    nodeScopeUnsupportedError,
 } from '@deployer/fleet-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
@@ -235,11 +238,21 @@ export type FleetAdmissions = z.output<typeof fleetAdmissionsSchema>
 
 // ─── Membership: mesh members, join tokens, guests ──────────────────────────
 
+/**
+ * What the member list was scoped to. The entity schema is the wire shape the fleet serves; this
+ * names it for the screen, so the node selector reads `scope.mode`/`scope.nodeIds` and the rows'
+ * `isSelf` instead of inferring "this node" from the order of the list.
+ */
+export const fleetMembershipScopeSchema = nodeAgentScopeSchema
+export type FleetMembershipScope = z.output<typeof fleetMembershipScopeSchema>
+
 export const fleetMemberSchema = z.object({
     nodeId: z.string(),
     name: z.string(),
     address: z.string().nullable(),
     local: z.boolean(),
+    /** True for the node that answered; the selector highlights it without reordering the list. */
+    isSelf: z.boolean(),
     version: z.string().nullable(),
     replicas: z.number(),
 })
@@ -280,6 +293,8 @@ export const fleetMembershipSchema = z.object({
     members: z.array(fleetMemberSchema),
     /** Why the mesh agent could not report the members, when it could not. */
     membersError: z.string().nullable(),
+    /** What the member list was scoped to: all nodes, the selected ones, or this node alone. */
+    scope: fleetMembershipScopeSchema,
     overlay: z
         .object({
             salt: z.number(),
@@ -796,6 +811,8 @@ export const fleetContainerActionInputSchema = z.object({
 })
 
 export const fleetPruneImagesResultSchema = z.object({
+    /** The node whose engine pruned; the caller named it and the BFF checked it. */
+    nodeId: z.string(),
     reclaimedBytes: z.number(),
     deleted: z.number(),
 })
@@ -804,6 +821,8 @@ export type FleetPruneImagesResult = z.output<
 >
 
 export const fleetPullImageResultSchema = z.object({
+    /** The node whose engine pulled; the caller named it and the BFF checked it. */
+    nodeId: z.string(),
     reference: z.string(),
     /** The pulled image id, when the engine could describe it afterwards. */
     id: z.string().nullable(),
@@ -852,13 +871,24 @@ export const fleetAdmissionsContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const fleetMembershipQuerySchema = z.object({
+    nodeIds: z.array(z.string().min(1)).optional(),
+})
+
 export const fleetMembershipContract = standard
     .zod(fleetMembershipSchema, 'fleetMembership')
     .list()
     .path('/fleet/membership')
-    .input(z.object({}).optional())
+    /**
+     * The whole input stays optional, so a screen with no selection calls `membership()` with nothing. The
+     * `inputStructure: 'detailed'` meta below is what still puts `nodeIds` in the query string instead of a body.
+     */
+    .input(
+        z.object({ query: fleetMembershipQuerySchema.optional() }).optional()
+    )
     .output(fleetMembershipSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(openapi({ inputStructure: 'detailed' }))
     .build()
 
 export const fleetContainersContract = standard
@@ -1193,32 +1223,72 @@ export const fleetContainerActionContract = standard
 
 export const fleetRemoveVolumeContract = standard
     .zod(
-        z.object({ name: z.string(), removed: z.literal(true) }),
+        z.object({
+            nodeId: z.string(),
+            name: z.string(),
+            removed: z.literal(true),
+        }),
         'fleetRemoveVolume'
     )
     .create()
     .path('/fleet/volumes/remove')
-    .input((b) => b.body(z.object({ name: z.string().min(1).max(255) })))
-    .output(z.object({ name: z.string(), removed: z.literal(true) }))
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .input((b) =>
+        b.body(
+            z.object({
+                nodeId: z.string().min(1),
+                name: z.string().min(1).max(255),
+            })
+        )
+    )
+    .output(
+        z.object({
+            nodeId: z.string(),
+            name: z.string(),
+            removed: z.literal(true),
+        })
+    )
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 export const fleetPullImageContract = standard
     .zod(fleetPullImageResultSchema, 'fleetPullImage')
     .create()
     .path('/fleet/images/pull')
-    .input((b) => b.body(z.object({ reference: z.string().min(1).max(512) })))
+    .input((b) =>
+        b.body(
+            z.object({
+                nodeId: z.string().min(1),
+                reference: z.string().min(1).max(512),
+            })
+        )
+    )
     .output(fleetPullImageResultSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 export const fleetPruneImagesContract = standard
     .zod(fleetPruneImagesResultSchema, 'fleetPruneImages')
     .create()
     .path('/fleet/images/prune')
-    .input((b) => b.body(z.object({ all: z.boolean().optional() })))
+    .input((b) =>
+        b.body(
+            z.object({
+                nodeId: z.string().min(1),
+                all: z.boolean().optional(),
+            })
+        )
+    )
     .output(fleetPruneImagesResultSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 export const fleetScaleSwarmServiceContract = standard

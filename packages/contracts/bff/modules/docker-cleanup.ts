@@ -2,6 +2,7 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
+import { nodeScopeUnsupportedError } from '@deployer/fleet-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     dockerCleanupPolicyObjectSchema,
@@ -40,6 +41,14 @@ const triggerOps = standard.zod(
 )
 const runListOps = standard.zod(dockerCleanupRunListSchema, 'dockerCleanupRun')
 
+/** Policy replacement and a manual run name the node they target. */
+const dockerCleanupPolicyUpdateBodySchema = dockerCleanupPolicySchema.extend({
+    nodeId: z.string().min(1),
+})
+const dockerCleanupRunInputSchema = dockerCleanupRunBodySchema.extend({
+    nodeId: z.string().min(1),
+})
+
 export const bffDockerCleanupPolicyContract = policyOps
     .read()
     .path('/policy')
@@ -53,9 +62,12 @@ export const bffDockerCleanupPolicyUpdateContract = policyOps
     .create()
     .method('PATCH')
     .path('/policy')
-    .input((b) => b.body(dockerCleanupPolicySchema))
+    .input((b) => b.body(dockerCleanupPolicyUpdateBodySchema))
     .output(dockerCleanupPolicyObjectSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 export const bffDockerCleanupStatusContract = statusOps
@@ -70,9 +82,12 @@ export const bffDockerCleanupStatusContract = statusOps
 export const bffDockerCleanupRunContract = triggerOps
     .create()
     .path('/run')
-    .input((b) => b.body(dockerCleanupRunBodySchema))
+    .input((b) => b.body(dockerCleanupRunInputSchema))
     .output(dockerCleanupTriggerResultSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 export const bffDockerCleanupRunsContract = runListOps

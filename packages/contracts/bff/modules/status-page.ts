@@ -3,6 +3,7 @@ import z from 'zod/v4'
 
 import {
     statusCheckRefreshInputSchema,
+    statusCheckRefreshResultSchema,
     statusCheckServiceSchema,
     statusCheckUpdateInputSchema,
     statusCheckViewSchema,
@@ -18,6 +19,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export type {
     StatusCheckCertificate as StatusPageCheckCertificate,
     StatusCheckLastProbe as StatusPageLastProbe,
+    StatusCheckRefreshResult as StatusPageCheckRefreshResult,
     StatusCheckService as StatusPageCheckService,
     StatusCheckServiceState as StatusPageCheckState,
     StatusCheckTargetView as StatusPageCheckTarget,
@@ -112,7 +114,11 @@ export const statusPageViewSchema = z.object({
     title: z.string(),
     /** The operator's own sentence under the title; empty when they wrote none. */
     message: z.string(),
-    /** When this answer was composed, not when an incident happened. */
+    /**
+     * When the evidence behind this answer last changed: the newest of the root
+     * settings, an open incident and the last stored check sample. It is not the read
+     * clock, so an unchanged page keeps the same timestamp.
+     */
     generatedAt: z.string(),
     overall: statusPageOverallSchema,
     services: z.array(statusPageServiceSchema),
@@ -150,6 +156,10 @@ export const statusPageGetContract = statusPageOps
 //
 const statusChecksOps = standard.zod(statusCheckViewSchema, 'statusChecks')
 const statusCheckOps = standard.zod(statusCheckServiceSchema, 'statusCheck')
+const statusCheckRefreshOps = standard.zod(
+    statusCheckRefreshResultSchema,
+    'statusCheckRefresh'
+)
 
 /** The checks of the published services the console names (all when omitted). */
 export const statusPageChecksGetContract = statusChecksOps
@@ -161,13 +171,13 @@ export const statusPageChecksGetContract = statusChecksOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Probe the enabled services now. The normal cadence is the scheduler; this is the button. */
-export const statusPageChecksRefreshContract = statusChecksOps
+/** Accept a manual sweep. The normal cadence is the scheduler; this is the button. */
+export const statusPageChecksRefreshContract = statusCheckRefreshOps
     .create()
     .path('/status-checks/refresh')
     .input((b) => b.body(statusCheckRefreshInputSchema))
-    .output(statusCheckViewSchema)
-    .summary('Run the synthetic checks now')
+    .output(statusCheckRefreshResultSchema)
+    .summary('Ask fleet to run the synthetic checks now')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

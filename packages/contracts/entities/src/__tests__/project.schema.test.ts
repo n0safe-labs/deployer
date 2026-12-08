@@ -87,6 +87,17 @@ describe('project schema validation', () => {
         ).toBe(true)
     })
 
+    it('accepts settings without a production environment configuration', () => {
+        const result = projectEnvironmentSettingsSchema.safeParse({
+            previewEnabled: false,
+            developmentEnabled: false,
+            defaultEnvironmentVariables: {},
+            environments: {},
+        })
+
+        expect(result.success).toBe(true)
+    })
+
     it('rejects previewEnabled mismatch with missing preview environment', () => {
         const result = projectEnvironmentSettingsSchema.safeParse({
             previewEnabled: true,

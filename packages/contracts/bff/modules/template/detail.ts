@@ -9,6 +9,11 @@ import {
     templateVersionMigrationListResultSchema,
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    templateConfigViewSchema,
+    templateVersionConfigManifestSchema,
+    templateVersionDescriptorSchema,
+} from '@deployer/project-contracts/modules/template/index'
 
 /**
  * Which facts the compatibility verdict was evaluated against.
@@ -32,6 +37,7 @@ export const templateDetailSectionSchema = z.enum([
     'validation',
     'installCompatibility',
     'compatibility',
+    'versions',
 ])
 export type TemplateDetailSection = z.infer<typeof templateDetailSectionSchema>
 
@@ -53,6 +59,12 @@ export const templateDetailSchema = z.object({
     template: deploymentTemplateSchema,
     installations: z.array(templateInstallationSchema),
     migrations: templateVersionMigrationListResultSchema,
+    /** The stored rows of this key: the version timeline the picker shows. */
+    versions: z.array(templateVersionDescriptorSchema).default([]),
+    /** The config delta between consecutive versions. */
+    versionManifests: z.array(templateVersionConfigManifestSchema).default([]),
+    /** The install form: env defaults, required/generated/editable keys. */
+    config: templateConfigViewSchema,
     validation: templateValidationResultSchema.nullable(),
     /**
      * The install gate's own verdict: server-sourced facts only, never the

@@ -3,6 +3,7 @@ import z from 'zod/v4'
 import {
     templateInstallInputSchema as storedInstallInputSchema,
     templateInstallationSchema,
+    templateVersionSchema,
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
@@ -31,6 +32,12 @@ const templateInstallOps = standard.zod(
 export const templateInstallInputSchema = storedInstallInputSchema
     .omit({ target: true })
     .extend({
+        /**
+         * The version the caller picked. The service resolves it against the
+         * stored rows and refuses a mismatch, so an install never records a
+         * version the operator did not choose.
+         */
+        version: templateVersionSchema.optional(),
         /** Stable for one install attempt; a retry reuses it. */
         idempotencyKey: z.string().min(1).max(200).optional(),
     })

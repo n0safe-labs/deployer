@@ -87,6 +87,14 @@ export type StatusCheckTargetView = z.output<typeof statusCheckTargetSchema>
 export const statusCheckServiceSchema = z.object({
     serviceId: z.uuid(),
     serviceName: z.string(),
+    /**
+     * The stored service's own lifecycle flag.
+     *
+     * The console needs "active" for the preview's service table; carrying it on this row
+     * is what lets one checks read replace a `services.get` per stored service. The
+     * public schema below deliberately omits it.
+     */
+    serviceActive: z.boolean(),
     /** The operator's switch. A disabled check keeps its history and stops probing. */
     enabled: z.boolean(),
     state: statusCheckServiceStateSchema,
@@ -154,6 +162,25 @@ export type StatusCheckRefreshInput = z.output<
     typeof statusCheckRefreshInputSchema
 >
 
+/**
+ * The answer to "run the checks now".
+ *
+ * The sweep can outlive any HTTP deadline (one wave per
+ * `STATUS_CHECK_PROBE_CONCURRENCY`, two probe timeouts per wave), so the request
+ * only ACCEPTS the work: the scheduler's fiber (or the refresh job it starts) owns
+ * the sweep and the console reads the stored samples afterwards. `accepted` is
+ * false when a sweep is already in flight; that is not an error, it is the same
+ * work already owned by one job.
+ */
+export const statusCheckRefreshResultSchema = z.object({
+    accepted: z.boolean(),
+    running: z.boolean(),
+    startedAt: z.iso.datetime().nullable(),
+})
+export type StatusCheckRefreshResult = z.output<
+    typeof statusCheckRefreshResultSchema
+>
+
 export const statusCheckUpdateInputSchema = z.object({
     enabled: z.boolean(),
 })
@@ -173,12 +200,17 @@ export const listStatusChecksContract = viewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const refreshStatusChecksContract = viewOps
+const refreshResultOps = standard.zod(
+    statusCheckRefreshResultSchema,
+    'statusCheckRefresh'
+)
+
+export const refreshStatusChecksContract = refreshResultOps
     .create()
     .path('/status-checks/refresh')
     .input((b) => b.body(statusCheckRefreshInputSchema))
-    .output(statusCheckViewSchema)
-    .summary('Probe the enabled services now and return the fresh state')
+    .output(statusCheckRefreshResultSchema)
+    .summary('Accept a manual sweep; the scheduler owns the probe work')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

@@ -14,6 +14,12 @@ export const nodeAgentNodeSchema = z.object({
     address: z.string(),
     local: z.boolean(),
     /**
+     * Whether this is the node that answered. `local` predates it and stays for compatibility; `isSelf` is the name the
+     * node selector reads, so a node list is never reordered to put this node first. Optional so a payload from an older
+     * server still parses.
+     */
+    isSelf: z.boolean().default(false),
+    /**
      * The build the member's agent runs, from its `deployer.agent-version` label (NET-047). Optional so a node whose API
      * has not published it yet — and the fixtures that predate it — stay valid; empty/absent means "not reported".
      */
@@ -21,10 +27,41 @@ export const nodeAgentNodeSchema = z.object({
 })
 export type NodeAgentNode = z.infer<typeof nodeAgentNodeSchema>
 
+/**
+ * What a node list or snapshot was scoped to, so the screen can say "showing 2 of 5 nodes" and whether the answer is
+ * complete. `mode` is `local` for a node with no agent (it knows only itself), `selected` when the caller named nodes,
+ * and `all` otherwise.
+ */
+export const nodeAgentScopeModeSchema = z.enum(['all', 'selected', 'local'])
+export type NodeAgentScopeMode = z.infer<typeof nodeAgentScopeModeSchema>
+
+export const nodeAgentScopeSchema = z.object({
+    mode: nodeAgentScopeModeSchema,
+    /** The node ids the payload covers: the requested ones when `selected`, every known one otherwise. Sorted. */
+    nodeIds: z.array(z.string()),
+    /** The node that answered, or null when the answer came from a node with no agent. */
+    selfNodeId: z.string().nullable(),
+    /** True when the agent was unavailable, or a requested node id was not in the mesh. */
+    partial: z.boolean(),
+    /** When the mesh was observed; the snapshot's `generatedAt`. */
+    observedAt: z.string(),
+})
+export type NodeAgentScope = z.infer<typeof nodeAgentScopeSchema>
+
 export const nodeAgentNodesResultSchema = z.object({
     items: z.array(nodeAgentNodeSchema),
+    /** Present when the list was filtered, so the caller can tell a selection from the whole mesh. */
+    scope: nodeAgentScopeSchema.optional(),
 })
 export type NodeAgentNodesResult = z.infer<typeof nodeAgentNodesResultSchema>
+
+/** The optional filter the mesh reads accept: the node ids a screen selected. Omitted means all nodes. */
+export const nodeAgentSnapshotQuerySchema = z.object({
+    nodeIds: z.array(z.string().min(1)).optional(),
+})
+export type NodeAgentSnapshotQuery = z.infer<
+    typeof nodeAgentSnapshotQuerySchema
+>
 
 /** A replica a node runs, as its agent's directory lists it. */
 export const nodeAgentReplicaSchema = z.object({
@@ -50,6 +87,8 @@ export const nodeAgentSnapshotSchema = z.object({
     replicas: z.array(nodeAgentReplicaSchema),
     available: z.boolean().optional(),
     error: z.string().nullable().optional(),
+    /** What this snapshot was scoped to. Optional so a payload from an older server still parses. */
+    scope: nodeAgentScopeSchema.optional(),
 })
 export type NodeAgentSnapshot = z.infer<typeof nodeAgentSnapshotSchema>
 

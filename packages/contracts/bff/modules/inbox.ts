@@ -53,10 +53,26 @@ export const inboxItemSchema = attentionItemSchema.extend({
 })
 export type InboxItem = z.output<typeof inboxItemSchema>
 
+/**
+ * Why one source is missing from a read. `reason` is the server's own sentence, so the screen
+ * can say what happened without inferring it from a status code.
+ */
+export const inboxNotCheckedDetailSchema = z.object({
+    source: inboxSourceSchema,
+    reason: z.string(),
+    /** Time the read took, in milliseconds. Absent when the source was never reached. */
+    latencyMs: z.number().optional(),
+    /** True when the read was cut off by its budget, not answered by the source. */
+    timedOut: z.boolean().optional(),
+})
+export type InboxNotCheckedDetail = z.output<typeof inboxNotCheckedDetailSchema>
+
 export const inboxListSchema = z.object({
     items: z.array(inboxItemSchema),
     /** Sources that did not answer: rows from them may be missing, which is not the same as none. */
     notChecked: z.array(inboxSourceSchema),
+    /** Per-source detail for `notChecked`: the missing source, why, and whether it timed out. */
+    notCheckedDetails: z.array(inboxNotCheckedDetailSchema).optional(),
     generatedAt: z.string(),
 })
 export type InboxList = z.output<typeof inboxListSchema>

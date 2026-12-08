@@ -5,6 +5,7 @@ import {
     templateApplyVersionMigrationContract,
     templateCreateContract,
     templateDeleteContract,
+    templateImportRegistryManifestContract,
     templateInstallContract,
     templatePreviewVersionMigrationContract,
     templateUpdateContract,
@@ -25,9 +26,13 @@ import { templateDetailContract } from './detail'
  *
  * ── WHAT THE EDGE FORWARDS ──────────────────────────────────────────────────
  * The catalogue writes (`create`/`update`/`delete`), the migration preview/apply
- * pair, and `install`. Those are ACTIONS with rules the owner must enforce and
- * an edge gate the BFF must apply; re-declaring their shape here would drift.
- * The input/output schemas are the project contract's own.
+ * pair, `install`, and the registry manifest import. Those are ACTIONS with rules
+ * the owner must enforce and an edge gate the BFF must apply; re-declaring their
+ * shape here would drift. The input/output schemas are the project contract's own.
+ *
+ * The registry list read is deliberately NOT mounted: the owner still serves it,
+ * but the catalogue screen gets its registry state from the project service's
+ * composed reads, so a pass-through list would be a second, unused surface.
  */
 export const bffTemplateContract = oc
     .meta(openapi({ tags: ['Template'], prefix: '/templates' }))
@@ -40,6 +45,7 @@ export const bffTemplateContract = oc
         previewVersionMigration: templatePreviewVersionMigrationContract,
         applyVersionMigration: templateApplyVersionMigrationContract,
         install: templateInstallContract,
+        importRegistryManifest: templateImportRegistryManifestContract,
     })
 
 export type BffTemplateContract = typeof bffTemplateContract
@@ -48,6 +54,45 @@ export * from './catalogue'
 export * from './detail'
 
 export type {
+    TemplateConfigField,
+    TemplateConfigFieldKind,
+    TemplateConfigGroup,
+    TemplateConfigView,
     TemplateInstallInput,
     TemplateListInput,
+    TemplateRegistryManifest,
+    TemplateRegistryManifestImportInput,
+    TemplateRegistryManifestImportResult,
+    TemplateRegistryManifestListResult,
+    TemplateRegistryManifestSummary,
+    TemplateRegistrySource,
+    TemplateRegistryTemplate,
+    TemplateRegistryTrustPolicy,
+    TemplateRegistryVersion,
+    TemplateTrust,
+    TemplateVersionConfigChange,
+    TemplateVersionConfigManifest,
+    TemplateVersionDescriptor,
+    TemplateVersionView,
+} from '@deployer/project-contracts/modules/template/index'
+
+export {
+    templateConfigFieldKindSchema,
+    templateConfigFieldSchema,
+    templateConfigGroupSchema,
+    templateConfigViewSchema,
+    templateRegistryManifestImportInputSchema,
+    templateRegistryManifestImportResultSchema,
+    templateRegistryManifestListResultSchema,
+    templateRegistryManifestSchema,
+    templateRegistryManifestSummarySchema,
+    templateRegistrySourceSchema,
+    templateRegistryTemplateSchema,
+    templateRegistryTrustPolicySchema,
+    templateRegistryVersionSchema,
+    templateTrustSchema,
+    templateVersionConfigChangeSchema,
+    templateVersionConfigManifestSchema,
+    templateVersionDescriptorSchema,
+    templateVersionViewSchema,
 } from '@deployer/project-contracts/modules/template/index'

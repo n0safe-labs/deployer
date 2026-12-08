@@ -80,6 +80,11 @@ export type ServiceObservabilityLogLine = z.output<
 >
 
 export const serviceObservabilityLogsQuerySchema = z.object({
+    /**
+     * Narrow the read to the containers of one deployment; absent means every container of
+     * the service. A release page passes this so it shows its own replicas only.
+     */
+    deploymentId: z.uuid().optional(),
     /** Container names or ids to narrow the read; absent means every container of the service. */
     containers: z.array(z.string().min(1)).max(100).optional(),
     since: z.coerce.date().optional(),
@@ -87,6 +92,17 @@ export const serviceObservabilityLogsQuerySchema = z.object({
 })
 
 export const serviceObservabilityLogsStreamQuerySchema = z.object({
+    /** Absent means every container of the service; set it to follow one deployment's replicas. */
+    deploymentId: z.uuid().optional(),
+    containers: z.array(z.string().min(1)).max(100).optional(),
+})
+
+/**
+ * `deploymentId` narrows the read to the containers of one deployment and `containers` to
+ * named ones; absent, both mean the whole service.
+ */
+export const serviceObservabilityMetricsQuerySchema = z.object({
+    deploymentId: z.uuid().optional(),
     containers: z.array(z.string().min(1)).max(100).optional(),
 })
 
@@ -188,7 +204,11 @@ export const serviceObservabilityMetricsContract = standard
     .zod(serviceObservabilityMetricsSchema, 'serviceObservabilityMetrics')
     .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .input((b) =>
-        b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/metrics`)
+        b
+            .params(
+                (p) => p`/services/${p('serviceId', serviceIdSchema)}/metrics`
+            )
+            .query(serviceObservabilityMetricsQuerySchema)
     )
     .output(serviceObservabilityMetricsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -202,10 +222,12 @@ export const serviceObservabilityMetricsStreamContract = standard
     .list()
     .path('/services/:serviceId/metrics/stream')
     .input((b) =>
-        b.params(
-            (p) =>
-                p`/services/${p('serviceId', serviceIdSchema)}/metrics/stream`
-        )
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/metrics/stream`
+            )
+            .query(serviceObservabilityMetricsQuerySchema)
     )
     .output((b) => b.observable(serviceObservabilityMetricSampleSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])

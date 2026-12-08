@@ -211,11 +211,13 @@ export const databaseConnectionStringContract = databaseOps
     .build()
 
 /**
- * POST /databases/:id/import — load a text SQL dump (or a mongodump archive)
- * into the existing database. Refused for Redis, a stopped database, an
- * oversized or non-text payload, and an unconfirmed replacement. A failed
- * append import is recorded as `failed`; it is returned, not thrown, so the
- * screen can show the history row.
+ * POST /databases/:id/import — accept a text SQL dump (or a mongodump archive)
+ * for loading into the existing database. The runtime validates everything
+ * (engine, running database, size, confirmation) before it returns, writes the
+ * `running` ledger row and runs the Docker load as a job: the response is the
+ * accepted row, not the final result. Follow `importExecutionStream` for the
+ * terminal status. Redis, a stopped database, an oversized/non-text payload and
+ * an unconfirmed replacement are refused here.
  */
 export const databaseImportContract = importExecutionOps
     .create()
@@ -243,6 +245,23 @@ export const databaseImportExecutionListContract = importExecutionListOps
             )
     )
     .output(databaseImportExecutionListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * GET /databases/:id/imports/:executionId/stream — the accepted job's ledger
+ * row as it changes, ending with the terminal row. `importDump` returns before
+ * the Docker load finishes; this is how the screen follows it without polling.
+ */
+export const databaseImportExecutionStreamContract = importExecutionOps
+    .list()
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/${p('id', z.uuid())}/imports/${p('executionId', z.uuid())}/stream`
+        )
+    )
+    .output((b) => b.observable(databaseImportExecutionSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -460,6 +479,7 @@ export const databaseContract = oc
         connectionString: databaseConnectionStringContract,
         importDump: databaseImportContract,
         importExecutionList: databaseImportExecutionListContract,
+        importExecutionStream: databaseImportExecutionStreamContract,
         connectionHelper: databaseConnectionHelperContract,
         backupScheduleList: databaseBackupScheduleListContract,
         backupScheduleCreate: databaseBackupScheduleCreateContract,

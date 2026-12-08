@@ -955,6 +955,73 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         binding: { consumer: 'plan', target: 'placement.strategy' },
     },
 
+    // ── deploy ───────────────────────────────────────────────────────────────
+    {
+        key: 'promotion.enabled',
+        section: 'deploy',
+        label: 'Allow promotion',
+        hint: 'Off by default. Promotion is available only when this is on and the caller holds one of the roles below.',
+        order: 95,
+        control: { kind: 'boolean' },
+        default: false,
+        mode: 'override',
+        scope: 'service',
+        enforceable: true,
+        binding: {
+            consumer: 'display',
+            reason: 'Read by the promotion gate; it is not a build/deploy plan value.',
+        },
+    },
+    {
+        key: 'promotion.allowedRoles',
+        section: 'deploy',
+        label: 'Roles allowed to promote',
+        hint: 'The roles that may promote when promotion is on. Platform roles do not bypass this list.',
+        order: 96,
+        control: {
+            kind: 'multiselect',
+            options: [
+                { value: 'owner', label: 'Owner' },
+                { value: 'maintainer', label: 'Maintainer' },
+                { value: 'deployer', label: 'Deployer' },
+                { value: 'member', label: 'Member' },
+            ],
+        },
+        default: ['owner', 'maintainer'],
+        mode: 'override',
+        scope: 'service',
+        enforceable: true,
+        appliesWhen: { op: 'truthy', key: 'promotion.enabled' },
+        binding: {
+            consumer: 'display',
+            reason: 'Read by the promotion gate; it is not a build/deploy plan value.',
+        },
+    },
+    {
+        key: 'promotion.targetKinds',
+        section: 'deploy',
+        label: 'Target kinds',
+        hint: 'Empty means any environment kind. Otherwise a target must have one of these kinds. Name-level allowlists are a follow-up.',
+        order: 97,
+        control: {
+            kind: 'multiselect',
+            options: [
+                { value: 'stable', label: 'Stable' },
+                { value: 'preview', label: 'Preview' },
+                { value: 'ephemeral', label: 'Ephemeral' },
+            ],
+        },
+        default: [],
+        mode: 'override',
+        scope: 'service',
+        enforceable: true,
+        appliesWhen: { op: 'truthy', key: 'promotion.enabled' },
+        binding: {
+            consumer: 'display',
+            reason: 'Read by the promotion gate; it is not a build/deploy plan value.',
+        },
+    },
+
     // ── observability ────────────────────────────────────────────────────────
     {
         key: 'observability.metrics.enabled',

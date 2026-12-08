@@ -28,7 +28,7 @@ export const projectDevelopmentEnvironmentSettingsSchema =
 
 export const projectEnvironmentSettingsByNameSchema = z
     .object({
-        production: projectBaseEnvironmentSettingsSchema,
+        production: projectBaseEnvironmentSettingsSchema.optional(),
         preview: projectPreviewEnvironmentSettingsSchema.optional(),
         development: projectDevelopmentEnvironmentSettingsSchema.optional(),
     })
@@ -54,15 +54,6 @@ export const projectEnvironmentSettingsSchema = z
     .strict()
     .superRefine((value, ctx) => {
         const envNames = Object.keys(value.environments)
-
-        if (!envNames.includes('production')) {
-            ctx.addIssue({
-                code: 'custom',
-                path: ['environments'],
-                message:
-                    'Project settings must include production environment configuration.',
-            })
-        }
 
         if (value.previewEnabled !== envNames.includes('preview')) {
             ctx.addIssue({

@@ -15,6 +15,7 @@ import z from 'zod/v4'
 import {
     nodeAgentNodeSchema,
     nodeAgentNodesResultSchema,
+    nodeAgentSnapshotQuerySchema,
     nodeAgentSnapshotSchema,
     nodeAgentLookupInputSchema,
     nodeAgentLookupResultSchema,
@@ -132,7 +133,7 @@ export const meshGetNodeMetricsContract = meshSystemMetricsOps
 export const meshListPeersContract = nodeAgentNodesOps
     .list()
     .path('/peers')
-    .input(z.object({}))
+    .input((b) => b.query(nodeAgentSnapshotQuerySchema))
     .output(nodeAgentNodesResultSchema)
     .errors((e) => meshDomainErrorContracts(e))
     .build()
@@ -163,7 +164,7 @@ export const meshStreamSubscribeContract = meshStreamSubscribeOps
 export const meshMembershipSnapshotContract = nodeAgentSnapshotOps
     .list()
     .path('/membership/snapshot')
-    .input(z.object({}))
+    .input((b) => b.query(nodeAgentSnapshotQuerySchema))
     .output(nodeAgentSnapshotSchema)
     .errors((e) => meshDomainErrorContracts(e))
     .build()
@@ -172,7 +173,7 @@ export const meshMembershipSnapshotContract = nodeAgentSnapshotOps
 export const meshTopologyStreamContract = nodeAgentSnapshotOps
     .list()
     .path('/topology/stream')
-    .input(z.object({}))
+    .input((b) => b.query(nodeAgentSnapshotQuerySchema))
     .output((b) => b.observable(nodeAgentSnapshotSchema))
     .errors((e) => meshDomainErrorContracts(e))
     .build()

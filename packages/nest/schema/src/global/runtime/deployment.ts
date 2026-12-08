@@ -62,8 +62,11 @@ export const deployments = pgTable(
          * DEPLOY-007: the target environment's NAME — free-form (`qa`,
          * `feature-x`, `production`, …). Was a 4-value pg enum, which made every
          * custom environment undeployable. `environmentId` points at the row.
+         *
+         * NOT NULL on purpose: an existing deployment always has a name. The
+         * column has no DEFAULT, so a writer must supply the value explicitly.
          */
-        environment: text('environment').default('production').notNull(),
+        environment: text('environment').notNull(),
         /** The environment this deployment was created FROM (its rules were active). */
         environmentId: uuid('environment_id').references(
             (): AnyPgColumn => environments.id,
@@ -403,3 +406,45 @@ export const deploymentApprovals = pgTable(
         ),
     ]
 )
+
+/**
+ * Environment-to-environment promotions.
+ *
+ * Declared here, beside the deployments they create, because runtime is the
+ * single writer: the environment rows themselves stay project-owned, so this
+ * table references them without joining the project tier's schema boundary.
+ */
+export const environmentPromotions = pgTable('environment_promotions', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sourceEnvironmentId: uuid('source_environment_id')
+        .notNull()
+        .references(() => environments.id, { onDelete: 'cascade' }),
+    targetEnvironmentId: uuid('target_environment_id')
+        .notNull()
+        .references(() => environments.id, { onDelete: 'cascade' }),
+    serviceId: uuid('service_id').references(() => services.id, {
+        onDelete: 'cascade',
+    }), // Optional: specific service promotion
+    status: text('status').default('pending').notNull(), // pending, success, failed, cancelled
+    promotedBy: text('promoted_by')
+        .notNull()
+        .references(() => user.id, { onDelete: 'cascade' }),
+    // Promotion details
+    sourceDeploymentId: uuid('source_deployment_id'), // Source deployment being promoted
+    targetDeploymentId: uuid('target_deployment_id'), // Resulting deployment in target
+    metadata: jsonb('metadata').$type<{
+        reason?: string
+        approvedBy?: string
+        approvalRequired?: boolean
+        rollbackPlan?: string
+        duration?: number
+        errorMessage?: string
+    }>(),
+    startedAt: timestamp('started_at')
+        .$defaultFn(() => new Date())
+        .notNull(),
+    completedAt: timestamp('completed_at'),
+    createdAt: timestamp('created_at')
+        .$defaultFn(() => new Date())
+        .notNull(),
+})

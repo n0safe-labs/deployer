@@ -2,6 +2,10 @@ import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
 import { jsonSchema, type ChangeSeverity } from '@deployer/capabilities'
+import {
+    PROMOTION_ROLE_VALUES,
+    PROMOTION_TARGET_KINDS,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -50,11 +54,31 @@ export const serviceSettingsIssueSchema = z.object({
     message: z.string(),
 })
 
+export const servicePromotionPolicyViewSchema = z.object({
+    enabled: z.boolean(),
+    allowedRoles: z.array(z.enum(PROMOTION_ROLE_VALUES)),
+    targetKinds: z.array(z.enum(PROMOTION_TARGET_KINDS)),
+    /** The caller's project role, or null when the caller has none on this project. */
+    viewerRole: z.enum(PROMOTION_ROLE_VALUES).nullable(),
+    canPromote: z.boolean(),
+    /** Why `canPromote` is false; absent when the caller may promote. */
+    disabledReason: z.string().optional(),
+})
+
+export type ServicePromotionPolicyView = z.output<
+    typeof servicePromotionPolicyViewSchema
+>
+
 export const serviceSettingsViewSchema = z.object({
     values: z.array(serviceSettingViewSchema),
     issues: z.array(serviceSettingsIssueSchema),
     /** Optimistic concurrency: send it back on patch; a mismatch is a conflict. */
     etag: z.string(),
+    /**
+     * The promotion gate as the server resolves it. Optional only for back-compat: the
+     * service always returns it.
+     */
+    promotion: servicePromotionPolicyViewSchema.optional(),
 })
 
 export type ServiceSettingsView = z.output<typeof serviceSettingsViewSchema>

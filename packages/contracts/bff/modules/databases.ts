@@ -30,6 +30,7 @@ export {
     databaseConnectionStringContract,
     databaseImportContract,
     databaseImportExecutionListContract,
+    databaseImportExecutionStreamContract,
     databaseConnectionHelperContract,
     databaseBackupScheduleListContract,
     databaseBackupScheduleCreateContract,

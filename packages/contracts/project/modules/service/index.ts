@@ -23,9 +23,11 @@ import {
     serviceSettingsExplainSchema,
     serviceSettingsImpactContract,
     serviceSettingsImpactSchema,
+    servicePromotionPolicyViewSchema,
     serviceSettingsPatchContract,
     serviceSettingsReadContract,
     serviceSettingsViewSchema,
+    type ServicePromotionPolicyView,
 } from './settings'
 import {
     serviceCreateDeployHookContract,
@@ -160,12 +162,17 @@ export {
     serviceSettingsExplainSchema,
     serviceSettingsImpactContract,
     serviceSettingsImpactSchema,
+    servicePromotionPolicyViewSchema,
     serviceDeployHookRouter,
     serviceDeployHookStatusSchema,
     serviceRevokeDeployHookContract,
 }
 
-export type { ServiceCreateDeployHookOutput, ServiceDeployHookStatus }
+export type {
+    ServiceCreateDeployHookOutput,
+    ServiceDeployHookStatus,
+    ServicePromotionPolicyView,
+}
 
 export type {
     ResolvedPreviewNode,

@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import { nodeScopeUnsupportedError } from '@deployer/fleet-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -236,6 +237,12 @@ export const settingDatabaseTestInputSchema = z.object({
     databaseUrl: z.string().min(1),
 })
 
+/** A settings write/probe names the node it targets; the BFF refuses a node it is not talking to. */
+export const settingNodeConfigUpdateInputSchema =
+    settingNodeConfigInputSchema.extend({ nodeId: z.string().min(1) })
+export const settingDatabaseTestRequestSchema =
+    settingDatabaseTestInputSchema.extend({ nodeId: z.string().min(1) })
+
 /** `connected: false` is the ANSWER of a test that could not connect, not a failure of the test. */
 export const settingDatabaseTestSchema = z.object({
     connected: z.boolean(),
@@ -412,18 +419,24 @@ export const settingNodeGetContract = nodeOps
 export const settingNodeConfigUpdateContract = nodeConfigOps
     .create()
     .path('/settings/node/config')
-    .input((b) => b.body(settingNodeConfigInputSchema))
+    .input((b) => b.body(settingNodeConfigUpdateInputSchema))
     .output(settingNodeConfigSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 /** Probe a database URL without saving it. */
 export const settingDatabaseTestContract = databaseTestOps
     .create()
     .path('/settings/node/database-test')
-    .input((b) => b.body(settingDatabaseTestInputSchema))
+    .input((b) => b.body(settingDatabaseTestRequestSchema))
     .output(settingDatabaseTestSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        nodeScopeUnsupportedError(e),
+    ])
     .build()
 
 /** Turn the managed web app on or off. Answers the new state. */

@@ -144,7 +144,6 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_environments: 'project',
     environment_variables: 'project',
     environment_templates: 'project',
-    environment_promotions: 'project',
     environment_access_logs: 'project',
     variable_templates: 'project',
     variable_groups: 'project',
@@ -164,6 +163,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // ── runtime: what is running, and where it came from ────────────────────
     deployments: 'runtime',
     deployment_logs: 'runtime',
+    // The promotion ledger is written by the runtime when it accepts a promotion
+    // (it owns the deployment that results); the project schema keeps the table
+    // beside environments because its FKs are environment/service ids.
+    environment_promotions: 'runtime',
     // Outbound log drains: config + the batch delivery ledger. The log rows stay in
     // deployment_logs; a failure here never touches them.
     log_drains: 'runtime',

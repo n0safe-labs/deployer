@@ -127,9 +127,12 @@ export const templateInstallInputSchema = z.object({
     /** Reuse an existing project; otherwise a project is created. */
     projectId: z.uuid().optional(),
     projectName: nonEmptyString.optional(),
-    environment: z
-        .enum(['development', 'preview', 'staging', 'production'])
-        .default('production'),
+    /**
+     * The environment the install targets. Required: an install creates a real
+     * environment and deployment, so it must be told which one — it never
+     * assumes production.
+     */
+    environment: z.enum(['development', 'preview', 'staging', 'production']),
     /** Trigger a deployment through the existing runner after creating the rows. */
     deploy: z.boolean().default(false),
     /** Caller-supplied env values (override the template's defaults). */

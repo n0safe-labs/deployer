@@ -13,7 +13,44 @@ import {
     swarmServiceRuntimeSchema,
     swarmTaskRuntimeSchema,
 } from '@deployer/contracts-entities'
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    standard,
+    standardDomainErrorContracts,
+    type ErrorDefinitionBuilder,
+} from '@deployer/orpc-utils'
+
+// ─── Node scope refusal (destructive actions must name their node) ─────────
+// A settings write or a Docker-cleanup action runs on the node whose engine the BFF
+// reaches, not on whichever node the caller happened to name. When the two differ the
+// action is refused with this typed payload instead of being applied to the wrong node.
+
+export const NODE_SCOPE_UNSUPPORTED_CODE = 'NODE_SCOPE_UNSUPPORTED'
+export const NODE_SCOPE_UNSUPPORTED_STATUS = 409
+
+export const nodeScopeUnsupportedPayloadSchema = z.object({
+    /** The node the caller named. */
+    requestedNodeId: z.string().min(1),
+    /** The node the BFF is actually talking to, or null when it could not be resolved. */
+    targetNodeId: z.string().nullable(),
+    /** Why the action was refused: `node-mismatch` or `target-node-unknown`. */
+    reason: z.string(),
+})
+export type NodeScopeUnsupportedPayload = z.infer<
+    typeof nodeScopeUnsupportedPayloadSchema
+>
+
+/**
+ * The contract declaration of the 409 refusal — the code/status/data triple a throw
+ * must match to surface as a typed error on the client.
+ */
+export function nodeScopeUnsupportedError(
+    e: (code?: string) => ErrorDefinitionBuilder
+) {
+    return e(NODE_SCOPE_UNSUPPORTED_CODE)
+        .message('The requested node is not the node this BFF can act on')
+        .status(NODE_SCOPE_UNSUPPORTED_STATUS)
+        .data(nodeScopeUnsupportedPayloadSchema)
+}
 
 // ─── Cluster contract module (SW-003) ───────────────────────────────────────
 // Admin/ops surface for the Swarm cluster: local snapshot, fleet inventory,
@@ -326,6 +363,8 @@ export type ClusterServiceRollbackResult = z.infer<
 export const clusterImagePruneInputSchema = z.object({
     /** Also remove images no container references, not only dangling ones. */
     all: z.boolean().optional().default(false),
+    /** The target node for the node-scoped action (not a routing hint). */
+    nodeId: z.string().min(1).optional(),
 })
 export type ClusterImagePruneInput = z.infer<
     typeof clusterImagePruneInputSchema
@@ -342,6 +381,8 @@ export type ClusterImagePruneResult = z.infer<
 export const clusterPullImageInputSchema = z.object({
     /** A reference the engine can resolve: `repo:tag`, `repo@sha256:…`, or a registry-qualified name. */
     reference: z.string().min(1).max(512),
+    /** The target node for the node-scoped action (not a routing hint). */
+    nodeId: z.string().min(1).optional(),
 })
 export type ClusterPullImageInput = z.infer<typeof clusterPullImageInputSchema>
 
@@ -366,6 +407,8 @@ export const clusterPullImageContract = standard
 
 export const clusterRemoveVolumeInputSchema = z.object({
     name: z.string().min(1).max(255),
+    /** The target node for the node-scoped action (not a routing hint). */
+    nodeId: z.string().min(1).optional(),
 })
 export type ClusterRemoveVolumeInput = z.infer<
     typeof clusterRemoveVolumeInputSchema
