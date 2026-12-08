@@ -340,6 +340,11 @@ const builder = createAuthzBuilder()
                 risk: 'read',
                 description: 'Read deployment logs and streams.',
             },
+            'break-glass': {
+                risk: 'destructive',
+                description:
+                    'Bypass an approval gate or a release freeze window.',
+            },
         }),
         container: actions({
             read: {
@@ -424,6 +429,7 @@ const builder = createAuthzBuilder()
             'dns.record': ['read', 'write'],
             template: ['read', 'write'],
             webhook: ['read', 'write'],
+            deployment: ['break-glass'],
         }),
         deploy: permissions({
             service: ['read', 'create', 'update', 'deploy'],
