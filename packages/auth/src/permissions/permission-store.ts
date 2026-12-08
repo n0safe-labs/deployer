@@ -30,7 +30,8 @@ export interface CatalogueAssignment {
     readonly subjectId: string
     readonly role: string
     readonly scope: {
-        readonly kind: 'platform' | 'project' | 'environment' | 'service' | 'node'
+        readonly kind:
+            'platform' | 'project' | 'environment' | 'service' | 'node'
         readonly id?: string
     }
     readonly effect: 'allow' | 'deny'

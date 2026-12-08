@@ -1,6 +1,25 @@
 export const GLOBAL_DATABASE_CONNECTION = 'GLOBAL_DATABASE_CONNECTION'
 export const GLOBAL_DATABASE_POOL = 'GLOBAL_DATABASE_POOL'
 
+/**
+ * The SMALL pool background work uses (outbox dispatcher, role-catalogue refresh).
+ *
+ * Keeping it separate from `GLOBAL_DATABASE_POOL` is what stops a slow outbox retry or a catalogue refresh from
+ * occupying one of the ten request-serving connections and queueing user traffic behind it.
+ */
+export const GLOBAL_DATABASE_BACKGROUND_POOL = 'GLOBAL_DATABASE_BACKGROUND_POOL'
+
+/** Drizzle handle over `GLOBAL_DATABASE_BACKGROUND_POOL` (background readers must never use the request pool). */
+export const GLOBAL_DATABASE_BACKGROUND_CONNECTION =
+    'GLOBAL_DATABASE_BACKGROUND_CONNECTION'
+
+/**
+ * The service that owns the background drizzle handle. It is a separate `GlobalDatabaseService` instance (same shape,
+ * different pool) so background code can be bound to it without ever seeing the request pool.
+ */
+export const GLOBAL_DATABASE_BACKGROUND_SERVICE =
+    'GLOBAL_DATABASE_BACKGROUND_SERVICE'
+
 /** Typed Drizzle handle on the local SQLite database (what consumers query). */
 export const LOCAL_DATABASE_CONNECTION = 'LOCAL_DATABASE_CONNECTION'
 

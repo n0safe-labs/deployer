@@ -25,9 +25,10 @@ async function load(socket: string | undefined, relay = false) {
     return (await import('./service-client')).ServiceClient
 }
 
-// Each case re-imports the module from cold (`vi.resetModules()`), and the first transform of its import graph can exceed the
-// default 5 s on a loaded machine: that is the cost of the fixture, not a failure of the client.
-vi.setConfig({ testTimeout: 30_000 })
+// Each case re-imports the module from cold (`vi.resetModules()`), and the first transform of its import graph can exceed
+// the default 5 s on a loaded machine: that is the cost of the fixture, not a failure of the client. The graph reaches the
+// auth and identity contracts, so the cold pass has been measured at over 30 s; the calls themselves are milliseconds.
+vi.setConfig({ testTimeout: 120_000 })
 
 describe('ServiceClient', () => {
     let directory: string

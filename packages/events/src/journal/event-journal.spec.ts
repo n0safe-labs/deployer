@@ -63,10 +63,9 @@ const journalWith = (
     }),
 })
 
-const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
-
 afterEach(() => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
 })
 
 describe('EventJournal.record', () => {
@@ -153,16 +152,20 @@ describe('EventJournal.replay', () => {
 
 describe('EventJournal persistence', () => {
     it('flushes a full batch at once, in order', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const { store, written } = makeStore()
         const { journal } = journalWith(store)
         journal.record(entry(1))
         expect(written).toHaveLength(0)
         journal.record(entry(2))
-        await tick(5)
+        // The journal forks the flush itself; advancing the fake clock by zero only
+        // drains the microtasks the fiber needs.
+        await vi.advanceTimersByTimeAsync(0)
         expect(written.map((log) => log.sequence)).toEqual([1, 2])
     })
 
     it('keeps a failed batch queued, warns once, retries with backoff and logs the recovery', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         let healthy = false
         const { store, written } = makeStore({
             insertMany: (logs) =>
@@ -177,11 +180,11 @@ describe('EventJournal persistence', () => {
         const { journal, logger } = journalWith(store)
         journal.record(entry(1))
         journal.record(entry(2))
-        await tick(40)
+        await vi.advanceTimersByTimeAsync(40)
         expect(written).toHaveLength(0)
         expect(logger.warn).toHaveBeenCalledTimes(1)
         healthy = true
-        await tick(60)
+        await vi.advanceTimersByTimeAsync(60)
         expect(written.map((log) => log.sequence)).toEqual([1, 2])
         expect(logger.log).toHaveBeenCalledWith(
             expect.stringContaining('recovered')
@@ -190,6 +193,7 @@ describe('EventJournal persistence', () => {
     })
 
     it('does not hit the store on every emit while persistence is down', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         let attempts = 0
         const { store } = makeStore({
             insertMany: () => {
@@ -206,7 +210,7 @@ describe('EventJournal persistence', () => {
             maxPending: 100,
         })
         for (let n = 1; n <= 20; n += 1) journal.record(entry(n))
-        await tick(20)
+        await vi.advanceTimersByTimeAsync(20)
         expect(attempts).toBe(1)
         await run(journal.close)
     })

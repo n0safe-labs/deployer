@@ -18,8 +18,18 @@ import type {
 import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
 
 const POLL_INTERVAL_MS = 3_000
+/** Up to one second of spread, so every replica does not claim on the same tick. */
+const MAX_POLL_JITTER_MS = 1_000
 /** Delivery attempts per row, the first claim included; the row is dead-lettered after the last one fails. */
 const MAX_RETRIES = 8
+
+/** The next poll delay: the configured interval plus 0–1000 ms of jitter. */
+export function jitteredPollDelayMs(
+    baseMs: number,
+    random: () => number
+): number {
+    return baseMs + Math.floor(random() * MAX_POLL_JITTER_MS)
+}
 
 export type LocalEventOutboxDispatcherServiceShape = ServiceLifecycleShape & {
     /** Queue a payload; its envelope's event id is lifted into its own column so a duplicate enqueue is rejected. */
@@ -83,7 +93,9 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 readonly notify: (
                     eventId: string
                 ) => Effect.Effect<void, StorageFailure>
-            }
+            },
+            /** Injected by specs so the jitter range is deterministic. */
+            private readonly random: () => number = Math.random
         ) {
             this.pollIntervalMs = pollIntervalMs ?? POLL_INTERVAL_MS
         }
@@ -248,9 +260,11 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
 
         // The runner owns the fiber and interrupts it at shutdown.
         run(): Effect.Effect<never> {
-            const { lifecycle, pollIntervalMs } = this
+            const { lifecycle, pollIntervalMs, random } = this
             return Effect.forever(
-                Effect.sleep(pollIntervalMs).pipe(
+                Effect.suspend(() =>
+                    Effect.sleep(jitteredPollDelayMs(pollIntervalMs, random))
+                ).pipe(
                     Effect.andThen(
                         Effect.suspend(() => {
                             // Only dispatch once the application has reached a phase where the global database pool is

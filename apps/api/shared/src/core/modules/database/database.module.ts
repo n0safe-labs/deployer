@@ -1,7 +1,7 @@
 /**
  * DatabaseModule — Provides GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_CONNECTION, GlobalDatabaseService,
- * LocalDatabaseService, LOCAL_DATABASE_CONNECTION, DatabaseProbeService, DatabaseStartupGuard,
- * and DatabaseFailureTracker.
+ * DatabasePort, BackgroundDatabasePort, LocalDatabaseService, LOCAL_DATABASE_CONNECTION,
+ * DatabaseProbeService, DatabaseStartupGuard, and DatabaseFailureTracker.
  *
  * @Global() so all modules can inject database services without explicit import.
  *
@@ -25,7 +25,10 @@ import {
 
 import { AppLifecycleModule } from '../lifecycle'
 
-import { GLOBAL_DATABASE_POOL } from './database-connection'
+import {
+    GLOBAL_DATABASE_BACKGROUND_SERVICE,
+    GLOBAL_DATABASE_POOL,
+} from './database-connection'
 import { GlobalDatabaseModule } from './global/global-database.module'
 import { LocalDatabaseModule } from './local/local-database.module'
 import { BootstrapAdvisoryLockService } from './services/bootstrap-advisory-lock.service'
@@ -37,7 +40,7 @@ import {
 } from './services/database-probe.service'
 import { DatabaseStartupGuard } from './services/database-startup-guard.service'
 import { GlobalDatabaseService } from './services/global-database.service'
-import { DatabasePort } from './storage'
+import { BackgroundDatabasePort, DatabasePort } from './storage'
 
 import type { Pool } from 'pg'
 
@@ -59,6 +62,12 @@ export const DatabaseModule = createGlobalModule({
     providers: [
         // The Effect view of the global database, for services that query it as a port.
         { provide: DatabasePort, useExisting: GlobalDatabaseService },
+        // The SAME shape over the small background pool: pollers and refreshers
+        // inject this one, so their work cannot occupy a request connection.
+        {
+            provide: BackgroundDatabasePort,
+            useExisting: GLOBAL_DATABASE_BACKGROUND_SERVICE,
+        },
         effectHostProvider(),
         {
             provide: DatabaseProbeService,
@@ -106,6 +115,7 @@ export const DatabaseModule = createGlobalModule({
     ],
     exports: [
         DatabasePort,
+        BackgroundDatabasePort,
         LocalDatabaseModule,
         GlobalDatabaseModule,
         DatabaseProbeService,

@@ -15,7 +15,7 @@ import {
 
 import { GLOBAL_DATABASE_POOL } from '../database/database-connection'
 import { DatabaseModule } from '../database/database.module'
-import { DatabasePort } from '../database/storage'
+import { BackgroundDatabasePort, DatabasePort } from '../database/storage'
 
 import { BaseEventService, CoreEventStreamPoolService } from './base/index'
 import { OutboxEventBridge } from './bus/outbox-event-bridge.service'
@@ -93,11 +93,14 @@ export const EventsModule = createGlobalModule({
             inject: [DatabasePort],
         },
         {
+            // The outbox is a poller: it reads and reschedules rows on its own
+            // cadence, so it uses the small background pool. `DatabasePort`
+            // would put a retry backlog in front of user traffic.
             provide: LocalEventOutboxRepository,
             useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
+                database: Context.Service.Shape<typeof BackgroundDatabasePort>
             ) => new LocalEventOutboxRepository.live(database),
-            inject: [DatabasePort],
+            inject: [BackgroundDatabasePort],
         },
         {
             provide: CoreEventStreamPoolService,

@@ -1,7 +1,12 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DockerConflict, DockerInvalid, DockerNotFound } from '../errors/errors'
+import {
+    DockerConflict,
+    DockerInvalid,
+    DockerNotFound,
+    DockerUnavailable,
+} from '../errors/errors'
 
 import { makeDockerEngine } from './docker-engine'
 
@@ -151,6 +156,33 @@ describe('DockerEngine.containers', () => {
                 })
             )
         ).toBe(false)
+    })
+})
+
+describe('DockerEngine.images', () => {
+    it('retries a failed pull with bounded backoff and succeeds', async () => {
+        const { client, engine } = fakeClient()
+        let attempts = 0
+        client.pull.mockImplementation(() => {
+            attempts += 1
+            return attempts < 3
+                ? Promise.reject(new Error('registry warming up'))
+                : Promise.resolve({})
+        })
+
+        await run(engine.images.pull('app:1', { retries: 3, backoffMs: 1 }))
+
+        expect(attempts).toBe(3)
+    })
+
+    it('reports the last failure after the retry budget', async () => {
+        const { client, engine } = fakeClient()
+        client.pull.mockRejectedValue(new Error('registry down'))
+
+        await expect(
+            run(engine.images.pull('app:1', { retries: 2, backoffMs: 1 }))
+        ).rejects.toBeInstanceOf(DockerUnavailable)
+        expect(client.pull).toHaveBeenCalledTimes(2)
     })
 })
 

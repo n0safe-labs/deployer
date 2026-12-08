@@ -1,16 +1,15 @@
-import type { Effect } from 'effect'
+import {
+    RECOVERY_EVENT_TYPES,
+    eventDefinition,
+    type NotifiableEventType,
+} from './events.registry'
 
 import type {
     ChannelSecrets,
     NotificationChannelConfig,
     NotificationSeverity,
 } from './channel-config'
-
-import {
-    RECOVERY_EVENT_TYPES,
-    eventDefinition,
-    type NotifiableEventType,
-} from './events.registry'
+import type { Effect } from 'effect'
 
 export {
     NOTIFIABLE_EVENT_TYPES,

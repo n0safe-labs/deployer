@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Duration, Effect, Schedule } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
@@ -325,19 +325,28 @@ export function makeContainers(
     const waitForHealth: ContainersShape['waitForHealth'] = Effect.fn(
         'DockerContainers.waitForHealth'
     )(function* (idOrName, options = {}) {
-        const maxRetries = options.maxRetries ?? 30
-        const retryIntervalMs = options.retryIntervalMs ?? 2000
-        for (let attempt = 1; attempt <= maxRetries; attempt++) {
-            yield* Effect.logDebug(
+        const maxRetries = Math.max(1, options.maxRetries ?? 30)
+        const retryIntervalMs = Math.max(0, options.retryIntervalMs ?? 2000)
+        let attempt = 0
+
+        const healthy = yield* Effect.suspend(() => {
+            attempt += 1
+            return Effect.logDebug(
                 `Health check attempt ${String(attempt)}/${String(maxRetries)} for container ${idOrName}`
+            ).pipe(Effect.andThen(probe(idOrName, options.healthCheckUrl)))
+        }).pipe(
+            Effect.repeat({
+                schedule: Schedule.spaced(Duration.millis(retryIntervalMs)),
+                times: maxRetries - 1,
+                until: (ready) => ready,
+            })
+        )
+
+        if (healthy) {
+            yield* Effect.logInfo(
+                `Container ${idOrName} is healthy after ${String(attempt)} attempts`
             )
-            if (yield* probe(idOrName, options.healthCheckUrl)) {
-                yield* Effect.logInfo(
-                    `Container ${idOrName} is healthy after ${String(attempt)} attempts`
-                )
-                return true
-            }
-            if (attempt < maxRetries) yield* Effect.sleep(retryIntervalMs)
+            return true
         }
         yield* Effect.logError(
             `Container ${idOrName} failed health check after ${String(maxRetries)} attempts`

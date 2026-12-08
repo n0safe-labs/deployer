@@ -102,6 +102,25 @@ describe('ScannerPool', () => {
         await run(p.stopAll)
     })
 
+    it('polls until the shared container answers', async () => {
+        const { pool: p, capture } = pool()
+        let probes = 0
+        capture.mockImplementation(() =>
+            Effect.suspend(() => {
+                probes += 1
+                // The first probe fails, the second answers: the repeat must
+                // re-run the engine call, not the constant it built once.
+                return Effect.succeed({
+                    exitCode: probes === 1 ? 1 : 0,
+                    output: '',
+                })
+            })
+        )
+
+        await expect(run(p.ensureRunning('trivy'))).resolves.toBe(true)
+        expect(probes).toBeGreaterThanOrEqual(2)
+    })
+
     it('adopts a container that is already running instead of creating one', async () => {
         const { pool: p, create } = pool({ running: true })
 

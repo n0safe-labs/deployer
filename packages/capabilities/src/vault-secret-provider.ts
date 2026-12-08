@@ -88,13 +88,8 @@ export function vaultSecretProvider(
     const http = options.fetch ?? defaultFetch
     const origin = urlOrigin(address)
 
-    const dataUrl = (target: VaultTarget): string => {
-        const encoded = target.path.map(encodeURIComponent).join('/')
-        const url = `${address}/v1/${encodeURIComponent(mount)}/data/${encoded}`
-        return target.selector.version === null
-            ? url
-            : `${url}?version=${target.selector.version}`
-    }
+    const dataUrl = (target: VaultTarget): string =>
+        vaultKvV2DataUrl(address, mount, target.path, target.selector.version)
 
     const request = async (url: string): Promise<VaultFetchResponse> => {
         try {
@@ -110,7 +105,7 @@ export function vaultSecretProvider(
     }
 
     const target = (ref: SecretRef): VaultTarget | null => {
-        const path = vaultPath(ref.key)
+        const path = vaultKvV2PathSegments(ref.key)
         if (path === null) return null
         return { path, selector: vaultSelector(id, ref) }
     }
@@ -137,17 +132,17 @@ export function vaultSecretProvider(
             }
 
             const body = await readJson(response)
-            return readField(id, ref.key, found.selector, body)
+            return readVaultKvV2Field(id, ref.key, found.selector, body)
         },
     }
 }
 
 type VaultTarget = {
     readonly path: readonly string[]
-    readonly selector: VaultSelector
+    readonly selector: VaultKvV2Selector
 }
 
-type VaultSelector = {
+export type VaultKvV2Selector = {
     readonly field: string
     readonly version: string | null
 }
@@ -159,7 +154,7 @@ const VERSION = /^[1-9][0-9]*$/
  * Split the shared `#` label into the Vault field and optional version. `#<field>` uses the latest
  * version; `#<field>@<version>` pins one. A path Vault cannot name returns `null` from the caller.
  */
-function vaultSelector(id: string, ref: SecretRef): VaultSelector {
+function vaultSelector(id: string, ref: SecretRef): VaultKvV2Selector {
     const label = ref.version
     if (label === null) return { field: DEFAULT_VAULT_FIELD, version: null }
 
@@ -178,13 +173,34 @@ function vaultSelector(id: string, ref: SecretRef): VaultSelector {
 }
 
 /** A Vault path is nested by `/`; empty, `.` and `..` segments are refused. */
-function vaultPath(key: string): string[] | null {
+export function vaultKvV2PathSegments(key: string): string[] | null {
     const segments: string[] = []
     for (const segment of key.split('/')) {
         if (segment === '' || segment === '.' || segment === '..') return null
         segments.push(segment)
     }
     return segments.length === 0 ? null : segments
+}
+
+/** The KV v2 data PATH for an already-validated secret path. */
+export function vaultKvV2DataPath(
+    mount: string,
+    segments: readonly string[]
+): string {
+    return `/v1/${encodeURIComponent(mount)}/data/${segments
+        .map(encodeURIComponent)
+        .join('/')}`
+}
+
+/** The KV v2 data URL for an already-validated path, optionally pinned to a version. */
+export function vaultKvV2DataUrl(
+    address: string,
+    mount: string,
+    segments: readonly string[],
+    version: string | null = null
+): string {
+    const url = `${address.replace(/\/+$/, '')}${vaultKvV2DataPath(mount, segments)}`
+    return version === null ? url : `${url}?version=${version}`
 }
 
 async function defaultFetch(
@@ -207,12 +223,17 @@ async function readJson(
     }
 }
 
-function readField(
+/**
+ * The KV v2 field map (`data.data`) from a Vault response, or a sentence naming
+ * the path when the body has no KV v2 data. Shared by the env-secret provider
+ * and the runtime's saved-provider client so the envelope is parsed once.
+ */
+export function vaultKvV2Values(
     id: string,
     path: string,
-    selector: VaultSelector,
-    body: Record<string, unknown> | null
-): string {
+    body: Record<string, unknown> | null,
+    selector?: VaultKvV2Selector
+): Record<string, unknown> {
     const data = body?.data
     const values =
         typeof data === 'object' && data !== null
@@ -220,19 +241,27 @@ function readField(
             : undefined
     if (typeof values !== 'object' || values === null) {
         throw new Error(
-            `${id}: secret '${path}'${atVersion(selector)} has no KV v2 data`
+            `${id}: secret '${path}'${selector === undefined ? '' : atVersion(selector)} has no KV v2 data`
         )
     }
+    return values as Record<string, unknown>
+}
 
-    const record = values as Record<string, unknown>
-    if (!Object.prototype.hasOwnProperty.call(record, selector.field)) {
+/** One field from a KV v2 field map, stringified; a non-scalar is refused. */
+export function vaultKvV2Field(
+    id: string,
+    path: string,
+    selector: VaultKvV2Selector,
+    values: Record<string, unknown>
+): string {
+    if (!Object.prototype.hasOwnProperty.call(values, selector.field)) {
         throw new Error(
             `${id}: secret '${path}'${atVersion(selector)} has no field ` +
                 `'${selector.field}'`
         )
     }
 
-    const value = record[selector.field]
+    const value = values[selector.field]
     if (typeof value === 'string') return value
     if (typeof value === 'number' || typeof value === 'boolean') {
         return String(value)
@@ -243,14 +272,29 @@ function readField(
     )
 }
 
-function atVersion(selector: VaultSelector): string {
+/** A field read from a Vault response body. */
+export function readVaultKvV2Field(
+    id: string,
+    path: string,
+    selector: VaultKvV2Selector,
+    body: Record<string, unknown> | null
+): string {
+    return vaultKvV2Field(
+        id,
+        path,
+        selector,
+        vaultKvV2Values(id, path, body, selector)
+    )
+}
+
+function atVersion(selector: VaultKvV2Selector): string {
     return selector.version === null ? '' : ` at version '${selector.version}'`
 }
 
 async function accessError(
     id: string,
     path: string,
-    selector: VaultSelector,
+    selector: VaultKvV2Selector,
     response: VaultFetchResponse
 ): Promise<Error> {
     // Vault's error envelope is `{ errors: [string] }`; it names the failure, never a field value.

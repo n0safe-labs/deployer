@@ -9,7 +9,10 @@ import { standardErrorActions } from '@deployer/orpc-utils'
 
 import type { ORPCError } from '@orpc/client'
 
-type ErrorAction = (message: string) => ORPCError<string, unknown>
+type ErrorAction = (
+    message: string,
+    correlationId?: string
+) => ORPCError<string, unknown>
 
 const ACTION_BY_KIND: Record<ErrorKind, ErrorAction> = {
     not_found: standardErrorActions.NOT_FOUND,
@@ -25,10 +28,11 @@ const ACTION_BY_KIND: Record<ErrorKind, ErrorAction> = {
  * One domain error to one oRPC error, by kind. The table is a `Record<ErrorKind, ...>`, so a
  * seventh kind is a compile error until it gets a row. The wire message is `publicMessage()` (the tag unless
  * the error overrides it); `cause` and `publicData` stay server-side until a contract declares a
- * shape for them.
+ * shape for them. A correlation id, when the boundary has one, rides along in `data` so a client
+ * can quote it in a report.
  */
-export function mapDomainError(error: DomainError) {
-    return ACTION_BY_KIND[error.kind](error.publicMessage())
+export function mapDomainError(error: DomainError, correlationId?: string) {
+    return ACTION_BY_KIND[error.kind](error.publicMessage(), correlationId)
 }
 
 /**
@@ -38,7 +42,9 @@ export function mapDomainError(error: DomainError) {
 export const catchDomainErrors = <A, E, R>(
     effect: Effect.Effect<A, E, R>,
     /** Runs once per domain error, before it is mapped: where a server-side `cause` gets reported. */
-    onError?: (error: DomainError) => void
+    onError?: (error: DomainError) => void,
+    /** The request's correlation id, carried to the client in the mapped error's `data`. */
+    correlationId?: string
 ): Effect.Effect<
     A,
     Exclude<E, DomainError> | ReturnType<typeof mapDomainError>,
@@ -57,6 +63,6 @@ export const catchDomainErrors = <A, E, R>(
             }
 
             onError?.(error)
-            return Effect.fail(mapDomainError(error))
+            return Effect.fail(mapDomainError(error, correlationId))
         }
     )

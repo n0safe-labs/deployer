@@ -1,4 +1,4 @@
-import { Effect, Stream } from 'effect'
+import { Deferred, Effect, Stream } from 'effect'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import z from 'zod/v4'
 
@@ -57,6 +57,27 @@ const firstOf = <A, E>(stream: Stream.Stream<A, E>): Promise<A> =>
         }
         return option.value
     })
+
+/**
+ * The first value plus an `attached` promise: a live `Stream` is lazy, so a test
+ * that emits into it must wait for the subscription, not for a timer.
+ */
+const firstOfAfterStart = <A, E>(stream: Stream.Stream<A, E>) => {
+    const started = Effect.runSync(Deferred.make<undefined>())
+    return {
+        result: firstOf(
+            stream.pipe(Stream.onStart(Deferred.succeed(started, undefined)))
+        ),
+        // `onStart` fires before the live branch is pulled (a `Stream.mergeAll`
+        // forks its sources), so let the scheduler start those fibers first.
+        attached: Effect.runPromise(
+            Effect.gen(function* () {
+                yield* Deferred.await(started)
+                for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow
+            })
+        ),
+    }
+}
 
 /** Every value a Stream emits — the `firstValueFrom(...toArray())` idiom. */
 const allOf = <A, E>(stream: Stream.Stream<A, E>): Promise<A[]> =>
@@ -345,7 +366,7 @@ describe('CoreEventSyncService', () => {
         const deploymentEvents = new TypedDeploymentEventService()
         const routeEvents = new TypedDeploymentEventService()
 
-        const rowsPromise = firstOf(
+        const { result: rowsPromise, attached } = firstOfAfterStart(
             service
                 .select({
                     service: deploymentEvents,
@@ -368,18 +389,17 @@ describe('CoreEventSyncService', () => {
                 .execute()
         )
 
-        setTimeout(() => {
-            deploymentEvents.emit(
-                'statusChanged',
-                { deploymentId: 'dep-q-1' },
-                { deploymentId: 'dep-q-1', status: 'success' }
-            )
-            routeEvents.emit(
-                'logAppended',
-                { deploymentId: 'dep-q-1' },
-                { deploymentId: 'dep-q-1', message: 'route synced' }
-            )
-        }, 0)
+        await attached
+        deploymentEvents.emit(
+            'statusChanged',
+            { deploymentId: 'dep-q-1' },
+            { deploymentId: 'dep-q-1', status: 'success' }
+        )
+        routeEvents.emit(
+            'logAppended',
+            { deploymentId: 'dep-q-1' },
+            { deploymentId: 'dep-q-1', message: 'route synced' }
+        )
 
         const row = await rowsPromise
         expect(row.deployment.payload.status).toBe('success')
@@ -691,7 +711,7 @@ describe('CoreEventSyncService', () => {
     it('should allow selectMany without input and receive both event types', async () => {
         const typedService = new TypedDeploymentEventService()
 
-        const statusPending = firstOf(
+        const status = firstOfAfterStart(
             service
                 .selectMany({
                     service: typedService,
@@ -704,7 +724,7 @@ describe('CoreEventSyncService', () => {
                 .execute()
         )
 
-        const logPending = firstOf(
+        const log = firstOfAfterStart(
             service
                 .selectMany({
                     service: typedService,
@@ -717,10 +737,9 @@ describe('CoreEventSyncService', () => {
                 .execute()
         )
 
-        // A Stream attaches on its first pull, so give both fibers a turn before emitting. One macrotask
-        // is not enough under parallel test load; two turns is stable and still fast.
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        await new Promise((resolve) => setTimeout(resolve, 10))
+        // Both live subscriptions are attached before either event is emitted;
+        // no timer decides when that is.
+        await Promise.all([status.attached, log.attached])
 
         typedService.emit(
             'statusChanged',
@@ -733,8 +752,8 @@ describe('CoreEventSyncService', () => {
             { deploymentId: 'dep-many-opt-1', message: 'multi-any' }
         )
 
-        const statusRow = await statusPending
-        const logRow = await logPending
+        const statusRow = await status.result
+        const logRow = await log.result
 
         expect(statusRow.deployment.eventName).toBe('statusChanged')
         if (statusRow.deployment.eventName === 'statusChanged') {

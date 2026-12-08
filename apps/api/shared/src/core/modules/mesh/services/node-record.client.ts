@@ -142,10 +142,22 @@ async function callAgent(
             : agentLink(options.socketPath))
     if (link === undefined) return null
 
+    const timeoutMs = options.timeoutMs ?? 1_000
     try {
-        return await withTimeout(
-            Effect.runPromise(call(createMeshClient<AgentNodeClient>(link))),
-            options.timeoutMs ?? 1_000
+        // The Effect deadline interrupts the call itself, instead of racing an
+        // abandoned promise against a hand-rolled timer.
+        return await Effect.runPromise(
+            call(createMeshClient<AgentNodeClient>(link)).pipe(
+                Effect.timeoutOrElse({
+                    duration: timeoutMs,
+                    orElse: () =>
+                        Effect.fail(
+                            new Error(
+                                `the node's agent did not answer within ${String(timeoutMs)} ms`
+                            )
+                        ),
+                })
+            )
         )
     } catch {
         return null
@@ -154,28 +166,5 @@ async function callAgent(
             await (link as PooledLink<ClientContext>)
                 .closeAll()
                 .catch(() => undefined)
-    }
-}
-
-const withTimeout = async <A>(
-    promise: Promise<A>,
-    timeoutMs: number
-): Promise<A> => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-        return await Promise.race([
-            promise,
-            new Promise<never>((_resolve, reject) => {
-                timer = setTimeout(() => {
-                    reject(
-                        new Error(
-                            `the node's agent did not answer within ${String(timeoutMs)} ms`
-                        )
-                    )
-                }, timeoutMs)
-            }),
-        ])
-    } finally {
-        if (timer !== undefined) clearTimeout(timer)
     }
 }

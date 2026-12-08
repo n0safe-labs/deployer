@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto'
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { postForm, postJson } from './http'
 import {
     appriseAdapter,
     gotifyAdapter,
@@ -13,7 +14,6 @@ import {
     resendAdapter,
     teamsAdapter,
 } from './providers'
-import { postForm, postJson } from './http'
 
 import type { ChannelTarget, NotificationMessage } from '../types'
 

@@ -1,5 +1,5 @@
-import type { EffectClient } from '@orpc/effect'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
+import type { EffectClient } from '@orpc/effect'
 
 /** A callable member of a client — an oRPC procedure, or a nested router. */
 type Procedure = (...args: never[]) => unknown

@@ -45,7 +45,38 @@ it("puts the error's public message on the wire", () => {
     expect(mapDomainError(new Wordy({})).message).toBe('you may not do that')
 })
 
+it('carries the correlation id when the boundary has one', () => {
+    const mapped = mapDomainError(new Missing({ id: '1' }), 'cid-7')
+    expect(mapped.data).toMatchObject({
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: 'Missing',
+        orpcCode: 'NOT_FOUND',
+        correlationId: 'cid-7',
+    })
+})
+
+it('omits the correlation id when there is none', () => {
+    expect(mapDomainError(new Missing({ id: '1' })).data).not.toHaveProperty(
+        'correlationId'
+    )
+})
+
 describe('catchDomainErrors', () => {
+    it('forwards the correlation id to the mapped error', async () => {
+        const error = await Effect.runPromise(
+            Effect.flip(
+                catchDomainErrors(
+                    Effect.fail(new Missing({ id: '1' })),
+                    undefined,
+                    'cid-9'
+                )
+            )
+        )
+        expect(error).toBeInstanceOf(ORPCError)
+        expect(error.data).toMatchObject({ correlationId: 'cid-9' })
+    })
+
     it('converts a domain failure, never leaking the cause', async () => {
         const exit = await Effect.runPromiseExit(
             catchDomainErrors(

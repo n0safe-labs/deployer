@@ -11,7 +11,7 @@ import {
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
 
-import { DatabasePort } from '../modules/database/storage'
+import { BackgroundDatabasePort } from '../modules/database/storage'
 
 import { installAuthzSettings } from './access-policy'
 import { PermissionStoreService } from './permission-store.service'
@@ -44,7 +44,8 @@ export class RoleCatalogueRefresher extends Context.Service<
     static readonly live = class RoleCatalogueRefresherImpl implements RoleCatalogueRefresherShape {
         constructor(
             private readonly store: PermissionStore,
-            private readonly refreshIntervalMs: number = REFRESH_INTERVAL_MS
+            private readonly refreshIntervalMs: number = REFRESH_INTERVAL_MS,
+            private readonly random: () => number = Math.random
         ) {}
 
         refresh(): Effect.Effect<void> {
@@ -99,10 +100,16 @@ export class RoleCatalogueRefresher extends Context.Service<
 
         // The runner owns the fiber and interrupts it at shutdown: a refresh never keeps the process alive.
         run(): Effect.Effect<never> {
+            const { random, refreshIntervalMs } = this
             return Effect.forever(
-                Effect.sleep(this.refreshIntervalMs).pipe(
-                    Effect.andThen(this.refresh())
-                )
+                Effect.suspend(() =>
+                    // Spread replicas over a 5 s window: they all start at boot,
+                    // and an un-jittered interval would send every catalogue
+                    // read to Postgres on the same tick.
+                    Effect.sleep(
+                        refreshIntervalMs + Math.floor(random() * 5_000)
+                    )
+                ).pipe(Effect.andThen(this.refresh()))
             )
         }
     }
@@ -121,9 +128,9 @@ export class RoleCatalogueModule extends createModuleContext({
         {
             provide: PermissionStoreService,
             useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
+                database: Context.Service.Shape<typeof BackgroundDatabasePort>
             ) => new PermissionStoreService.live(database),
-            inject: [DatabasePort],
+            inject: [BackgroundDatabasePort],
         },
         {
             provide: RoleCatalogueRefresher,

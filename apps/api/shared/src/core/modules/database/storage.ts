@@ -10,6 +10,18 @@ export class DatabasePort extends Context.Service<
     { readonly db: GlobalDatabase }
 >()('shared/DatabasePort') {}
 
+/**
+ * The BACKGROUND database as an Effect port.
+ *
+ * Pollers and refreshers (outbox, role catalogue) bind this one instead of `DatabasePort`: it resolves to the small
+ * background pool, so a slow retry or a snapshot read never borrows one of the request-serving connections. Repositories
+ * are agnostic — both ports have the same `{ db }` shape.
+ */
+export class BackgroundDatabasePort extends Context.Service<
+    BackgroundDatabasePort,
+    { readonly db: GlobalDatabase }
+>()('shared/BackgroundDatabasePort') {}
+
 /** The database failed; the cause stays server-side. */
 export class StorageFailure extends domainError(
     'StorageFailure',

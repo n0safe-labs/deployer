@@ -42,9 +42,12 @@ await identityService.user.getById({ ... });
   idempotent method (never POST/PATCH); a `401` is replayed once, for any method,
   only when re-minting produced different credentials — the service refused before
   running anything. A timeout is never replayed: the request may have been applied.
-- **Every call has a deadline.** `ServiceTimeout` is a `bad_gateway`, and the mesh
-  link is wrapped too (`withServiceDeadline`); an unanswered call must not hold a
-  caller forever, on either transport.
+- **Every unary call has a deadline; a stream's deadline is its caller.** `ServiceTimeout`
+  is a `bad_gateway`, and the mesh link is wrapped too (`withServiceDeadline`). A procedure
+  whose output schema is an `eventIterator`/`observable` stream gets no timer: its call
+  resolves with the `AsyncIterable`, so a short request deadline would cut a healthy stream.
+  The caller's abort stays attached until the stream ends or is cancelled, which is what
+  closes the upstream read. Bounded transport (< 15s) calls still time out on both paths.
 - **`FlatLeaves<T, Depth = 3>` is a depth-limited type-level walk.** Three is the
   depth every contract in this repo needs. Deepening it costs compile time
   everywhere the type is instantiated, so raise it only with a measured reason.

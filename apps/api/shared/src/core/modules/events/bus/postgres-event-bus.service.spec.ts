@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
 
-import { Effect, Fiber, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
     DOMAIN_EVENT_CHANNEL,
+    DOMAIN_WAKEUP_CHANNEL,
     PostgresEventBus,
 } from './postgres-event-bus.service'
 
@@ -24,7 +25,13 @@ const envelope = {
 
 /** A `pg` client that behaves like an EventEmitter, as the driver's connection does. */
 class FakeClient extends EventEmitter {
-    readonly query = vi.fn(() => Promise.resolve({ rows: [] }))
+    readonly listening = Effect.runSync(Deferred.make<undefined>())
+    readonly query = vi.fn((statement: unknown) => {
+        if (typeof statement === 'string' && statement.startsWith('LISTEN')) {
+            Effect.runSync(Deferred.succeed(this.listening, undefined))
+        }
+        return Promise.resolve({ rows: [] })
+    })
     readonly release = vi.fn()
 }
 
@@ -70,37 +77,32 @@ describe('PostgresEventBus', () => {
             payload: envelope,
         })
 
-        const seen: unknown[] = []
+        // `take(1)` is the terminal event: the read ends as soon as the payload
+        // arrives, and the finalizer releases the dedicated connection.
         const fiber = Effect.runFork(
-            bus
-                .subscribe()
-                .pipe(
-                    Stream.runForEach((event) =>
-                        Effect.sync(() => seen.push(event))
-                    )
-                )
+            bus.subscribe().pipe(Stream.take(1), Stream.runCollect)
         )
-
-        // Wait for LISTEN to be issued before the notification arrives.
-        await vi.waitFor(() => {
-            expect(client.query).toHaveBeenCalledWith(
-                `LISTEN ${DOMAIN_EVENT_CHANNEL}`
-            )
-        })
+        await Effect.runPromise(Deferred.await(client.listening))
         client.emit('notification', { payload: EVENT_ID })
 
-        await vi.waitFor(() => {
-            expect(seen).toHaveLength(1)
-        })
+        const seen = [...(await Effect.runPromise(Fiber.join(fiber)))]
+
+        expect(seen).toEqual([envelope])
         expect(outbox.findByEventId).toHaveBeenCalledWith(EVENT_ID)
-        expect(seen[0]).toEqual(envelope)
-        await Effect.runPromise(Fiber.interrupt(fiber))
+        expect(client.release).toHaveBeenCalledTimes(1)
+        expect(client.listenerCount('notification')).toBe(0)
     })
 
     it('ignores a row that is not committed yet', async () => {
+        const decided = Effect.runSync(Deferred.make<undefined>())
         const { client, bus } = fakePool({
             nodeId: 'node-b',
-            state: 'dispatching',
+            // The getter signals the exact instant the transport made its
+            // decision, so the test needs no grace period to assert "no event".
+            get state() {
+                Effect.runSync(Deferred.succeed(decided, undefined))
+                return 'dispatching'
+            },
             payload: envelope,
         })
 
@@ -114,21 +116,25 @@ describe('PostgresEventBus', () => {
                     )
                 )
         )
-        await vi.waitFor(() => {
-            expect(client.query).toHaveBeenCalledWith(
-                `LISTEN ${DOMAIN_EVENT_CHANNEL}`
-            )
-        })
+        await Effect.runPromise(Deferred.await(client.listening))
         client.emit('notification', { payload: EVENT_ID })
+        await Effect.runPromise(Deferred.await(decided))
 
-        await new Promise((resolve) => setTimeout(resolve, 50))
         expect(seen).toHaveLength(0)
         await Effect.runPromise(Fiber.interrupt(fiber))
+        expect(client.release).toHaveBeenCalledTimes(1)
+        expect(client.listenerCount('notification')).toBe(0)
     })
 
     it('ignores its own node, whose consumers already saw the row', async () => {
+        const decided = Effect.runSync(Deferred.make<undefined>())
         const { client, bus } = fakePool({
-            nodeId: 'node-a',
+            // The own-node check runs before `state`, so the getter here is the
+            // decision point.
+            get nodeId() {
+                Effect.runSync(Deferred.succeed(decided, undefined))
+                return 'node-a'
+            },
             state: 'sent',
             payload: envelope,
         })
@@ -143,15 +149,61 @@ describe('PostgresEventBus', () => {
                     )
                 )
         )
-        await vi.waitFor(() => {
-            expect(client.query).toHaveBeenCalledWith(
-                `LISTEN ${DOMAIN_EVENT_CHANNEL}`
-            )
-        })
+        await Effect.runPromise(Deferred.await(client.listening))
         client.emit('notification', { payload: EVENT_ID })
+        await Effect.runPromise(Deferred.await(decided))
 
-        await new Promise((resolve) => setTimeout(resolve, 50))
         expect(seen).toHaveLength(0)
         await Effect.runPromise(Fiber.interrupt(fiber))
+        expect(client.release).toHaveBeenCalledTimes(1)
+        expect(client.listenerCount('notification')).toBe(0)
+    })
+
+    it('rings the wake channel with the signal, not the event channel', async () => {
+        const { pool, bus } = fakePool(null)
+
+        await Effect.runPromise(bus.notifyWake('schedules'))
+
+        expect(pool.query).toHaveBeenCalledWith('SELECT pg_notify($1, $2)', [
+            DOMAIN_WAKEUP_CHANNEL,
+            'schedules',
+        ])
+    })
+
+    it('delivers a peer wake-up signal as-is and releases the listener', async () => {
+        const { client, bus } = fakePool(null)
+
+        const fiber = Effect.runFork(
+            bus.wakeups().pipe(Stream.take(1), Stream.runCollect)
+        )
+        await Effect.runPromise(Deferred.await(client.listening))
+        client.emit('notification', { payload: 'schedules' })
+
+        const seen = [...(await Effect.runPromise(Fiber.join(fiber)))]
+        expect(seen).toEqual(['schedules'])
+        expect(client.release).toHaveBeenCalledTimes(1)
+        expect(client.listenerCount('notification')).toBe(0)
+    })
+
+    it('ignores an empty wake-up payload', async () => {
+        const { client, bus } = fakePool(null)
+
+        const seen: string[] = []
+        const fiber = Effect.runFork(
+            bus
+                .wakeups()
+                .pipe(
+                    Stream.runForEach((signal) =>
+                        Effect.sync(() => seen.push(signal))
+                    )
+                )
+        )
+        await Effect.runPromise(Deferred.await(client.listening))
+        client.emit('notification', { payload: '' })
+        // An empty payload cannot ring anything; the no-op is observable because
+        // the stream stays subscribed (the client is still listening).
+        expect(seen).toEqual([])
+        await Effect.runPromise(Fiber.interrupt(fiber))
+        expect(client.release).toHaveBeenCalledTimes(1)
     })
 })

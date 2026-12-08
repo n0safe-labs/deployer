@@ -20,8 +20,9 @@ export type LogsShape = {
     ) => Effect.Effect<string, DockerError>
     /**
      * The container's logs as they arrive, one line per element; stderr lines start with
-     * `stderrPrefix` (default `[stderr] `). Ends when the container's stream does. Stopping early
-     * releases the connection.
+     * `stderrPrefix` (default `[stderr] `). Ends when the container's stream does, or at `until`
+     * when one is given. Stopping early releases the connection. `since`, `until` and
+     * `timestamps` are passed to the engine, so a caller keeps the same window it asks `read`.
      */
     readonly stream: (
         idOrName: string,
@@ -98,7 +99,9 @@ class LogsImpl implements LogsShape {
                         follow: true,
                         // 0 = only lines that arrive from now on
                         tail: options.tail ?? 0,
-                        timestamps: false,
+                        since: options.since,
+                        until: options.until,
+                        timestamps: options.timestamps === true,
                     }),
                 `container '${idOrName}'`
             ).pipe(

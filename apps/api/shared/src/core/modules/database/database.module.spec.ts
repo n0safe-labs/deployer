@@ -8,16 +8,26 @@ import { EffectRuntime } from '@deployer/nest-effect'
 import { LocalDatabase, NodeConfigRepository } from '@deployer/node-state'
 
 import {
+    GLOBAL_DATABASE_BACKGROUND_POOL,
+    GLOBAL_DATABASE_BACKGROUND_SERVICE,
     GLOBAL_DATABASE_CONNECTION,
+    GLOBAL_DATABASE_POOL,
     LOCAL_DATABASE_CONNECTION,
 } from './database-connection'
 import { DatabaseModule } from './database.module'
 import { GlobalDatabaseService } from './global/global-database.service'
+import { BackgroundDatabasePort } from './storage'
 
 // Mock heavy sub-modules that trigger env validation and real DB connections
 vi.mock('./global/global-database.module', async () => {
     // A `vi.mock` factory is hoisted above the imports, so every value it uses is imported inside it.
-    const { GLOBAL_DATABASE_CONNECTION } = await import('./database-connection')
+    const {
+        GLOBAL_DATABASE_BACKGROUND_CONNECTION,
+        GLOBAL_DATABASE_BACKGROUND_POOL,
+        GLOBAL_DATABASE_BACKGROUND_SERVICE,
+        GLOBAL_DATABASE_CONNECTION,
+        GLOBAL_DATABASE_POOL,
+    } = await import('./database-connection')
     const { GlobalDatabaseService } =
         await import('./global/global-database.service')
     return {
@@ -25,7 +35,8 @@ vi.mock('./global/global-database.module', async () => {
             global: true,
             module: class {},
             providers: [
-                { provide: 'GLOBAL_DATABASE_POOL', useValue: {} },
+                { provide: GLOBAL_DATABASE_POOL, useValue: {} },
+                { provide: GLOBAL_DATABASE_BACKGROUND_POOL, useValue: {} },
                 {
                     provide: GlobalDatabaseService,
                     useValue: { db: { execute: vi.fn() } },
@@ -34,11 +45,22 @@ vi.mock('./global/global-database.module', async () => {
                     provide: GLOBAL_DATABASE_CONNECTION,
                     useValue: { execute: vi.fn() },
                 },
+                {
+                    provide: GLOBAL_DATABASE_BACKGROUND_CONNECTION,
+                    useValue: { execute: vi.fn() },
+                },
+                {
+                    provide: GLOBAL_DATABASE_BACKGROUND_SERVICE,
+                    useValue: { db: { execute: vi.fn() } },
+                },
             ],
             exports: [
-                'GLOBAL_DATABASE_POOL',
+                GLOBAL_DATABASE_POOL,
+                GLOBAL_DATABASE_BACKGROUND_POOL,
                 GlobalDatabaseService,
                 GLOBAL_DATABASE_CONNECTION,
+                GLOBAL_DATABASE_BACKGROUND_CONNECTION,
+                GLOBAL_DATABASE_BACKGROUND_SERVICE,
             ],
         },
     }
@@ -104,7 +126,9 @@ describe('DatabaseModule', () => {
         })
             .overrideProvider(GLOBAL_DATABASE_CONNECTION)
             .useValue({ execute: vi.fn() })
-            .overrideProvider('GLOBAL_DATABASE_POOL')
+            .overrideProvider(GLOBAL_DATABASE_POOL)
+            .useValue({})
+            .overrideProvider(GLOBAL_DATABASE_BACKGROUND_POOL)
             .useValue({})
             .compile()
     })
@@ -123,6 +147,12 @@ describe('DatabaseModule', () => {
 
     it('should provide GLOBAL_DATABASE_CONNECTION', () => {
         expect(module.get(GLOBAL_DATABASE_CONNECTION)).toBeDefined()
+    })
+
+    it('should bind BackgroundDatabasePort to the background service', () => {
+        expect(module.get(BackgroundDatabasePort)).toBe(
+            module.get(GLOBAL_DATABASE_BACKGROUND_SERVICE)
+        )
     })
 
     it('should provide LOCAL_DATABASE_CONNECTION', () => {

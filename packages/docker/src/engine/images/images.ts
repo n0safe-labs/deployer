@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Duration, Effect, Schedule } from 'effect'
 import z from 'zod/v4'
 
 import {
@@ -162,34 +162,37 @@ class ImagesImpl implements ImagesShape {
     ): Effect.Effect<void, DockerError> {
         const pullOnce = (i: string, o: PullOptions) => this.pullOnce(i, o)
         return Effect.fn('DockerImages.pull')(function* () {
-            const retries = options.retries ?? 3
-            let backoffMs = options.backoffMs ?? 2000
-            let lastFailure: DockerError | null = null
-            for (let attempt = 1; attempt <= retries; attempt++) {
-                const outcome = yield* pullOnce(image, options).pipe(
-                    Effect.map(() => null),
-                    Effect.catch((failure) => Effect.succeed(failure))
-                )
-                if (outcome === null) {
-                    yield* Effect.logInfo(
+            const retries = Math.max(1, options.retries ?? 3)
+            const backoffMs = options.backoffMs ?? 2000
+            let attempt = 0
+
+            yield* Effect.suspend(() => {
+                attempt += 1
+                return pullOnce(image, options)
+            }).pipe(
+                Effect.tapError((failure) =>
+                    Effect.logWarning(
+                        `Pull attempt ${String(attempt)} failed for ${image}: ${engineMessage(failure)}`
+                    )
+                ),
+                // `Schedule.exponential` owns the backoff; `times` bounds the
+                // retries after the first attempt.
+                Effect.retry({
+                    schedule: Schedule.exponential(Duration.millis(backoffMs)),
+                    times: retries - 1,
+                }),
+                Effect.tap(() =>
+                    Effect.logInfo(
                         `Pulled ${image} on attempt ${String(attempt)}`
                     )
-                    return
-                }
-                lastFailure = outcome
-                yield* Effect.logWarning(
-                    `Pull attempt ${String(attempt)} failed for ${image}: ${engineMessage(outcome)}`
+                ),
+                Effect.mapError(
+                    (failure) =>
+                        new DockerUnavailable({
+                            reason: `Failed to pull image ${image}: ${engineMessage(failure)}`,
+                            cause: failure,
+                        })
                 )
-                if (attempt < retries) {
-                    yield* Effect.sleep(backoffMs)
-                    backoffMs *= 2
-                }
-            }
-            return yield* Effect.fail(
-                new DockerUnavailable({
-                    reason: `Failed to pull image ${image}: ${lastFailure ? engineMessage(lastFailure) : 'unknown error'}`,
-                    cause: lastFailure,
-                })
             )
         })()
     }

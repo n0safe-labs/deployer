@@ -1,4 +1,4 @@
-import { Effect, Fiber } from 'effect'
+import { Deferred, Effect, Fiber } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
@@ -46,7 +46,11 @@ describe('makeSupervisorRegistrar', () => {
     it('does not wait for a non-blocking registration, and interrupts the background loops on stop', async () => {
         const o = orchestrator()
         let interrupted = false
-        const loop = Effect.never.pipe(
+        const started = Effect.runSync(Deferred.make<undefined>())
+        const loop = Effect.gen(function* () {
+            yield* Deferred.succeed(started, undefined)
+            yield* Effect.never
+        }).pipe(
             Effect.onInterrupt(() =>
                 Effect.sync(() => {
                     interrupted = true
@@ -62,7 +66,9 @@ describe('makeSupervisorRegistrar', () => {
         )
         await Effect.runPromise(registrar.onModuleInit())
         expect(o.register).toHaveBeenCalledTimes(1)
-        await new Promise((resolve) => setTimeout(resolve, 5)) // let the loop start, so interrupting it is observable
+        // The loop signals its own start, so the interrupt below is observable
+        // without a timer.
+        await Effect.runPromise(Deferred.await(started))
         await Effect.runPromise(registrar.onModuleDestroy())
         expect(interrupted).toBe(true)
     })

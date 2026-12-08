@@ -1,4 +1,5 @@
 import { Effect, Fiber } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -105,15 +106,23 @@ describe('NodeConfigSnapshot', () => {
             refreshIntervalMs: 5,
         })
 
-        await Effect.runPromise(snapshot.onModuleInit())
-        expect(snapshot.current()?.databaseUrl).toBe('postgres://first')
-        expect(repo.find).toHaveBeenCalledTimes(1)
+        const current = await Effect.runPromise(
+            Effect.gen(function* () {
+                yield* snapshot.onModuleInit()
+                expect(snapshot.current()?.databaseUrl).toBe('postgres://first')
+                expect(repo.find).toHaveBeenCalledTimes(1)
 
-        repo.write(row('postgres://second'))
-        const fiber = Effect.runFork(snapshot.run())
-        await new Promise((resolve) => setTimeout(resolve, 40))
-        await Effect.runPromise(Fiber.interrupt(fiber))
+                repo.write(row('postgres://second'))
+                const fiber = yield* Effect.forkChild(snapshot.run())
+                // The refresh interval is Effect's clock, so one tick is an explicit
+                // adjustment rather than a wall-clock wait.
+                yield* TestClock.adjust('5 millis')
+                yield* Fiber.interrupt(fiber)
+                return snapshot.current()
+            }).pipe(Effect.provide(TestClock.layer()))
+        )
 
-        expect(snapshot.current()?.databaseUrl).toBe('postgres://second')
+        expect(current?.databaseUrl).toBe('postgres://second')
+        expect(repo.find).toHaveBeenCalledTimes(2)
     })
 })

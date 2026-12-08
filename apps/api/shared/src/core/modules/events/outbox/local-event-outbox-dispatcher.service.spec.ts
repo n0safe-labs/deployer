@@ -11,7 +11,10 @@ import {
     EventConsumerRegistry,
 } from '../consumers/event-consumer-registry'
 
-import { LocalEventOutboxDispatcherService } from './local-event-outbox-dispatcher.service'
+import {
+    jitteredPollDelayMs,
+    LocalEventOutboxDispatcherService,
+} from './local-event-outbox-dispatcher.service'
 
 import type { LocalEventOutboxRepositoryShape } from './local-event-outbox.repository'
 
@@ -472,6 +475,12 @@ describe('LocalEventOutboxDispatcherService', () => {
             )
         ).toBe(true)
         expect(mock.dispatched).toEqual(['outbox-second'])
+    })
+
+    it('spreads the poll interval by 0–1000 ms', () => {
+        expect(jitteredPollDelayMs(3_000, () => 0)).toBe(3_000)
+        expect(jitteredPollDelayMs(3_000, () => 0.5)).toBe(3_500)
+        expect(jitteredPollDelayMs(3_000, () => 1)).toBe(4_000)
     })
 
     it('does not re-dispatch a row that is already claimed by another dispatcher', async () => {

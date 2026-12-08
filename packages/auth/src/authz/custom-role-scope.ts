@@ -227,7 +227,9 @@ export function effectivePermissions(input: {
     for (const grant of grants) {
         if (!assignmentScopeApplies(grant.scope, requested)) continue
         const roleScope =
-            grant.roleScope ?? targetScope ?? normalizeRoleScope(grant.scope.kind)
+            grant.roleScope ??
+            targetScope ??
+            normalizeRoleScope(grant.scope.kind)
         // A global role is checked against the scope it is being used at: its platform
         // permissions do not become project permissions merely by being global.
         const intersectionScope =
@@ -270,9 +272,7 @@ export function effectivePermissions(input: {
     ) as Permission[]
     const permissions = [
         ...new Set([
-            ...[...builtInSet].filter(
-                (permission) => !denied.has(permission)
-            ),
+            ...[...builtInSet].filter((permission) => !denied.has(permission)),
             ...customPermissions,
         ]),
     ]

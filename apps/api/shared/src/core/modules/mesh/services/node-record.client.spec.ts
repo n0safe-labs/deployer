@@ -67,6 +67,16 @@ describe('readNodeRecord', () => {
         ).resolves.toBeNull()
     })
 
+    it('returns null when the agent accepts the call and never answers', async () => {
+        const link: ClientLink<ClientContext> = {
+            call: () => new Promise(() => undefined),
+        }
+
+        await expect(
+            readNodeRecord({ link, timeoutMs: 10 })
+        ).resolves.toBeNull()
+    })
+
     it("writes a patch through the agent's configure procedure", async () => {
         const link = answering(RECORD)
 

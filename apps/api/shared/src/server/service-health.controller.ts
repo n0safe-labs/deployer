@@ -1,13 +1,13 @@
 import { Controller, Get, Inject, Optional, Res } from '@nestjs/common'
 
-import type { Response } from 'express'
-
 import {
     SERVICE_DRAIN,
     SERVICE_READINESS,
     type ServiceDrainPort,
     type ServiceReadinessPort,
 } from './service-health.ports'
+
+import type { Response } from 'express'
 
 /**
  * The `/health` probes: liveness never consults a dependency, readiness reads the

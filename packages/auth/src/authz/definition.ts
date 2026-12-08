@@ -331,6 +331,11 @@ const builder = createAuthzBuilder()
                 risk: 'destructive',
                 description: 'Roll back to a previous deployment.',
             },
+            promote: {
+                risk: 'destructive',
+                description:
+                    'Promote a successful deployment into another environment.',
+            },
             'logs:read': {
                 risk: 'read',
                 description: 'Read deployment logs and streams.',
@@ -423,7 +428,14 @@ const builder = createAuthzBuilder()
         deploy: permissions({
             service: ['read', 'create', 'update', 'deploy'],
             'service.ingress': ['read'],
-            deployment: ['read', 'create', 'cancel', 'rollback', 'logs:read'],
+            deployment: [
+                'read',
+                'create',
+                'cancel',
+                'rollback',
+                'logs:read',
+                'promote',
+            ],
         }),
         'project-read': permissions({
             project: ['read'],

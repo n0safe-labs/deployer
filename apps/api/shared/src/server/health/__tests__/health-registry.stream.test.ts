@@ -1,4 +1,5 @@
 import { Deferred, Effect, Fiber, Option, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
@@ -48,6 +49,20 @@ function registryOf(
 /** Run one Effect and await it: the registry's commands are Effects, its streams stay Observables. */
 const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
     Effect.runPromise(effect)
+
+/** The same, on `TestClock`: a pass whose indicators sleep is driven without wall-clock waits. */
+const runClock = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    Effect.runPromise(effect.pipe(Effect.provide(TestClock.layer())))
+
+/** Run a pass under `TestClock`, advancing time so sleeping indicators complete. */
+const passAfter = (registry: HealthRegistry['Service'], millis: number) =>
+    runClock(
+        Effect.gen(function* () {
+            const pass = yield* Effect.forkChild(registry.runOnce())
+            yield* TestClock.adjust(millis)
+            return yield* Fiber.join(pass)
+        })
+    )
 
 describe('HealthRegistry — snapshots', () => {
     it('starts with no snapshot, then reports one after a pass', async () => {
@@ -103,7 +118,7 @@ describe('HealthRegistry — snapshots', () => {
             entry('disk', [{ status: 'up' }], 40)
         )
 
-        const snapshot = await run(registry.runOnce())
+        const snapshot = await passAfter(registry, 40)
 
         expect(snapshot.indicators.map((indicator) => indicator.name)).toEqual([
             'database',
@@ -138,14 +153,17 @@ describe('HealthRegistry — snapshots', () => {
         }
         const registry = registryOf(hung, entry('database', [{ status: 'up' }]))
 
-        const snapshot = await run(registry.runOnce())
+        const snapshot = await passAfter(
+            registry,
+            HealthRegistry.INDICATOR_TIMEOUT_MS
+        )
 
         expect(snapshot.status).toBe('down')
         expect(snapshot.error.hung?.message).toMatch(/did not finish/)
         // The healthy indicator still reported — one bad dependency does not hide
         // the others.
         expect(snapshot.info).toHaveProperty('database')
-    }, 15_000)
+    })
 })
 
 describe('HealthRegistry — the streams', () => {

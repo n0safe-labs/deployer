@@ -20,7 +20,7 @@
  *   dbTrigger.onValue(event => { ... });
  */
 
-import { Effect, type Fiber, Stream } from 'effect'
+import { Duration, Effect, type Fiber, Option, Stream } from 'effect'
 import z from 'zod/v4'
 
 import { contractBuilder } from '@deployer/events'
@@ -168,39 +168,44 @@ export class BaseTriggerService<
     }
 
     /**
-     * Convenience: waitFor() using shared state with timeout.
+     * Convenience: waitFor() using shared state with a bounded wait.
+     *
+     * The wait IS the live event stream: `Effect.timeoutOption` owns the deadline, so an
+     * emission wakes the waiter immediately and a timeout interrupts the subscription
+     * instead of leaving a `setTimeout` chain behind. Journal replay is excluded — like
+     * `waitFor`, this settles on an emission made after the call. The shared snapshot is
+     * merged in because it is read when the subscription starts, closing the gap between
+     * the check above and the live subscription.
      */
     async waitForOrTimeout(timeoutMs = 120_000): Promise<z.output<TSchema>> {
         const st = this.sharedState
         if (st.value !== null) return st.value as z.output<TSchema>
-        return new Promise<z.output<TSchema>>((resolve, reject) => {
-            // If shared resolve already exists, chain it
-            if (st.resolve) {
-                const originalResolve = st.resolve
-                st.resolve = (v: unknown) => {
-                    originalResolve(v)
-                    resolve(v as z.output<TSchema>)
-                }
-            } else {
-                st.resolve = (v: unknown) => {
-                    resolve(v as z.output<TSchema>)
-                }
+
+        const live = this.subscribe$(
+            'emit',
+            {},
+            {
+                includePersisted: false,
+                replayLimit: 0,
             }
-            const start = Date.now()
-            const poll = () => {
-                if (st.value !== null) {
-                    resolve(st.value as z.output<TSchema>)
-                    return
-                }
-                if (Date.now() - start > timeoutMs) {
-                    st.resolve = null
-                    reject(new Error('waitForOrTimeout timed out'))
-                    return
-                }
-                setTimeout(poll, 50)
-            }
-            poll()
-        })
+        )
+        const snapshot = Stream.fromEffect(
+            Effect.sync(() => st.value as z.output<TSchema> | null)
+        ).pipe(
+            Stream.flatMap((value) =>
+                value === null ? Stream.empty : Stream.make(value)
+            )
+        )
+
+        const timed = await Effect.runPromise(
+            Stream.runHead(Stream.merge(live, snapshot)).pipe(
+                Effect.timeoutOption(Duration.millis(timeoutMs))
+            )
+        )
+        const head = Option.flatten(timed)
+        if (Option.isSome(head)) return head.value
+
+        throw new Error('waitForOrTimeout timed out')
     }
 
     /**

@@ -23,6 +23,16 @@ export type { OutboxRow }
 const CLAIM_LEASE_MS = 30_000
 
 /**
+ * Retry backoff: exponential in the attempt count, then jittered down to
+ * 50–100 % of that value and capped at a minute. The jitter stops every row
+ * that failed on the same tick from retrying on the same later tick.
+ */
+export function retryDelayMs(attempt: number, random: () => number): number {
+    const backoff = Math.min(60_000, 1_000 * 2 ** Math.max(0, attempt - 1))
+    return Math.min(60_000, backoff * (0.5 + random() * 0.5))
+}
+
+/**
  * The claim is still this dispatcher's: `dispatching` and unexpired.
  *
  * Every write that ENDS a claim (sent, retry, dead-letter) carries this predicate, so a dispatcher whose lease expired
@@ -140,7 +150,9 @@ export class LocalEventOutboxRepository extends Context.Service<
         constructor(
             private readonly database: Context.Service.Shape<
                 typeof DatabasePort
-            >
+            >,
+            /** Injected by specs so the retry-delay range is deterministic. */
+            private readonly random: () => number = Math.random
         ) {}
 
         enqueue(
@@ -388,10 +400,7 @@ export class LocalEventOutboxRepository extends Context.Service<
                         ? ('dead_letter' as const)
                         : ('lease_lost' as const)
                 }
-                const delayMs = Math.min(
-                    60_000,
-                    1_000 * 2 ** Math.max(0, attempt - 1)
-                )
+                const delayMs = retryDelayMs(attempt, this.random)
                 const nextRetryAt = new Date(Date.now() + delayMs)
                 const rows = yield* storage(this.database, (db) =>
                     db

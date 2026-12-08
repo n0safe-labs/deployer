@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Deferred, Effect } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
@@ -79,12 +79,27 @@ describe('NodeInventoryService', () => {
     const sync = () => Effect.runPromise(withEngine(service.syncOnce()))
 
     it('enrolls the local node globally at init + on every sync (FK fix)', async () => {
+        const bothEnrollments = Effect.runSync(Deferred.make<undefined>())
+        let enrollments = 0
+        globalClusterNodes.enrollLocalNode.mockImplementation(() =>
+            Effect.sync(() => {
+                enrollments += 1
+                if (enrollments === 2)
+                    Deferred.doneUnsafe(
+                        bothEnrollments,
+                        Effect.succeed(undefined)
+                    )
+                return true
+            })
+        )
+
         await Effect.runPromise(
             withEngine(service.onModuleInit?.() ?? Effect.void)
         )
         await sync()
-        // The detached enrollment at start runs on its own fiber: give it its turn.
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        // The detached enrollment at start runs on its own fiber; this resolves it
+        // deterministically instead of yielding to the event loop.
+        await Effect.runPromise(Deferred.await(bothEnrollments))
 
         expect(globalClusterNodes.enrollLocalNode).toHaveBeenCalledTimes(2)
     })

@@ -46,6 +46,13 @@ export {
     DEFAULT_SERVICE_TIMEOUT_MS,
     makeServiceFetch,
 } from './transport/service-fetch'
+export {
+    DEFAULT_CIRCUIT_COOLDOWN_MS,
+    DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
+    SourceCircuit,
+    type SourceCircuitDecision,
+    type SourceCircuitOptions,
+} from './transport/service-circuit'
 export { reviveDates } from './transport/revive-dates'
 export { withServiceDeadline } from './transport/service-deadline'
 export type { ServiceFetchOptions } from './transport/service-fetch'

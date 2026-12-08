@@ -1,7 +1,15 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
-import { Context, Effect, Fiber, Layer, Semaphore } from 'effect'
+import {
+    Context,
+    Duration,
+    Effect,
+    Fiber,
+    Layer,
+    Schedule,
+    Semaphore,
+} from 'effect'
 
 import { DockerEngine, type DockerEngineShape } from '../engine/docker-engine'
 import { DockerInvalid } from '../errors/errors'
@@ -179,15 +187,19 @@ export function makeScannerPool(deps: {
         )
 
     const waitUntilResponsive = (containerId: string) =>
-        Effect.gen(function* () {
-            const deadline = Date.now() + READY_TIMEOUT_MS
-            while (Date.now() < deadline) {
-                const result = yield* docker.exec.capture(containerId, ['true'])
-                if (result.exitCode === 0) return true
-                yield* Effect.sleep(READY_POLL_MS)
-            }
-            return false
-        })
+        docker.exec.capture(containerId, ['true']).pipe(
+            Effect.map((result) => result.exitCode === 0),
+            // The schedule owns the interval; a false probe is repeated until the
+            // container answers or the wall-clock budget runs out.
+            Effect.repeat({
+                schedule: Schedule.spaced(Duration.millis(READY_POLL_MS)),
+                until: (ready) => ready,
+            }),
+            Effect.timeoutOrElse({
+                duration: READY_TIMEOUT_MS,
+                orElse: () => Effect.succeed(false),
+            })
+        )
 
     /** Writes the activity marker the container's own watchdog reads; best effort. */
     const touch = (scanner: ScannerType) => {

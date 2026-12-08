@@ -91,16 +91,20 @@ export const handle =
         Effect.gen(function* () {
             const { id } = yield* Correlation
             const onDomainFailure = options.onDomainFailure
-            return yield* catchDomainErrors(effect, (error) => {
-                withoutThrowing('onDomainCause', () => {
-                    reportDomainCause(error, id, options)
-                })
-                if (onDomainFailure !== undefined) {
-                    withoutThrowing('onDomainFailure', () => {
-                        onDomainFailure(error, id)
+            return yield* catchDomainErrors(
+                effect,
+                (error) => {
+                    withoutThrowing('onDomainCause', () => {
+                        reportDomainCause(error, id, options)
                     })
-                }
-            })
+                    if (onDomainFailure !== undefined) {
+                        withoutThrowing('onDomainFailure', () => {
+                            onDomainFailure(error, id)
+                        })
+                    }
+                },
+                id
+            )
         }).pipe(
             Effect.catchCause((cause) =>
                 Cause.hasInterrupts(cause) && !Cause.hasFails(cause)

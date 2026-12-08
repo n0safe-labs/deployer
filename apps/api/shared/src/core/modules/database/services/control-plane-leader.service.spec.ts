@@ -108,6 +108,69 @@ describe('ControlPlaneLeaderService', () => {
         expect(clients[0]!.release).toHaveBeenCalledTimes(1)
     })
 
+    it('holds independent duty leases on independent sessions', async () => {
+        const first = {
+            query: vi.fn((sql: string, _params?: readonly unknown[]) =>
+                Promise.resolve(
+                    sql.includes('pg_try_advisory_lock')
+                        ? { rows: [{ locked: true }] }
+                        : { rows: [] }
+                )
+            ),
+            release: vi.fn(),
+        }
+        const second = {
+            query: vi.fn((sql: string, _params?: readonly unknown[]) =>
+                Promise.resolve(
+                    sql.includes('pg_try_advisory_lock')
+                        ? { rows: [{ locked: true }] }
+                        : { rows: [] }
+                )
+            ),
+            release: vi.fn(),
+        }
+        const pool = {
+            connect: vi
+                .fn()
+                .mockResolvedValueOnce(first)
+                .mockResolvedValueOnce(second),
+        }
+        const service = new ControlPlaneLeaderService.live(
+            pool as unknown as Pool
+        )
+
+        await expect(Effect.runPromise(service.tryAcquire())).resolves.toBe(
+            true
+        )
+        await expect(
+            Effect.runPromise(service.tryAcquire('fleet/status-check'))
+        ).resolves.toBe(true)
+
+        expect(service.isLeader()).toBe(true)
+        expect(service.isLeader('fleet/status-check')).toBe(true)
+        // The two duties use different advisory-lock keys.
+        expect(first.query).toHaveBeenCalledWith(
+            expect.stringContaining('pg_try_advisory_lock'),
+            [expect.any(Number), expect.any(Number)]
+        )
+        expect(second.query).toHaveBeenCalledWith(
+            expect.stringContaining('pg_try_advisory_lock'),
+            [expect.any(Number), expect.any(Number)]
+        )
+        expect(first.query.mock.calls[0]?.[1]).not.toEqual(
+            second.query.mock.calls[0]?.[1]
+        )
+
+        await Effect.runPromise(service.release('fleet/status-check'))
+        expect(second.release).toHaveBeenCalledTimes(1)
+        expect(service.isLeader('fleet/status-check')).toBe(false)
+        expect(service.isLeader()).toBe(true)
+
+        await Effect.runPromise(service.release())
+        expect(first.release).toHaveBeenCalledTimes(1)
+        expect(service.isLeader()).toBe(false)
+    })
+
     it('releases the session on teardown, idempotently', async () => {
         const { client, service } = fakePool(true)
 

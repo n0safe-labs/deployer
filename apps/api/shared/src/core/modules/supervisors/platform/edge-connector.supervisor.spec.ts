@@ -94,8 +94,6 @@ function make(
     return { supervisor, orchestrator, reconciled, edge, lanes }
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
-
 describe('edge connector supervisor registration', () => {
     it('asks the provider with the current lanes, then runs its connector', async () => {
         const { supervisor, reconciled, edge, lanes } = make({
@@ -115,14 +113,12 @@ describe('edge connector supervisor registration', () => {
             desired: { providerId: 'some-tunnel', spec: connector },
         })
         await supervisor.register(orchestrator)
-        await settle()
         expect(orchestrator.has(EDGE_CONNECTOR_SUPERVISOR_ID)).toBe(true)
     })
 
     it('still registers when the provider cannot be asked at boot', async () => {
         const { supervisor, orchestrator } = make({ connectorFails: true })
         await supervisor.register(orchestrator)
-        await settle()
         expect(orchestrator.has(EDGE_CONNECTOR_SUPERVISOR_ID)).toBe(true)
     })
 

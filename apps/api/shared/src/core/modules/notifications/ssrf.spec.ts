@@ -141,10 +141,14 @@ describe('resolveNotificationTarget + pinnedAddressLookup', () => {
             { address: '2606:2800::1', family: 6 },
         ])
         const returned = await new Promise<unknown>((resolve, reject) => {
-            lookup('hooks.example.com', { all: true, family: 6 }, (error, value) => {
-                if (error !== null) reject(error)
-                else resolve(value)
-            })
+            lookup(
+                'hooks.example.com',
+                { all: true, family: 6 },
+                (error, value) => {
+                    if (error !== null) reject(error)
+                    else resolve(value)
+                }
+            )
         })
 
         expect(returned).toEqual([{ address: '2606:2800::1', family: 6 }])

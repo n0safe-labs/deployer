@@ -35,9 +35,9 @@ describe('custom role scopes (FEAT-112)', () => {
         expect(
             isPermissionAllowedAtScope('service:deploy', 'environment')
         ).toBe(true)
-        expect(isPermissionAllowedAtScope('project:delete', 'environment')).toBe(
-            false
-        )
+        expect(
+            isPermissionAllowedAtScope('project:delete', 'environment')
+        ).toBe(false)
         expect(isPermissionAllowedAtScope('node:operate', 'node')).toBe(true)
     })
 

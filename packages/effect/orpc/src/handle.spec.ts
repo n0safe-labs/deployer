@@ -36,6 +36,42 @@ describe('handle', () => {
         expect(onDefect).not.toHaveBeenCalled()
     })
 
+    it('carries status, code, message and the correlation id on a mapped refusal', async () => {
+        const error = await run(handle(vi.fn())(Effect.fail(new Missing({}))))
+        expect(error.data).toMatchObject({
+            statusCode: 404,
+            code: 'NOT_FOUND',
+            message: 'Missing',
+            orpcCode: 'NOT_FOUND',
+            correlationId: 'cid-1',
+        })
+    })
+
+    it('never puts the cause or the request body on a mapped refusal', async () => {
+        class Refused extends domainError('Refused', 'conflict')<{
+            readonly body: { readonly password: string }
+        }>() {}
+
+        const secret = 'hunter2'
+        const error = await run(
+            handle(vi.fn(), { onDomainCause: () => undefined })(
+                Effect.fail(
+                    new Refused({
+                        body: { password: secret },
+                        cause: new Error(`unique constraint failed: ${secret}`),
+                    })
+                )
+            )
+        )
+
+        expect(error.code).toBe('CONFLICT')
+        expect(error.data).toMatchObject({ correlationId: 'cid-1' })
+        const wire = JSON.stringify(error)
+        expect(wire).not.toContain(secret)
+        expect(wire).not.toContain('unique constraint')
+        expect(wire).not.toContain('body')
+    })
+
     it('keeps the mapped refusal when an observer throws', async () => {
         const consoleError = vi
             .spyOn(console, 'error')
@@ -64,7 +100,8 @@ describe('handle', () => {
             handle(onDefect)(Effect.die(new Error('db password is hunter2')))
         )
         expect(error.code).toBe('INTERNAL_SERVER_ERROR')
-        expect(JSON.stringify(error.data)).toContain('cid-1')
+        expect(error.data).toEqual({ correlationId: 'cid-1' })
+        expect(error.cause).toBeUndefined()
         expect(JSON.stringify(error)).not.toContain('hunter2')
         expect(onDefect).toHaveBeenCalledWith(expect.anything(), 'cid-1')
     })

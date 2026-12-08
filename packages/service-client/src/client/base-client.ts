@@ -1,8 +1,8 @@
 import { collectContractLeaves, resolveAtPath } from './contract-leaves'
 import { ServiceClientBinder } from './types'
 
-import type { EffectClient } from '@orpc/effect'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
+import type { EffectClient } from '@orpc/effect'
 
 /**
  * A service client whose procedures are callable at the ROOT.

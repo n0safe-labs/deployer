@@ -7,6 +7,11 @@ import {
     notificationDeliveries,
     notificationIncidents,
 } from '@deployer/nest-schema/global/platform/notifications'
+import type {
+    NotificationChannelConfig,
+    NotificationChannelEventRule,
+    NotificationSeverity,
+} from '@deployer/nest-schema/global/platform/notifications'
 import {
     projects,
     services,
@@ -20,20 +25,14 @@ import {
     type ProjectNotificationSettings,
     type ServiceHealthAlertConfig,
 } from './alert-rules'
-
-import type {
-    NotificationChannelConfig,
-    NotificationChannelEventRule,
-    NotificationSeverity,
-} from '@deployer/nest-schema/global/platform/notifications'
-
 import {
     channelAcceptsEvent,
     serializeChannelSecrets,
     type ChannelSecrets,
 } from './channel-config'
-import type { ChannelKind } from './types'
+
 import type { EventContext } from './event-normalization'
+import type { ChannelKind } from './types'
 
 type DatabaseShape = Context.Service.Shape<typeof DatabasePort>
 

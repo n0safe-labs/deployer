@@ -69,6 +69,42 @@ describe('engine.events.stream', () => {
     })
 })
 
+describe('engine.logs.stream', () => {
+    it('forwards the requested window and timestamps to the engine', async () => {
+        const source = new PassThrough()
+        const logs = vi.fn().mockResolvedValue(source)
+        const engine = makeDockerEngine({
+            getContainer: vi.fn(() => ({ logs })),
+        } as never)
+
+        const collected = run(
+            Stream.runCollect(
+                engine.logs.stream('c1', {
+                    tail: 50,
+                    since: 10,
+                    until: 20,
+                    timestamps: true,
+                })
+            )
+        )
+        source.write('2026-01-01T00:00:00.000Z hello\n')
+        source.end()
+
+        expect([...(await collected)]).toEqual([
+            '2026-01-01T00:00:00.000Z hello',
+        ])
+        expect(logs).toHaveBeenCalledWith(
+            expect.objectContaining({
+                follow: true,
+                tail: 50,
+                since: 10,
+                until: 20,
+                timestamps: true,
+            })
+        )
+    })
+})
+
 describe('engine.networks.attachContainer', () => {
     const engineWith = (connect: () => Promise<unknown>) =>
         makeDockerEngine({ getNetwork: vi.fn(() => ({ connect })) } as never)

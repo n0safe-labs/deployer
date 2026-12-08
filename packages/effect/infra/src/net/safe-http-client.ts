@@ -28,13 +28,32 @@ export class SafeHttpClient {
         this.layer = SafeHttp.layerWith(options)
     }
 
-    async request(req: HttpReq, policy: EgressPolicy): Promise<HttpRes> {
+    /**
+     * Run one request. `options.signal` interrupts the fiber, which aborts the
+     * in-flight fetch: that is how a caller that gave up (an RPC disconnect, a
+     * bounded job, a probe deadline) stops the transfer instead of leaving it
+     * running after the answer is no longer wanted.
+     */
+    async request(
+        req: HttpReq,
+        policy: EgressPolicy,
+        options: { readonly signal?: AbortSignal } = {}
+    ): Promise<HttpRes> {
         const exit = await Effect.runPromiseExit(
             Effect.gen(function* () {
                 return yield* (yield* SafeHttp).request(req, policy)
-            }).pipe(Effect.provide(this.layer))
+            }).pipe(Effect.provide(this.layer)),
+            options.signal === undefined
+                ? undefined
+                : { signal: options.signal }
         )
         if (Exit.isSuccess(exit)) return exit.value
+        if (options.signal?.aborted === true) {
+            const reason = options.signal.reason as unknown
+            throw reason instanceof Error
+                ? reason
+                : new Error('the request was aborted')
+        }
         const failure = exit.cause.reasons.find(
             (reason) => reason._tag === 'Fail'
         )

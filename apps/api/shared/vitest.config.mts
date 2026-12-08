@@ -53,8 +53,20 @@ export default createNodeConfig({
     },
     test: {
         include: ['src/**/*.{test,spec}.{ts,tsx}'],
+        // The specs that re-import a module from cold (`vi.resetModules()`) pay the
+        // first transform of its graph, which is tens of seconds for the server
+        // graph on a loaded machine. The app configs use the same 60 s budget.
+        testTimeout: 60_000,
+        hookTimeout: 60_000,
         // Same reason as the app configs: a dependency's `bun:sqlite` /
         // `zod/v4` subpath import is externalised unless the graph is inlined.
-        server: { deps: { inline: true } },
+        // Only the packages that need it are inlined: inlining every dependency
+        // makes the first transform of the server graph take ~100 s on this
+        // machine, which is what the cold-import specs then time out on.
+        server: {
+            deps: {
+                inline: [/zod/, 'drizzle-orm', /drizzle-zod/],
+            },
+        },
     },
 })

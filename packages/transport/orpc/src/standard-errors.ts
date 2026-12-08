@@ -13,6 +13,11 @@ export const standardDomainErrorPayloadSchema = z.object({
     code: z.string(),
     message: z.string(),
     orpcCode: z.string(),
+    /**
+     * The request's correlation id. Present when the boundary had one to
+     * attach; it is the only server-side context a client gets for a refusal.
+     */
+    correlationId: z.string().optional(),
 })
 
 export type StandardDomainErrorPayload = z.infer<
@@ -57,12 +62,14 @@ export const STANDARD_DOMAIN_HTTP_STATUS = {
  */
 export function standardErrorOptions(
     kind: keyof typeof STANDARD_DOMAIN_ORPC_CODE,
-    message: string
+    message: string,
+    correlationId?: string
 ): { status: number; message: string; data: StandardDomainErrorPayload } {
     return domainErrorOptions(
         STANDARD_DOMAIN_ORPC_CODE[kind],
         STANDARD_DOMAIN_HTTP_STATUS[kind],
-        message
+        message,
+        correlationId
     )
 }
 
@@ -78,12 +85,19 @@ export function standardErrorOptions(
 export function domainErrorOptions(
     orpcCode: string,
     statusCode: number,
-    message: string
+    message: string,
+    correlationId?: string
 ): { status: number; message: string; data: StandardDomainErrorPayload } {
     return {
         status: statusCode,
         message,
-        data: { statusCode, code: orpcCode, message, orpcCode },
+        data: {
+            statusCode,
+            code: orpcCode,
+            message,
+            orpcCode,
+            ...(correlationId === undefined ? {} : { correlationId }),
+        },
     }
 }
 
@@ -150,45 +164,46 @@ export const STANDARD_DOMAIN_ERROR_DEFS = {
  * ```
  */
 export const standardErrorActions = {
-    NOT_FOUND: (message: string) =>
+    NOT_FOUND: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.not_found,
-            standardErrorOptions('not_found', message)
+            standardErrorOptions('not_found', message, correlationId)
         ),
-    BAD_REQUEST: (message: string) =>
+    BAD_REQUEST: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.validation,
-            standardErrorOptions('validation', message)
+            standardErrorOptions('validation', message, correlationId)
         ),
-    CONFLICT: (message: string) =>
+    CONFLICT: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.conflict,
-            standardErrorOptions('conflict', message)
+            standardErrorOptions('conflict', message, correlationId)
         ),
-    UNAUTHORIZED: (message: string) =>
+    UNAUTHORIZED: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.unauthorized,
-            standardErrorOptions('unauthorized', message)
+            standardErrorOptions('unauthorized', message, correlationId)
         ),
-    FORBIDDEN: (message: string) =>
+    FORBIDDEN: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.forbidden,
-            standardErrorOptions('forbidden', message)
+            standardErrorOptions('forbidden', message, correlationId)
         ),
-    FAILED_DEPENDENCY: (message: string) =>
+    FAILED_DEPENDENCY: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.dependency_missing,
-            standardErrorOptions('dependency_missing', message)
+            standardErrorOptions('dependency_missing', message, correlationId)
         ),
-    BAD_GATEWAY: (message: string) =>
+    BAD_GATEWAY: (message: string, correlationId?: string) =>
         new ORPCError(
             STANDARD_DOMAIN_ORPC_CODE.bad_gateway,
-            standardErrorOptions('bad_gateway', message)
+            standardErrorOptions('bad_gateway', message, correlationId)
         ),
 } as const
 
 export type StandardErrorAction = (
-    message: string
+    message: string,
+    correlationId?: string
 ) => ORPCError<string, StandardDomainErrorPayload>
 
 /**

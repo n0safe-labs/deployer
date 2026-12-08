@@ -30,14 +30,24 @@ const orchestratorOver = (
 
 describe('TraefikConfigRefresher', () => {
     it('re-converges the ingress and the tunnel connectors', async () => {
+        let converged: () => void = () => undefined
+        const twice = new Promise<void>((resolve) => {
+            converged = resolve
+        })
+        let calls = 0
         const convergeNow = vi.fn<SupervisorOrchestratorShape['convergeNow']>(
-            () => Effect.succeed('converged')
+            () => {
+                calls += 1
+                if (calls === 2) converged()
+                return Effect.succeed('converged')
+            }
         )
         new TraefikConfigRefresher.live(orchestratorOver(convergeNow)).refresh()
 
-        await vi.waitFor(() => {
-            expect(convergeNow).toHaveBeenCalledTimes(2)
-        })
+        // `refresh` is fire-and-forget; this resolves on the second converge, so
+        // there is no polling interval deciding when the assertion runs.
+        await twice
+        expect(convergeNow).toHaveBeenCalledTimes(2)
         expect(convergeNow).toHaveBeenNthCalledWith(
             1,
             PLATFORM_INGRESS_SUPERVISOR_ID
@@ -49,10 +59,20 @@ describe('TraefikConfigRefresher', () => {
     })
 
     it('never throws, and still re-converges the connectors when the ingress fails', async () => {
-        const convergeNow = vi.fn<SupervisorOrchestratorShape['convergeNow']>()
-        convergeNow
-            .mockReturnValueOnce(Effect.die(new Error('engine down')))
-            .mockReturnValueOnce(Effect.succeed('converged'))
+        let converged: () => void = () => undefined
+        const twice = new Promise<void>((resolve) => {
+            converged = resolve
+        })
+        let calls = 0
+        const convergeNow = vi.fn<SupervisorOrchestratorShape['convergeNow']>(
+            () => {
+                calls += 1
+                if (calls === 2) converged()
+                return calls === 1
+                    ? Effect.die(new Error('engine down'))
+                    : Effect.succeed('converged')
+            }
+        )
         const refresher = new TraefikConfigRefresher.live(
             orchestratorOver(convergeNow)
         )
@@ -63,9 +83,8 @@ describe('TraefikConfigRefresher', () => {
         expect(() => {
             refresher.refresh()
         }).not.toThrow()
-        await vi.waitFor(() => {
-            expect(convergeNow).toHaveBeenCalledTimes(2)
-        })
+        await twice
+        expect(convergeNow).toHaveBeenCalledTimes(2)
         expect(warn).toHaveBeenCalledWith(
             expect.stringContaining('engine down')
         )
