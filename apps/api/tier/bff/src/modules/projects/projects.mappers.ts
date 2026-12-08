@@ -4,6 +4,7 @@ import type {
     ProjectMember,
     ProjectRoleName,
     ProjectSummary,
+    ProjectVariable,
 } from '@deployer/bff-contracts'
 import type { ProjectDeploymentStrategyInput } from '@deployer/bff-contracts'
 import {
@@ -15,6 +16,7 @@ import {
     type ServiceSidecar,
 } from '@deployer/contracts-entities'
 import type { ProjectListInput } from '@deployer/project-contracts'
+import type { EnvironmentVariableEntry } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 import type { ServiceCreateInputInput } from '@deployer/project-contracts/modules/service/crud/create'
 
 /** Pure mappers for the projects screens: no I/O, so each has a spec. */
@@ -88,6 +90,41 @@ export function toProjectListQuery(query: ProjectListQuery): ProjectListInput {
                       name: { operator: 'ilike' as const, value: search },
                   },
               }),
+    }
+}
+
+// ── variables ────────────────────────────────────────────────────────────────
+
+/**
+ * One stored environment-variable row → the variables screen's wire shape.
+ *
+ * The resolved value deliberately never crosses this line: it is server-side
+ * material, usually the credential itself, and only a workload receives it.
+ * The editor gets the template, the outcome and `maskedResolved` — a
+ * display-only placeholder produced server-side (a secret's mask included), so
+ * nothing here invents or derives a value.
+ */
+export function toProjectVariable(
+    variable: EnvironmentVariableEntry
+): ProjectVariable {
+    return {
+        id: variable.id,
+        serviceId: variable.serviceId ?? null,
+        key: variable.key,
+        isSecret: variable.isSecret,
+        value: variable.isSecret ? null : variable.value,
+        masked: variable.masked,
+        hasValue: variable.hasValue,
+        description: variable.description,
+        previewOnly: variable.isPreview,
+        isDynamic: variable.isDynamic,
+        template: variable.template,
+        resolutionStatus: variable.resolutionStatus,
+        resolutionError: variable.resolutionError,
+        lastResolved: variable.lastResolved,
+        references: variable.references,
+        maskedResolved: variable.maskedResolved,
+        hasResolvedValue: variable.hasResolvedValue,
     }
 }
 

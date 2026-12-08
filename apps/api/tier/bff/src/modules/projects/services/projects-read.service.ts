@@ -30,6 +30,7 @@ import {
     isoOrNull,
     latestPerService,
     toProjectListQuery,
+    toProjectVariable,
     toSummary,
 } from '../projects.mappers'
 
@@ -539,17 +540,7 @@ class ProjectsReadServiceImpl {
                             : variable.serviceId === null ||
                               variable.serviceId === serviceId
                     )
-                    .map((variable) => ({
-                        id: variable.id,
-                        serviceId: variable.serviceId ?? null,
-                        key: variable.key,
-                        isSecret: variable.isSecret,
-                        value: variable.isSecret ? null : variable.value,
-                        masked: variable.masked,
-                        hasValue: variable.hasValue,
-                        description: variable.description,
-                        previewOnly: variable.isPreview,
-                    })),
+                    .map(toProjectVariable),
                 generatedAt: new Date().toISOString(),
             }
             return view

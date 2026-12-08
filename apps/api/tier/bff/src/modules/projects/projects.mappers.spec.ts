@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { EnvironmentVariableEntry } from '@deployer/project-contracts/modules/project/environment-variables/shared'
+
 import {
     buildMembers,
     buildServiceCreate,
@@ -7,6 +9,7 @@ import {
     hasServiceSource,
     latestPerService,
     toProjectListQuery,
+    toProjectVariable,
 } from './projects.mappers'
 
 describe('toProjectListQuery', () => {
@@ -26,6 +29,133 @@ describe('toProjectListQuery', () => {
             sortBy: 'name',
             filter: { name: { operator: 'ilike', value: 'api' } },
         })
+    })
+})
+
+describe('toProjectVariable', () => {
+    /** One stored row; a test overrides only the field it is about. */
+    const stored = (
+        overrides: Partial<EnvironmentVariableEntry> = {}
+    ): EnvironmentVariableEntry => ({
+        id: 'v1',
+        serviceId: null,
+        key: 'DATABASE_URL',
+        isSecret: false,
+        value: 'postgres://db/app',
+        ref: 'env:v1',
+        masked: 'postgres://db/app',
+        hasValue: true,
+        description: null,
+        previewValue: null,
+        hasPreviewValue: false,
+        isPreview: false,
+        isDynamic: false,
+        template: null,
+        resolutionStatus: 'resolved',
+        resolutionError: null,
+        lastResolved: null,
+        references: [],
+        maskedResolved: null,
+        hasResolvedValue: false,
+        ...overrides,
+    })
+
+    it('maps a fixed variable unchanged', () => {
+        expect(toProjectVariable(stored())).toEqual({
+            id: 'v1',
+            serviceId: null,
+            key: 'DATABASE_URL',
+            isSecret: false,
+            value: 'postgres://db/app',
+            masked: 'postgres://db/app',
+            hasValue: true,
+            description: null,
+            previewOnly: false,
+            isDynamic: false,
+            template: null,
+            resolutionStatus: 'resolved',
+            resolutionError: null,
+            lastResolved: null,
+            references: [],
+            maskedResolved: null,
+            hasResolvedValue: false,
+        })
+    })
+
+    it('never derives a resolved value for a secret dynamic row', () => {
+        const mapped = toProjectVariable(
+            stored({
+                key: 'API_TOKEN',
+                isSecret: true,
+                value: null,
+                masked: '***',
+                isDynamic: true,
+                template: '${project.API_TOKEN}',
+                resolutionStatus: 'resolved',
+                lastResolved: '2026-01-02T00:00:00.000Z',
+                references: [
+                    {
+                        type: 'project',
+                        id: 'p1',
+                        property: 'API_TOKEN',
+                        path: 'project.API_TOKEN',
+                    },
+                ],
+                maskedResolved: '***',
+                hasResolvedValue: true,
+            })
+        )
+        expect(mapped.value).toBeNull()
+        expect(mapped.template).toBe('${project.API_TOKEN}')
+        expect(mapped.maskedResolved).toBe('***')
+        expect(mapped.hasResolvedValue).toBe(true)
+        expect('resolvedValue' in mapped).toBe(false)
+    })
+
+    it('carries a failed resolution and its references', () => {
+        const mapped = toProjectVariable(
+            stored({
+                key: 'DATABASE_URL',
+                isDynamic: true,
+                template: 'postgres://${db.DATABASE_HOST}/app',
+                resolutionStatus: 'failed',
+                resolutionError: 'DATABASE_HOST is missing from db',
+                lastResolved: null,
+                references: [
+                    {
+                        type: 'service',
+                        id: 'svc-db',
+                        property: 'DATABASE_HOST',
+                        path: 'db.DATABASE_HOST',
+                    },
+                ],
+                maskedResolved: null,
+                hasResolvedValue: false,
+            })
+        )
+        expect(mapped).toMatchObject({
+            isDynamic: true,
+            resolutionStatus: 'failed',
+            resolutionError: 'DATABASE_HOST is missing from db',
+            lastResolved: null,
+            maskedResolved: null,
+            hasResolvedValue: false,
+        })
+        expect(mapped.references).toEqual([
+            {
+                type: 'service',
+                id: 'svc-db',
+                property: 'DATABASE_HOST',
+                path: 'db.DATABASE_HOST',
+            },
+        ])
+    })
+
+    it('derives previewOnly from isPreview', () => {
+        expect(toProjectVariable(stored()).previewOnly).toBe(false)
+        expect(toProjectVariable(stored({ isPreview: true })).previewOnly).toBe(
+            true
+        )
     })
 })
 

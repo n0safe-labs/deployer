@@ -354,6 +354,10 @@ class ProjectsWriteServiceImpl {
                     input.description === ''
                         ? {}
                         : { description: input.description }),
+                    isDynamic: input.isDynamic,
+                    ...(input.template === undefined
+                        ? {}
+                        : { template: input.template }),
                 },
             })
             return ACK
@@ -381,6 +385,14 @@ class ProjectsWriteServiceImpl {
                     ...(input.description === undefined
                         ? {}
                         : { description: input.description }),
+                    // `template: null` is the "clear it" signal, so only an
+                    // absent field is skipped.
+                    ...(input.isDynamic === undefined
+                        ? {}
+                        : { isDynamic: input.isDynamic }),
+                    ...(input.template === undefined
+                        ? {}
+                        : { template: input.template }),
                 },
             })
             return ACK
